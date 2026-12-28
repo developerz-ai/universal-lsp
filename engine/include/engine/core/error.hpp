@@ -27,6 +27,7 @@ enum class ErrorCode : std::uint8_t {
     cancelled,
     /// Bytes that fail an authenticity or integrity check: a bad checksum or signature.
     integrity,
+    source_changed,
 };
 
 std::string_view to_string(ErrorCode code) noexcept;
@@ -79,6 +80,7 @@ using PluginError = CodedError<ErrorCode::plugin>;
 using BudgetExceeded = CodedError<ErrorCode::budget_exceeded>;
 using Cancelled = CodedError<ErrorCode::cancelled>;
 using IntegrityError = CodedError<ErrorCode::integrity>;
+using SourceChanged = CodedError<ErrorCode::source_changed>;
 
 /// `error.where()`, or `otherwise` for an exception that is not an `Error`.
 std::source_location

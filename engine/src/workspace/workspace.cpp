@@ -2,6 +2,7 @@
 
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
@@ -110,28 +111,6 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
     commit(watch::Batch{{}, {}, {""}, 0});
 }
 
-void Workspace::pump(std::chrono::milliseconds max_wait) {
-    follow_clock();
-    const auto now = clock_.now();
-    if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
-        look_at_unwatched();
-        next_degraded_rescan_ = now + degraded_rescan_interval;
-    }
-    auto wait = max_wait;
-    if (const auto due = debouncer_.due()) {
-        const auto until_due = std::chrono::ceil<std::chrono::milliseconds>(*due - now);
-        wait = std::clamp(until_due, std::chrono::milliseconds(0), max_wait);
-    }
-    events_.clear();
-    watcher_->poll(wait, events_);
-    for (const watch::WatchEvent& event : events_) {
-        feed(event);
-    }
-    if (auto batch = debouncer_.take_due()) {
-        take(std::move(batch));
-    }
-}
-
 SettleResult Workspace::settle(std::optional<Epoch> since) {
     const Epoch from = since.value_or(log_.current());
     static_cast<void>(log_.since(from)); // validates a client-supplied epoch first
@@ -142,7 +121,7 @@ SettleResult Workspace::settle(std::optional<Epoch> since) {
     for (const watch::WatchEvent& event : events_) {
         feed(event);
     }
-    take(debouncer_.flush());
+    take(with_read_retries(debouncer_.flush()));
     return log_.since(from);
 }
 
@@ -165,12 +144,6 @@ void Workspace::set_interactive(const std::string& path, bool interactive) {
     interactive_.insert(path);
     if (const auto id = table_.find(path)) {
         generations_.supersede(*id); // background work on it is already stale
-    }
-}
-
-void Workspace::read_as(const std::string& path, core::Hash128 content) {
-    if (const auto id = table_.find(path)) {
-        table_.read_as(*id, content);
     }
 }
 
@@ -259,15 +232,25 @@ void Workspace::commit(const watch::Batch& batch) {
 
     std::vector<std::string> paths;
     std::vector<std::uint64_t> sizes;
-    for (const auto& [path, stat] : scan.candidates) {
+    std::uint64_t retry_bytes = 0;
+    // Visit from the previous byte-budget cutoff, even if the retry batch wraps.
+    auto candidate = scan.candidates.upper_bound(retry_after_);
+    bool retry_budget_full = false;
+    for (std::size_t i = 0; i < scan.candidates.size(); ++i) {
+        if (candidate == scan.candidates.end()) {
+            candidate = scan.candidates.begin();
+        }
+        const auto& [path, stat] = *candidate++;
         scan.gone.erase(path);
         const auto id = table_.find(path);
         if (stat.size > max_index_bytes) {
+            deferred_reads_.erase(path);
             skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
             continue;
         }
         // A direct watcher event can carry a same-size edit within one timestamp tick.
-        const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
+        const bool retry = deferred_reads_.contains(path);
+        const bool watched_path = retry || std::ranges::binary_search(batch.interactive, path) ||
                                   std::ranges::binary_search(batch.background, path);
         // The binary it was is not read again on every rescan — under git's
         // racy-clean rule, as for an indexed file: a record made within moments
@@ -279,27 +262,44 @@ void Workspace::commit(const watch::Batch& batch) {
         }
         if (watched_path || !id || !table_.unchanged(*id, stat) ||
             (settings_moved_ && table_.language(*id) != config_->language(prefix_ + path))) {
+            if (retry) {
+                retry_budget_full = retry_budget_full || stat.size > max_index_bytes - retry_bytes;
+                if (retry_budget_full) {
+                    continue;
+                }
+                retry_bytes += stat.size;
+                retry_after_ = path;
+            }
             paths.push_back(path);
             sizes.push_back(stat.size);
         }
     }
-    const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_, stop_);
+    const auto reads = read_contents(root_, paths, sizes, pool_, stop_, true);
     throw_if_stopped(stop_);
     std::vector<ObservedFile> observed;
     std::vector<WalkProblem> problems;
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
+        const FileStat& stat = scan.candidates.find(path)->second;
+        if (reads[i].unstable || (reads[i].revision && *reads[i].revision != stat)) {
+            defer_read(path);
+            continue;
+        }
         if (!reads[i].content) {
-            const auto info = scan.names.stat(root_, path);
-            if (info && !info.value()) {
-                scan.gone.insert(path); // vanished between stat and read
+            // Use a new stat, not the directory listing that preceded the read.
+            const auto info = detail::stat_path(root_ / core::path_from_utf8(path));
+            if (!deferred_reads_.contains(path) ||
+                (info && (!info.value() || info.value()->kind != detail::EntryKind::file ||
+                          info.value()->stat != stat))) {
+                defer_read(path); // even a failed open can have raced the replacement
             } else {
                 problems.push_back({path, reads[i].problem});
+                scan.gone.insert(path); // stable refusal: no source can be indexed
             }
             continue;
         }
         const std::string git_path = prefix_ + path;
-        const FileStat& stat = scan.candidates.find(path)->second;
+        deferred_reads_.erase(path);
         if (reads[i].content->binary) {
             skip(path, SkippedFile{stat, SkipKind::binary, verified}, scan);
             continue;
@@ -316,6 +316,9 @@ void Workspace::commit(const watch::Batch& batch) {
     report(std::move(problems));
 
     const std::vector<std::string> gone(scan.gone.begin(), scan.gone.end());
+    for (const auto& path : gone) {
+        deferred_reads_.erase(path);
+    }
     const TableDelta delta = table_.apply(std::move(observed), gone, verified);
     settings_moved_ = false; // each time they do, the whole workspace is in the batch
     std::vector<std::string> changed;
@@ -343,6 +346,9 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
     const auto info = scan.names.stat(root_, path);
     if (!info) {
         report({{path, info.error().problem()}});
+        if (deferred_reads_.contains(path)) {
+            scan.gone.insert(path); // a second refusal, not an unconfirmed read collision
+        }
         return;
     }
     const std::optional<detail::PathInfo>& present = info.value();
@@ -356,6 +362,7 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
         return;
     }
     if (present->kind == detail::EntryKind::directory) {
+        deferred_reads_.erase(path);
         scan.subtrees.push_back(path + "/");
         return;
     }

@@ -133,6 +133,7 @@ Answer in_repository(F&& command) {
         case core::ErrorCode::config:
         case core::ErrorCode::plugin:    // what ulsp.lock pins is not installed
         case core::ErrorCode::integrity: // or not what was pinned
+        case core::ErrorCode::source_changed:
             throw VerbFailure(Exit::unusable, e.problem(), e.fix());
         case core::ErrorCode::invariant:
         case core::ErrorCode::protocol:

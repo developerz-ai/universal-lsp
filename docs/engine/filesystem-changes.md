@@ -57,6 +57,18 @@ watcher ──▶ debounce ──▶ coalesce ──▶ content-hash diff ──
 
 ### A request does not wait for the debounce
 
+Mutable source is read into owned buffers with a byte limit, never mapped. Only
+immutable engine cache files remain eligible for mapping. The reader compares metadata
+on the open file before and after the read and retries an observed change or short read
+at most once. Matching metadata does not prove the save is complete: a writer paused
+throughout the read can leave incomplete bytes that look stable.
+
+When hashing or extraction detects a collision, the prior revision stays available
+but the path is pending. A later bounded workspace turn observes that path again,
+even without a new watcher event. If only retries remain, the workspace yields without
+holding a bulk worker slot. `settle` can time out with a partial answer if writes
+continue. The source-save regression overlaps a reader and an in-place save.
+
 An agent writes ten files and asks about them in its next call. The answer holds all
 ten: before a loaded workspace answers, its host reads what the kernel has queued,
 flushes the debouncer and integrates the batch (`WorkspaceIndex::catch_up`). More than

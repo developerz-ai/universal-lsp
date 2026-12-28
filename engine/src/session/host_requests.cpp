@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 
 namespace ulsp::session {
 namespace {
@@ -103,6 +105,17 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
         const SettleStep step = done.get();
         if (step.snapshot) {
             return Answerable{step.snapshot, false, {}};
+        }
+        if (step.retry_sources) {
+            slot.reset();
+            // Retry pacing belongs to the caller, not the workspace owner.
+            std::mutex mutex;
+            std::unique_lock lock(mutex);
+            std::condition_variable_any wait;
+            wait.wait_until(lock, stop,
+                            std::min(until, std::chrono::steady_clock::now() + stop_poll),
+                            [] { return false; });
+            continue;
         }
         if (options_.slots->wanted()) {
             slot.reset(); // requests take turns, a chunk each

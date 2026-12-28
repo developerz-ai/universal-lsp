@@ -6,10 +6,11 @@
 // Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
-#include "workspace/read_text.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -117,15 +118,23 @@ core::Result<DirReader> DirReader::open(const RootHandle& root, const std::strin
 core::Result<std::optional<std::string>> DirReader::read_gitignore() {
     const std::filesystem::path file = state_->dir / L".gitignore";
     const DWORD attrs = GetFileAttributesW(file.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            return std::optional<std::string>();
+        }
+        return core::fail(io_error("cannot stat", file.string(), err));
+    }
+    if (kind_of(attrs) != EntryKind::file) {
         return std::optional<std::string>();
     }
-    try {
-        return read_config_if_exists(file);
-    } catch (const core::IoError& error) {
-        // Too large, or not ours to read: a problem of this file, and no end of the walk.
-        return core::fail(error);
+    const auto source = core::MappedFile::read_source_beneath(state_->dir, L".gitignore",
+                                                              {.max_bytes = max_index_bytes});
+    if (!source) {
+        // A refusal is a problem of this file, not the end of the walk.
+        return core::fail(source.error());
     }
+    return std::optional<std::string>(std::in_place, source.value().view());
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {

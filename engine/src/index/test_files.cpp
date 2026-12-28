@@ -2,8 +2,8 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "engine/core/stdio.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "index/name_pages.hpp"
 #include "index/workspace_words.hpp"
@@ -181,11 +181,12 @@ bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::stri
     if (!std::filesystem::is_regular_file(file, error)) {
         return false;
     }
-    const auto text = core::read_file(file);
-    if (text && workspace::looks_binary(*text)) {
+    const auto text = core::MappedFile::read_source_beneath(
+        root, core::path_from_utf8(path), {.max_bytes = workspace::max_index_bytes});
+    if (text && workspace::looks_binary(text.value().view())) {
         return false; // a picture
     }
-    const auto* language = snap_.languages().detect(path, text ? std::string_view(*text) : "");
+    const auto* language = snap_.languages().detect(path, text ? text.value().view() : "");
     return language == nullptr || rule(language->id()) != Rule::no_code;
 }
 

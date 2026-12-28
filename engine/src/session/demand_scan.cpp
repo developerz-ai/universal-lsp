@@ -65,8 +65,10 @@ void each(const Scan& scan, std::size_t n, std::size_t batch, const F& work) {
 }
 
 std::optional<MappedFile> open(const Scan& scan, const std::string& path) {
-    auto file = MappedFile::open_beneath(scan.root, core::path_from_utf8(path));
-    if (!file || file.value().view().size() > scan.limits.max_scan_file_bytes) {
+    auto file = MappedFile::read_source_beneath(
+        scan.root, core::path_from_utf8(path),
+        {.max_bytes = scan.limits.max_scan_file_bytes, .stop = scan.stop});
+    if (!file) {
         return std::nullopt;
     }
     return std::move(file).value();

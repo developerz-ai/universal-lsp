@@ -75,6 +75,8 @@ void raise(const core::Error& error) {
         throw core::Cancelled(error.seam(), error.problem(), error.fix(), error.where());
     case core::ErrorCode::integrity:
         throw core::IntegrityError(error.seam(), error.problem(), error.fix(), error.where());
+    case core::ErrorCode::source_changed:
+        throw core::SourceChanged(error.seam(), error.problem(), error.fix(), error.where());
     }
     throw error;
 }

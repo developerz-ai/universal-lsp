@@ -122,9 +122,10 @@ public:
     /// interactive lane, and background work on it is superseded now.
     void set_interactive(const std::string& path, bool interactive);
 
-    /// The index read `path` and found other bytes than the table recorded: the
-    /// next event or walk that meets the file compares it with those.
-    void read_as(const std::string& path, core::Hash128 content);
+    /// Owner only. Keep the last good revision and retry without a watcher event.
+    void defer_read(const std::string& path);
+
+    const auto& deferred_reads() const noexcept { return deferred_reads_; }
 
     /// Reads some of the files again that were saved too shortly before they were read for a
     /// stat to prove anything of them (FileTable::take_due), a bounded batch; how many. What
@@ -162,6 +163,8 @@ public:
 
     Epoch epoch() const noexcept { return log_.current(); }
 
+    SettleResult changes_since(Epoch from) const { return log_.since(from); }
+
     core::FileGenerations& generations() noexcept { return generations_; }
 
 private:
@@ -170,6 +173,7 @@ private:
     void feed(const watch::WatchEvent& event);
     /// Commits `batch`, if any, under the settings and the tracked files of now.
     void take(std::optional<watch::Batch> batch);
+    std::optional<watch::Batch> with_read_retries(std::optional<watch::Batch> batch) const;
     void commit(const watch::Batch& batch);
     void rebuild_ignores();
     /// True when `ulsp.toml` asks for something else than it did: a walk has to follow.
@@ -233,6 +237,8 @@ private:
     EpochLog log_;
     core::FileGenerations generations_;
     std::set<std::string, std::less<>> interactive_;
+    std::set<std::string, std::less<>> deferred_reads_;
+    std::string retry_after_;
     SkipMap skipped_;
     /// Directories, with their '/', the watch limit left without a watch.
     std::set<std::string, std::less<>> unwatched_;

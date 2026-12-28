@@ -39,6 +39,7 @@ export const MACOS_SOURCES = [
   'engine/src/crash/',
   'engine/src/core/environment.cpp',
   'engine/src/core/file_identity.cpp',
+  'engine/src/core/mapped_file.cpp',
   'engine/src/core/owned_dir_posix.cpp',
   'engine/src/core/private_',
   'engine/src/core/stdio.cpp',

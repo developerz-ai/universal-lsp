@@ -60,7 +60,7 @@ TEST_F(NameUses, WhatTheReaderRefusesIsNotToldOfEither) {
 #endif
     for (const std::string path : {"link.py", "inside.py", "linked/secret.py", "pipe.py", "dir",
                                    "gone.py", "../outside/secret.py"}) {
-        EXPECT_FALSE(core::MappedFile::open_beneath(root, path)) << path;
+        EXPECT_FALSE(core::MappedFile::read_source_beneath(root, path)) << path;
         EXPECT_FALSE(ahead.fetch(path)) << path;
     }
     EXPECT_FALSE(indexer::FilesAhead(scratch_.path() / "gone").fetch("plain.py"));

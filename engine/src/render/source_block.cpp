@@ -12,7 +12,7 @@ namespace ulsp::render {
 
 SourceFile SourceFile::read(const std::filesystem::path& root, const indexer::FileRecord& record) {
     SourceFile out;
-    auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(record.path));
+    auto file = core::MappedFile::read_source_beneath(root, core::path_from_utf8(record.path));
     if (!file) {
         return out;
     }

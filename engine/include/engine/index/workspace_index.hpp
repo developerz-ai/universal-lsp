@@ -300,6 +300,10 @@ public:
     /// The files `snapshot()->status().pending` counts. The owner's thread only.
     const std::set<std::string, std::less<>>& pending() const noexcept { return pending_; }
 
+    std::set<std::string, std::less<>> runnable_pending() const;
+    /// Pending work exists, but all of it needs a fresh source observation first.
+    bool retry_only() const noexcept;
+
     /// Nothing pending: every change on disk is integrated.
     bool complete() const noexcept;
 

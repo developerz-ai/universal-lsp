@@ -4,11 +4,17 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <functional>
 #include <limits>
 #include <memory_resource>
 #include <new>
+#include <stop_token>
 #include <string>
+#include <system_error>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -44,6 +50,153 @@ TEST(EngineMappedFile, LargeFileIsMapped) {
     ASSERT_TRUE(file.has_value()) << file.error().what();
     EXPECT_TRUE(file.value().is_mapped());
     EXPECT_EQ(file.value().view(), contents);
+}
+
+TEST(EngineMappedFile, SourceIsNeverMapped) {
+    const TempDir dir;
+    for (const auto size : {std::size_t{0}, std::size_t{32}, MappedFile::mmap_threshold * 2}) {
+        const auto bytes = pattern(size);
+        const auto path = dir.write("source.ts", bytes);
+        auto source = MappedFile::read_source(path);
+        ASSERT_TRUE(source.has_value());
+        EXPECT_FALSE(source.value().is_mapped());
+        EXPECT_EQ(source.value().view(), bytes);
+    }
+}
+
+class DuringAllocation final : public std::pmr::memory_resource {
+public:
+    std::function<void()> rewrite;
+
+private:
+    void* do_allocate(std::size_t n, std::size_t alignment) override {
+        rewrite();
+        return std::pmr::new_delete_resource()->allocate(n, alignment);
+    }
+
+    void do_deallocate(void* at, std::size_t n, std::size_t alignment) override {
+        std::pmr::new_delete_resource()->deallocate(at, n, alignment);
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+};
+
+TEST(EngineMappedFile, WriterCanTruncateWhileSourceHandleIsOpen) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", pattern(MappedFile::mmap_threshold * 2));
+    DuringAllocation interleave;
+    unsigned reads = 0;
+    interleave.rewrite = [&] {
+        if (++reads == 1U) {
+            std::ofstream writer(path, std::ios::binary | std::ios::trunc);
+            writer << "complete";
+            writer.close();
+            EXPECT_TRUE(writer.good());
+        }
+    };
+    const auto source = MappedFile::read_source(path, {.memory = &interleave});
+    ASSERT_TRUE(source.has_value());
+    EXPECT_EQ(reads, 2U);
+    EXPECT_EQ(source.value().view(), "complete");
+}
+
+TEST(EngineMappedFile, EmptyRetryAfterShortReadDoesNotFinishTheSave) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", pattern(MappedFile::mmap_threshold * 2));
+    std::ofstream writer;
+    DuringAllocation interleave;
+    interleave.rewrite = [&] {
+        writer.open(path, std::ios::binary | std::ios::trunc);
+        ASSERT_TRUE(writer.is_open());
+    };
+
+    const auto paused = MappedFile::read_source(path, {.memory = &interleave});
+    ASSERT_TRUE(writer.is_open());
+    ASSERT_FALSE(paused.has_value());
+    EXPECT_EQ(paused.error().code(), ErrorCode::source_changed);
+
+    writer << "complete";
+    writer.close();
+    ASSERT_TRUE(writer.good());
+    const auto complete = MappedFile::read_source(path);
+    ASSERT_TRUE(complete.has_value());
+    EXPECT_EQ(complete.value().view(), "complete");
+}
+
+TEST(EngineMappedFile, RepeatedShortReadsAreRefused) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", pattern(4096));
+    DuringAllocation interleave;
+    unsigned writes = 0;
+    interleave.rewrite = [&] {
+        std::ofstream writer(path, std::ios::binary | std::ios::trunc);
+        writer << pattern(4096U >> ++writes);
+        writer.close();
+        EXPECT_TRUE(writer.good());
+    };
+    const auto source = MappedFile::read_source(path, {.memory = &interleave});
+    ASSERT_FALSE(source.has_value());
+    EXPECT_EQ(source.error().code(), ErrorCode::source_changed);
+    EXPECT_EQ(writes, 2U);
+}
+
+TEST(EngineMappedFile, FailedReopenDoesNotEraseAnObservedWrite) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", pattern(4096));
+    DuringAllocation interleave;
+    interleave.rewrite = [&] {
+        std::ofstream writer(path, std::ios::binary | std::ios::trunc);
+        writer.close();
+        ASSERT_TRUE(writer.good());
+        std::error_code error;
+        std::filesystem::rename(path, dir.path() / "moved.ts", error);
+        ASSERT_FALSE(error) << error.message();
+    };
+    const auto source = MappedFile::read_source(path, {.memory = &interleave});
+    ASSERT_FALSE(source.has_value());
+    EXPECT_EQ(source.error().code(), ErrorCode::source_changed);
+}
+
+TEST(EngineMappedFile, SourceLimitAppliesBeforeAllocation) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", "too large");
+    DuringAllocation interleave;
+    interleave.rewrite = [] { ADD_FAILURE() << "oversized source allocated a buffer"; };
+    const auto source = MappedFile::read_source(path, {.max_bytes = 3, .memory = &interleave});
+    ASSERT_FALSE(source.has_value());
+    EXPECT_EQ(source.error().code(), ErrorCode::io);
+}
+
+TEST(EngineMappedFile, CancellationAfterAllocationRefusesTheBytes) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", "before");
+    std::stop_source stop;
+    DuringAllocation interleave;
+    interleave.rewrite = [&] { stop.request_stop(); };
+    const auto source =
+        MappedFile::read_source(path, {.stop = stop.get_token(), .memory = &interleave});
+    ASSERT_FALSE(source.has_value());
+    EXPECT_EQ(source.error().code(), ErrorCode::cancelled);
+}
+
+TEST(EngineMappedFile, SameSizeWriteRequiresAnotherObservation) {
+    const TempDir dir;
+    const auto path = dir.write("source.ts", "before");
+    DuringAllocation interleave;
+    unsigned reads = 0;
+    interleave.rewrite = [&] {
+        if (++reads == 1U) {
+            dir.write("source.ts", "after!");
+            std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) -
+                                                       std::chrono::seconds{10});
+        }
+    };
+    const auto source = MappedFile::read_source(path, {.memory = &interleave});
+    ASSERT_TRUE(source.has_value());
+    EXPECT_EQ(reads, 2U);
+    EXPECT_EQ(source.value().view(), "after!");
 }
 
 TEST(EngineMappedFile, EmptyFileIsAnEmptyView) {

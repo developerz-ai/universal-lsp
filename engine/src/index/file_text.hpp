@@ -19,26 +19,36 @@ public:
     FileText(const NameScan& scan, const std::string& path)
         : held_(scan.buffer ? scan.buffer(path) : std::nullopt) {
         if (!held_) {
-            if (auto file = core::MappedFile::open_beneath(scan.root, core::path_from_utf8(path))) {
-                mapped_.emplace(std::move(file.value()));
+            auto file = core::MappedFile::read_source_beneath(scan.root, core::path_from_utf8(path),
+                                                              {.stop = scan.stop});
+            if (file) {
+                disk_.emplace(std::move(file.value()));
+            } else {
+                const auto code = file.error().code();
+                interrupted_ =
+                    code == core::ErrorCode::source_changed || code == core::ErrorCode::cancelled;
             }
         }
     }
 
     /// False: gone from the disk since it was indexed, or unreadable.
-    bool present() const noexcept { return held_ || mapped_; }
+    bool present() const noexcept { return held_ || disk_; }
+
+    /// The file was not absent: the read collided with a save or was stopped.
+    bool interrupted() const noexcept { return interrupted_; }
 
     /// Empty when it is not present.
     std::string_view view() const noexcept {
         if (held_) {
             return *held_;
         }
-        return mapped_ ? mapped_->view() : std::string_view{};
+        return disk_ ? disk_->view() : std::string_view{};
     }
 
 private:
     std::optional<std::string> held_;
-    std::optional<core::MappedFile> mapped_;
+    std::optional<core::MappedFile> disk_;
+    bool interrupted_ = false;
 };
 
 } // namespace ulsp::indexer

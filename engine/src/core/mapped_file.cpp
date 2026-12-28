@@ -3,6 +3,7 @@
 #include "engine/core/beneath.hpp"
 #include "engine/core/handles.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -41,6 +42,12 @@ Failure<IoError> too_large(const std::filesystem::path& path, std::uint64_t size
 }
 
 constexpr std::uint64_t max_size = std::numeric_limits<std::uint32_t>::max();
+
+struct Observation {
+    std::uint64_t size;
+    SourceStamp stamp;
+    bool operator==(const Observation&) const = default;
+};
 
 } // namespace
 
@@ -100,17 +107,64 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     return result;
 }
 
-Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
-                                            const std::filesystem::path& relative,
-                                            std::pmr::memory_resource* small_buffer) {
-    const std::filesystem::path path = root / relative;
+namespace {
+
+WinHandle source_handle(const std::filesystem::path& path, const std::filesystem::path& root,
+                        const std::filesystem::path& relative, bool confined) {
     std::error_code ec;
-    if (!stays_beneath(root, relative) ||
-        std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular) {
-        return io_failure(path, "open", "it, or a directory on the way, is a link or is gone");
+    if (confined &&
+        (!stays_beneath(root, relative) ||
+         std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular)) {
+        return {};
     }
-    return open(path, small_buffer);
+    return own_handle(CreateFileW(
+        path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, confined ? FILE_FLAG_OPEN_REPARSE_POINT : FILE_ATTRIBUTE_NORMAL, nullptr));
 }
+
+std::int64_t source_time(std::int64_t ticks) {
+    constexpr std::int64_t epoch = 116'444'736'000'000'000;
+    using Limits = std::numeric_limits<std::int64_t>;
+    return ticks == 0
+               ? 0
+               : (std::clamp(ticks, Limits::min() / 100 + epoch, Limits::max() / 100 + epoch) -
+                  epoch) *
+                     100;
+}
+
+Result<Observation> observe(const WinHandle& file, const std::filesystem::path& path) {
+    FILE_BASIC_INFO basic{};
+    FILE_STANDARD_INFO standard{};
+    if (GetFileType(file.get()) != FILE_TYPE_DISK ||
+        !GetFileInformationByHandleEx(file.get(), FileBasicInfo, &basic, sizeof(basic)) ||
+        !GetFileInformationByHandleEx(file.get(), FileStandardInfo, &standard, sizeof(standard))) {
+        return io_failure(path, "stat", last_error());
+    }
+    if (standard.Directory || (basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return io_failure(path, "stat", "not a regular file");
+    }
+    return Observation{
+        static_cast<std::uint64_t>(standard.EndOfFile.QuadPart),
+        {source_time(basic.LastWriteTime.QuadPart), 0, source_time(basic.ChangeTime.QuadPart)}};
+}
+
+Result<std::size_t> read_chunk(const WinHandle& file, const std::filesystem::path& path, char* data,
+                               std::size_t size) {
+    DWORD got = 0;
+    if (!ReadFile(file.get(), data, static_cast<DWORD>(size), &got, nullptr)) {
+        if (GetLastError() == ERROR_HANDLE_EOF) {
+            return std::size_t{0};
+        }
+        return io_failure(path, "read", last_error());
+    }
+    return static_cast<std::size_t>(got);
+}
+
+bool opened(const WinHandle& file) {
+    return static_cast<bool>(file);
+}
+
+} // namespace
 
 void MappedFile::unmap() noexcept {
     if (mapping_ != nullptr) {
@@ -131,17 +185,64 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     return read(fd.get(), path, small_buffer);
 }
 
-Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
-                                            const std::filesystem::path& relative,
-                                            std::pmr::memory_resource* small_buffer) {
-    const UniqueFd dir(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    const UniqueFd fd =
-        dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK) : UniqueFd();
-    if (!fd.valid()) {
-        return io_failure(root / relative, "open", std::generic_category().message(errno));
+namespace {
+
+UniqueFd source_handle(const std::filesystem::path& path, const std::filesystem::path& root,
+                       const std::filesystem::path& relative, bool confined) {
+    if (!confined) {
+        return UniqueFd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
     }
-    return read(fd.get(), root / relative, small_buffer);
+    const UniqueFd dir(::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (relative.is_absolute()) {
+        return {};
+    }
+    return dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK)
+                       : UniqueFd();
 }
+
+std::int64_t source_time(const timespec& time) {
+    constexpr auto last = (std::numeric_limits<std::int64_t>::max() / 1'000'000'000) - 1;
+    return std::clamp<std::int64_t>(time.tv_sec, -last, last) * 1'000'000'000 + time.tv_nsec;
+}
+
+Result<Observation> observe(const UniqueFd& file, const std::filesystem::path& path) {
+    struct stat info {};
+
+    if (::fstat(file.get(), &info) != 0) {
+        return io_failure(path, "stat", std::generic_category().message(errno));
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return io_failure(path, "stat", "not a regular file");
+    }
+#if defined(__APPLE__)
+    const auto modified = info.st_mtimespec;
+    const auto changed = info.st_ctimespec;
+#else
+    const auto modified = info.st_mtim;
+    const auto changed = info.st_ctim;
+#endif
+    return Observation{
+        static_cast<std::uint64_t>(info.st_size),
+        {source_time(modified), static_cast<std::uint64_t>(info.st_ino), source_time(changed)}};
+}
+
+Result<std::size_t> read_chunk(const UniqueFd& file, const std::filesystem::path& path, char* data,
+                               std::size_t size) {
+    const auto got = ::read(file.get(), data, size);
+    if (got < 0) {
+        if (errno == EINTR) {
+            return fail(Cancelled("core::read_source", "read interrupted", "retry the read"));
+        }
+        return io_failure(path, "read", std::generic_category().message(errno));
+    }
+    return static_cast<std::size_t>(got);
+}
+
+bool opened(const UniqueFd& file) {
+    return file.valid();
+}
+
+} // namespace
 
 Result<MappedFile> MappedFile::read(int file, const std::filesystem::path& path,
                                     std::pmr::memory_resource* small_buffer) {
@@ -202,6 +303,105 @@ void MappedFile::unmap() noexcept {
 
 #endif
 
+Result<MappedFile> MappedFile::read_source(const std::filesystem::path& path,
+                                           const SourceRead& options) {
+    return read_source_at({}, path, false, options);
+}
+
+Result<MappedFile> MappedFile::read_source_beneath(const std::filesystem::path& root,
+                                                   const std::filesystem::path& relative,
+                                                   const SourceRead& options) {
+    return read_source_at(root, relative, true, options);
+}
+
+Result<MappedFile> MappedFile::read_source_at(const std::filesystem::path& root,
+                                              const std::filesystem::path& relative, bool confined,
+                                              const SourceRead& options) {
+    const auto path = confined ? root / relative : relative;
+    constexpr unsigned attempts = 2;
+    constexpr std::size_t chunk = std::size_t{256} * 1024;
+    const auto stopped = [] {
+        return fail(Cancelled("core::read_source", "source read stopped", "retry if still needed"));
+    };
+    const auto changed = [&] {
+        return fail(SourceChanged("core::read_source", "'" + path.string() + "' changed while read",
+                                  "retry after the save finishes"));
+    };
+    bool short_read = false;
+    for (unsigned attempt = 0; attempt < attempts; ++attempt) {
+        if (options.stop.stop_requested()) {
+            return stopped();
+        }
+        const auto file = source_handle(path, root, relative, confined);
+        if (!opened(file)) {
+            if (attempt != 0) {
+                return changed(); // the previous handle already showed a write
+            }
+            return io_failure(path, "open", "not reachable as a regular file");
+        }
+        const auto before = observe(file, path);
+        if (!before) {
+            if (attempt != 0) {
+                return changed();
+            }
+            return fail(before.error());
+        }
+        const auto size = before.value().size;
+        const auto limit = std::min(max_size, options.max_bytes);
+        if (size > limit) {
+            return fail(IoError("core::read_source",
+                                "'" + path.string() + "' is " + std::to_string(size) +
+                                    " bytes, over the limit of " + std::to_string(limit),
+                                "read a smaller file"));
+        }
+        MappedFile result(options.memory);
+        auto* data = size == 0 ? nullptr : result.allocate_buffer(static_cast<std::size_t>(size));
+        while (result.buffer_size_ < size) {
+            if (options.stop.stop_requested()) {
+                return stopped();
+            }
+            const auto got =
+                read_chunk(file, path, data + result.buffer_size_,
+                           std::min(chunk, static_cast<std::size_t>(size) - result.buffer_size_));
+            if (!got) {
+                if (got.error().code() == ErrorCode::cancelled) {
+                    continue; // interrupted system call; check the stop token again
+                }
+                if (attempt != 0) {
+                    return changed();
+                }
+                return fail(got.error());
+            }
+            if (got.value() == 0) {
+                break;
+            }
+            result.buffer_size_ += got.value();
+        }
+        if (options.stop.stop_requested()) {
+            return stopped();
+        }
+        if (result.buffer_size_ != size) {
+            short_read = true;
+            continue; // EOF before the observed size is itself evidence of a write
+        }
+        const auto after = observe(file, path);
+        if (!after) {
+            if (attempt != 0) {
+                return changed();
+            }
+            return fail(after.error());
+        }
+        if (before.value() == after.value()) {
+            if (short_read && size == 0) {
+                return changed(); // the writer may still be paused after truncating
+            }
+            result.stamp_ = after.value().stamp;
+            return result;
+        }
+    }
+    return changed();
+}
+
 char* MappedFile::allocate_buffer(std::size_t size) {
     auto* resource = buffer_.get_deleter().resource;
     auto* data = static_cast<char*>(resource->allocate(size, alignof(char)));
@@ -216,7 +416,7 @@ MappedFile::~MappedFile() {
 MappedFile::MappedFile(MappedFile&& other) noexcept
     : buffer_(std::move(other.buffer_)), buffer_size_(std::exchange(other.buffer_size_, 0)),
       mapping_(std::exchange(other.mapping_, nullptr)),
-      mapped_size_(std::exchange(other.mapped_size_, 0)) {}
+      mapped_size_(std::exchange(other.mapped_size_, 0)), stamp_(other.stamp_) {}
 
 MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
     if (this != &other) {
@@ -225,6 +425,7 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
         buffer_size_ = std::exchange(other.buffer_size_, 0);
         mapping_ = std::exchange(other.mapping_, nullptr);
         mapped_size_ = std::exchange(other.mapped_size_, 0);
+        stamp_ = other.stamp_;
     }
     return *this;
 }

@@ -44,9 +44,10 @@ TEST_F(ReadRaceTest, AFileReadMidRewriteIsReadAgainWhenItsWriterIsDone) {
         spit(repo() / path, ""); // the writer truncates; its events are still to come
     }
     index->settle();
+    EXPECT_FALSE(index->complete());
+    EXPECT_EQ(index->snapshot()->status().pending, files.size());
     for (const auto& [path, text] : files) {
         spit(repo() / path, text);
-        kernel_.path(path);
     }
     index->settle();
     for (const auto& [path, text] : files) {
@@ -65,10 +66,42 @@ TEST_F(ReadRaceTest, AFileReplacedWhileItWasReadIsReadAgain) {
     fs::remove(file); // unlink, then create: gone when the index reads it
     index->settle();
     EXPECT_FALSE(index->snapshot()->file_index("src/fresh.ts").has_value());
+    index->settle(); // absence is now independently confirmed, not a collision
+    EXPECT_TRUE(index->complete());
     spit(file, text);
     kernel_.path("src/fresh.ts");
     index->settle();
     EXPECT_TRUE(as_on_disk(*index, "src/fresh.ts"));
+}
+
+TEST_F(ReadRaceTest, ADeferredSaveKeepsTheLastRecordUntilTheNewBytesAreReady) {
+    const std::string path = "src/fresh.ts";
+    const std::string before = "export function priorFn(): number { return 1; }\n";
+    const std::string after = "export function finalFn(): number { return 3; }\n";
+    spit(repo() / path, before);
+    auto index = watched();
+    index->settle();
+    ASSERT_TRUE(index->complete());
+
+    spit(repo() / path, "export function intermediateFn(): number { return 2; }\n");
+    kernel_.path(path);
+    index->catch_up(); // accept the intermediate hash without extracting it
+    spit(repo() / path, "");
+    index->settle();
+    const auto partial = index->snapshot();
+    ASSERT_EQ(partial->status().pending, 1U);
+    const auto row = partial->file_index(path);
+    ASSERT_TRUE(row);
+    EXPECT_EQ(partial->files()[*row]->content, core::hash128(before));
+    EXPECT_EQ(indexer::resolve_symbol(*partial, "priorFn").size(), 1U);
+
+    spit(repo() / path, after);
+    index->settle(); // no second notification
+    EXPECT_TRUE(index->complete());
+    EXPECT_EQ(index->snapshot()->status().pending, 0U);
+    EXPECT_TRUE(as_on_disk(*index, path));
+    EXPECT_EQ(indexer::resolve_symbol(*index->snapshot(), "finalFn").size(), 1U);
+    EXPECT_TRUE(indexer::resolve_symbol(*index->snapshot(), "priorFn").empty());
 }
 
 // Its event comes to nobody: the next process compares the cache with the disk.

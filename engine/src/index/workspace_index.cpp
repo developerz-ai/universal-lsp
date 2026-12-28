@@ -329,8 +329,9 @@ void WorkspaceIndex::absorb() {
     if (!ws_) {
         return;
     }
-    workspace::SettleResult since = ws_->settle(absorbed_);
+    workspace::SettleResult since = ws_->changes_since(absorbed_);
     absorbed_ = since.epoch;
+    pending_.insert(ws_->deferred_reads().begin(), ws_->deferred_reads().end());
     for (std::string& path : since.changed) {
         pending_.insert(std::move(path));
     }
@@ -388,7 +389,9 @@ WorkspaceIndex::signatures(std::span<const RecordPtr> files) const {
         const auto id = table.find(record->path);
         // Of other bytes than were parsed, the stat says nothing of these, and a pending file may
         // be one of them.
-        out.push_back(id && table.hash(*id) == record->content && !pending_.contains(record->path)
+        out.push_back(id && table.hash(*id) == record->content &&
+                              !pending_.contains(record->path) &&
+                              !ws_->deferred_reads().contains(record->path)
                           ? table.signature(*id)
                           : 0);
     }
@@ -396,16 +399,21 @@ WorkspaceIndex::signatures(std::span<const RecordPtr> files) const {
 }
 
 bool WorkspaceIndex::complete() const noexcept {
-    return ws_ != nullptr && pending_.empty() && ws_->epoch() == absorbed_;
+    return ws_ != nullptr && pending_.empty() && ws_->deferred_reads().empty() &&
+           ws_->epoch() == absorbed_;
+}
+
+bool WorkspaceIndex::retry_only() const noexcept {
+    return ws_ && !pending_.empty() && pending_.size() == ws_->deferred_reads().size();
 }
 
 SettleReport WorkspaceIndex::settle() {
     reconcile();
     SettleReport report = integrate();
-    if (look_again()) {
+    if (!retry_only() && look_again()) {
         // It took longer than the files it began with needed to be provable: now, once, and
         // not by every process that starts from the cache this one leaves.
-        while (look_again()) {
+        while (!retry_only() && look_again()) {
         }
         const SettleReport late = integrate(); // what was written meanwhile
         report.snapshot = late.snapshot;
@@ -443,8 +451,10 @@ SettleReport WorkspaceIndex::integrate_unsaved(const std::set<std::string, std::
 void WorkspaceIndex::drop_gone() {
     reconcile();
     std::set<std::string, std::less<>> gone;
-    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
-                         [this](const std::string& path) { return !ws_->files().find(path); });
+    std::ranges::copy_if(
+        pending_, std::inserter(gone, gone.end()), [this](const std::string& path) {
+            return !ws_->deferred_reads().contains(path) && !ws_->files().find(path);
+        });
     if (!gone.empty()) {
         integrate(&gone);
     }
@@ -474,18 +484,8 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
 bool WorkspaceIndex::look_again() {
     reconcile();
     const auto looked = ws_->look_again();
-    if (ws_->proofs() != proofs_) {
-        // Not `publish`, which commits what the debouncer still holds.
-        publish_signed(published_.acquire());
-    }
+    publish_since(ws_->epoch());
     return looked != 0;
-}
-
-void WorkspaceIndex::publish_since(workspace::Epoch before) {
-    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
-        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_) {
-        publish(false);
-    }
 }
 
 void WorkspaceIndex::set_interactive(const std::string& path, bool interactive) {

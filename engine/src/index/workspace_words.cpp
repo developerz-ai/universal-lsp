@@ -3,6 +3,7 @@
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
 #include <array>
@@ -119,8 +120,9 @@ void WorkspaceWords::read() {
         if (path.ends_with("src/lib.rs")) {
             // A crate is called what its manifest says, whatever its directory is.
             const auto crate = path.substr(0, path.size() - std::string_view("src/lib.rs").size());
-            if (const auto file = core::MappedFile::open_beneath(
-                    root_, core::path_from_utf8(std::string(crate) + "Cargo.toml"))) {
+            if (const auto file = core::MappedFile::read_source_beneath(
+                    root_, core::path_from_utf8(std::string(crate) + "Cargo.toml"),
+                    {.max_bytes = workspace::max_index_bytes})) {
                 quoted_after(file.value().view(), "name",
                              [&](std::string_view name) { declared_.insert(normalize(name)); });
             }

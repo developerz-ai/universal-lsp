@@ -81,7 +81,7 @@ public:
     }
 
     bool has_text(std::string_view text) const {
-        const auto file = core::MappedFile::open(held_);
+        const auto file = core::MappedFile::read_source(held_, {.max_bytes = text.size()});
         return file && file.value().view() == text;
     }
 

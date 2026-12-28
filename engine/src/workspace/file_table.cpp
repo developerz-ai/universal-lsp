@@ -20,16 +20,22 @@ namespace {
 /// four workers share a 100-file batch.
 constexpr std::size_t files_per_task = 32;
 
-ContentRead read_one(const std::filesystem::path& root, const std::string& path) {
-    auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
-    if (!mapped) {
-        return {std::nullopt, mapped.error().problem()};
+ContentRead read_one(const std::filesystem::path& root, const std::string& path,
+                     std::uint64_t limit, const std::stop_token& stop) {
+    const auto source = core::MappedFile::read_source_beneath(root, core::path_from_utf8(path),
+                                                              {.max_bytes = limit, .stop = stop});
+    if (!source) {
+        return {std::nullopt, source.error().problem(),
+                source.error().code() == core::ErrorCode::source_changed};
     }
-    const std::string_view bytes = mapped.value().view();
+    const auto& file = source.value();
+    const auto bytes = file.view();
+    const auto stamp = file.source_stamp();
+    const FileStat revision{bytes.size(), stamp.mtime_ns, stamp.inode, stamp.change_ns};
     if (looks_binary(bytes)) {
-        return {Content{{}, false, true}, {}};
+        return {Content{{}, false, true}, {}, false, revision};
     }
-    return {Content{core::hash128(bytes), looks_minified(bytes)}, {}};
+    return {Content{core::hash128(bytes), looks_minified(bytes)}, {}, false, revision};
 }
 
 bool hash_less(core::Hash128 a, core::Hash128 b) {
@@ -53,7 +59,8 @@ bool over(std::int64_t touched_ns, std::int64_t now_ns) {
 std::vector<ContentRead> read_contents(const std::filesystem::path& root,
                                        std::span<const std::string> paths,
                                        std::span<const std::uint64_t> size_hints,
-                                       core::BackgroundPool& pool, const std::stop_token& stop) {
+                                       core::BackgroundPool& pool, const std::stop_token& stop,
+                                       bool limit_to_hints) {
     if (size_hints.size() != paths.size()) {
         throw core::InvariantError("workspace::read_contents",
                                    "size_hints has " + std::to_string(size_hints.size()) +
@@ -70,7 +77,9 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
         }
         tasks.push_back(pool.submit(cost, [&, begin, end](const std::stop_token&) {
             for (std::size_t i = begin; i < end && !stop.stop_requested(); ++i) {
-                out[i] = read_one(root, paths[i]);
+                const auto limit =
+                    limit_to_hints ? std::min(size_hints[i], max_index_bytes) : max_index_bytes;
+                out[i] = read_one(root, paths[i], limit, stop);
             }
         }));
     }
@@ -163,8 +172,12 @@ std::vector<core::FileId> FileTable::take_due(std::int64_t now_ns, std::size_t f
     while (!waiting_.empty() && out.size() < files && held < bytes &&
            over(waiting_.begin()->first, now_ns)) {
         const core::FileId file = waiting_.begin()->second;
+        const auto size = stats_[file.value()].size;
+        if (!out.empty() && size > bytes - held) {
+            break; // leave it at the front for the next batch
+        }
         waiting_.erase(waiting_.begin());
-        held += stats_[file.value()].size;
+        held += size; // a file larger than the budget goes alone, so the queue can advance
         out.push_back(file);
     }
     return out;

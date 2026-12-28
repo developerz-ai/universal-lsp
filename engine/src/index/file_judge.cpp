@@ -155,7 +155,8 @@ JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool
     }
     const FileText held(scan_, snap_.files()[file]->path);
     if (!held.present()) {
-        return out; // it names nothing any more
+        out.late = held.interrupted();
+        return out;
     }
     const std::string_view text = held.view();
     if (resumed.goes_on()) {

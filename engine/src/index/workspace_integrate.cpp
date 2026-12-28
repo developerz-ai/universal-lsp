@@ -117,6 +117,7 @@ SettleReport WorkspaceIndex::integrate_pending(const PathSet* only) {
     if (needs_body_) {
         load_answers(); // may queue stale files
     }
+    static_cast<void>(ws_->settle(absorbed_));
     absorb();
     if (!pending_.empty()) {
         load_answers(); // integrating needs the records and the resolutions
@@ -131,14 +132,37 @@ SettleReport WorkspaceIndex::integrate_pending(const PathSet* only) {
 }
 
 PathSet WorkspaceIndex::take_pending(const PathSet* only) {
-    if (only == nullptr) {
+    if (only == nullptr && ws_->deferred_reads().empty()) {
         return std::exchange(pending_, {});
     }
     PathSet paths; // demand: the rest stays pending, integrated later
-    for (const std::string& path : *only) {
-        paths.insert(pending_.extract(path));
+    const auto& wanted = only == nullptr ? pending_ : *only;
+    for (auto it = wanted.begin(); it != wanted.end();) {
+        const auto& path = *it++;
+        if (!ws_->deferred_reads().contains(path)) {
+            paths.insert(pending_.extract(path));
+        }
     }
     return paths;
+}
+
+PathSet WorkspaceIndex::runnable_pending() const {
+    PathSet runnable = pending_;
+    if (ws_) {
+        for (const auto& path : ws_->deferred_reads()) {
+            runnable.erase(path);
+        }
+    }
+    return runnable;
+}
+
+void WorkspaceIndex::publish_since(workspace::Epoch before) {
+    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
+        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_ ||
+        std::ranges::any_of(ws_->deferred_reads(),
+                            [this](const auto& path) { return !pending_.contains(path); })) {
+        publish(false);
+    }
 }
 
 void WorkspaceIndex::take_up_parts(const std::filesystem::path& cache_dir) {
@@ -203,7 +227,8 @@ void WorkspaceIndex::add_request(Batch& batch, const std::string& path, core::Fi
                               .language = std::string(table.language(file)),
                               .stop = ticket.stop,
                               .edit = held != nullptr,
-                              .included = std::move(included)});
+                              .included = std::move(included),
+                              .require_revision = true});
     batch.tickets.push_back(std::move(ticket));
 }
 
@@ -227,15 +252,19 @@ void WorkspaceIndex::extract_included(Batch& batch) {
     for (std::size_t first = 0; first < batch.outcomes.size() && !options_.stop.stop_requested();) {
         std::vector<RecordPtr> records;
         for (; first < batch.outcomes.size(); ++first) {
-            if (batch.outcomes[first].kind == ExtractOutcome::Kind::source) {
+            const auto kind = batch.outcomes[first].kind;
+            if (kind != ExtractOutcome::Kind::no_language) {
+                read.insert(batch.requests[first].path);
+            }
+            if (kind == ExtractOutcome::Kind::source) {
                 records.push_back(batch.outcomes[first].record);
-                read.insert(records.back()->path);
             }
         }
         Batch more;
         for (const std::string& path : included_.add(records, ws_->files())) {
-            if (const auto file = ws_->files().find(path);
-                file && !held_.holds(path) && read.insert(path).second) {
+            const auto file = ws_->files().find(path);
+            if (file && !held_.holds(path) && !ws_->deferred_reads().contains(path) &&
+                read.insert(path).second) {
                 add_request(more, path, *file);
             }
         }
@@ -275,17 +304,9 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     for (std::size_t i = 0; i < batch.outcomes.size(); ++i) {
         ExtractOutcome& outcome = batch.outcomes[i];
         const std::string& path = batch.requests[i].path;
-        if (!outcome.problem.empty()) {
+        if (outcome.kind != ExtractOutcome::Kind::unstable &&
+            outcome.kind != ExtractOutcome::Kind::vanished && !outcome.problem.empty()) {
             log(core::LogLevel::warn, "'" + path + "': " + outcome.problem);
-        }
-        if (outcome.kind != ExtractOutcome::Kind::cancelled) {
-            const core::Hash128 read = outcome.record ? outcome.record->content : outcome.read;
-            if (read != batch.requests[i].content) {
-                // Caught mid-write. Its event is still to come, and must not find
-                // the table holding the very bytes the writer puts back.
-                ws_->read_as(path, read);
-                dirty_ = true;
-            }
         }
         switch (outcome.kind) {
         case ExtractOutcome::Kind::source:
@@ -299,8 +320,13 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
         case ExtractOutcome::Kind::cancelled:
             pending_.insert(path);
             break;
-        case ExtractOutcome::Kind::no_language:
+        case ExtractOutcome::Kind::unstable:
         case ExtractOutcome::Kind::vanished:
+            // The next stat/hash pass owns deletion and reports stable I/O refusals.
+            ws_->defer_read(path);
+            pending_.insert(path);
+            break;
+        case ExtractOutcome::Kind::no_language:
             if (held_.holds(path)) {
                 removals.push_back(path);
             }

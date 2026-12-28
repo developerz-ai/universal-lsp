@@ -25,6 +25,8 @@ std::string_view to_string(ErrorCode code) noexcept {
         return "cancelled";
     case ErrorCode::integrity:
         return "integrity";
+    case ErrorCode::source_changed:
+        return "source_changed";
     }
     return "unknown";
 }

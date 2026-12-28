@@ -7,6 +7,7 @@
 #include "../workspace/rescan_watcher.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
+#include "engine/watch/null_watcher.hpp"
 #include "engine/watch/watcher.hpp"
 #include "repo_fixture.hpp"
 
@@ -34,11 +35,9 @@ constexpr auto deadline = 60s;
 /// queues behind it runs in exactly the order it was queued.
 class Gate {
 public:
-    /// After `more` passes, from now on.
-    void close(int more = 0) {
+    void close() {
         const std::scoped_lock lock(mutex_);
         open_ = false;
-        more_ = more;
         held_ = false;
     }
 
@@ -52,10 +51,6 @@ public:
 
     void pass() {
         std::unique_lock lock(mutex_);
-        if (more_ > 0) {
-            --more_;
-            return;
-        }
         held_ = !open_;
         changed_.notify_all();
         EXPECT_TRUE(changed_.wait_for(lock, deadline, [this] { return open_; }));
@@ -72,7 +67,6 @@ private:
     std::condition_variable changed_;
     bool open_ = true;
     bool held_ = false;
-    int more_ = 0;
 };
 
 /// Reports nothing, like NullWatcher; counts itself while it lives.
@@ -282,27 +276,39 @@ TEST_F(OffloadTest, AnEditBehindAQueuedEvictionReloads) {
 // mcp_conformance_test.cpp), then the caught-up one.
 TEST_F(OffloadTest, AReloadPastTheDeadlineAnswersFromTheCache) {
     test::make_chain_repo(repo("a"), "alpha", 5);
-    session::WorkspaceRegistry registry(options());
+    Gate loading;
+    Gate extracting;
+    auto o = options();
+    o.host.watcher = [&](const fs::path&) {
+        loading.pass(); // before the workspace walks the disk
+        return std::make_unique<watch::NullWatcher>();
+    };
+    o.host.extract_fault = [&](const std::string& path) {
+        if (path == "src/new.ts") {
+            extracting.pass(); // the cache was published, but this file is not indexed yet
+        }
+    };
+    session::WorkspaceRegistry registry(o);
     const session::Lease a = registry.acquire(repo("a"));
     ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
-    const auto cut_at = [&](int polls) {
+    const auto cut_at = [&](Gate& phase) {
         clock_.advance(1h);
         EXPECT_EQ(registry.tick(true), 1U);
-        gate_->close(polls);
-        auto asked = std::async(std::launch::async,
-                                [&] { return a.host().prepare({{}, "freshOne"}, {}, 2s); });
-        EXPECT_TRUE(gate_->holds());
-        auto answer = asked.get();
-        gate_->open();
+        phase.close();
+        a.host().load();
+        const bool reached = phase.holds();
+        auto answer = a.host().prepare({{}, "freshOne"}, {}, 20ms);
+        phase.open();
+        EXPECT_TRUE(reached) << "reload did not hit the selected barrier";
         return answer;
     };
-    const auto early = cut_at(0);
+    const auto early = cut_at(loading);
     EXPECT_TRUE(early.timed_out);
     EXPECT_FALSE(early.snapshot) << "the disk is not walked yet: nothing to answer from";
     ASSERT_TRUE(a.host().prepare({}, {}, deadline).snapshot);
 
     test::write_file(repo("a") / "src/new.ts", "export function freshOne(): void {}\n");
-    const auto cut = cut_at(2); // past the walk: held as it catches up
+    const auto cut = cut_at(extracting);
     EXPECT_TRUE(cut.timed_out);
     EXPECT_TRUE(finds(cut.snapshot, "alphaFn3"));
     EXPECT_FALSE(finds(cut.snapshot, "freshOne"));

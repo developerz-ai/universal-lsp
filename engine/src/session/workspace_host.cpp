@@ -95,25 +95,35 @@ WorkspaceHost::SettleStep WorkspaceHost::settle_step(bool first, bool has_slot,
     if (first) {
         follow_lockfile();
         catch_up(looked, walks ? 0 : loaded_->index->look_at_unwatched());
+    } else {
+        loaded_->index->catch_up();
     }
     auto& index = *loaded_->index;
-    const auto is_bulk = [&] { return index.pending().size() > options_.integrate_all_below; };
-    if (is_bulk()) {
+    if (index.retry_only()) {
+        slot_.reset();
+        publish_status();
+        return {nullptr, false, true};
+    }
+    const auto runnable = index.runnable_pending();
+    if (runnable.size() > options_.integrate_all_below) {
         if (!has_slot && !slot_) {
             publish_status();
             return {nullptr, true};
         }
-        index.integrate_first(order_.next(index.pending(), options_.max_chunk));
-        if (options_.slots->wanted()) {
+        index.integrate_first(order_.next(runnable, options_.max_chunk));
+        if (index.retry_only() || options_.slots->wanted()) {
             slot_.reset(); // requests take turns, a chunk each
         }
         publish_status();
-        return {nullptr, !slot_ && is_bulk()};
+        return {nullptr, false, index.retry_only()};
     }
-    index.integrate_first(PathSet(index.pending()));
+    index.integrate_first(runnable);
     if (!index.pending().empty()) { // changed meanwhile, or a cache was dropped on the way
+        if (index.retry_only()) {
+            slot_.reset();
+        }
         publish_status();
-        return {nullptr, !slot_ && is_bulk()};
+        return {nullptr, false, index.retry_only()};
     }
     slot_.reset();
     publish_status();
@@ -347,11 +357,12 @@ indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop
 indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
                                                   const std::stop_token& stop) {
     auto& index = *loaded_->index;
-    if (index.pending().empty()) {
+    const auto runnable = index.runnable_pending();
+    if (runnable.empty()) {
         return index.snapshot();
     }
-    if (index.pending().size() <= options_.integrate_all_below) {
-        index.integrate_first(PathSet(index.pending())); // cheaper than choosing
+    if (runnable.size() <= options_.integrate_all_below) {
+        index.integrate_first(runnable); // cheaper than choosing
         publish_status();
         return index.snapshot();
     }
@@ -370,7 +381,7 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
     };
     // Seeds come from the pending files only: an integrated file already answers
     // through the index, and the content scan shrinks as indexing proceeds.
-    const std::vector<std::string> pending(index.pending().begin(), index.pending().end());
+    const std::vector<std::string> pending(runnable.begin(), runnable.end());
     const PathSet seed = select_seed(pending, root_, demand, options_.demand, *loaded_->languages,
                                      *loaded_->pool, stop);
     const auto& live = live_paths();
@@ -450,7 +461,7 @@ bool WorkspaceHost::background_step() {
             }
             // Its cache was no good to this process: no checkpoint to wait for.
         }
-        if (const auto& pending = index.pending(); !pending.empty()) {
+        if (const auto pending = index.runnable_pending(); !pending.empty()) {
             if (!may_index(pending.size())) {
                 return false; // enough workspaces index: ask again at the next tick
             }
@@ -459,15 +470,18 @@ bool WorkspaceHost::background_step() {
             const IntegrationSpan span(integrations_begun_, integrations_finished_);
             index.integrate_first(chunk);
             chunk_ = std::min(chunk_ * 2, options_.max_chunk);
-            if (options_.slots->wanted()) {
+            if (index.retry_only() || options_.slots->wanted()) {
                 slot_.reset(); // a request waits for its whole index: it goes first
             }
             publish_status();
-            return true;
+            return !index.retry_only();
         }
         slot_.reset();
         if (index.look_again()) {
-            return true;
+            return index.pending().empty();
+        }
+        if (!index.pending().empty()) {
+            return false; // retry at the next tick, after servicing queued requests
         }
         tend_cache(); // when no request waits, and none waits for it
     } catch (const core::Cancelled&) {

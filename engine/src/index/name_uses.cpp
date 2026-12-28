@@ -81,12 +81,19 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     std::erase_if(from, [files = ScannedFiles(snap, scan)](std::uint32_t importer) {
         return !files.has(importer);
     });
+    if (from.empty()) {
+        return;
+    }
     if (time.over()) {
         unread.late = std::move(from);
         return;
     }
     const FileText held(scan, snap.files()[file]->path);
-    if (from.empty() || !held.present() ||
+    if (held.interrupted()) {
+        unread.late = std::move(from);
+        return;
+    }
+    if (!held.present() ||
         !may_hand_out_otherwise(held.view(), speech(snap.files()[file]->language()))) {
         return;
     }
@@ -118,6 +125,9 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
         const std::uint32_t importer = *at;
         const FileText text(scan, snap.files()[importer]->path);
         if (!text.present()) {
+            if (text.interrupted()) {
+                unread.late.insert(importer);
+            }
             continue;
         }
         if (!budget.take(text.view().size())) {

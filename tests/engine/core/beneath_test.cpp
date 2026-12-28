@@ -29,7 +29,7 @@ struct Tree {
     }
 
     std::string read(const fs::path& relative) const {
-        const auto file = MappedFile::open_beneath(dir.path(), relative);
+        const auto file = MappedFile::read_source_beneath(dir.path(), relative);
         return file ? std::string(file.value().view()) : "refused";
     }
 };
@@ -48,7 +48,7 @@ TEST(EngineBeneath, AFileIsReadThroughPlainDirectoriesOnly) {
 
 TEST(EngineBeneath, TheRootItselfMayBeReachedThroughALink) {
     const Tree tree;
-    const auto file = MappedFile::open_beneath(tree.dir.path() / "in", "b/own.c");
+    const auto file = MappedFile::read_source_beneath(tree.dir.path() / "in", "b/own.c");
     ASSERT_TRUE(file.has_value());
     EXPECT_EQ(file.value().view(), "own");
 }

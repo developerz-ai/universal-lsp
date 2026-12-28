@@ -45,21 +45,24 @@ struct Content {
     bool binary = false;
 };
 
-/// One read of a file, or why it failed (it vanished, or is unreadable).
+/// Accepted bytes and their revision, or a refusal. Only a collision is unstable.
 struct ContentRead {
     std::optional<Content> content;
     std::string problem;
+    bool unstable = false;
+    std::optional<FileStat> revision{};
 };
 
 /// Reads and hashes `paths` (workspace-relative, under `root`) in parallel on
 /// `pool`; the result is index-aligned with `paths`. Blocks the caller. Once
 /// `stop` fires the rest is left unread (no content, no problem): the caller
-/// checks `stop` before it believes the result.
+/// checks `stop` before it believes the result. `limit_to_hints` uses the listed
+/// sizes as actual-handle caps; a caller using it must recheck a failed read's stat.
 std::vector<ContentRead> read_contents(const std::filesystem::path& root,
                                        std::span<const std::string> paths,
                                        std::span<const std::uint64_t> size_hints,
-                                       core::BackgroundPool& pool,
-                                       const std::stop_token& stop = {});
+                                       core::BackgroundPool& pool, const std::stop_token& stop = {},
+                                       bool limit_to_hints = false);
 
 /// A file as just observed on disk.
 struct ObservedFile {

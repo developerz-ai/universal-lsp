@@ -26,6 +26,55 @@ constexpr std::int64_t clock_jitter_ns = 1'000'000;
 
 } // namespace
 
+void Workspace::pump(std::chrono::milliseconds max_wait) {
+    follow_clock();
+    const auto now = clock_.now();
+    if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
+        look_at_unwatched();
+        next_degraded_rescan_ = now + degraded_rescan_interval;
+    }
+    auto wait = max_wait;
+    if (const auto due = debouncer_.due()) {
+        const auto until_due = std::chrono::ceil<std::chrono::milliseconds>(*due - now);
+        wait = std::clamp(until_due, std::chrono::milliseconds(0), max_wait);
+    }
+    events_.clear();
+    watcher_->poll(wait, events_);
+    for (const watch::WatchEvent& event : events_) {
+        feed(event);
+    }
+    if (auto batch = with_read_retries(debouncer_.take_due())) {
+        take(std::move(batch));
+    }
+}
+
+void Workspace::defer_read(const std::string& path) {
+    deferred_reads_.insert(path);
+}
+
+std::optional<watch::Batch> Workspace::with_read_retries(std::optional<watch::Batch> batch) const {
+    if (deferred_reads_.empty()) {
+        return batch;
+    }
+    if (!batch) {
+        batch.emplace();
+    }
+    auto path = deferred_reads_.upper_bound(retry_after_);
+    const auto count = std::min(most_files, deferred_reads_.size());
+    for (std::size_t i = 0; i < count; ++i, ++path) {
+        if (path == deferred_reads_.end()) {
+            path = deferred_reads_.begin();
+        }
+        if (!std::ranges::binary_search(batch->interactive, *path)) {
+            batch->background.push_back(*path);
+        }
+    }
+    std::ranges::sort(batch->background);
+    batch->background.erase(std::unique(batch->background.begin(), batch->background.end()),
+                            batch->background.end());
+    return batch;
+}
+
 std::size_t Workspace::look_again() {
     follow_clock();
     const std::int64_t now = wall_ns(); // before any stat, as in `commit`
@@ -44,6 +93,9 @@ std::size_t Workspace::look_again() {
     std::vector<std::uint64_t> sizes;
     for (const core::FileId file : due) {
         const std::string& path = table_.path(file);
+        if (deferred_reads_.contains(path)) {
+            continue; // the retry batch owns this path now
+        }
         const auto found = detail::stat_in(root.value(), path);
         bool same = false;
         if (found) {
@@ -58,14 +110,16 @@ std::size_t Workspace::look_again() {
             feed({watch::WatchEvent::Kind::path, path});
         }
     }
-    const auto reads = read_contents(root_, paths, sizes, pool_, stop_);
+    const auto reads = read_contents(root_, paths, sizes, pool_, stop_, true);
     if (stop_.stop_requested()) {
         throw core::Cancelled("workspace::Workspace", "stopped while looking at files again",
                               "none: the workspace is closing, its table is unchanged");
     }
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (const auto& content = reads[i].content;
-            content && content->hash == table_.hash(files[i])) {
+        const auto& read = reads[i];
+        if (read.unstable || (read.revision && *read.revision != table_.stat(files[i]))) {
+            defer_read(paths[i]);
+        } else if (read.revision && read.content && read.content->hash == table_.hash(files[i])) {
             table_.confirm(files[i], now);
             proven_ = true;
         } else {

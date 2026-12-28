@@ -400,7 +400,8 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
     const std::string key = core::path_to_utf8(folder.root / core::path_from_utf8(relative));
     auto found = disk_.find(key);
     if (found == disk_.end()) {
-        auto mapped = core::MappedFile::open_beneath(folder.root, core::path_from_utf8(relative));
+        auto mapped =
+            core::MappedFile::read_source_beneath(folder.root, core::path_from_utf8(relative));
         if (!mapped) {
             return std::nullopt; // deleted since it was indexed
         }

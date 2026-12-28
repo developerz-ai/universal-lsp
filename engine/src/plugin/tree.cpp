@@ -70,17 +70,18 @@ std::vector<TreeFile> read_tree(const fs::path& dir) {
         if (ec) {
             break;
         }
-        total += size;
-        if (files.size() == max_tree_files || total > max_tree_bytes) {
+        if (files.size() == max_tree_files || size > max_tree_bytes - total) {
             throw not_a_tree(dir, "holds more than " + std::to_string(max_tree_files) +
                                       " files or " + std::to_string(max_tree_bytes) + " bytes");
         }
-        core::Result<core::MappedFile> file = core::MappedFile::open(it->path());
+        const auto relative = it->path().lexically_relative(dir);
+        auto file = core::MappedFile::read_source_beneath(dir, relative,
+                                                          {.max_bytes = max_tree_bytes - total});
         if (!file) {
             throw not_a_tree(dir, "cannot be read: " + file.error().problem());
         }
-        files.push_back({it->path().lexically_relative(dir).generic_string(),
-                         std::string(file.value().view())});
+        total += file.value().view().size();
+        files.push_back({relative.generic_string(), std::string(file.value().view())});
     }
     if (ec) {
         throw not_a_tree(dir, "cannot be listed (" + ec.message() + ")");

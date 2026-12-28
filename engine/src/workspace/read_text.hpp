@@ -15,28 +15,43 @@
 
 namespace ulsp::workspace {
 
+/// Preserve the text reader's throwing I/O contract across the Result boundary.
+inline std::string source_text(const core::Result<core::MappedFile>& source) {
+    if (!source && source.error().code() == core::ErrorCode::io) {
+        const auto& error = source.error();
+        throw core::IoError(error.seam(), error.problem(), error.fix(), error.where());
+    }
+    return std::string(source.value().view());
+}
+
+inline bool text_exists(const std::filesystem::path& path, std::filesystem::file_status status,
+                        const std::error_code& error) {
+    if (error && error != std::errc::no_such_file_or_directory &&
+        error != std::errc::not_a_directory) {
+        throw core::IoError("workspace::read_text",
+                            "cannot stat '" + path.string() + "': " + error.message(),
+                            "check that the path is readable");
+    }
+    return std::filesystem::exists(status);
+}
+
 /// nullopt when `path` does not exist; its contents otherwise. A file that
-/// exists but cannot be read throws the `IoError` from `core::MappedFile`.
-inline std::optional<std::string> read_text_if_exists(const std::filesystem::path& path) {
+/// exists but cannot be read throws the source reader's error.
+inline std::optional<std::string> read_text_if_exists(const std::filesystem::path& path,
+                                                      const core::SourceRead& options = {}) {
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
+    const auto status = std::filesystem::status(path, ec);
+    if (!text_exists(path, status, ec)) {
         return std::nullopt;
     }
-    return std::string(core::MappedFile::open(path).value().view());
+    return source_text(core::MappedFile::read_source(path, options));
 }
 
 /// The same for a file of the repository that steers the engine (`ulsp.toml`,
 /// `ulsp.lock`, ignore files, git's configuration): over the index's own size limit
 /// it is refused before it is read, whatever put it there.
 inline std::optional<std::string> read_config_if_exists(const std::filesystem::path& path) {
-    std::error_code ec;
-    if (const auto size = std::filesystem::file_size(path, ec); !ec && size > max_index_bytes) {
-        throw core::IoError("workspace::read_config",
-                            "'" + path.string() + "' is " + std::to_string(size) +
-                                " bytes, over the limit of " + std::to_string(max_index_bytes),
-                            "make it smaller; a configuration file is written by hand");
-    }
-    return read_text_if_exists(path);
+    return read_text_if_exists(path, {.max_bytes = max_index_bytes});
 }
 
 /// The same for ulsp's own files at `relative` to a workspace root, which an error
@@ -44,16 +59,19 @@ inline std::optional<std::string> read_config_if_exists(const std::filesystem::p
 inline std::optional<std::string> read_own_config(const std::filesystem::path& root,
                                                   const std::filesystem::path& relative) {
     std::error_code ec;
-    const auto status = std::filesystem::symlink_status(root / relative, ec);
-    if (!std::filesystem::exists(status)) {
+    const auto path = root / relative;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (!text_exists(path, status, ec)) {
         return std::nullopt;
     }
     if (std::filesystem::is_symlink(status) || !core::stays_beneath(root, relative)) {
         throw core::ConfigError("workspace::read_config",
-                                "'" + (root / relative).string() + "' is reached through a link",
+                                "'" + path.string() + "' is reached through a link",
                                 "put the file itself there: a repository's links are not followed");
     }
-    return read_config_if_exists(root / relative);
+    const auto source =
+        core::MappedFile::read_source_beneath(root, relative, {.max_bytes = max_index_bytes});
+    return source_text(source);
 }
 
 /// `read_text_if_exists` of a path the index names below `root`: also nullopt when a
@@ -61,11 +79,12 @@ inline std::optional<std::string> read_own_config(const std::filesystem::path& r
 inline std::optional<std::string> read_text_beneath(const std::filesystem::path& root,
                                                     const std::filesystem::path& relative) {
     std::error_code ec;
-    if (!core::stays_beneath(root, relative) ||
-        !std::filesystem::exists(std::filesystem::symlink_status(root / relative, ec))) {
+    const auto path = root / relative;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    if (!text_exists(path, status, ec) || !core::stays_beneath(root, relative)) {
         return std::nullopt;
     }
-    return std::string(core::MappedFile::open_beneath(root, relative).value().view());
+    return source_text(core::MappedFile::read_source_beneath(root, relative));
 }
 
 } // namespace ulsp::workspace

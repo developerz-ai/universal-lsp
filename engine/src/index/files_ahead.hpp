@@ -34,7 +34,7 @@ public:
         }
     }
 
-    /// Opened as the reader opens it (core::MappedFile::open_beneath). False: it would refuse
+    /// Opened as the source reader opens it. False: it would refuse
     /// `path` (a link, no plain file), or this system cannot be told.
     bool fetch(const std::string& path) const;
 

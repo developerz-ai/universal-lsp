@@ -58,6 +58,7 @@ struct ExtractRequest {
     /// The language of the files it is included from (IncludedFiles), for one whose name and
     /// text say none; "": in none.
     std::string included;
+    bool require_revision = false; // content and size came from the workspace table
 };
 
 struct ExtractOutcome {
@@ -65,8 +66,9 @@ struct ExtractOutcome {
         source, // `record` holds extracted facts
         config, // `record` holds config text
         no_language,
-        vanished,  // gone between the walk and the read
+        vanished,  // source unavailable; reconcile to distinguish absence from I/O
         cancelled, // superseded; the file stays pending
+        unstable,  // the workspace must observe the source again before extraction
     };
 
     Kind kind = Kind::no_language;

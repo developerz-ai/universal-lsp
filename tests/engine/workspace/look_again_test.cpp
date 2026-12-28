@@ -95,8 +95,10 @@ TEST_F(LookAgain, ABatchOfLargeFilesIsSmaller) {
         save("f" + std::to_string(i) + ".c", std::string(std::size_t{900} << 10U, '\n'));
     }
     auto ws = open();
+    ASSERT_EQ(unproven(ws), 12U);
     clock_.pass(1min);
-    EXPECT_EQ(batches(ws), (std::vector<std::size_t>{5, 5, 2})) << "4 MiB, and what completes it";
+    EXPECT_EQ(batches(ws), (std::vector<std::size_t>{4, 4, 4}))
+        << "a fifth 900 KiB file would exceed the 4 MiB budget";
     EXPECT_EQ(unproven(ws), 0U);
 }
 

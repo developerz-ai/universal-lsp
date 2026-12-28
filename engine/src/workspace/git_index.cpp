@@ -224,7 +224,7 @@ core::MappedFile open_index(const fs::path& path) {
                  : found->kind != detail::EntryKind::file ? "' is not a regular file"
                                                           : "' is over 1 GiB"));
     }
-    return core::MappedFile::open(path).value();
+    return core::MappedFile::read_source(path, {.max_bytes = max_index_file}).value();
 }
 
 } // namespace

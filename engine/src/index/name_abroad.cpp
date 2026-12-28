@@ -99,8 +99,8 @@ bool FileNames::stands_for_another(Row row) {
     const auto& record = *snap_.files()[file];
     if (file == file_ && content_ == record.content) {
         known->second = indexer::stands_for_another(facts_->defs, def, text_);
-    } else if (const auto held =
-                   core::MappedFile::open_beneath(words_.root(), core::path_from_utf8(record.path));
+    } else if (const auto held = core::MappedFile::read_source_beneath(
+                   words_.root(), core::path_from_utf8(record.path));
                held && core::hash128(held.value().view()) == record.content) {
         known->second =
             indexer::stands_for_another(record.extracted->surface().defs, def, held.value().view());

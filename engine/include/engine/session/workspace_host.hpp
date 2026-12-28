@@ -336,6 +336,8 @@ private:
         indexer::SnapshotPtr snapshot;
         /// The rest is bulk work, and no slot is held for it here.
         bool needs_slot = false;
+        /// Pending source observations only. Give back any caller slot and yield.
+        bool retry_sources = false;
     };
 
     /// Counts one `settle` as under way for its lifetime.

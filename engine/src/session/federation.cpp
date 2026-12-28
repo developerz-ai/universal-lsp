@@ -19,8 +19,12 @@ namespace fs = std::filesystem;
 std::optional<std::string> read_file(const fs::path& file) {
     try {
         return workspace::read_config_if_exists(file);
-    } catch (const core::IoError&) {
-        return std::nullopt;
+    } catch (const core::Error& error) {
+        if (error.code() == core::ErrorCode::io ||
+            error.code() == core::ErrorCode::source_changed) {
+            return std::nullopt;
+        }
+        throw;
     }
 }
 

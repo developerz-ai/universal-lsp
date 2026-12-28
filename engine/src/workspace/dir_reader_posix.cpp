@@ -110,43 +110,64 @@ core::Result<DirReader> DirReader::open(const RootHandle& root, const std::strin
 }
 
 core::Result<std::optional<std::string>> DirReader::read_gitignore() {
-    // O_NONBLOCK: a FIFO of that name would otherwise hold the walk until somebody
-    // writes to it.
-    const core::UniqueFd fd(::openat(::dirfd(state_->dir.get()), ".gitignore",
-                                     O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
-    if (!fd.valid()) {
-        if (errno == ENOENT || errno == ELOOP) {
-            return std::optional<std::string>();
-        }
-        return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
-    }
-
-    struct stat info {};
-
-    if (::fstat(fd.get(), &info) != 0) {
-        return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
-    }
-    if (!S_ISREG(info.st_mode)) {
-        return std::optional<std::string>(); // a directory, a FIFO: no rules, as git has it
-    }
-    if (static_cast<std::uint64_t>(info.st_size) > max_index_bytes) {
-        return core::fail(io_error("cannot read", state_->rel + ".gitignore", EFBIG));
-    }
-    std::string text;
-    char buffer[8192];
-    for (;;) {
-        const ssize_t n = ::read(fd.get(), buffer, sizeof buffer);
-        if (n < 0) {
-            if (errno == EINTR) {
-                continue;
+    const std::string path = state_->rel + ".gitignore";
+    constexpr unsigned attempts = 2;
+    // Stay in the directory being listed. Opening a FIFO must not wait for a writer.
+    constexpr int flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC;
+    const int dir = ::dirfd(state_->dir.get());
+    for (unsigned attempt = 0; attempt < attempts; ++attempt) {
+        const core::UniqueFd fd(::openat(dir, ".gitignore", flags));
+        if (!fd.valid()) {
+            const int err = errno;
+            if (err != ENOENT && err != ELOOP) {
+                return core::fail(io_error("cannot read", path, err));
             }
-            return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
+            if (attempt == 0) {
+                return std::optional<std::string>();
+            }
+            break; // disappeared or became a link after a collision
         }
-        if (n == 0) {
+
+        struct stat info {};
+
+        if (::fstat(fd.get(), &info) != 0) {
+            return core::fail(io_error("cannot read", path, errno));
+        }
+        if (!S_ISREG(info.st_mode)) {
+            if (attempt == 0) {
+                return std::optional<std::string>(); // no rules, as git has it
+            }
+            break;
+        }
+        const FileStat before = file_stat(info);
+        if (before.size > max_index_bytes) {
+            return core::fail(io_error("cannot read", path, EFBIG));
+        }
+        std::string text(static_cast<std::size_t>(before.size), '\0');
+        std::size_t read = 0;
+        while (read < text.size()) {
+            const ssize_t n = ::read(fd.get(), text.data() + read, text.size() - read);
+            if (n < 0) {
+                const int err = errno;
+                if (err == EINTR) {
+                    continue;
+                }
+                return core::fail(io_error("cannot read", path, err));
+            }
+            if (n == 0) {
+                break;
+            }
+            read += static_cast<std::size_t>(n);
+        }
+        if (::fstat(fd.get(), &info) != 0) {
+            return core::fail(io_error("cannot read", path, errno));
+        }
+        if (read == text.size() && before == file_stat(info)) {
             return std::optional<std::string>(std::move(text));
         }
-        text.append(buffer, static_cast<std::size_t>(n));
     }
+    return core::fail(core::SourceChanged("workspace::walk", "'" + path + "' changed while read",
+                                          "retry after the save finishes"));
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {

@@ -234,7 +234,8 @@ Answer verb_ingest_blame(Session& s) {
                           "pass the file you blamed: `git blame --line-porcelain f | ulsp "
                           "ingest-blame f`");
     }
-    const auto source = core::MappedFile::open(s.root() / core::path_from_utf8(*path));
+    const auto source =
+        core::MappedFile::read_source_beneath(s.root(), core::path_from_utf8(*path));
     if (!source || core::hash128(source.value().view()) != snap->files()[*file]->content) {
         throw VerbFailure(Exit::unusable, "'" + *path + "' does not match its indexed source",
                           "run `ulsp sync`, then generate the blame again");

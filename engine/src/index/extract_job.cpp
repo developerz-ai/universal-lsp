@@ -73,14 +73,32 @@ std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
     return out;
 }
 
+ExtractOutcome refused(const core::Error& error) {
+    using Kind = ExtractOutcome::Kind;
+    const auto kind = error.code() == core::ErrorCode::source_changed ? Kind::unstable
+                      : error.code() == core::ErrorCode::cancelled    ? Kind::cancelled
+                                                                      : Kind::vanished;
+    return {kind, nullptr, false, error.problem()};
+}
+
+bool matches(const ExtractRequest& req, std::string_view bytes) {
+    return !req.require_revision ||
+           (bytes.size() == req.size && core::hash128(bytes) == req.content);
+}
+
 ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
-    auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(req.path));
+    auto mapped = core::MappedFile::read_source_beneath(
+        root, core::path_from_utf8(req.path),
+        {.max_bytes = workspace::max_index_bytes, .stop = req.stop});
     if (!mapped) {
-        return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
+        return refused(mapped.error());
+    }
+    if (!matches(req, mapped.value().view())) {
+        return {ExtractOutcome::Kind::unstable, nullptr, false, {}};
     }
     auto record = std::make_shared<FileRecord>();
     record->path = req.path;
-    record->content = core::hash128(mapped.value().view());
+    record->content = req.require_revision ? req.content : core::hash128(mapped.value().view());
     record->config = std::string(mapped.value().view());
     return {ExtractOutcome::Kind::config, std::move(record), false, {}};
 }
@@ -154,19 +172,25 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     }
     const core::ArenaScope scope;
     const auto open = [&] {
-        return core::MappedFile::open_beneath(root, core::path_from_utf8(req.path),
-                                              scope.resource());
+        return core::MappedFile::read_source_beneath(root, core::path_from_utf8(req.path),
+                                                     {.max_bytes = workspace::max_index_bytes,
+                                                      .stop = req.stop,
+                                                      .memory = scope.resource()});
     };
     std::optional<core::MappedFile> file; // opened early when the text names the language
     if (req.language.empty() && registry.reads_text(req.path)) {
         auto mapped = open();
         if (!mapped) { // never named from no text, then extracted from a second read
-            return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
+            return refused(mapped.error());
+        }
+        if (!matches(req, mapped.value().view())) {
+            return {ExtractOutcome::Kind::unstable, nullptr, false, {}};
         }
         file = std::move(mapped).value();
     }
     const analysis::parse::Language* language = nullptr;
-    const core::Hash128 read = file ? core::hash128(file->view()) : req.content;
+    const core::Hash128 read =
+        file && !req.require_revision ? core::hash128(file->view()) : req.content;
     try {
         language = detect_language(registry, req.path, req.language,
                                    file ? file->view() : std::string_view{});
@@ -182,7 +206,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     record->path = req.path;
     record->content = read; // the bytes that named the language, should the file have moved on
     analysis::extract::FactsKey key{read, language->extractor_version()};
-    if (auto hit = lookup(key)) {
+    if (auto hit = (req.require_revision || file) ? lookup(key) : nullptr) {
         record->extracted = std::move(hit);
         counters.reused.fetch_add(1, std::memory_order_relaxed);
         return {ExtractOutcome::Kind::source, std::move(record), true, {}};
@@ -200,13 +224,18 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         if (!file) {
             auto mapped = open();
             if (!mapped) {
-                return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
+                return refused(mapped.error());
+            }
+            if (!matches(req, mapped.value().view())) {
+                return {ExtractOutcome::Kind::unstable, nullptr, false, {}};
             }
             file = std::move(mapped).value();
         }
         const std::string_view bytes = file->view();
-        key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
-        record->content = key.content;
+        if (!req.require_revision) {
+            key.content = core::hash128(bytes);
+            record->content = key.content;
+        }
         try {
             auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
                                             trees, counters, fault, said);

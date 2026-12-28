@@ -131,6 +131,8 @@ struct LoadReport {
 };
 
 struct SettleReport {
+    /// What is published then. Empty after a warm start that found nothing to integrate: that
+    /// decodes no checkpoint, `load_answers` does.
     SnapshotPtr snapshot;
     /// Files integrated: added, modified, removed, re-extracted.
     std::size_t changed = 0;

@@ -1,4 +1,4 @@
-# libFuzzer targets for the persistence reader. Built only when ULSP_BUILD_FUZZ
+# libFuzzer targets for the persistence reader and the operations. Built only when ULSP_BUILD_FUZZ
 # is ON, with Clang; configure with the sanitizers too:
 #   cmake -S . -B build/fuzz -G Ninja -DCMAKE_C_COMPILER=clang \
 #     -DCMAKE_CXX_COMPILER=clang++ -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
@@ -22,7 +22,7 @@ target_compile_options(graph_lite_fuzz_library PRIVATE -fsanitize=fuzzer-no-link
 target_link_libraries(graph_lite_fuzz_library PRIVATE graph_lite_xxhash ulsp_warnings
     ulsp_sanitizers)
 
-foreach(target fuzz_load fuzz_roundtrip)
+foreach(target fuzz_load fuzz_roundtrip fuzz_ops)
     add_executable(${target} ${target}.cpp)
     target_compile_options(${target} PRIVATE -fsanitize=fuzzer)
     target_link_options(${target} PRIVATE -fsanitize=fuzzer)

@@ -84,8 +84,8 @@ describe('the deep run', () => {
     expect(fuzzTargets()).toEqual(
       [
         ...['fuzz_download', 'fuzz_extract', 'fuzz_git_index', 'fuzz_gitignore'],
-        ...['fuzz_hook_pattern', 'fuzz_jsonrpc', 'fuzz_load', 'fuzz_position'],
-        ...['fuzz_repo_files', 'fuzz_roundtrip', 'fuzz_types'],
+        ...['fuzz_hook_pattern', 'fuzz_jsonrpc', 'fuzz_load', 'fuzz_ops'],
+        ...['fuzz_position', 'fuzz_repo_files', 'fuzz_roundtrip', 'fuzz_types'],
       ].sort(),
     );
     // Every file that links libFuzzer is one the list is read from.

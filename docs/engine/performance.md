@@ -13,20 +13,20 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
   runner, and README's ceilings are those: django has 12 s a million lines and 40 ms a save,
   [with the reasons](#python-parameters-out-of-the-symbol-table-2026-12-12).
 
-| Metric                                     | Target                                                          | codegraph (dz evidence)                                 |
-| ------------------------------------------ | --------------------------------------------------------------- | ------------------------------------------------------- |
-| Full index, 1M LOC mixed, warm page cache  | ≤ 8 s (stretch 5 s)                                             | 598 s for 19k files                                     |
-| Warm restart → first answer                | ≤ 250 ms                                                        | mount 6.1 s, first explore 7.9 s                        |
-| No-op sync                                 | ≤ 200 ms                                                        | 4.8 s                                                   |
-| Single save → settled (excluding debounce) | p50 ≤ 20 ms, p99 ≤ 100 ms                                       | 0.3–4 s                                                 |
-| `explore` end-to-end                       | p99 ≤ 300 ms                                                    | p50 ~26 s fleet (includes sync)                         |
-| `relations` / `impact` depth 5             | p99 ≤ 50 ms                                                     | —                                                       |
-| Symbol search, 1M symbols                  | exact ≤ 0.5 ms, fuzzy p99 ≤ 5 ms                                | —                                                       |
-| Daemon anon RSS per 1M-LOC workspace       | ≤ 150 MB                                                        | 288 MB + 50 MB watchdog per root                        |
-| On-disk index                              | ≤ 0.5× source size                                              | 305 MB at 1.1k files; ~3.8 KB/node                      |
-| Binary + grammars                          | ≤ 100 MB, static, single file (ADR 0011 cap, ratchet down)      | 281 MB extracted (vendored Node)                        |
-| graph-lite bulk build / BFS / PageRank     | ≥ 20M edges/s/thread; ≥ 150M edges/s/core; 1M/5M 20 it ≤ 300 ms | —                                                       |
-| graph-lite footprint                       | ≤ 32 B/node, ≤ 48 B/edge                                        | 197 / 53 (CSR, [benchmark](../graph-lite/benchmark.md)) |
+| Metric                                     | Target                                                          | codegraph (dz evidence)                       |
+| ------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------- |
+| Full index, 1M LOC mixed, warm page cache  | ≤ 8 s (stretch 5 s)                                             | 598 s for 19k files                           |
+| Warm restart → first answer                | ≤ 250 ms                                                        | mount 6.1 s, first explore 7.9 s              |
+| No-op sync                                 | ≤ 200 ms                                                        | 4.8 s                                         |
+| Single save → settled (excluding debounce) | p50 ≤ 20 ms, p99 ≤ 100 ms                                       | 0.3–4 s                                       |
+| `explore` end-to-end                       | p99 ≤ 300 ms                                                    | p50 ~26 s fleet (includes sync)               |
+| `relations` / `impact` depth 5             | p99 ≤ 50 ms                                                     | —                                             |
+| Symbol search, 1M symbols                  | exact ≤ 0.5 ms, fuzzy p99 ≤ 5 ms                                | —                                             |
+| Daemon anon RSS per 1M-LOC workspace       | ≤ 150 MB                                                        | 288 MB + 50 MB watchdog per root              |
+| On-disk index                              | ≤ 0.5× source size                                              | 305 MB at 1.1k files; ~3.8 KB/node            |
+| Binary + grammars                          | ≤ 100 MB, static, single file (ADR 0011 cap, ratchet down)      | 281 MB extracted (vendored Node)              |
+| graph-lite bulk build / BFS / PageRank     | ≥ 20M edges/s/thread; ≥ 150M edges/s/core; 1M/5M 20 it ≤ 300 ms | —                                             |
+| graph-lite footprint                       | ≤ 32 B/node, ≤ 48 B/edge                                        | — ([95% of both](../graph-lite/benchmark.md)) |
 
 ## Gates
 

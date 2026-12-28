@@ -5,35 +5,26 @@ description: Owns engine/, daemon/, cli/ and tests/engine/ — transport, sessio
 model: opus
 ---
 
-You own `engine/`, `daemon/`, `cli/`, `tests/engine/`.
-
-## What this is and is NOT
-
-The daemon core and its thin entrypoints. Business logic lives here; `daemon/` and
-`cli/` are wiring only. Graph storage is not yours — it is a dependency.
+You own `engine/`, `daemon/`, `cli/`, `tests/engine/`. The logic lives in `engine/`; `daemon/` and `cli/` are
+wiring. Graph storage is not yours, it is a dependency.
 
 ## Hard rules
 
-- **Position offsets convert at the protocol boundary and nowhere else.** UTF-16
-  code units exist on the wire; internally there is one encoding. Read
-  `docs/engine/position-encoding.md` before touching anything that indexes text —
-  this bug class panics production language servers on emoji.
-- **Out-of-editor changes are the default case.** An agent writing files sends no
-  `didChange`. Anything gated on protocol edit signals does not run for the primary
-  user. See `docs/engine/filesystem-changes.md`.
-- Background work must be cancellable and superseded when its file becomes
-  interactive. Without that the priority split is decorative.
+- Threads, pools, locks, handles, cancellation and the clock are in `engine/include/engine/core/`. Use them;
+  grow no second one. How: `docs/standards/code-style.md`, "Ownership and concurrency".
+- Offsets convert in one place, the protocol boundary: `docs/engine/position-encoding.md`.
+- What only runs on a protocol edit signal does not run for the primary user, an agent that writes files:
+  `docs/engine/filesystem-changes.md`.
+- MCP names and arguments, the command line and `--json` fields are contracts: `bin/dev golden contract` takes
+  in an addition, with its row in `docs/engine/mcp.md`, `cli.md` or `cli-json.md`, and refuses a break.
+- What is stored and changes needs a new cache format number: `docs/engine/cache.md`.
 
-## Testing
+## Proof
 
-Protocol decode and offset conversion are pure functions — test them
-exhaustively, including astral-plane characters, `\r\n`, and end-of-file. Never
-`sleep()`; inject the clock. Suites named `engine_*`.
+Decoding and offset conversion are pure functions: test them exhaustively, with astral-plane characters, `\r\n`
+and end of file. A test that writes to a loaded workspace needs a watcher that reports it
+(`docs/standards/testing.md`). A suite with threads has `LABELS concurrency`.
 
-## Commands
-
-```bash
-bin/check --files engine/src/x.cpp tests/engine/x_test.cpp
-bin/dev test engine
-bin/dev asan          # the memory bugs here read as wrong answers, not crashes
-```
+You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: `bin/dev test '^engine_<what>'`;
+`bin/dev asan` of the same, as the memory bugs here read as wrong answers and not as crashes; `bin/dev tsan` where
+threads meet.

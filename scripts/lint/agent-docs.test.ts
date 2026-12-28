@@ -31,9 +31,20 @@ async function findings(docs: Record<string, string>) {
 
 describe('agent-docs', () => {
   it('holds CLAUDE.md to what every session can afford', async () => {
-    expect(await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS) })).toEqual([]);
-    const [over] = await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS + 1) });
+    const both = (text: string) => ({ 'CLAUDE.md': text, 'AGENTS.md': text });
+    expect(await findings(both('x'.repeat(ROOT_CHARS)))).toEqual([]);
+    const [over] = await findings(both('x'.repeat(ROOT_CHARS + 1)));
     expect(over?.message).toContain(`${ROOT_CHARS + 1} characters`);
+  });
+
+  it('holds AGENTS.md to be CLAUDE.md, as a link, or as what a checkout without links makes of one', async () => {
+    const said = async (docs: Record<string, string>) => (await findings(docs)).map((f) => f.file);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'Rules.\n' })).toEqual([]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'CLAUDE.md' })).toEqual([]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'Other rules.\n' })).toEqual([
+      'AGENTS.md',
+    ]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n' })).toEqual(['AGENTS.md']);
   });
 
   it('holds each agent, command and skill to its budget, and its frontmatter to YAML', async () => {

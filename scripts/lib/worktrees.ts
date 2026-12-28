@@ -12,6 +12,10 @@
  * It stays a worktree, at its new path, until the person who knows what is in
  * it removes it.
  *
+ * A worktree that was just made is an ancestor of `origin/main` too, and clean: ten agents that
+ * had read for an hour and committed nothing were ten merged worktrees to `--fix`. So one whose
+ * HEAD moved in the last week, its creation included, is not stale by that alone.
+ *
  * Only a clean worktree whose work is already on `origin/main` goes: every
  * commit an ancestor of it, or — this repo squash-merges, so that is the usual
  * case — HEAD is the head of a merged pull request whose merge commit is still on
@@ -91,6 +95,8 @@ export interface WorktreeFacts extends PrFacts {
   current: boolean;
   /** HEAD is an ancestor of `origin/main`. */
   merged: boolean;
+  /** HEAD moved in the last week: a commit, or the creation. */
+  recent: boolean;
   /** The branch tracks a remote branch that no longer exists. */
   upstreamGone: boolean;
   /**
@@ -111,11 +117,12 @@ export type Verdict =
  */
 export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.current || wt.locked !== null) return { stale: false };
-  const { merged, mergedPr, partOfPr, upstreamGone } = facts;
+  const { mergedPr, partOfPr, upstreamGone } = facts;
+  const merged = facts.merged && !facts.recent;
   if (!merged && !upstreamGone && mergedPr === null && partOfPr === null) return { stale: false };
 
   const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
-  const why = facts.merged
+  const why = merged
     ? `${name} is merged into origin/main`
     : facts.mergedPr !== null
       ? `${name} merged as PR #${facts.mergedPr}`
@@ -125,7 +132,7 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.unclean !== null) {
     return { stale: true, why, removable: false, blocker: facts.unclean };
   }
-  if (!facts.merged && facts.mergedPr === null) {
+  if (!merged && mergedPr === null) {
     return {
       stale: true,
       why,
@@ -230,6 +237,15 @@ export async function mergedPrOf(
   return NO_PR;
 }
 
+const WEEK_S = 7 * 24 * 3600;
+
+/** Did the HEAD of the worktree at `path` move after `since`? Not when its log is gone. */
+async function movedSince(path: string, since: number): Promise<boolean> {
+  const newest = ['log', '--walk-reflogs', '-1', '--date=unix', '--format=%gd', 'HEAD'];
+  const at = /@\{(\d+)\}/.exec((await run(['git', '-C', path, ...newest])).stdout)?.[1];
+  return at !== undefined && Number(at) > since;
+}
+
 /** Every worktree under `<main checkout>/.claude/worktrees/`, judged. */
 export async function inspectWorktrees(
   repoRoot: string,
@@ -254,6 +270,7 @@ export async function inspectWorktrees(
     const facts: WorktreeFacts = {
       current: worktree.path === here,
       merged,
+      recent: merged && (await movedSince(worktree.path, Date.now() / 1000 - WEEK_S)),
       upstreamGone: track.includes('gone'),
       ...(merged
         ? NO_PR

@@ -85,7 +85,7 @@ export interface Plan {
  * How many jobs share a pull request's suites. `wide` is a push that has most of the engine to
  * compile again: its jobs share that out (`share`). A push that compiles little is bound by its
  * tests, and spends no more jobs than keep it under eight. Windows takes 1.7 times Linux's time for the same tests: in one
- * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/dev-loop.md has the
+ * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/ci.md has the
  * arithmetic.
  */
 export const SHARDS = {

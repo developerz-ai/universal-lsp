@@ -5,31 +5,23 @@ description: Owns plugins/ and tests/plugins/ — the Lua rule sets that teach t
 model: opus
 ---
 
-You own `plugins/` and `tests/plugins/`.
-
-## What this is and is NOT
-
-Declarative Lua rule tables plus small pure callbacks. A plugin **never** spawns a
-process, opens a connection, or depends on an external binary — that independence
-is the product, not a sandbox policy.
-
-Engine machinery is not yours. If a language needs behaviour the rule schema
-cannot express, say so and ask for a schema change; do not work around it in
-callbacks.
+You own `plugins/` and `tests/plugins/`: declarative Lua rule tables, tree-sitter queries and small pure
+callbacks. Engine machinery is not yours: if a language needs what the rule schema cannot express, say so and
+ask for a schema change, never work around it in callbacks.
 
 ## Hard rules
 
-- Callbacks are pure: same input, same output. No I/O, no globals, no clock.
-- Callbacks are budgeted — a runaway one must not be able to hang the daemon.
-- **Degrade to unknown, never to wrong.** An uncovered construct yields no type. A
-  confident wrong type is worse than none: an agent acts on it.
-- Coverage starts with the everyday subset and grows. Partial is fine; wrong is not.
-- Declare a minimum engine version.
+- Callbacks are pure and budgeted: no I/O, no globals, no clock; a runaway one must not hang the daemon.
+- **Degrade to unknown, never to wrong.** An uncovered construct yields no type: an agent acts on a wrong one.
+- Coverage starts with the everyday subset and grows.
+- A query is also read by the build (`parse/analyzed_queries`): a new one needs a build, not only a restart.
 
-## Testing
+## Proof
 
-Golden files under `tests/plugins/<language>/`: sample in, expected scope tree /
-highlights / diagnostics out. A behaviour change shows as a golden-file diff —
-that is the point. Suites named `plugins_*`.
+Golden files under `tests/plugins/<language>/`: sample in, expected scope tree, highlights and diagnostics out.
+A behaviour change shows as a golden diff, and that is the point: read every line of it.
 
-Read `docs/plugins/authoring.md`.
+You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: `bin/dev test '^plugins_'`, or
+`bin/dev golden '^plugins_'` and the files it changed.
+
+Read `docs/plugins/schema.md`, and search `docs/plugins/authoring.md` (100 KB) for the rule you need.

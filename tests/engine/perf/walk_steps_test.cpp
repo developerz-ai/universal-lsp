@@ -299,17 +299,17 @@ TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
         }
     }
     ASSERT_EQ(methods.size(), 20U);
-    const auto asked = steps_of([&] {
-        for (const auto node : methods) {
-            EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
-        }
-    });
-    const auto decoding = steps_of([&] { // the first time: nothing before has asked for them
+    for (const auto node : methods) {
+        EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+    }
+    const auto decode = [&] {
         for (const auto& record : snap->files()) {
             (void)record->extracted->surface();
         }
-    });
-    EXPECT_LT(asked, decoding / 4) << decoding << " steps to decode the files";
+    };
+    const auto first = steps_of(decode); // each file's facts are decoded once and kept
+    const auto again = steps_of(decode);
+    EXPECT_GT(first, 4 * again) << "the question had decoded them: " << first << ", " << again;
 }
 
 // An attribute of a base is that of each class built on it, and each is asked which others it is:

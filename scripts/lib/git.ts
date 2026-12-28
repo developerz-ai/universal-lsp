@@ -1,4 +1,6 @@
 /** Git reads. Writes stay with the human/coordinator — scripts never commit. */
+import { readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { UNKNOWN_BASE } from './affected.ts';
@@ -9,6 +11,18 @@ export { UNKNOWN_BASE };
 // fileURLToPath, not `.pathname`: on Windows that is `/D:/…`, which no file API
 // accepts, and the release scripts run on a Windows runner.
 export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
+
+/** The checkout that `root` is a worktree of; `root` itself when it is none. */
+export function mainCheckout(root: string): string {
+  let link = '';
+  try {
+    link = readFileSync(join(root, '.git'), 'utf8');
+  } catch {
+    return root; // A directory, or no checkout at all.
+  }
+  const [, git] = /^gitdir: (.+?)[\\/]worktrees[\\/][^\\/]+\s*$/.exec(link) ?? [];
+  return git !== undefined && basename(git) === '.git' ? dirname(resolve(root, git)) : root;
+}
 
 /**
  * Files changed versus the merge base, INCLUDING uncommitted and untracked work.

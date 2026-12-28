@@ -19,29 +19,11 @@
  * tier costs, and a C++ slice cannot move the others.
  */
 
-import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { BASELINE as SCIP_BASELINE } from '../qa/scip-score.ts';
 
 import { TRIAGE_DIR } from '../qa/triage.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './dz-cutover.ts';
 import type { GateStep } from './gate.ts';
-
-export class NarrowError extends Error {}
-
-/**
- * Paths as the caller typed them (`./x`, relative to the directory `bin/check`
- * was run from, or absolute) as repo-relative paths. bin/check runs from the
- * checkout root, so an unnormalized `./engine/x.cpp` matched no subsystem and
- * no formatted directory, and its checks were skipped without a word.
- */
-export function repoPaths(given: string[], root: string, cwd: string): string[] {
-  return given.map((p) => {
-    const rel = relative(root, resolve(cwd, p));
-    if (rel === '' || rel.startsWith('..') || isAbsolute(rel))
-      throw new NarrowError(`${p} is outside the checkout ${root}. Fix: pass paths inside it.`);
-    return rel.split(sep).join('/');
-  });
-}
 
 const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
 /** What biome.json's formatter and linter take. */

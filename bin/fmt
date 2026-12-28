@@ -2,7 +2,7 @@
 # Format files, each with what formats its kind: the given ones, or what differs from main.
 # No formatting decisions: .clang-format and biome.json made them.
 set -euo pipefail
-# Paths are read relative to where you typed them (scripts/lib/narrow.ts).
+# Paths are read relative to where you typed them (scripts/lib/repo-paths.ts).
 export BIN_FMT_CWD="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 exec bun run scripts/format.ts "$@"

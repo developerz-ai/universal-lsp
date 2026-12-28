@@ -2,11 +2,13 @@
 // A module opened in every one of them is one symbol, not as many namesakes for each place.
 #include "../index/index_fixture.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/workspace_words.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -82,6 +84,70 @@ TEST_F(NameSteps, APlaceInAPageIsReadOnceForAllOfAName) {
     // Each of them still asks the index what it knows of the place: 2.7.
     // With the page read back for each of them it is 7.5.
     EXPECT_LE(growth(cost, 5), 4) << "the page is the work, and there is one";
+}
+
+/// What every question asks of all files, whatever name it is about.
+class FileSteps : public IndexFixture {
+protected:
+    /// `files` files of Python, each in a directory of its own, as old as those of a checkout.
+    void load(int files) {
+        fs::remove_all(repo());
+        for (int i = 0; i < files; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / "app" / ("till" + n) / ("m" + n + ".py"),
+                 "def f" + n + "():\n    return 1\n");
+        }
+        clock_.pass(std::chrono::hours{1});
+        index_ = open(options(scratch_.path() / ("cache" + std::to_string(files))));
+        snap_ = index_->settle().snapshot;
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+    indexer::SnapshotPtr snap_;
+};
+
+// Every directory of every path was read again for each question, to know that `os` is none.
+TEST_F(FileSteps, WhatThePathsCallThingsIsReadOnce) {
+    const auto cost = [&](int files) {
+        load(files);
+        const auto ask = [&] {
+            indexer::WorkspaceWords words(*snap_, repo(), "python");
+            EXPECT_TRUE(words.outside("os.path", "python"));
+            EXPECT_FALSE(words.outside("app.till1", "python"));
+        };
+        ask();
+        const auto again = steps_of(ask);
+        spit(repo() / "app/till1/m1.py", "def f1():\n    return 2\n");
+        snap_ = index_->settle().snapshot;
+        return again + steps_of(ask); // a save that brings no file changes no path
+    };
+    const auto few = cost(20);
+    const auto many = cost(160);
+    EXPECT_GT(few, 0U);
+    EXPECT_LE(many, few + few / 4);
+}
+
+// Who can write a name of Python follows from a file's language, of which there are a few: that of
+// every file was compared with 56 names, four times a question, before its words were looked at.
+TEST_F(FileSteps, ALanguageIsComparedOnceForAllOfItsFiles) {
+    const auto cost = [&](int files) {
+        load(files);
+        const auto rows = indexer::resolve_symbol(*snap_, "app/till0/m0.py:f0");
+        EXPECT_EQ(rows.size(), 1U);
+        const indexer::NameScan scan{.root = repo(), .limit = 1, .indexed_words = true};
+        const auto ask = [&] {
+            const auto uses =
+                indexer::unexplained_uses(*snap_, snap_->row_node(rows.front()), scan);
+            EXPECT_TRUE(uses.complete);
+            EXPECT_TRUE(uses.unexplained.empty());
+        };
+        ask();
+        return steps_of(ask);
+    };
+    const auto few = cost(20);
+    const auto many = cost(220);
+    EXPECT_GT(many, few);
+    EXPECT_LE((many - few) / 200, 200U) << "steps of a file that stays closed";
 }
 
 /// `map` asks for all that nothing uses at once. Each of `classes` classes in a file of its own

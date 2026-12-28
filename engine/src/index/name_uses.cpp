@@ -198,8 +198,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
-        for (std::uint32_t at = 0; fresh && at < files.size(); ++at) {
-            it->second += can_spell(snap, files[at], {group}) ? 1U : 0U;
+        if (fresh) {
+            const PassFiles read(snap, {group});
+            for (std::uint32_t at = 0; at < files.size(); ++at) {
+                it->second += read.can_spell(files[at]) ? 1U : 0U;
+            }
         }
         return it->second;
     };
@@ -256,14 +259,14 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::vector<std::string_view> spelled;
         std::ranges::transform(asked, std::back_inserter(spelled), &AskedName::text);
         KnownWords known(snap, scan, std::move(spelled));
+        const PassFiles read(snap, pass);
         const auto may_have_one = [&](std::uint32_t file) {
-            return !words_tell(snap, file, pass) || known.may_have_one(file);
+            return !read.words_tell(file) || known.may_have_one(file);
         };
         // The path of the one at `at`, where it is read.
         const auto reads = [&](std::uint32_t at) -> const std::string* {
             const auto file = files[at];
-            return can_spell(snap, file, pass) && may_have_one(file) ? &snap.files()[file]->path
-                                                                     : nullptr;
+            return read.can_spell(file) && may_have_one(file) ? &snap.files()[file]->path : nullptr;
         };
         WorkspaceWords workspace(snap, scan.root, group);
         const FileJudge judge(snap, scan, pass, {subjects, first, out}, asked, workspace, budget,
@@ -341,7 +344,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::uint32_t at = 0;
         for (; at < files.size() && active != 0; ++at) {
             const auto file = files[at];
-            if (!can_spell(snap, file, pass)) {
+            if (!read.can_spell(file)) {
                 continue;
             }
             if (time.over()) {
@@ -363,7 +366,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             judge_them();
         }
         for (; time.was_over() && active != 0 && at < files.size(); ++at) {
-            if (can_spell(snap, files[at], pass)) { // not even asked of its words
+            if (read.can_spell(files[at])) { // not even asked of its words
                 misses.late(files[at]);
             }
         }

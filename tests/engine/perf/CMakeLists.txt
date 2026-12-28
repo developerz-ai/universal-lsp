@@ -37,7 +37,7 @@ if(ULSP_COUNT_STEPS)
         src/index/through_bases.cpp
         src/index/test_files.cpp src/index/trace.cpp src/index/handed_out.cpp
         src/index/module_objects.cpp src/index/name_exports.cpp src/index/use_lines.cpp
-        src/index/whole_sets.cpp src/mcp/tools/explore_blast.cpp
+        src/index/whole_sets.cpp src/index/workspace_words.cpp src/index/index_layout.cpp src/index/explore_rank.cpp src/mcp/tools/explore_blast.cpp
         src/mcp/tools/explore_sites.cpp)
     ulsp_count_steps(engine_steps_test ulsp_analysis
         src/parse/injections.cpp src/parse/local_captures.cpp src/parse/locals.cpp

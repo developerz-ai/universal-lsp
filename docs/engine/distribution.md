@@ -63,6 +63,9 @@ manage software; the channel decides how you update.
   ulsp_batch explore parseConfig
   ```
 
+  From 1.5.0 on `/cache` is where it looks without `-e`, and it runs under any `--user`
+  ([the image](releasing.md#the-image)).
+
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders

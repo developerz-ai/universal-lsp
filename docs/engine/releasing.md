@@ -450,6 +450,7 @@ Build the Linux binary locally exactly as the release does:
 
 ```bash
 docker build -f docker/release.Dockerfile -o out/amd64 .   # out/amd64/ulsp, ulsp.debug (arm64 on ARM)
+mkdir -p out/root && mkdir -m 1777 out/root/cache          # where the image keeps its index
 docker build -f docker/image.Dockerfile -t ulsp out && docker/smoke.sh ulsp
 ```
 
@@ -523,7 +524,18 @@ docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz
 `scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. Without
 arguments it is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
 the working directory, the process exits on stdin EOF. It needs no network, so
-run it with `--network none`. There is no shell in the image; what stands after it
+run it with `--network none`. It keeps its index in `/cache`, where any user may write, so it runs
+under any `--user` who can read the repository, and with a root file system that is read-only:
+
+```bash
+docker run --rm -i --network none --user "$(id -u)" --cap-drop ALL --read-only --tmpfs /cache \
+  -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z
+```
+
+Up to 1.4.0 another user than root got an error to each tool call, unless told
+`-v <volume>:/cache -e XDG_CACHE_HOME=/cache` with a volume that is theirs.
+
+There is no shell in the image; what stands after it
 is a command line of ulsp's
 ([with a cache to keep](distribution.md#channels)). Up to 1.2.0 the whole of `serve` was the
 entry point, and a command needs `--entrypoint /ulsp`, which works with every version:
@@ -549,7 +561,8 @@ tags `sha-<commit>` and `src-<hash>`; they stay where they are, and no new ones 
 - **By one script, `scripts/release/image.ts`.** It pushes the image under its digest alone, reads it
   back from the registry, compares the binary of each platform with the tarball's by SHA-256 and
   starts it (`docker/smoke.sh`, the network removed: `--version`, an MCP `initialize` and a `status`
-  call, then `init` and `search` on a read-only checkout). Only then does it get a name.
+  call, then `init` and `search` on a read-only checkout, also as a user it does not know). Only
+  then does it get a name.
 - **`vX.Y.Z` and `latest` follow the published release.** `release.yml`'s `image` job needs
   `publish`, so a release that stays a draft has neither. `latest` is the newest published stable
   release, never "this run's": run an old release's job again and it gets its version, and `latest`

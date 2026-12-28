@@ -77,22 +77,27 @@ Each project is indexed at the older commit. Two of the files the newer one chan
 with a `sync` after each, then the rest, then the older commit is back. The same edits and the same
 pull come once more under one daemon, the first asked for at once and the others left alone for
 longer than the debouncer waits. At last every file gets a blank line on top, and loses it again: a
-`sync` reads each of them back from what was saved, and a pull reads only those it comes by. The run
-fails on:
+`sync` reads each of them back from what was saved, and a pull reads only those it comes by. After the
+edits, the pull, the way back, the daemon, the blank lines and without them again, the graph is held to
+a fresh index of the files as they are then: what one of these leaves wrong, the next may put right. The
+run fails on:
 
 - **a saved index that was not gone on from**: `resolved_anew` in an answer, or the line of the
   daemon's log that says so ([cli-json.md](cli-json.md)). A user is not told, for no answer lacks
   anything; here it is a defect of any command whose answers `bin/qa` reads;
 - **an edge or a symbol that differs** from a fresh index of the same files, by the lines it joins
   and all it says of itself. `tmp/qa/<date>/pull/<project>-*.txt` lists each;
-- **a `sync` with nothing to do that finds something**: what the one before it, or the daemon, missed.
+- **a `sync` with nothing to do that finds something**: what the one before it, or the daemon, missed;
+- **a run that proved nothing**: no edge to compare, no indexed file that the pull changed, no log of the
+  daemon.
 
 What it costs is a report, not a verdict: the CPU of an edit and of the pull, with its share of the
 first index of the same run, which is what to compare where two machines are not alike. A pull's is
 to be read beside the share of the **bytes** that changed. By files it reads far worse than it is:
 what a pull changes are the large files, on django 3% of the source files and 19% of their bytes.
-`resolved` is how many files were looked up again (`ulsp sync --json`), `had to` how many have other
-edges for it: what separates the two is work for nothing. `bin/check --deep` runs four of the ten.
+`resolved` is how many files the pull looked up again (`ulsp sync --json`), `had to` how many have other
+edges than after the two edits before it: what separates the two is work for nothing. `bin/check --deep`
+runs four of the ten.
 
 ## The daemon soak
 

@@ -1042,7 +1042,8 @@ call, which says whose change it is.
 `engine_mcp_replay <root> <calls> <answers> [passes]` (same build) puts the calls of a file to the
 tools, one a line, and writes down what each answers and what it took. Two builds over one index: `diff`
 of their answers is what a change did to them, and under callgrind, whose counts no load moves, what it
-saved. `bench/replay_calls.ts` makes such a file for a project.
+saved. `bench/replay_calls.ts <checkout> <endings>` makes such a file, for a project in Go, Java, Kotlin,
+Python, Rust, Swift or TypeScript.
 
 `engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
 build) times `structural_search`'s scan with and without the literal prefilter, and a

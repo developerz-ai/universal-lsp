@@ -25,11 +25,15 @@ for (const path of sources) {
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const marks = [];
   const visit = (node) => {
-    const name = ts.isFunctionLike(node) && node.body && ts.isBlock(node.body) && nameOf(node);
+    const name = ts.isFunctionLike(node) && node.body && nameOf(node);
     if (name) {
       const line = file.getLineAndCharacterOfPosition(name.getStart()).line + 1;
       const place = JSON.stringify([path, line, name.getText()]);
-      marks.push([node.body.getStart() + 1, `globalThis.__ran?.add(${JSON.stringify(place)});`]);
+      const ran = `globalThis.__ran?.add(${JSON.stringify(place)})`;
+      const [start, end] = [node.body.getStart(), node.body.getEnd()];
+      // `(x) => x.id` gives what it gave: the value of `(a, b)` is that of b.
+      if (ts.isBlock(node.body)) marks.push([start + 1, `${ran};`]);
+      else marks.push([start, `(${ran}, `], [end, ')']);
     }
     ts.forEachChild(node, visit);
   };

@@ -35,6 +35,12 @@ async function gone(pid: number, limitMs: number): Promise<boolean> {
   return true;
 }
 
+/** What the log of a daemon says went wrong. It has a line for the start, or it is not that log. */
+export function logSays(file: string): string[] {
+  const text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  return text === '' ? [`the daemon wrote no log to ${file}`] : refusals(text);
+}
+
 /** What was wrong, or null. */
 export async function served(
   ctx: Ctx,
@@ -77,7 +83,6 @@ export async function served(
     else if (pid !== null && !(await gone(pid, ctx.timeoutMs)))
       wrong.push(`the daemon, pid ${pid}, still runs after its stop`);
   }
-  const log = join(ctx.cacheHome, 'ulsp/daemon.log');
-  if (existsSync(log)) wrong.push(...refusals(readFileSync(log, 'utf8')));
+  wrong.push(...logSays(join(ctx.cacheHome, 'ulsp/daemon.log')));
   return wrong[0] ?? null;
 }

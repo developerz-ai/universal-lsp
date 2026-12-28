@@ -55,17 +55,26 @@ describe('the memory bench', () => {
     expect(cpuOf(`42 (a) b (c) S ${rest}`)).toBe(400);
     expect(() => cpuOf('42 (node) S 1')).toThrow('without its times');
   });
-  it.skipIf(process.platform !== 'linux')('adds up what one run has running, and no other', () => {
-    using run = startRun();
-    using other = startRun();
-    const busy = 'i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo; read _';
-    const child = Bun.spawn(['sh', '-c', busy], {
-      ...{ env: { BENCH_RUN: run.mark }, stdin: 'pipe', stdout: 'pipe' },
-    });
-    while (cpuOfRunning(run.mark) === 0) Bun.sleepSync(5);
-    expect(cpuOfRunning(other.mark)).toBe(0);
-    child.kill();
-  });
+  it.skipIf(process.platform !== 'linux')(
+    'adds up what one run has running, and no other',
+    async () => {
+      using run = startRun();
+      using other = startRun();
+      const busy = 'i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo; read _';
+      const child = Bun.spawn(['sh', '-c', busy], {
+        ...{ env: { BENCH_RUN: run.mark }, stdin: 'pipe', stdout: 'pipe' },
+      });
+      let used = 0;
+      const until = performance.now() + 20_000;
+      while (used === 0 && child.exitCode === null && performance.now() < until) {
+        await Bun.sleep(5);
+        used = cpuOfRunning(run.mark);
+      }
+      expect(used).toBeGreaterThan(0);
+      expect(cpuOfRunning(other.mark)).toBe(0);
+    },
+    30_000,
+  );
   it('asks both the same question', () => {
     expect(question('codegraph', 'callers', 'f')).toEqual(['codegraph_callers', { symbol: 'f' }]);
     expect(question('ulsp', 'callers', 'f')[0]).toBe('relations');

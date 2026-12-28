@@ -36,6 +36,10 @@ since their edges say something else afterwards.
 | rack      | 100      | 38     | 38% |
 | gin       | 72       | 36     | 50% |
 
+The files of "had to" are too many: it was counted from the older commit, so with those that only the two
+edits before the pull concerned, and "resolved" from after these edits. `bin/qa pull` counts both from
+there since. This column is to be measured again before anything here is built.
+
 So there are two problems. In rails most files had to, for one call among many: the file is right and
 its size is wrong. In django, laravel, okhttp and phoenix nine of ten files are the wrong ones.
 

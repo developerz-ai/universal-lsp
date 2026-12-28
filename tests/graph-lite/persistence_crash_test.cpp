@@ -6,6 +6,7 @@
 #include "graph-lite.h"
 
 #include "model_test_support.h"
+#include "sanitizers.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
@@ -25,15 +26,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define GRAPH_LITE_TEST_ASAN 1
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__) && !defined(GRAPH_LITE_TEST_ASAN)
-#define GRAPH_LITE_TEST_ASAN 1
-#endif
 
 extern "C" void graph_lite_test_kill_at_step(long target);
 extern "C" void graph_lite_test_fail_at_step(long target);

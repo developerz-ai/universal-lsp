@@ -95,6 +95,14 @@ The preset compiles our code at `-O1` with line tables, as the sanitizers' docum
 advises: the checks are put in before the optimiser runs, reports still name file and line,
 and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `-O0`.
 
+A test that cannot say anything under one sanitizer says so where it is, with the reason: `#if` around
+the test or its one assertion (`__SANITIZE_THREAD__`, in graph-lite's tests
+`tests/graph-lite/sanitizers.h`), and `if(NOT ULSP_SANITIZE STREQUAL "thread")` around a suite that
+does not link. Under ThreadSanitizer four of all 9,922 tests failed (2026-12-28, 32 minutes on a runner),
+and each is marked: two bound memory, which its record of each byte is over, one runs into the time a
+file may take, and one raises more Lua errors than clang's runtime holds. So `bin/dev tsan` without a
+name is a run that can be green.
+
 ## Rules
 
 - **Never `sleep()` in a test.** Inject the clock and drive it. A real wait tests

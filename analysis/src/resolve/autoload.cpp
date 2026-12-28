@@ -123,6 +123,30 @@ std::string spelled_alike(std::string_view path_or_constant) {
 
 namespace {
 
+/// Whether spelled_alike() of both is one, without making either: every candidate of a constant
+/// is asked, and most have another name from the first letters on.
+bool same_spelling(std::string_view a, std::string_view b) {
+    const auto next = [](std::string_view& left) {
+        left.remove_prefix(std::min(left.find_first_not_of('_'), left.size()));
+        if (left.empty()) {
+            return '\0';
+        }
+        const bool scope = left.starts_with("::");
+        const char letter = scope ? '/' : lower(left.front());
+        left.remove_prefix(scope ? 2 : 1);
+        return letter;
+    };
+    for (;;) {
+        const auto letter = next(a);
+        if (letter != next(b)) {
+            return false;
+        }
+        if (letter == '\0') {
+            return true;
+        }
+    }
+}
+
 /// `*.gemspec`: the file beside a library that has its name.
 bool names_a_library(std::string_view part) {
     return part.starts_with('*') && part.find('/') == std::string_view::npos;
@@ -241,6 +265,10 @@ bool Autoload::in_anothers_tests(FileId file, FileId asking) {
         return false;
     }
     const auto path = files_.path(file);
+    if (path.find("test/") == std::string_view::npos &&
+        path.find("spec/") == std::string_view::npos) {
+        return false; // most: no need to know whose it is
+    }
     const auto its = gem(paths::dirname(path)); // a copy: the next call may move it
     if (!its) {
         return false;
@@ -352,16 +380,16 @@ Autoload::Home Autoload::home(std::string_view constant, FileId file, FileId ask
     if (known == places_.end()) {
         known = places_.emplace(file, place(path)).first;
     }
-    const auto wanted = spelled_alike(constant);
     if (const auto& at = known->second) {
         const auto& [name, base] = *at;
-        return name == wanted && same_program(base, files_.path(asking)) ? Home::autoloaded
-                                                                         : Home::none;
+        return same_spelling(name, constant) && same_program(base, files_.path(asking))
+                   ? Home::autoloaded
+                   : Home::none;
     }
     const auto name = path.substr(0, path.size() - rules_->suffix.size());
     const bool found = std::ranges::any_of(rules_->load_path, [&](std::string_view root) {
         if (root.empty()) {
-            return spelled_alike(name) == wanted;
+            return same_spelling(name, constant);
         }
         std::size_t cut = 0; // behind as many names as the root has
         for (auto names = std::ranges::count(root, '/') + 1; names > 0; --names) {
@@ -371,7 +399,7 @@ Autoload::Home Autoload::home(std::string_view constant, FileId file, FileId ask
             }
         }
         return path_matches(root, name.substr(0, cut)) &&
-               spelled_alike(name.substr(cut + 1)) == wanted;
+               same_spelling(name.substr(cut + 1), constant);
     });
     return found ? Home::load_path : Home::none;
 }

@@ -44,7 +44,9 @@ the behaviour changes, so that change updates it and this page.
   `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
   93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
   follow proven edges first: asked of 60 symbols that both versions have, each gave as many lines as
-  before to within 1% (2026-12-28).
+  before to within 1%. `affected` lists tests that only may depend on a change too: of a line in each
+  of 120 functions it listed as many as before, but for 114 of them that was every test file there is
+  in 1.4.0 already, so this says little; `--sure` gave the same number for all 120 (2026-12-28).
 - **Python: a rename from the setter of a property leaves `@depth.setter` as it is**, and one from the
   property writes both. Pinned as wrong: `LspRenameSymmetry`.
 - **Ruby: an instance variable is not renamed.** `attr_reader :side` and its like read `@side` by

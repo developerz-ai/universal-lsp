@@ -23,8 +23,8 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     static_assert(m::last + 1U < 32U);
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
-    if (r.language != "rust") {
-        return modifiers & (read | m::rebinds | m::narrowed);
+    if (r.language != "rust") { // `given`: of a Python class (PythonUses::constructor)
+        return modifiers & (read | m::rebinds | m::narrowed | m::given);
     }
     return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }

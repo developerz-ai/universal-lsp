@@ -504,7 +504,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   another object is given (`box.side = 1`) declare none.
 - **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
   `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
-  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. An edge
+  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is
+  taken to be made where a class's body declares `limit` and that class, or one below it, has a
+  decorator or a base that is not here, before the class whose `__init__` it would be. An edge
   is of a function and a name: beside one, an `x.limit` of no known type in the same function would
   count as proven.
 - **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`

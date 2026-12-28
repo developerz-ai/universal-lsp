@@ -34,7 +34,8 @@ public:
     Outcome value(std::uint32_t ref);
 
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
-    /// a field `keyword` of the class says that a decorator makes its constructor of those.
+    /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
+    /// that a decorator is given, of a base of such a one, or of one with a base that is not here.
     std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
 
 private:

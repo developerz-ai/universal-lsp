@@ -1,6 +1,7 @@
 #include "python_uses.hpp"
 
 #include "lookup.hpp"
+#include "python_super.hpp"
 #include "quoted_programs.hpp"
 
 #include <algorithm>
@@ -68,10 +69,24 @@ std::optional<SymRef> PythonUses::constructor(SymRef cls, std::string_view keywo
     }
     const auto made = found->front();
     const SymRef owner{made.file, in_.rec(made.file).surface().defs.parent[made.def]};
-    const auto fields = in_.direct_members(cls, keyword, RefContext::write, false);
-    const bool generated =
-        owner != cls && std::ranges::any_of(fields, [&](SymRef f) { return !of_instances(f); });
-    return generated ? std::nullopt : std::optional(made);
+    const auto& classes = in_.python_super().classes(cls);
+    const auto here = [](SymRef each) { return each.def != extract::kNone; };
+    const bool outside = !std::ranges::all_of(classes, here);
+    bool below = true; // of the class that has the `__init__`
+    bool decorated = false;
+    for (const auto each : classes) {
+        below = below && each != owner;
+        if (!here(each)) {
+            continue;
+        }
+        const auto modifiers = in_.rec(each.file).surface().defs.modifiers[each.def];
+        decorated = decorated || (below && (modifiers & extract::modifier::given) != 0);
+        if ((decorated || (outside && below)) &&
+            declared(in_.direct_members(each, keyword, RefContext::write, false))) {
+            return std::nullopt;
+        }
+    }
+    return below ? std::nullopt : std::optional(made);
 }
 
 } // namespace ulsp::analysis::resolve

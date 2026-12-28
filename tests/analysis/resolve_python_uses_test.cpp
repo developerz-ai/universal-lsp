@@ -62,9 +62,7 @@ INSTANTIATE_TEST_SUITE_P(
                       shop("a class is a base, no value", "Best", "till.py:Till", "certain")));
 
 /// "callee:parameter" of every keyword label in `path`, in order.
-std::string labels(const std::map<std::string, std::string>& files, const std::string& path) {
-    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
-    test::load(g, files);
+std::string labels(const graph::CodeGraph& g, const std::string& path) {
     const auto& resolver = g.resolver();
     std::string out;
     for (const auto& t : resolver.keyword_targets(resolver.find(path).value())) {
@@ -74,6 +72,12 @@ std::string labels(const std::map<std::string, std::string>& files, const std::s
                std::string(there.str(there.params.name[t.parameter]));
     }
     return out;
+}
+
+std::string labels(const std::map<std::string, std::string>& files, const std::string& path) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, files);
+    return labels(g, path);
 }
 
 TEST(PythonKeywords, NameWhatTheConstructorTakes) {
@@ -101,6 +105,40 @@ TEST(PythonKeywords, NameNoParameterOfABaseWhereTheClassHasTheField) {
                                      "Row(side=1)\nLow(side=1)\n"}},
                      "a.py"),
               "Box.__init__:side");
+}
+
+const std::string kSided = "import lib\n\n\nclass Box:\n    def __init__(self, side):\n"
+                           "        self.side = side\n\n\n";
+const std::string kRow = "@lib.dataclass\nclass Row(Box):\n    side: int = 0\n\n\n";
+
+// A value in a class's body is what a constructor takes only where something makes one: a
+// decorator, of that class or of one below it, or a base that is not here.
+TEST(PythonKeywords, NameTheParameterWhereNoConstructorIsMade) {
+    const auto of = [](const std::string& classes) {
+        return labels({{"a.py", kSided + classes + "\n\nLow(side=1)\n"}}, "a.py");
+    };
+    const std::string parameter = "Box.__init__:side";
+    EXPECT_EQ(of("class Low(Box):\n    side = 0\n"), parameter);
+    EXPECT_EQ(of("@lib.register\nclass Low(Box):\n    tag = 0\n"), parameter)
+        << "a decorator, and no field for what it would make";
+    EXPECT_EQ(of(kRow + "class Low(Row):\n    pass\n"), "") << "a base's is made, and inherited";
+    EXPECT_EQ(of(kRow + "class Low(Row):\n    side = 1\n"), "");
+    EXPECT_EQ(of(kRow + "class Low(Row):\n    def __init__(self, side): ...\n"),
+              "Low.__init__:side");
+    const std::string kind = "class Kind(lib.Model):\n    size: int\n\n"
+                             "    def __init__(self, side): ...\n\n\n";
+    EXPECT_EQ(of(kind + "class Low(Kind):\n    side: int\n"), "") << "lib.Model may make one";
+    EXPECT_EQ(of(kind + "class Low(Kind):\n    pass\n"), "Kind.__init__:side");
+}
+
+TEST(PythonKeywords, FollowADecoratorPutOnAClassOfAnotherFile) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, {{"shapes.py", kSided + "class Row(Box):\n    side: int = 0\n"},
+                   {"use.py", "from shapes import Row\n\n\nRow(side=1)\n"}});
+    EXPECT_EQ(labels(g, "use.py"), "Box.__init__:side");
+    test::feed(g, "shapes.py", kSided + kRow);
+    g.settle();
+    EXPECT_EQ(labels(g, "use.py"), "");
 }
 
 } // namespace

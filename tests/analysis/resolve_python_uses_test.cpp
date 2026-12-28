@@ -92,4 +92,15 @@ TEST(PythonKeywords, NameWhatTheConstructorTakes) {
               "Box.__init__:tint Near.__init__:near");
 }
 
+// `Row(side=1)` runs the constructor that `@dataclass` makes of its fields, not `Box`'s.
+TEST(PythonKeywords, NameNoParameterOfABaseWhereTheClassHasTheField) {
+    const std::string box = "class Box:\n    def __init__(self, side, tint): ...\n\n\n";
+    EXPECT_EQ(labels({{"a.py", box + "@dataclass\nclass Row(Box):\n    side: int = 0\n\n\n"
+                                     "class Low(Box):\n    def put(self):\n"
+                                     "        self.side = 1\n\n\n"
+                                     "Row(side=1)\nLow(side=1)\n"}},
+                     "a.py"),
+              "Box.__init__:side");
+}
+
 } // namespace

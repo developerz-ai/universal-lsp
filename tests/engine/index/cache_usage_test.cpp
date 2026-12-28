@@ -2,10 +2,13 @@
 // records, how rarely it writes, and that a cache whose workspace root was
 // replaced is never reused — while a living root's edits still go through
 // the ordinary reconcile, however long the cache sat unused.
+#include "cache/posix_birth_time.hpp"
 #include "engine/cache/usage.hpp"
 #include "index_fixture.hpp"
 
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -162,6 +165,35 @@ TEST(CacheUsage, SameTreeIsByInodeAndBirth) {
     EXPECT_TRUE(cache::same_tree(tree, {.device = 1, .inode = 5, .birth_ns = 0}));
     EXPECT_TRUE(cache::same_tree({.device = 1, .inode = 5}, {.device = 2, .inode = 5}));
     EXPECT_FALSE(cache::same_tree({.device = 1, .inode = 5}, {.device = 1, .inode = 6}));
+}
+
+using cache::detail::posix_birth_ns;
+
+TEST(CacheRootBirthTime, PreservesTheLowestRepresentableSecond) {
+    constexpr auto min = std::numeric_limits<std::int64_t>::min();
+    EXPECT_EQ(posix_birth_ns(-9'223'372'037, 145'224'192), min);
+    EXPECT_EQ(posix_birth_ns(-9'223'372'037, 145'224'193), min + 1);
+}
+
+TEST(CacheRootBirthTime, PreservesTheHighestRepresentableSecond) {
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    EXPECT_EQ(posix_birth_ns(9'223'372'036, 854'775'807), max);
+    EXPECT_EQ(posix_birth_ns(9'223'372'036, 854'775'806), max - 1);
+}
+
+TEST(CacheRootBirthTime, UsesUnknownForUnrepresentableTimestamps) {
+    EXPECT_EQ(posix_birth_ns(-9'223'372'037, 145'224'191), 0);
+    EXPECT_EQ(posix_birth_ns(9'223'372'036, 854'775'808), 0);
+    EXPECT_EQ(posix_birth_ns(-9'223'372'038, 999'999'999), 0);
+    EXPECT_EQ(posix_birth_ns(9'223'372'037, 0), 0);
+}
+
+TEST(CacheRootBirthTime, HandlesNormalizedFractionsOnEitherSideOfTheEpoch) {
+    EXPECT_EQ(posix_birth_ns(-1, 750'000'000), -250'000'000);
+    EXPECT_EQ(posix_birth_ns(1, 250'000'000), 1'250'000'000);
+    EXPECT_EQ(posix_birth_ns(0, 0), 0);
+    EXPECT_EQ(posix_birth_ns(0, -1), 0);
+    EXPECT_EQ(posix_birth_ns(0, 1'000'000'000), 0);
 }
 
 #if !defined(_WIN32)

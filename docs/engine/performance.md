@@ -776,7 +776,8 @@ Where the time went, and what was done:
 - **Files opened to find that they do not have a name.** A file's facts carry a filter of the
   words of its code, a byte a word (+1% of a cache). A file it rules out stays closed if a stat
   shows that it is still the file that was indexed: 2.1 µs a file with the inodes in memory,
-  15 ms for django's 6,824 files.
+  15 ms for django's 6,824 files. Once an answer, not once a search, since
+  [2026-12-28](#measured-a-warm-answer-2026-12-28).
 - **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them (1 MiB
   since 1.3, [below](#measured-a-first-explore-2026-12-27)) and says how many it left; `relations`
   has no such bound.
@@ -1236,3 +1237,82 @@ and `ManyUnused` in `engine_steps_test` (the work grows with the names and the f
 product), `NameWords.WhatIsReadIsNotJudgedByItsWords`, and `engine_name_threads_test`
 (several threads say what one does, wherever the limit or the deadline ends it, and open nothing once
 the time is up).
+
+## Measured: a warm answer (2026-12-28)
+
+The index is there and the process is warm: what an answer still costs. 1,613 calls on seven projects at
+fixed commits (django, okhttp, tokio, gin, hono, rack and this one), answered by the tools' own handlers
+(`engine_mcp_replay`, `bench/replay_calls.ts`). Release builds on a GitHub runner with 4 processors.
+Instructions are callgrind's, one thread, a process for each kind of question; opening the index is in them
+(on django less than 0.29 of the 1.9 to 30 G).
+
+| Share of the instructions: django, okhttp, tokio | `relations`, callers | `explore` a name | `explore` a question |
+| ------------------------------------------------ | -------------------: | ---------------: | -------------------: |
+| parsing files, for what a place means            |           39 to 60 % |       45 to 59 % |           46 to 68 % |
+| unpacking and reading facts                      |           13 to 22 % |         4 to 8 % |             4 to 9 % |
+
+What else was asked of every file for every question, and what was done:
+
+- **Whether a file is still the indexed one** is asked of the disk once an answer
+  (`engine/index/disk_looks.hpp`). `explore` asked it for each of its searches. For the 43 explores of a
+  name on each of the two projects, start of the process included:
+
+  | System calls     |      `newfstatat` |               all |
+  | ---------------- | ----------------: | ----------------: |
+  | django `explore` | 284,099 → 145,700 | 406,815 → 267,800 |
+  | tokio `explore`  |   69,794 → 35,608 |  110,566 → 76,146 |
+
+  `relations` searches once and asks as often as it did. The instructions of `explore` are the same
+  (within 1 %), and no time is claimed: the two runs had different processors.
+- **What the paths and the languages say** (`engine/src/index/index_layout.hpp`). To know which imports are
+  not the workspace's, 33 of 43 explores on django read all segments of all paths, 12.6 M instructions each
+  time. And who may write a name was found out from the names of the languages, file by file: 22 % of the
+  callers of a name on django. Both follow from which files there are, so a version of the index takes them
+  over from the one before until a file comes or goes or a config document changes.
+- **The ranking of `explore`** was 7 % of it on django, 18 M instructions a question. It goes on from a symbol
+  to 64 beside it at most, three steps far, and put all users of a hub in order at each step for that. They are
+  looked up once, and the 64 are taken without sorting the rest (`QueryGraph::first`).
+
+The percentages of the last two are what the work cost before. What is left of it is bounded by the guards
+and not measured on the projects yet.
+
+Of the answers, all 1,242 of `relations`, `symbol` and `search` are the same to the byte after the first
+of the three. Of 371 of `explore` 144 differ: what holds for a whole list is said once now, and other
+code has the room. They are 1.1 % shorter.
+
+Looked at and nothing in a warm answer: `FuzzyPattern::match` (about 1 M instructions at most in all searches of a
+project; the 49 % [there](search-performance.md) are of a bench with 64 words), the ignore patterns and
+`QueryGraph::adopt`.
+
+Guards: `engine_steps_test` (`FileSteps`, `WalkSteps.TheRankingDoesNotSortTheUsersOfAHubAtEachStep`,
+`ExploreSteps.EachFileIsLookedAtOnceForAWholeAnswer`), `engine_name_uses_test`
+(`NameWords.LooksKeepWhatTellsTheirIndexFromTheNext`).
+
+Limits that remain:
+
+- **A third of the samples of `relations` on django are in `fstatat`**, one for each file that may write the
+  name. That the watcher told of nothing is no proof that nothing was saved.
+- **For small questions threads cost more than they save.** `relations`, median of the first look at a name on
+  one thread and on four, in one run: gin 0.25 and 0.38 ms, okhttp 0.97 and 1.08, tokio 1.04 and 1.11.
+- **The parses of `explore` run on one thread**, and they make its slowest answers.
+
+### Planned for 1.6: to parse ahead of a scan that has a limit
+
+`explore`, `impact` and `symbol` may parse so many bytes for a name. The limit goes to the files in their
+order, so each has to know what those before it took, and one thread does it all.
+
+Tried twice. For 1.3, files opened ahead were for nothing wherever a name ended inside a batch: twice the
+instructions for the [swift-nio question](#measured-a-first-explore-2026-12-27). For 1.5, files were judged by
+several threads and charged in order; what was learned of a file beyond the end of one search still reached the
+next one, by which thread was faster, so an answer could depend on it.
+
+The shape that is written and not merged: the scan of one thread stays as it is, and once it had to parse a
+file others read the next few ahead, each into a store of its own. The scan takes from there what it would
+have parsed the file for, and a store it never asks is dropped. Before it goes in:
+
+1. All engine tests pass with it, and the thread tests are clean under TSan.
+2. Two tests are red without it, each at its own assertion: that several threads parse at once, and that one
+   thread and four give the same answer 50 times where the first search ends early.
+3. Every answer of the replay is the same on one thread and on four.
+4. One in twenty first explores is at least a quarter faster on four threads, and the processor time of no
+   project, swift-nio among them, grows by more than a fifth.

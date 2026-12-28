@@ -60,6 +60,9 @@ export function parseBaseline(raw: unknown, file: string): Baseline {
   if (!b || typeof b.corpus !== 'string' || typeof b.box !== 'string' || !b.metrics) {
     throw new PerfGateError(`${file}: needs "corpus", "box" and "metrics"`);
   }
+  if (Object.keys(b.metrics).length === 0) {
+    throw new PerfGateError(`${file}: pins nothing, so any result would pass`);
+  }
   for (const [name, p] of Object.entries(b.metrics)) {
     const valid =
       Number.isFinite(p?.value) &&
@@ -84,6 +87,8 @@ export function parseBaseline(raw: unknown, file: string): Baseline {
   return b;
 }
 
+const isTime = (metric: string) => /_ms(_|$)/.test(metric);
+
 function meets(value: number, target: number, better: Better): boolean {
   return better === 'lower' ? value <= target : value >= target;
 }
@@ -96,7 +101,8 @@ export function compare(result: Result, baseline: Baseline): Row[] {
   }
   return Object.entries(baseline.metrics).map(([metric, pin]) => {
     const measured = result.metrics[metric];
-    if (measured === undefined || !Number.isFinite(measured)) {
+    // No call takes 0 ms: that is the time of one nobody made, and would read as an improvement.
+    if (measured === undefined || !Number.isFinite(measured) || (measured <= 0 && isTime(metric))) {
       return {
         metric,
         baseline: pin.value,
@@ -160,7 +166,7 @@ export function markdown(corpus: string, rows: Row[]): string {
 }
 
 /** The rows a slower machine moves: wall clock. Sizes and counts read the same on each. */
-const wallClock = (r: Row) => /_ms(_|$)/.test(r.metric) && r.delta !== null;
+const wallClock = (r: Row) => isTime(r.metric) && r.delta !== null;
 
 /**
  * What a reader needs beside the table: how far the wall clock as a whole is from the

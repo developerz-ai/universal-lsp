@@ -54,8 +54,9 @@ What runs today:
   the unit of the memory target. At every engine release; on a PR only when it touches the
   gate itself (`bench/**`, `scripts/perf/**`, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
-  `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
-  run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
+  `tests/analysis/search_bench.cpp`, the workflow). What measured nothing is no pass: a name the
+  corpus does not have, a save that no settle took in, an index that is not whole, a time of 0. The
+  JSON and the table are the run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
   stands the median change of all wall-clock rows, and each red one against it; the verdicts go by
   the pins alone, and a wall-clock pin is the median of several runs: one alone is of the fast kind
   of runner or of the slow, and red or loose by luck.

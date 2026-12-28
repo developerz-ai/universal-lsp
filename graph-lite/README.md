@@ -37,8 +37,10 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-Or vendor the directory and `add_subdirectory(graph-lite)` — it configures both
-ways, and the standalone path is verified on every change.
+Or vendor the directory and `add_subdirectory(graph-lite)`, then link
+`graph-lite::graph-lite`. Both ways are built from the release archive on every
+change. `GRAPH_LITE_PRIVATE_LIBRARIES` names targets of yours to compile it with, such
+as a sanitizer's flags.
 
 The resulting shared artifact is the C ABI for foreign runtimes. Tested wrappers
 for Python, Ruby, JavaScript (Bun) and Rust live in [`../bindings/`](../bindings/),

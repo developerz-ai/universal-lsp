@@ -34,7 +34,8 @@ The suites are the `ulsp_add_test` calls of that file; some are for Linux, for P
 ### CI
 
 - `.github/workflows/ci.yml` — `standalone` job runs `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug` then `cmake --build build/graph-lite-standalone`; the aggregate `ci` job needs `standalone`, so a red standalone job fails CI
-- `.github/workflows/release.yml` — also builds graph-lite standalone (Release) as part of the release flow
+- the same job runs `scripts/release/graph-lite-archive.ts`, which packs the library as a release publishes it and builds that archive outside the checkout: alone, with its tests and its install, and vendored by `add_subdirectory` in a project of C
+- `.github/workflows/release.yml` — publishes the archive that this script packed and built. Up to 0.2.6 it built the checkout and packed a list of directories, and no published archive could be configured
 
 ### Embedding / README
 

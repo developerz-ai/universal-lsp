@@ -205,6 +205,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/verified-tree.ts',
   'scripts/lib/windows-throws.ts',
   'scripts/perf/query-growth.ts',
+  'scripts/release/graph-lite-archive.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',
   'scripts/suite-shard.ts',

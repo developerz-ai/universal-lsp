@@ -7,15 +7,11 @@
 #     cmake -S graph-lite -B build/graph-lite && cmake --build build/graph-lite
 cmake_minimum_required(VERSION 3.24)
 
-# Standalone mode: this directory IS the source root. Define the targets the
-# parent build normally provides, then fall through to the shared library
-# definition below.
+# Standalone mode: this directory IS the source root.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(graph-lite VERSION 0.2.6 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX) # x-release-please-version
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
-    add_library(ulsp_warnings INTERFACE)
-    add_library(ulsp_sanitizers INTERFACE)
 endif()
 
 # Versioned independently of the LSP engine, per docs/spec.md §2.
@@ -87,7 +83,10 @@ target_include_directories(graph-lite PUBLIC
     $<INSTALL_INTERFACE:include>)
 
 target_compile_features(graph-lite PUBLIC cxx_std_20)
-target_link_libraries(graph-lite PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
+# GRAPH_LITE_PRIVATE_LIBRARIES: what a build around this one compiles it with, its warnings or a
+# sanitizer. Empty unless that build sets it: a target of its own named here is a library that
+# nobody else's linker finds.
+target_link_libraries(graph-lite PRIVATE graph_lite_xxhash ${GRAPH_LITE_PRIVATE_LIBRARIES})
 # advapi32: SetEntriesInAclW for owner-only staging permissions.
 # ntdll: NtCreateFile and NtSetInformationFile for handle-relative publication.
 if(WIN32)
@@ -142,13 +141,13 @@ endif()
 # measuring is an explicit act (`cmake --build --preset release --target
 # graph_lite_bench`), not something every build should pay for.
 add_executable(graph_lite_bench EXCLUDE_FROM_ALL bench/store_bench.cpp)
-target_link_libraries(graph_lite_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+target_link_libraries(graph_lite_bench PRIVATE graph-lite ${GRAPH_LITE_PRIVATE_LIBRARIES})
 add_executable(graph_lite_algo_bench EXCLUDE_FROM_ALL bench/algo_bench.cpp)
-target_link_libraries(graph_lite_algo_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+target_link_libraries(graph_lite_algo_bench PRIVATE graph-lite ${GRAPH_LITE_PRIVATE_LIBRARIES})
 add_executable(graph_lite_load_bench EXCLUDE_FROM_ALL bench/load_bench.cpp)
-target_link_libraries(graph_lite_load_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+target_link_libraries(graph_lite_load_bench PRIVATE graph-lite ${GRAPH_LITE_PRIVATE_LIBRARIES})
 add_executable(graph_lite_property_bench EXCLUDE_FROM_ALL bench/property_bench.cpp)
-target_link_libraries(graph_lite_property_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+target_link_libraries(graph_lite_property_bench PRIVATE graph-lite ${GRAPH_LITE_PRIVATE_LIBRARIES})
 
 # No `target_link_libraries(graph-lite PUBLIC <anything from this repo>)`, ever.
 # Dependencies flow one way: engine -> graph-lite. Guard: scripts/lint/graph-lite-boundary.ts

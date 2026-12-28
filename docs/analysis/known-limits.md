@@ -363,6 +363,11 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
   `Spec` or `Case` in its name or its superclass's is one of tests (Python: called `Test...`, or
   built on something).
+- **JSX runs the runtime of a project, and no edge says so.** The compiler imports `jsx` or `jsxDEV`
+  by the `jsxImportSource`. `affected` takes every file with an element in it for one that runs a
+  `jsx-runtime`, a `jsx-dev-runtime` or a function called `jsx`, `jsxs`, `jsxDEV` or `Fragment` of
+  the project; `impact`, `relations` and `--sure` do not know of it. One of another name, set by
+  `jsxFactory`, is found by its import. Test: `CliAffectedImplied`.
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that

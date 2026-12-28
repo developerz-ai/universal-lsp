@@ -1,5 +1,6 @@
 #include "index/affected_walk.hpp"
 
+#include "index/implied_uses.hpp"
 #include "index/name_subject.hpp"
 
 #include <algorithm>
@@ -177,6 +178,9 @@ bool AffectedWalk::read_names() {
         }
         if (!of_a_test(node)) {
             (is_member(row) ? members : others).push_back(node);
+            if (!is_member(row) && runs_jsx(snap_, row)) {
+                run_by_jsx(node);
+            }
         } else if (!is_member(row)) {
             of_tests.push_back(node);
         }
@@ -222,7 +226,19 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
 
 void AffectedWalk::used_at(std::uint32_t node, const std::vector<NameUse>& places) {
     for (const auto& use : places) {
-        used_at(node, use.file, use.begin);
+        if (!only_loads(snap_, use)) {
+            used_at(node, use.file, use.begin);
+        }
+    }
+}
+
+/// Each file with an element in it may be one that the compiler has `node` called for.
+void AffectedWalk::run_by_jsx(std::uint32_t node) {
+    if (!jsx_) {
+        jsx_ = files_with_jsx(snap_, root_, ask_.expired);
+    }
+    for (const auto file : *jsx_) {
+        used_by(node, snap_.file_node(file), seen_[node]);
     }
 }
 

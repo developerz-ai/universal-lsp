@@ -121,9 +121,10 @@ Guard: `scripts/lint/mapped-files.ts`. Test: `EngineMappedFile`.
 
 ### Another tree at the place of the root
 
-`rm -rf` and a new clone, or `git worktree remove` and `add` at one path, are daily work for an agent.
-On Linux the directory that goes takes its watch with it. Up to 1.4.0 nothing set it again: the emptied
-place was scanned, and from then on every question was answered `not_found`, with nothing pending. Now
+`git worktree remove` and `add` at one path, or `rm -rf` and a clone some seconds later, are daily work
+for an agent. On Linux the directory that goes takes its watch with it, and the scan that follows sets
+another only when a tree is there by then. Up to 1.4.0 a place that was still empty was not looked at
+again: every question was answered `not_found` from then on, with nothing pending. Now
 the place is looked at with each poll until a directory is there that can be read, and all of it is
 scanned. While it is gone, tools answer that the workspace is not a directory, and `status` has it as
 its `problem:`. Test: `EngineInotify`.

@@ -105,9 +105,14 @@ set_tests_properties(engine_mcp_stdio_e2e PROPERTIES LABELS "integration")
 
 # Tool latency on a real index (not a ctest: timing in a debug or sanitizer
 # build means nothing). From an optimised build, after `ulsp init <root>`:
-#   engine_mcp_bench <root> [iterations]
+#   engine_mcp_bench <root> [samples]
 add_executable(engine_mcp_bench mcp_bench.cpp)
 target_link_libraries(engine_mcp_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+# None asked for is refused, before the root is looked at: it has no slowest call.
+add_test(NAME engine_mcp_bench.no_sample COMMAND engine_mcp_bench nowhere 0)
+set_tests_properties(engine_mcp_bench.no_sample PROPERTIES
+    PASS_REGULAR_EXPRESSION "samples is '0', not a whole number above 0"
+    LABELS "unit")
 
 # The same questions to two builds, what each answers and what that costs (not a ctest):
 #   engine_mcp_replay <root> <calls> <answers> [passes]

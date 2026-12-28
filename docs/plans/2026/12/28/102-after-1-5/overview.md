@@ -38,3 +38,6 @@ not all.
 - A repository that is deleted and put back is found again on Linux; macOS and Windows were not tried (#519).
 - `affected` lists every test file of django for 114 of 120 functions, for guesses on names like `register` and
   `handle`; `--sure` lists about 30.
+- `bin/dev tsan` links with GCC and not with Clang: Clang's static ThreadSanitizer runtime has an `operator new` of its
+  own beside that of the suites that count allocations (`-shared-libsan` is the first thing to try). A runner's `dev`
+  tree is Clang's, so there: `CC=gcc CXX=g++ bin/dev tsan`.

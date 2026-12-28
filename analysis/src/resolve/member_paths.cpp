@@ -2,6 +2,7 @@
 // Each step is certain, or the whole path unknown.
 #include "analysis/extract/type_hints.hpp"
 #include "function_types.hpp"
+#include "global_types.hpp"
 #include "lookup.hpp"
 #include "providers.hpp"
 #include "wrappers.hpp"
@@ -50,6 +51,11 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {
         return std::nullopt; // `Repo.create()` where a variable is called Repo: not the class
+    } else if (path.starts_with(extract::kClassItself) &&
+               GlobalTypes(*this).window(base, here.enclosing)) { // `window . h app`
+        path.remove_prefix(std::min(extract::kClassItself.size() + 1, path.size()));
+        at = here;
+        at->type = GlobalTypes::kOfWindow;
     } else {
         at = Wrappers::read(base, here);
     }

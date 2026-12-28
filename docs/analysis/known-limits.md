@@ -241,7 +241,9 @@ brackets are those of three folders of VS Code, unless another project is named.
   runner. A `function`, `class` or `type` of a callback is not taken so.
 - **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
   in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
-  (`include`, `files`) is not read.
+  (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One
+  that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
+  followed. Pinned: `GlobalTypes`.
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
 - **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an

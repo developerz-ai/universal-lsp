@@ -393,6 +393,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     // `Color.RED.label()`: read as the path of a type by its capital, and maybe a value's. Where
     // the type does not decide, the path does.
     const bool jvm = types.rules().style == Style::java || types.rules().style == Style::kotlin;
+    const auto itself = [&](std::uint32_t r) { // extract::name_itself
+        const auto on = facts.str(refs.receiver[r]);
+        return types.rules().style == Style::typescript &&
+               (on == extract::kObjectOfKey || on == "window");
+    };
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length == 0 || (refs.receiver_is_path[r] != 0 && !jvm) ||
             (refs.context[r] == extract::RefContext::inherit &&
@@ -430,7 +435,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
-        } else if (auto path = types.foreign_path(type); !path.empty()) {
+        } else if (auto path = types.foreign_path(type, itself(r)); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         }
     }

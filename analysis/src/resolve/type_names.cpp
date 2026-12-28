@@ -1,6 +1,7 @@
 // Which type a name written in a file is.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "global_types.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
@@ -66,7 +67,7 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 }
 
 std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) {
-    if (in.type.starts_with(extract::kInPlace)) {
+    if (in.type.starts_with(extract::kInPlace) || in.type == GlobalTypes::kOfWindow) {
         return std::nullopt; // no definition: member_of_type() knows its members
     }
     const auto here = std::exchange(at_, in.at);

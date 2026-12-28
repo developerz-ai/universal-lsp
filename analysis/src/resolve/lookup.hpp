@@ -368,9 +368,8 @@ private:
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
                                     bool& doubt);
     bool cpp_using_other(SymRef cls, std::string_view name, std::span<const SymRef> found);
-    /// The members `name` of `cls` or of every base that has some; nullopt when
-    /// two bases have other ones, or one out of sight may have some. `bare`: as in
-    /// base_may_have().
+    /// The members `name` of `cls` or of every base that has some; nullopt when two bases have
+    /// other ones, or one out of sight may have some. `bare`: as in base_may_have().
     std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
                                                     extract::RefContext context, bool bare = false);
     /// What cpp_supplied() gives, one per class a lookup: null when it is nullopt.
@@ -459,6 +458,7 @@ private:
     friend class Overrides;
     friend class Constructors;
     friend class FunctionTypes;
+    friend class GlobalTypes;
     friend class InheritedTypes;
     friend class Overloads;
     friend class PackagePaths;

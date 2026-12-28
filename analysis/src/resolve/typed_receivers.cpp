@@ -3,6 +3,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "function_types.hpp"
+#include "global_types.hpp"
 #include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
@@ -33,6 +34,9 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
     if (type.starts_with(extract::kInPlace)) {
         return member_in_place(self_, in, consult(name), context);
     }
+    if (type == GlobalTypes::kOfWindow) {
+        return GlobalTypes(*this).member(in, name, context);
+    }
     if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
         const auto& from = self_.imports[*row];
         auto o = in_exports(from.targets, name, context);
@@ -55,6 +59,13 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);
         }
+        if (p == Provenance::resolved && o.found()) {
+            return o;
+        }
+        auto of_all = GlobalTypes(*this).member(in, name, context);
+        return of_all.found() ? of_all : o;
+    }
+    if (auto o = GlobalTypes(*this).member(in, name, context); o.found()) {
         return o;
     }
     // Rust shows a type a file can spell: one not found comes from a crate. So does the first name

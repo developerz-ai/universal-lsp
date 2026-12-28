@@ -51,6 +51,17 @@ constexpr Taken taken(std::string_view step) noexcept {
 
 /// The step of a member path that is the class itself, not an instance.
 inline constexpr std::string_view kClassItself = ".";
+
+/// `api` of the path `api .`: the object of a TypeScript or JavaScript member is that name, which
+/// the file binds nowhere but maybe by an import. Said of a key, `const { load } = api`, and of
+/// `window`; empty for any other path.
+constexpr std::string_view name_itself(std::string_view path) noexcept {
+    const auto end = path.find(' ');
+    return end != std::string_view::npos && path.substr(end + 1) == kClassItself
+               ? path.substr(0, end)
+               : std::string_view{};
+}
+
 /// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
 /// a member of some enum, or a constant in view.
 inline constexpr std::string_view kCaseLabel = "?case";

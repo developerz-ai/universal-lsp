@@ -367,6 +367,13 @@ count as changed.
   none. `App["scene"]` is the member's type, `ReturnType<typeof make>` what a call of `make` gives,
   `InstanceType<typeof App>` an `App`. A member whose type is a type parameter of the function around
   has none, for each call makes another of it.
+- **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
+  `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
+  script there. A member is looked for in every part, and is certain where one has it and says
+  `declare global`; what a script alone declares may be of another program, and stays a guess.
+  `window` is an object of the global `Window` where the file neither binds nor imports the name and
+  no file declares it. Tier 3 knows the first and writes the path `window .`, the resolver the rest.
+  `const { load } = api` has the same path, `api .`, and its key is what `api.load` is.
 - **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
   `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
   whole, a constant's or a field's, the member is that type's, but one of a body of its own comes

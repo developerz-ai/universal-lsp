@@ -163,7 +163,9 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         site(target, SiteKind::def_type, result);
         return store_.unknown();
     }
-    const auto held = expr(value, depth + 1);
+    // `const { load } = api` reads `api.load`, whatever `api` is.
+    const bool members = script() && type_of(target) == "object_pattern";
+    const auto held = members ? receiver(value, depth + 1) : expr(value, depth + 1);
     for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
         visit(field(n, otherwise), depth + 1);
     }

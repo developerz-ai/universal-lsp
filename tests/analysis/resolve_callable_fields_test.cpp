@@ -42,6 +42,43 @@ INSTANTIATE_TEST_SUITE_P(
                       ts("no field of another type",
                          "export function run(d: Other) { return d.load('x'); }\n",
                          "deps.ts:Deps.load", "none"),
+                      EdgeCase{"of a class by its name",
+                               {{"api.ts", "export class Api {\n  static load = (n: number) => n;\n"
+                                           "  static size = 1;\n}\n"},
+                                {"use.ts", "import { Api } from './api';\n"
+                                           "export function run() { return Api.load(1); }\n"}},
+                               "use.ts:run",
+                               "api.ts:Api.load",
+                               "certain"},
+                      EdgeCase{"of a class it is built on",
+                               {{"api.ts", "export class Base { static load = () => 1; }\n"
+                                           "export class Api extends Base {}\n"},
+                                {"use.ts", "import { Api } from './api';\n"
+                                           "export function run() { return Api.load(); }\n"}},
+                               "use.ts:run",
+                               "api.ts:Base.load",
+                               "certain"},
+                      EdgeCase{"of a class of the file",
+                               {{"a.ts", "class Api { static load = () => 1; }\n"
+                                         "export function run() { return Api.load(); }\n"}},
+                               "a.ts:run",
+                               "a.ts:Api.load",
+                               "certain"},
+                      EdgeCase{"of a class of a module",
+                               {{"api.ts", "export class Api { static load = () => 1; }\n"},
+                                {"use.ts", "import * as shop from './api';\n"
+                                           "export function run() { return shop.Api.load(); }\n"}},
+                               "use.ts:run",
+                               "api.ts:Api.load",
+                               "certain"},
+                      EdgeCase{"a method of a class by its name",
+                               {{"api.ts", "class Base { static load = () => 1; }\n"
+                                           "export class Api extends Base { static load() {} }\n"},
+                                {"use.ts", "import { Api } from './api';\n"
+                                           "export function run() { return Api.load(); }\n"}},
+                               "use.ts:run",
+                               "api.ts:Base.load",
+                               "none"},
                       EdgeCase{"of the class itself",
                                {{"a.ts", "export class Box {\n  handle = (n: number) => n;\n"
                                          "  constructor(private readonly done: () => void) {}\n"
@@ -89,6 +126,19 @@ INSTANTIATE_TEST_SUITE_P(
              {"B.cs", "class Use { int Run(Deps d) { return d.Load(\"x\") + d.Size; } }\n"}},
             "B.cs:Use.Run",
             "A.cs:Deps.Load",
+            "certain"},
+        EdgeCase{"csharp, of the class",
+                 {{"A.cs", "class Deps { public static System.Func<string, int> Load; }\n"},
+                  {"B.cs", "class Use { int Run() { return Deps.Load(\"x\"); } }\n"}},
+                 "B.cs:Use.Run",
+                 "A.cs:Deps.Load",
+                 "certain"},
+        EdgeCase{
+            "python, of the class",
+            {{"deps.py", "class Deps:\n    load = staticmethod(len)\n"},
+             {"use.py", "from deps import Deps\n\ndef run() -> int:\n    return Deps.load('x')\n"}},
+            "use.py:run",
+            "deps.py:Deps.load",
             "certain"},
         EdgeCase{"kotlin",
                  {{"A.kt", "class Deps(val load: (String) -> Int, val size: Int)\n"},

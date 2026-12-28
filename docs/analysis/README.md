@@ -264,7 +264,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
-  checkout does not hold maps to the `src/` file it was built from), and
+  checkout does not hold maps to the `src/` file it was built from; of the targets of one name
+  those under a `customConditions` of the importer's tsconfig come first, those under what Node
+  and TypeScript know next, any other (`browser`) where nothing else names a file; an exact name
+  before a pattern, the longest pattern first), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
   re-exports) and through a clause with no source (`export { f as run }`, of the module's own

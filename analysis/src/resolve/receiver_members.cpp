@@ -327,6 +327,19 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     return found;
 }
 
+std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
+    auto found = member_of(owner, name, context, 0);
+    if (found.empty() && context == RefContext::call && self_.callable_fields) {
+        // `Api.load()` of `class Api { static load = () => 1; }`
+        found = member_of(owner, name, RefContext::read, 0);
+        std::erase_if(found, [&](SymRef t) {
+            return t.def == extract::kNone ||
+                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
+        });
+    }
+    return found;
+}
+
 std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth,
                                                        bool static_only) {

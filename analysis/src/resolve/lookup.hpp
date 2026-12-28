@@ -114,6 +114,8 @@ private:
                              std::uint32_t enclosing);
     /// The macros called `text` of other files, none of which this one is seen to read.
     Outcome cpp_macros_elsewhere(std::string_view text) const;
+    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
+    Outcome cpp_macro_body(std::uint32_t ref);
     // cpp_given.cpp
     /// Reference `ref`, or where it starts an argument of a macro (CppFacts::given), what
     /// the macro makes of it.
@@ -125,9 +127,6 @@ private:
     /// The same of macro `row` of `facts`, which hands it to other ones.
     std::optional<extract::MacroArgument>
     cpp_hands(const extract::FileFacts& facts, std::uint32_t row, std::uint32_t index, int depth);
-    // cpp_bare.cpp
-    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
-    Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     KotlinLookup& kotlin();
     RubyLookup& ruby();
@@ -137,11 +136,6 @@ private:
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
-    // cpp_entities.cpp
-    /// One target for each C/C++ function. True when a C file's includes show a
-    /// declaration: `targets` is then what they show, for certain.
-    bool cpp_entities(std::vector<SymRef>& targets);
-    // cpp_overloads.cpp
     /// A base of `cls` this file does not prove, under whose name some class
     /// has a member `name`: a bare `name` in `cls` may be that one.
     /// `bare`: not the bases a template's parameter decides (Refs::guarded).
@@ -151,6 +145,10 @@ private:
     /// only a base that a parameter decides has.
     std::vector<SymRef> cpp_independent(SymRef cls, std::string_view name,
                                         extract::RefContext context, std::vector<SymRef> found);
+    // cpp_entities.cpp
+    /// One target for each C/C++ function. True when a C file's includes show a
+    /// declaration: `targets` is then what they show, for certain.
+    bool cpp_entities(std::vector<SymRef>& targets);
     /// `void ns::f() {}`: tagged a method, its owner a namespace.
     bool namespace_function(SymRef ref) const;
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
@@ -285,6 +283,8 @@ private:
     std::optional<SymRef> named_base(const BaseRef& ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
+    /// member_of; where a call finds no method there, the field that may hold what it calls.
+    std::vector<SymRef> called_on(SymRef owner, std::string_view name, extract::RefContext context);
 
     /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,

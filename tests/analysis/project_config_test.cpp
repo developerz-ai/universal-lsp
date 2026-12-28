@@ -27,7 +27,39 @@ TEST(ProjectConfig, ExportConditionsNameTheirFirstTarget) {
     const auto* pkg = config.package_named("p");
     ASSERT_NE(pkg, nullptr);
     ASSERT_EQ(pkg->exports.size(), 1U);
-    EXPECT_EQ(pkg->exports[0].second, "p/src/index.js");
+    ASSERT_EQ(pkg->exports[0].targets.size(), 1U);
+    EXPECT_EQ(pkg->exports[0].targets[0].path, "p/src/index.js");
+    EXPECT_EQ(pkg->exports[0].targets[0].condition, "");
+}
+
+TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("p/package.json", R"({"name": "p", "exports": {
+        "./*": "./src/*.js",
+        "./sub/*": {"browser": {"import": "./web/*.js"}, "types": "./types/*.d.ts"},
+        "./sub/a": "./a.js"}})"));
+    const auto& exports = config.package_named("p")->exports;
+    ASSERT_EQ(exports.size(), 3U);
+    EXPECT_EQ(exports[0].name, "./sub/a");
+    EXPECT_EQ(exports[1].name, "./sub/*");
+    EXPECT_EQ(exports[2].name, "./*");
+    ASSERT_EQ(exports[1].targets.size(), 2U);
+    EXPECT_EQ(exports[1].targets[0].path, "p/types/*.d.ts");
+    EXPECT_EQ(exports[1].targets[1].path, "p/web/*.js");
+    EXPECT_EQ(exports[1].targets[1].condition, "browser");
+}
+
+// Each target is tried for each import of the name.
+TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
+    ProjectConfig config("/ws");
+    std::string many;
+    for (int i = 0; i < 5000; ++i) {
+        const auto n = std::to_string(i);
+        many += (i == 0 ? "\"c" : ", \"c") + n + "\": \"./f" + n + ".js\"";
+    }
+    ASSERT_TRUE(config.set("package.json", R"({"name": "p", "exports": {)" + many + "}}"));
+    ASSERT_EQ(config.package_named("p")->exports.size(), 1U);
+    EXPECT_EQ(config.package_named("p")->exports[0].targets.size(), 32U);
 }
 
 TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {
@@ -39,9 +71,7 @@ TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {
               R"({"./sub":)" + repeated(R"({"import":)", depth) + "{}" + repeated("}", depth) +
                   "}"}) {
             ASSERT_TRUE(config.set("package.json", R"({"name": "p", "exports": )" + exports + "}"));
-            for (const auto& [sub, target] : config.package_named("p")->exports) {
-                EXPECT_EQ(target, "") << sub;
-            }
+            EXPECT_TRUE(config.package_named("p")->exports.empty());
         }
     });
 }

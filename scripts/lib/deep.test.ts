@@ -105,6 +105,8 @@ describe('the deep run', () => {
         '  add_executable(fuzz_b b.cpp)\n# add_executable(fuzz_c c.cpp)\nforeach(target fuzz_a fuzz_d)\n',
       ),
     ).toEqual(['fuzz_a', 'fuzz_b', 'fuzz_d']);
+    // A loop that is not closed is not one, and is told so at once however long its names are.
+    expect(fuzzTargetsIn(`foreach(target ${'fuzz_'.repeat(2000)}x`)).toEqual([]);
   });
 
   it('says why a step does not run here: left out on purpose, or its program is missing', () => {

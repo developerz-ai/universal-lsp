@@ -49,7 +49,7 @@ target_compile_definitions(engine_update_flow_test PRIVATE
 add_dependencies(engine_update_flow_test update_release_stub)
 
 ulsp_add_test(engine_update_auto_test
-    SOURCES auto_update_test.cpp
+    SOURCES auto_update_test.cpp auto_update_choices_test.cpp
     LINK    ulsp::update vendor::mbedtls vendor::monocypher vendor::tinf vendor::asio
     LABELS  concurrency
     ISOLATED "its tests set the environment")

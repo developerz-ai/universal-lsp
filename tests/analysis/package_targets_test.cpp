@@ -22,9 +22,10 @@ using namespace ulsp::analysis::resolve;
 
 struct Branch;
 
-/// A file, or branches under conditions; those of a list have none.
+/// A file, `null`, or branches under conditions; those of a list have none.
 struct Value {
     std::string path;
+    bool null = false;
     bool list = false;
     std::vector<Branch> branches;
 };
@@ -37,12 +38,13 @@ struct Branch {
 Value made(std::mt19937& random, int depth, int& files) {
     Value out;
     if (depth == 0 || random() % 3 == 0) {
-        out.path = "./f" + std::to_string(files++) + ".ts";
+        out.null = random() % 5 == 0;
+        out.path = out.null ? "" : "./f" + std::to_string(files++) + ".ts";
         return out;
     }
     if (random() % 4 == 0) {
         out.list = true;
-        for (auto left = 1 + random() % 3; left > 0; --left) {
+        for (auto left = random() % 4; left > 0; --left) {
             out.branches.push_back({"", made(random, depth - 1, files)});
         }
         return out;
@@ -61,6 +63,9 @@ Value made(std::mt19937& random, int depth, int& files) {
 }
 
 std::string text(const Value& value) {
+    if (value.null) {
+        return "null";
+    }
     if (!value.path.empty()) {
         return '"' + value.path + '"';
     }
@@ -74,10 +79,24 @@ std::string text(const Value& value) {
 }
 
 /// Of what is not known here, `import`, `require` and `types` are met as the bits of `met` say;
-/// `acme` never is.
+/// `acme` never is. "" is `null`, which ends the search; none is nothing met, and it goes on.
 std::optional<std::string> taken(const Value& value, unsigned met) {
+    if (value.null) {
+        return "";
+    }
     if (!value.path.empty()) {
         return value.path.substr(2);
+    }
+    if (value.list) { // the first that is a file; `null` when one was that, or there is none
+        bool null = value.branches.empty();
+        for (const auto& [condition, inner] : value.branches) {
+            const auto path = taken(inner, met);
+            if (path && !path->empty()) {
+                return path;
+            }
+            null = null || path;
+        }
+        return null ? std::optional<std::string>("") : std::nullopt;
     }
     for (const auto& [condition, inner] : value.branches) {
         const bool goes_in = condition == "import"    ? (met & 1U) != 0
@@ -111,7 +130,7 @@ TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
         const Value value = made(random, 3, files);
         std::set<std::string> each;
         for (unsigned met = 0; met < 8; ++met) {
-            if (const auto path = taken(value, met)) {
+            if (const auto path = taken(value, met); path && !path->empty()) {
                 each.insert(*path);
             }
         }
@@ -139,7 +158,24 @@ TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
         {R"({"default": {"import": "./a.ts"}, "import": "./b.ts"})", "a.ts"},
         {R"({"types": {"import": "./a.ts"}, "import": {"types": "./b.ts"}})", "a.ts"},
         {R"({"import": [{"acme": "./a.ts"}], "default": {"import": "./b.ts"}})", "b.ts"},
-        {R"([null, {"require": "./a.ts"}, "./b.ts"])", "b.ts"}};
+        {R"([null, {"require": "./a.ts"}, "./b.ts"])", "b.ts"},
+        // `null` where a condition is met that the project names: nothing behind it is taken.
+        {R"({"types": {"browser": null, "dev": "./a.ts"}, "import": "./b.ts"})", "b.ts"},
+        {R"({"import": {"dev": null}, "default": "./b.ts"})", "b.ts"},
+        // An entry of a list that comes to `null` ends itself alone.
+        {R"([{"default": null}, "./b.ts"])", "b.ts"},
+        {R"([[], "./b.ts"])", "b.ts"},
+        {R"([[null], "./b.ts"])", "b.ts"},
+        {R"([{"import": null, "default": "./a.ts"}, "./b.ts"])", "a.ts"},
+        {R"([{"browser": null, "import": "./a.ts"}, "./b.ts"])", "b.ts"},
+        // Nor does one bar more than the targets behind it in its own entry.
+        {R"([{"dev": {"browser": null}, "browser": "./a.ts"}, "./b.ts"])", "b.ts"},
+        {R"([{"dev": {"browser": null}, "browser": "./a.ts"}, {"browser": {"dev": "./b.ts"}}])",
+         "b.ts"},
+        {R"([{"dev": null, "default": "./a.ts"}, {"browser": "./b.ts"}, "./c.ts"])", "b.ts"},
+        // And the list, where no other entry leads to a file: `import` is taken away.
+        {R"({"import": [null, {"acme": "./a.ts"}], "types": "./b.ts", "import": "./c.ts"})",
+         "b.ts"}};
     for (const auto& [exports, expected] : cases) {
         ProjectConfig config("");
         EXPECT_EQ(first_of(config, exports).target->path, expected) << exports;

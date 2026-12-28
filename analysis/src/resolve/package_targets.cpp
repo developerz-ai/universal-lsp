@@ -47,31 +47,70 @@ bool within(const std::vector<std::string>& some, const std::vector<std::string>
            });
 }
 
+/// Whether `one` is met wherever these conditions are.
+bool met_where(const auto& one, const std::vector<std::string>& conditions, std::uint8_t unknown) {
+    return (one.unknown & ~unknown) == 0 && within(one.conditions, conditions);
+}
+
+/// Whether a `null` before `target` ends the search where these conditions are met and no others.
+bool barred_where(const PackageTarget& target, const std::vector<std::string>& conditions,
+                  std::uint8_t unknown) {
+    return std::ranges::any_of(target.unless, [&](const PackageTarget::Null& null) {
+        return met_where(null, conditions, unknown);
+    });
+}
+
 class Reader {
 public:
     std::vector<PackageTarget> read(yyjson_val* v) && {
         walk(v, 0);
-        std::erase_if(kept_, [](const PackageTarget& t) { return t.path.empty(); });
-        return std::move(kept_);
+        std::vector<PackageTarget> out;
+        out.reserve(kept_.size());
+        std::ranges::transform(kept_, std::back_inserter(out),
+                               [](Kept& kept) { return std::move(kept.target); });
+        return out;
     }
 
 private:
+    struct Kept {
+        PackageTarget target;
+        /// Whether a `null` takes it away that takes nothing away of what is read now: a project
+        /// may meet that one's conditions, and comes to what is behind the target then.
+        bool passed = false;
+    };
+
     void walk(yyjson_val* v, int depth) {
-        const bool list = yyjson_is_arr(v) && yyjson_arr_size(v) > 0; // the first that leads on
-        if (!list && !yyjson_is_obj(v)) {
-            keep(str(v)); // `null` as well, which takes the name away and ends the search
-            return;
+        if (const auto path = str(v); !path.empty()) {
+            keep(path);
+        } else if (!yyjson_is_obj(v) && yyjson_arr_size(v) == 0) { // an empty list is one as well
+            end({.conditions = around_.conditions, .unknown = around_.unknown});
+        } else if (depth < kMaxConditions) {
+            yyjson_is_arr(v) ? walk_list(v, depth) : walk_conditions(v, depth);
         }
-        if (depth == kMaxConditions) {
-            return;
-        }
+    }
+
+    /// The first entry that leads to a file. One that comes to `null` ends itself alone: Node goes
+    /// on behind it, and takes that for the list's own answer where no entry has another.
+    void walk_list(yyjson_val* v, int depth) {
+        std::vector<PackageTarget::Null> ended;
         yyjson_arr_iter each = yyjson_arr_iter_with(v);
         for (auto* one = yyjson_arr_iter_next(&each); one != nullptr;
              one = yyjson_arr_iter_next(&each)) {
-            if (!yyjson_is_null(one)) { // which ends no list
-                walk(one, depth + 1);
+            const auto before = nulls_.size();
+            walk(one, depth + 1);
+            for (auto& kept : kept_) {
+                kept.passed = kept.passed || kept.target.unless.size() > before;
+            }
+            for (; nulls_.size() > before; nulls_.pop_back()) {
+                if (ended.size() < kMaxTargets) {
+                    ended.push_back(std::move(nulls_.back()));
+                }
             }
         }
+        std::ranges::for_each(ended, [&](PackageTarget::Null& null) { end(std::move(null)); });
+    }
+
+    void walk_conditions(yyjson_val* v, int depth) {
         yyjson_obj_iter it = yyjson_obj_iter_with(v);
         for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&it)) != nullptr;) {
             const auto conditions = around_.conditions.size();
@@ -93,30 +132,49 @@ private:
         }
     }
 
+    /// Whether the search has ended, with a target or a `null`, wherever these conditions are met.
+    bool ended(const std::vector<std::string>& conditions, std::uint8_t unknown) const {
+        return std::ranges::any_of(kept_,
+                                   [&](const Kept& kept) {
+                                       return !kept.passed &&
+                                              met_where(kept.target, conditions, unknown);
+                                   }) ||
+               std::ranges::any_of(nulls_, [&](const PackageTarget::Null& null) {
+                   return met_where(null, conditions, unknown);
+               });
+    }
+
+    void end(PackageTarget::Null null) {
+        if (nulls_.size() < kMaxTargets && !ended(null.conditions, null.unknown)) {
+            nulls_.push_back(std::move(null));
+        }
+    }
+
     /// Where there are too many, those under the most conditions of the project's own go, the last
     /// of them first: what puts a target out is under no more than it, and so is kept with it.
     void keep(std::string_view path) {
         const auto most =
-            std::ranges::max_element(kept_.rbegin(), kept_.rend(), {},
-                                     [](const PackageTarget& t) { return t.conditions.size(); });
+            std::ranges::max_element(kept_.rbegin(), kept_.rend(), {}, [](const Kept& kept) {
+                return kept.target.conditions.size();
+            });
         const bool full = kept_.size() == kMaxTargets;
-        if ((full && around_.conditions.size() >= most->conditions.size()) ||
-            std::ranges::any_of(kept_, [&](const PackageTarget& before) {
-                return (before.unknown & ~around_.unknown) == 0 &&
-                       within(before.conditions, around_.conditions);
-            })) {
+        if ((full && around_.conditions.size() >= most->target.conditions.size()) ||
+            ended(around_.conditions, around_.unknown)) {
             return;
         }
         if (full) {
             kept_.erase(std::prev(most.base()));
         }
-        kept_.push_back(around_);
-        kept_.back().path = path;
-        kept_.back().rank += static_cast<char>('0' + kDefault);
+        auto& target = kept_.emplace_back(around_).target;
+        target.path = path;
+        target.rank += static_cast<char>('0' + kDefault);
+        target.unless = nulls_;
     }
 
     PackageTarget around_; // the conditions around what is read, and no path
-    std::vector<PackageTarget> kept_;
+    std::vector<Kept> kept_;
+    /// Those before what is read, without the ones of other entries of a list around it.
+    std::vector<PackageTarget::Null> nulls_;
 };
 
 } // namespace
@@ -137,10 +195,13 @@ std::vector<Choice> choices(const PackageName& name, const TsConfig& project) {
         const auto unmet = std::ranges::count_if(target.conditions, [&](const std::string& c) {
             return std::ranges::find(project.conditions, c) == project.conditions.end();
         });
-        const bool behind = unmet == 0 && std::ranges::any_of(all, [&](const Ranked& before) {
-                                return before.choice.unmet == 0 &&
-                                       (before.choice.target->unknown & ~target.unknown) == 0;
-                            });
+        const bool behind =
+            unmet == 0 && (barred_where(target, project.conditions, target.unknown) ||
+                           std::ranges::any_of(all, [&](const Ranked& before) {
+                               const auto& other = *before.choice.target;
+                               return met_where(other, project.conditions, target.unknown) &&
+                                      !barred_where(other, project.conditions, target.unknown);
+                           }));
         all.push_back({.choice = {.target = &target, .unmet = unmet}, .behind = behind});
     }
     std::ranges::stable_sort(all, {}, [](const Ranked& r) {

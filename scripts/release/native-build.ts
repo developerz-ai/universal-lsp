@@ -250,7 +250,7 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   if (problem) throw new Error(problem);
   const env = await toolchain();
   // The commit a crash file names; Actions sets GITHUB_SHA.
-  const commit = `-DULSP_COMMIT=${env.GITHUB_SHA ?? 'unknown'}`;
+  const commit = `-DULSP_COMMIT=${process.env.GITHUB_SHA ?? 'unknown'}`;
   const cpu = DARWIN_CPU[target];
   const options = cpu ? [commit, `-DCMAKE_OSX_ARCHITECTURES=${cpu}`] : [commit];
   await stream(['cmake', '--preset', 'release-static', ...options], env);

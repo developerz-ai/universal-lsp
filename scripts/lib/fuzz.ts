@@ -15,7 +15,7 @@ export class FuzzTargetsError extends Error {}
 export function fuzzTargetsIn(cmake: string): string[] {
   return [
     ...[...cmake.matchAll(/^\s*add_executable\((fuzz_\w+)/gm)].map((m) => m[1] ?? ''),
-    ...[...cmake.matchAll(/^\s*foreach\(target ((?:fuzz_\w+\s*)+)\)/gm)].flatMap((m) =>
+    ...[...cmake.matchAll(/^\s*foreach\(target ((?:fuzz_\w+\s+)*fuzz_\w+\s*)\)/gm)].flatMap((m) =>
       (m[1] ?? '').trim().split(/\s+/),
     ),
   ].sort();

@@ -122,11 +122,14 @@ Manager detect_manager(const std::filesystem::path& executable) {
 bool replaceable(const std::filesystem::path& executable) {
     const std::filesystem::path dir = executable.parent_path();
 #if defined(_WIN32)
-    // Opened for what a replacement does to them, and closed again: a rename needs DELETE.
+    // Opened for what a replacement does to them, and closed again: a rename needs DELETE. A
+    // program that has the file open and shares no deletion, as a virus scanner may for a moment,
+    // is in the way and no refusal: Windows looks at the user's rights before it looks at that.
     const auto grants = [](const std::filesystem::path& path, DWORD access) {
-        return core::own_handle(::CreateFileW(
-                   path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                   nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr)) != nullptr;
+        const auto opened = core::own_handle(::CreateFileW(
+            path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+        return opened != nullptr || ::GetLastError() == ERROR_SHARING_VIOLATION;
     };
     return grants(executable, DELETE) && grants(dir, FILE_ADD_FILE);
 #else

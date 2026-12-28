@@ -46,6 +46,14 @@ struct TsConfig {
 /// A file that a name of a package may stand for: which of them is meant, the conditions around
 /// it say (`"exports": {".": {"@acme/source": "./src/index.ts", "import": "./dist/index.js"}}`).
 struct PackageTarget {
+    /// The conditions, as below, around a `null`: where they are met, the search ends there.
+    struct Null {
+        std::vector<std::string> conditions;
+        std::uint8_t unknown = 0;
+
+        bool operator==(const Null&) const = default;
+    };
+
     /// Workspace-relative; empty when `external`.
     std::string path;
     /// The conditions around it that neither Node nor TypeScript knows by itself (`@acme/source`,
@@ -54,6 +62,9 @@ struct PackageTarget {
     /// Those around it that Node or TypeScript knows (`import`), a bit each, and `default` left
     /// out: whether they are met is not known here.
     std::uint8_t unknown = 0;
+    /// Those before it, but for the ones of other entries of a list: `{"browser": null, "import":
+    /// "./index.js"}` leads to no file where `browser` is met.
+    std::vector<Null> unless;
     /// The smaller, the more likely it is that a tree of sources has its file, as far as `unknown`
     /// says.
     std::string rank;
@@ -79,9 +90,9 @@ struct Choice {
 };
 
 /// The targets of `name`, never none, in the order in which a file of `project` tries them. First
-/// those whose own conditions its tsconfig names, but of these the ones behind which another is
-/// always taken go last; then the others (`browser`, a bundler's), the fewest unmet first. They
-/// point into `name`.
+/// those whose own conditions its tsconfig names, but of these the ones that are never taken there,
+/// for another or a `null` before them always is, go last; then the others (`browser`, a
+/// bundler's), the fewest unmet first. They point into `name`.
 std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
 
 struct PackageJson {

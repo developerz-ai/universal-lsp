@@ -15,7 +15,14 @@
 #include <sstream>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "engine/core/handles.hpp"
+
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -112,7 +119,22 @@ TEST(EngineUpdateLocation, KnowsWhatThisUserMayReplace) {
     EXPECT_FALSE(replaceable(binary)) << "there is none";
     spit(binary, "x");
     EXPECT_TRUE(replaceable(binary));
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    { // as a virus scanner may have it for a moment
+        const auto open = [&](DWORD access, DWORD shared) {
+            return ulsp::core::own_handle(
+                ::CreateFileW(binary.c_str(), access, shared, nullptr, OPEN_EXISTING, 0, nullptr));
+        };
+        const auto reads = open(GENERIC_READ, FILE_SHARE_READ);
+        ASSERT_TRUE(reads);
+        const bool removable =
+            open(DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE) != nullptr;
+        const DWORD refusal = ::GetLastError();
+        EXPECT_FALSE(removable) << "or this shows nothing";
+        EXPECT_EQ(refusal, static_cast<DWORD>(ERROR_SHARING_VIOLATION));
+        EXPECT_TRUE(replaceable(binary)) << "in use is not forbidden";
+    }
+#else
     if (::geteuid() == 0) {
         return; // root may write all of it
     }

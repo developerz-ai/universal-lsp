@@ -51,7 +51,7 @@ const std::map<std::string, std::string>& attributes() {
 struct Fixtures {
     std::string language;
     std::string extension;
-    std::vector<std::string> directories; // of tests/
+    std::vector<std::string> directories;
     /// The definitions that do not keep to it, by name and line. Each is a bug.
     std::set<std::string> known;
 };
@@ -65,7 +65,7 @@ protected:
     void SetUp() override {
         const auto& p = GetParam();
         for (const auto& directory : p.directories) {
-            const auto from = fs::path(ULSP_TESTS_ROOT) / directory;
+            const fs::path from(directory);
             for (const auto& entry : fs::recursive_directory_iterator(from)) {
                 if (entry.path().extension() == p.extension) {
                     add(fs::relative(entry.path(), from).generic_string(), slurp(entry.path()));
@@ -197,9 +197,12 @@ INSTANTIATE_TEST_SUITE_P(
         // A property with a setter: from the setter `@depth.setter` is left as it is, in 1.4.0 too.
         Fixtures{"python",
                  ".py",
-                 {"plugins/python", "analysis/fixtures/python/resolve"},
+                 {ULSP_PLUGIN_SAMPLES "/python", ULSP_ANALYSIS_FIXTURES "/python/resolve"},
                  {"shared/gauge.py:10", "shared/gauge.py:6"}},
-        Fixtures{"ruby", ".rb", {"plugins/ruby", "analysis/fixtures/ruby/resolve"}, {}}),
+        Fixtures{"ruby",
+                 ".rb",
+                 {ULSP_PLUGIN_SAMPLES "/ruby", ULSP_ANALYSIS_FIXTURES "/ruby/resolve"},
+                 {}}),
     [](const auto& test) { return test.param.language; });
 
 } // namespace

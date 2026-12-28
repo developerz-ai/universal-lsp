@@ -11,7 +11,6 @@
 #include <ostream>
 #include <set>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace {
@@ -92,71 +91,74 @@ std::string go_mod(const std::string& module, const std::string& version) {
     return "module " + module + "\n\nrequire github.com/x/y v" + version + "\n";
 }
 
-const std::vector<Edit> kEdits{
-    {"PackageJsonVersions", "packages/p/package.json", package_json("p", "1.0.0", "./src/x.ts"),
-     package_json("p", "1.0.1", "./src/x.ts"), false, kTypeScript},
-    {"PackageJsonExports", "packages/p/package.json", package_json("p", "1.0.0", "./src/y.ts"),
-     package_json("p", "1.0.0", "./src/x.ts"), true, kTypeScript},
-    {"PackageJsonName", "packages/p/package.json", package_json("q", "1.0.0", "./src/x.ts"),
-     package_json("p", "1.0.0", "./src/x.ts"), true, kTypeScript},
-    {"TsconfigStrict", "tsconfig.json", tsconfig("false", "packages/p/src/*"),
-     tsconfig("true", "packages/p/src/*"), false, kTypeScript},
-    {"TsconfigPaths", "tsconfig.json", tsconfig("true", "packages/q/src/*"),
-     tsconfig("true", "packages/p/src/*"), true, kTypeScript},
-    {"PackageJsonCondition", "packages/p/package.json", conditional("other-src"),
-     conditional("acme-src"), true, kConditions},
-    {"TsconfigConditions", "tsconfig.json", met("other-src"), met("acme-src"), true, kConditions},
-    {"ComposerVersions", "composer.json", composer_json("12.0", "src/"),
-     composer_json("13.0", "src/"), false, kPhp},
-    {"ComposerAutoloadRoot", "composer.json", composer_json("12.0", "lib/"),
-     composer_json("12.0", "src/"), true, kPhp},
-    {"CargoVersion", "core/Cargo.toml", cargo_toml("my-core", "0.1.0"),
-     cargo_toml("my-core", "0.1.1"), false, kRust},
-    {"CargoName", "core/Cargo.toml", cargo_toml("other", "0.1.0"), cargo_toml("my-core", "0.1.0"),
-     true, kRust},
-    {"GoModVersion", "go.mod", go_mod("acme.io/m", "1.0.0"), go_mod("acme.io/m", "1.0.1"), false,
-     kGo},
-    {"GoModName", "go.mod", go_mod("acme.io/n", "1.0.0"), go_mod("acme.io/m", "1.0.0"), true, kGo},
-    {"CompileCommandsOptimize", "compile_commands.json", commands("-O1 -Iinc"),
-     commands("-O2 -Iinc"), false, kC},
-    {"CompileCommandsInclude", "compile_commands.json", commands("-O1 -Iold"),
-     commands("-O1 -Iinc"), true, kC},
-};
-
-class BuildFileSaves : public testing::TestWithParam<std::tuple<Edit, test::Start>> {};
-
-TEST_P(BuildFileSaves, ResolveAllOrNobody) {
-    const auto& [edit, start] = GetParam();
-    auto files = edit.sources;
-    files[edit.path] = edit.before;
-    test::ExtractedFiles extracted;
-    auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-    test::load(*graph, files, extracted);
-    std::set<std::string> unlabelled;
-    std::size_t sources = 0;
-    for (const auto& [path, text] : files) {
-        sources += graph->resolver().find(path) ? 1U : 0U;
-        unlabelled.insert(path);
-    }
-    if (start == test::Start::restored) {
-        graph = test::restored(*graph, files, extracted);
-    }
-    const auto before = graph->dump_edges();
-    files[edit.path] = edit.after;
-    test::feed(*graph, edit.path, edit.after, extracted);
-    EXPECT_EQ(graph->settle().size(), edit.resolves_all ? sources : 0U);
-    EXPECT_EQ(graph->dump_edges() != before, edit.resolves_all);
-    EXPECT_EQ(test::differs(*graph, files, unlabelled, extracted), "");
+// A function with a list in the text: so scripts/lib/test-targets.ts can read the names.
+const std::vector<Edit>& edits() {
+    static const std::vector<Edit> kEdits{
+        {"PackageJsonVersions", "packages/p/package.json", package_json("p", "1.0.0", "./src/x.ts"),
+         package_json("p", "1.0.1", "./src/x.ts"), false, kTypeScript},
+        {"PackageJsonExports", "packages/p/package.json", package_json("p", "1.0.0", "./src/y.ts"),
+         package_json("p", "1.0.0", "./src/x.ts"), true, kTypeScript},
+        {"PackageJsonName", "packages/p/package.json", package_json("q", "1.0.0", "./src/x.ts"),
+         package_json("p", "1.0.0", "./src/x.ts"), true, kTypeScript},
+        {"TsconfigStrict", "tsconfig.json", tsconfig("false", "packages/p/src/*"),
+         tsconfig("true", "packages/p/src/*"), false, kTypeScript},
+        {"TsconfigPaths", "tsconfig.json", tsconfig("true", "packages/q/src/*"),
+         tsconfig("true", "packages/p/src/*"), true, kTypeScript},
+        {"PackageJsonCondition", "packages/p/package.json", conditional("other-src"),
+         conditional("acme-src"), true, kConditions},
+        {"TsconfigConditions", "tsconfig.json", met("other-src"), met("acme-src"), true,
+         kConditions},
+        {"ComposerVersions", "composer.json", composer_json("12.0", "src/"),
+         composer_json("13.0", "src/"), false, kPhp},
+        {"ComposerAutoloadRoot", "composer.json", composer_json("12.0", "lib/"),
+         composer_json("12.0", "src/"), true, kPhp},
+        {"CargoVersion", "core/Cargo.toml", cargo_toml("my-core", "0.1.0"),
+         cargo_toml("my-core", "0.1.1"), false, kRust},
+        {"CargoName", "core/Cargo.toml", cargo_toml("other", "0.1.0"),
+         cargo_toml("my-core", "0.1.0"), true, kRust},
+        {"GoModVersion", "go.mod", go_mod("acme.io/m", "1.0.0"), go_mod("acme.io/m", "1.0.1"),
+         false, kGo},
+        {"GoModName", "go.mod", go_mod("acme.io/n", "1.0.0"), go_mod("acme.io/m", "1.0.0"), true,
+         kGo},
+        {"CompileCommandsOptimize", "compile_commands.json", commands("-O1 -Iinc"),
+         commands("-O2 -Iinc"), false, kC},
+        {"CompileCommandsInclude", "compile_commands.json", commands("-O1 -Iold"),
+         commands("-O1 -Iinc"), true, kC},
+    };
+    return kEdits;
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Edits, BuildFileSaves,
-    testing::Combine(testing::ValuesIn(kEdits),
-                     testing::Values(test::Start::extracted, test::Start::restored)),
-    [](const auto& run) {
-        return std::get<0>(run.param).name +
-               (std::get<1>(run.param) == test::Start::restored ? "_restored" : "_extracted");
-    });
+class BuildFileSaves : public testing::TestWithParam<Edit> {};
+
+TEST_P(BuildFileSaves, ResolveAllOrNobody) {
+    const auto& edit = GetParam();
+    for (const bool restored : {false, true}) {
+        SCOPED_TRACE(restored ? "restored" : "extracted");
+        auto files = edit.sources;
+        files[edit.path] = edit.before;
+        test::ExtractedFiles extracted;
+        auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+        test::load(*graph, files, extracted);
+        std::set<std::string> unlabelled;
+        std::size_t sources = 0;
+        for (const auto& [path, text] : files) {
+            sources += graph->resolver().find(path) ? 1U : 0U;
+            unlabelled.insert(path);
+        }
+        if (restored) {
+            graph = test::restored(*graph, files, extracted);
+        }
+        const auto before = graph->dump_edges();
+        files[edit.path] = edit.after;
+        test::feed(*graph, edit.path, edit.after, extracted);
+        EXPECT_EQ(graph->settle().size(), edit.resolves_all ? sources : 0U);
+        EXPECT_EQ(graph->dump_edges() != before, edit.resolves_all);
+        EXPECT_EQ(test::differs(*graph, files, unlabelled, extracted), "");
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Edits, BuildFileSaves, testing::ValuesIn(edits()),
+                         [](const auto& run) { return run.param.name; });
 
 // What does not parse is dropped, and what it was before no longer holds: neither is it nothing.
 TEST(BuildFile, OneThatDoesNotParseResolvesAllAndSoDoesItsReturn) {

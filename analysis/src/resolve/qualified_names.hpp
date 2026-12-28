@@ -169,6 +169,13 @@ private:
 /// T = X; }`, PHP); kNone: the file's.
 std::vector<std::uint32_t> import_namespaces(const extract::FileFacts& facts);
 
+/// The innermost namespace around definition `row`, or itself; kNone: none is.
+std::uint32_t namespace_around(const extract::FileFacts& facts, std::uint32_t row);
+
+/// The one namespace that all the file defines is in, kNone where that is in none. Nothing where
+/// it is in several: a name may mean another type in each (C#).
+std::optional<std::uint32_t> only_namespace(const extract::FileFacts& facts);
+
 /// The namespace import `row` puts in scope in every file of its project (C# `global
 /// using Ext;`); empty for any other import, an alias's (`global using E = Ext;`) too.
 std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row);

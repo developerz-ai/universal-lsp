@@ -28,8 +28,10 @@ public:
 private:
     /// More definitions of one name than a lookup goes through.
     bool too_many(Sid name) const;
-    /// Whether a type of the workspace called `name` is in a class, and is not `type`.
-    bool other_in_class(Sid name, SymRef type) const;
+    /// Whether a type of the workspace called `name` is in a class.
+    bool of_a_class(Sid name) const;
+    /// Whether one is not `type`.
+    bool has_other(Sid name, SymRef type) const;
     /// Leaves out of `types` those that `scope`, a class of the file, does not inherit: a private
     /// one, and one of an interface in Kotlin and in a C# class.
     void drop_unseen(std::vector<SymRef>& types, std::uint32_t scope) const;

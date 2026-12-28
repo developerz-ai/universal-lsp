@@ -62,11 +62,7 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
     // Most names are of no class's type, and nothing more is asked for them. Of a name with
     // more definitions than are looked through, that is not known.
     const auto name = in_.consult(text);
-    if (!too_many(name) &&
-        std::ranges::none_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
-            return e.family == in_.self_.family && extract::names_type(e.kind) &&
-                   in_class(in_.rec(e.ref.file).surface(), e.ref.def);
-        })) {
+    if (!of_a_class(name)) {
         return {};
     }
     const auto& defs = in_.facts_.defs;
@@ -127,23 +123,33 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
     return {};
 }
 
-bool InheritedTypes::other_in_class(Sid name, SymRef type) const {
+bool InheritedTypes::of_a_class(Sid name) const {
     return too_many(name) ||
            std::ranges::any_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
                return e.family == in_.self_.family && extract::names_type(e.kind) &&
-                      e.ref != type && in_class(in_.rec(e.ref.file).surface(), e.ref.def);
+                      in_class(in_.rec(e.ref.file).surface(), e.ref.def);
+           });
+}
+
+bool InheritedTypes::has_other(Sid name, SymRef type) const {
+    return too_many(name) ||
+           std::ranges::any_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
+               return e.family == in_.self_.family && extract::names_type(e.kind) && e.ref != type;
            });
 }
 
 bool InheritedTypes::differs(const TypeIn& in, SymRef found) {
-    // A class gives a name another meaning by a type in it or in a base of it, a namespace of C#
-    // by one of its own.
-    const auto first = in.type.substr(0, in.type.find('.'));
-    const bool in_classes = other_in_class(in_.consult(first), found);
+    // A class gives a name another meaning by a type in it or in a base of it, which may be `found`
+    // while the others are the package's; a namespace of C# by one of its own.
+    const auto name = in_.consult(in.type.substr(0, in.type.find('.')));
+    const bool by_class = of_a_class(name);
+    const bool csharp = in_.self_.language == "csharp";
     if (in.also == extract::kManyPlaces) {
-        return in_classes;
+        const auto here = namespace_around(in_.facts_, in.enclosing);
+        return (by_class && has_other(name, found)) ||
+               (csharp && in_.self_.only_namespace != std::optional(here));
     }
-    if (!in_classes && in_.self_.language != "csharp") {
+    if (!by_class && !csharp) {
         return false;
     }
     for (auto places = in.also; !places.empty();) {

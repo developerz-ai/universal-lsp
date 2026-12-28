@@ -45,6 +45,37 @@ std::string many_objects() {
     return out + "}\n";
 }
 
+/// `first`, then `each` for 20 numbers in the place of its `#`: classes or namespaces that write
+/// `Kit`, more than are listed.
+std::string and_many(std::string first, const std::string& each) {
+    for (int i = 0; i < 20; ++i) {
+        for (const char c : each) {
+            first += c == '#' ? std::to_string(i) : std::string(1, c);
+        }
+    }
+    return first;
+}
+
+/// `Spec` sees `Base.Kit`, and `Helper` the package's.
+const std::string kTwoBases = "class Spec extends Base { Kit own;\n"
+                              "  int run(Helper h) { return h.make().size(); } }\n"
+                              "class Helper extends Port { Kit make() { return null; } }\n";
+
+/// `Spec.java` beside the package's `Kit`, `Base.Kit` and a base that has none.
+std::map<std::string, std::string> two_bases(const std::string& code) {
+    auto files = two_kits(code);
+    files["Port.java"] = "class Port { }\n";
+    return files;
+}
+
+/// `Use.cs` beside the `Kit` of `A` and that of `B`.
+std::map<std::string, std::string> two_namespaces(const std::string& use) {
+    return {{"A.cs", "namespace A { public class Port { }\n"
+                     "  public class Kit { public int Size() { return 1; } } }\n"},
+            {"B.cs", "namespace B { public class Kit { public int Size() { return 2; } } }\n"},
+            {"Use.cs", use}};
+}
+
 // A type's name is looked up in the class that writes it, not in the one that uses the value:
 // the two may mean another type by it.
 INSTANTIATE_TEST_SUITE_P(
@@ -73,6 +104,17 @@ INSTANTIATE_TEST_SUITE_P(
             two_kits("class Spec extends Base { Kit make() { return null; } }\n"
                      "class Helper { Kit kit; int run(Spec s) { return s.make().size(); } }\n"),
             "Spec.java:Helper.run -calls[heuristic]-> Kit.java:Kit.size"},
+        Use{"in two that mean two by it, the first of them its base's", two_bases(kTwoBases),
+            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+        Use{"in many, one of them its base's",
+            two_bases(and_many(kTwoBases, "class C# extends Port { Kit kit; }\n")),
+            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+        Use{"in many that mean the one there is",
+            {{"Base.java", kJavaBase},
+             {"Spec.java",
+              and_many("class Low extends Base { int run(Kit k) { return k.size(); } }\n",
+                       "class C# extends Base { Kit kit; }\n")}},
+            "Spec.java:Low.run -calls[resolved]-> Base.java:Base.Kit.size"},
         Use{"an element of a list",
             two_kits("class Spec extends Base { java.util.List<Kit> all; List<Kit> more; }\n"
                      "class Helper { int run(Spec s) { return s.more.get(0).size(); } }\n"),
@@ -94,7 +136,21 @@ INSTANTIATE_TEST_SUITE_P(
              {"Use.cs", "namespace A { class Low { public Kit Make() { return null; } } }\n"
                         "namespace B { using A; class Use {\n"
                         "  int Run(Low l) { return l.Make().Size(); } } }\n"}},
-            "Use.cs:B.Use.Run -calls[resolved]-> A.cs:A.Kit.Size"}));
+            "Use.cs:B.Use.Run -calls[resolved]-> A.cs:A.Kit.Size"},
+        // `Make` gives the `Kit` of A, and in B the name is B's: which it is, nothing says.
+        Use{"C#: many namespaces of one file",
+            two_namespaces(
+                and_many("namespace A { class Low { public Kit Make() { return null; } } }\n"
+                         "namespace B { using A; class Use { Kit own;\n"
+                         "  int Run(Low l) { return l.Make().Size(); } } }\n",
+                         "namespace N# { using A; class Use# { Kit kit; } }\n")),
+            "Use.cs:B.Use.Run -calls[heuristic]-> B.cs:B.Kit.Size"},
+        Use{"C#: many classes of one namespace",
+            two_namespaces(and_many("namespace A {\n  class Use : Port {\n"
+                                    "    int Run(Kit k) { return k.Size(); } }\n",
+                                    "  class C# : Port { Kit kit; }\n") +
+                           "}\n"),
+            "Use.cs:A.Use.Run -calls[resolved]-> A.cs:A.Kit.Size"}));
 
 const std::string kOuter = "class Outer {\n  static class Inner { int size() { return 1; }\n"
                            "    static class Deep { int size() { return 2; } } }\n"

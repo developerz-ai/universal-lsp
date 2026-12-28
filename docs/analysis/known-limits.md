@@ -170,9 +170,10 @@ the behaviour changes, so that change updates it and this page.
   package's, Tier 3 has one type for both, and a member of a value of either is a guess. It is certain
   where every place in the file that writes the name means one type by it
   ([the rule](README.md#where-a-type-is-written)). Of a name written in more than sixteen classes with
-  bases, the places are not listed: it is a guess where another class of the workspace has a type of
-  that name. In a file of no Swift package the types of a class that another file declares are
-  guesses, in its extension too. Pinned: `TypesWhereWritten`, `NestedTypes`.
+  bases, or namespaces of C#, the places are not listed: it is a guess where the workspace has another
+  type of that name and one of them is in a class, and in a C# file of several namespaces. In a file
+  of no Swift package the types of a class that another file declares are guesses, in its extension
+  too. Pinned: `TypesWhereWritten`, `NestedTypes`.
 - **Java, Kotlin: a type that an object without a class takes from its base is not seen.** In the body
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin

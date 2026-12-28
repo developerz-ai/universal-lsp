@@ -221,9 +221,7 @@ describe('daemon soak verdicts', () => {
   });
 
   it('fail a daemon that threw away what its cache had saved', () => {
-    expect(failed(measure({ refused: 2 }))).toEqual([
-      'fail: what was saved is gone on from',
-    ]);
+    expect(failed(measure({ refused: 2 }))).toEqual(['fail: what was saved is gone on from']);
   });
 
   it('fail an upgrade whose old daemon never left, or that changed nothing', () => {

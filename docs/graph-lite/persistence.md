@@ -190,9 +190,10 @@ and then, while the checks of its structure read the file a second time, all of 
 
 **Asked again at the end.** What a cut leaves of the last page is no signal: it reads as
 zeros from the cut on. So a load keeps the file open until it has an answer, and then
-asks for its size once more. A file shorter than it was when it was opened is `IO`,
-whatever the checks said, on every POSIX system. A file that is copied is not asked
-about once the copy has all of it: its verdict stands.
+asks for its size once more. A file shorter than it was when it was opened, or whose
+size the system does not tell any more, is `IO`, whatever the checks said, on every
+POSIX system. A file that is copied is not asked about once the copy has all of it: its
+verdict stands.
 
 **One scratch array while checking.** Proving a direction's lists against the
 edge rows reads, for every listed edge, both of that edge's ends — at an edge

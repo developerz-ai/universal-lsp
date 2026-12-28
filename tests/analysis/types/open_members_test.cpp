@@ -213,6 +213,10 @@ INSTANTIATE_TEST_SUITE_P(
              kPythonVariableEdge, "b.py",
              "import shop.tills\nfrom shop.tills import till\n\n\ndef put(other):\n"
              "    till.api = other\n    shop.tills.api = other\n"},
+        Case{"PythonVariableAndAnObjectOfItsFile", "shop/a.py",
+             kPythonVariable + "\n\ndef put(box, other):\n    box.api = other\n"
+                               "    box.all[0].api = other\n",
+             kPythonVariableEdge, "b.py", "import shop.a\n"},
         // The parameter hides the module.
         Case{"PythonVariableAndAParameterCalledLikeTheModule", "shop/a.py", kPythonVariable,
              kPythonVariableEdge, "b.py",
@@ -252,6 +256,17 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"PythonBesideJavaScript", "a.py", kPythonBox, kPythonEdge, "b.js",
              "export function put(box, other) { box.api = other; }\n"}),
     [](const auto& test) { return test.param.name; });
+
+// A module that imports itself, or takes itself out of the table of modules.
+TEST(OpenMembers, AModuleWritesItsOwnVariableByItsName) {
+    for (const std::string put : {"from shop import a\n\n\ndef put(other):\n    a.api = other\n",
+                                  "import sys\n\n\ndef put(other):\n"
+                                  "    sys.modules[__name__].api = other\n"}) {
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::load(g, {{"shop/a.py", kPythonVariable + "\n\n" + put}});
+        EXPECT_FALSE(certain(g, kPythonVariableEdge)) << test::reference_edges(g);
+    }
+}
 
 // A member read in a third file rests on the same writes.
 TEST(OpenMembers, AThirdFileThatReadsTheMemberResolvesAgain) {

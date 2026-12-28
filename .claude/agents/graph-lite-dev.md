@@ -21,6 +21,6 @@ Read `graph-lite/CLAUDE.md` first, it has the rules and what each guard fires on
 Persistence gets disproportionate investment: fuzzing, a truncation sweep, crash consistency (old state or new,
 never a third thing), round-trip properties.
 
-You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: `bin/dev test graph_lite`;
+The coordinator runs it, from the `PROVE` lines of your report (`docs/standards/large-work.md`). Ask for: `bin/dev test graph_lite`;
 `bin/dev fuzz fuzz_load` after a change to loading; `bin/dev bench` for numbers; and that it still stands alone:
 `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja && cmake --build build/graph-lite-standalone`.

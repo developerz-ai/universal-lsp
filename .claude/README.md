@@ -1,8 +1,8 @@
 # .claude/
 
-Agent configuration for this repo. Everything here is read by an agent, so every
-file pays its token cost on activation — keep them short. `CLAUDE.md` is loaded into every
-session and subagent: nothing here repeats it. `AGENTS.md` is a link to it, for the agents that read that name.
+Agent configuration for this repo. An agent reads all of it, and pays for every file: the `description` of each
+agent, command and skill in every session, the rest when it is used. `CLAUDE.md` is loaded into every session and
+subagent: nothing here repeats it. `AGENTS.md` is a link to it, for the agents that read that name.
 
 | Path                | Is                                                          | Triggered by                       |
 | ------------------- | ----------------------------------------------------------- | ---------------------------------- |
@@ -10,16 +10,6 @@ session and subagent: nothing here repeats it. `AGENTS.md` is a link to it, for 
 | `commands/*.md`     | canned workflows                                            | `/name` typed by the user          |
 | `agents/*.md`       | subsystem specialists                                       | delegation from the main agent     |
 | `skills/*/SKILL.md` | domain expertise packages                                   | the agent matching the description |
-
-| Command       | For                                                                      |
-| ------------- | ------------------------------------------------------------------------ |
-| `/feature`    | one agent's work, from idea to merged                                    |
-| `/large-work` | more than that: one branch, a worktree per workstream, one PR, a release |
-| `/release`    | a version, until each of its users can have it                           |
-| `/dogfood`    | ulsp on real repositories, as an agent uses it                           |
-| `/planx`      | a plan another agent executes                                            |
-| `/check`      | the right gate tier                                                      |
-| `/fix-ci`     | a red job                                                                |
 
 ## Budgets
 

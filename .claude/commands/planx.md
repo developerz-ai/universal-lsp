@@ -1,6 +1,6 @@
 ---
 
-description: Write a multi-file execution plan to docs/plans/<YYYY>/<MM>/<DD>/<1NN>-<slug>/ for another agent to execute
+description: Write an execution plan under docs/plans/ for another agent to carry out
 argument-hint: '[what you want done]'
 allowed-tools: Write, Read, Glob, Grep, Agent, Bash
 ---

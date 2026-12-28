@@ -1,6 +1,7 @@
 #include "java_switch.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -20,9 +21,7 @@ Text kind(TSNode node) {
     return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
 }
 
-TSNode field(TSNode node, Text name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 /// The dotted name a type is spelled with, from its identifiers alone: `java . lang .
 /// Integer` is `java.lang.Integer`. Empty when anything else is in it (an annotation).

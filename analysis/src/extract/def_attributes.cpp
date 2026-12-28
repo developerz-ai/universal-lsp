@@ -1,6 +1,7 @@
 #include "def_attributes.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -22,11 +23,11 @@ bool is(TSNode node, std::string_view type) {
 }
 
 TSNode body_of(TSNode def) {
-    TSNode body = ts_node_child_by_field_name(def, "body", 4);
+    TSNode body = parse::field(def, "body");
     if (ts_node_is_null(body)) {
-        const TSNode value = ts_node_child_by_field_name(def, "value", 5);
+        const TSNode value = parse::field(def, "value");
         if (!ts_node_is_null(value)) {
-            body = ts_node_child_by_field_name(value, "body", 4);
+            body = parse::field(value, "body");
         }
     }
     return body;
@@ -108,7 +109,7 @@ std::string_view ruby_mixes(TSNode argument, std::string_view source) {
         return {};
     }
     const auto call = parse::parent_of(list);
-    const auto method = parse::node_text(ts_node_child_by_field_name(call, "method", 6), source);
+    const auto method = parse::node_text(parse::field(call, "method"), source);
     if (const auto first = ts_node_named_child(list, 0); is(first, "simple_symbol")) {
         return parse::node_text(first, source).substr(1); // `send(:include, M)`
     }
@@ -123,8 +124,7 @@ TSNode ruby_mixed_into(TSNode name, std::string_view source) {
     if (mixes != "include" && mixes != "prepend" && mixes != "extend") {
         return {};
     }
-    const auto on =
-        ts_node_child_by_field_name(parse::parent_of(parse::parent_of(argument)), "receiver", 8);
+    const auto on = parse::field(parse::parent_of(parse::parent_of(argument)), "receiver");
     return is(on, "constant") || is(on, "scope_resolution") ? on : TSNode{};
 }
 

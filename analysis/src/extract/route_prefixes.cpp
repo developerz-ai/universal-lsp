@@ -1,6 +1,7 @@
 // The paths that go before a route's own: the regions around it (a class's
 // `@RequestMapping`, a group's block), each one's paths written once, the
 // routers it is registered on, and the groups chained on the call it is.
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector_nodes.hpp"
 #include "routes.hpp"
@@ -26,8 +27,7 @@ std::string Routes::prefix_path(const RawPrefix& p) const {
     auto path = literal(p.path);
     if (p.tokens) {
         constexpr std::string_view field = "name";
-        auto name = text(ts_node_child_by_field_name(p.region, field.data(),
-                                                     static_cast<std::uint32_t>(field.size())));
+        auto name = text(parse::field(p.region, field));
         if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
             name.remove_suffix(ending.size());
         }
@@ -100,8 +100,7 @@ std::string Routes::chained_prefix(const RawRoute& route, TSNode& root) const {
     auto call = route.node;
     if (const auto parent = parse::parent_of(call); !ts_node_is_null(parent)) {
         constexpr std::string_view field = "arguments";
-        const auto args = ts_node_child_by_field_name(parent, field.data(),
-                                                      static_cast<std::uint32_t>(field.size()));
+        const auto args = parse::field(parent, field);
         call = ts_node_eq(args, call) ? parent : call;
     }
     return chain_from(call, root);
@@ -144,8 +143,7 @@ std::string Routes::maker_path(const RawPrefix& maker, TSNode& root) const {
         if (ts_node_is_null(up)) {
             break;
         }
-        const auto args =
-            ts_node_child_by_field_name(up, field.data(), static_cast<std::uint32_t>(field.size()));
+        const auto args = parse::field(up, field);
         call = ts_node_eq(args, below) ? up : TSNode{};
         below = up;
     }

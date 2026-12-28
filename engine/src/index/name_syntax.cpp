@@ -1,5 +1,6 @@
 #include "index/name_syntax.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 
 #include <algorithm>
@@ -350,7 +351,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         // Lua's `{ run = 1 }`; `{ [run] = 1 }` and `{ run }` read the variable.
         if (above == "field" && tree.language->id() == "lua" &&
             ts_node_start_byte(parent) == begin &&
-            ts_node_eq(ts_node_child_by_field_name(parent, "name", 4), node)) {
+            ts_node_eq(analysis::parse::field(parent, "name"), node)) {
             return {Kind::key, {}, false};
         }
         if (above == "variable_name" && begin > 0 &&

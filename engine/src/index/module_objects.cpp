@@ -13,10 +13,6 @@ namespace ulsp::indexer::syntax {
 using analysis::extract::name_byte;
 using analysis::parse::node_text;
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
 bool has_token(TSNode node, std::string_view token) {
     return std::ranges::any_of(analysis::parse::children(node), [&](TSNode child) {
         return !ts_node_is_named(child) && std::string_view(ts_node_type(child)) == token;

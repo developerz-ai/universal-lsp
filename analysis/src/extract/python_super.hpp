@@ -3,6 +3,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_SUPER_HPP
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -19,18 +20,16 @@ inline bool of_python_super(TSNode name, std::string_view around, std::string_vi
         return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
     };
     const auto access = parse::parent_of(name);
-    const auto call =
-        type(access) == "attribute" ? ts_node_child_by_field_name(access, "object", 6) : TSNode{};
+    const auto call = type(access) == "attribute" ? parse::field(access, "object") : TSNode{};
     if (type(call) != "call" ||
-        parse::node_text(ts_node_child_by_field_name(call, "function", 8), source) != "super") {
+        parse::node_text(parse::field(call, "function"), source) != "super") {
         return false;
     }
-    const auto arguments = parse::named_children(ts_node_child_by_field_name(call, "arguments", 9));
+    const auto arguments = parse::named_children(parse::field(call, "arguments"));
     return arguments.size() == 0 ||
            (arguments.size() == 2 && !around.empty() &&
-            parse::node_text(
-                ts_node_named_child(ts_node_child_by_field_name(call, "arguments", 9), 0),
-                source) == around);
+            parse::node_text(ts_node_named_child(parse::field(call, "arguments"), 0), source) ==
+                around);
 }
 
 } // namespace ulsp::analysis::extract::detail

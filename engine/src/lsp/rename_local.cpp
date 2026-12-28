@@ -1,6 +1,7 @@
 #include "lsp/rename_local.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "engine/core/error.hpp"
 #include "lsp/features.hpp"
 #include "lsp/owners.hpp"
@@ -37,7 +38,7 @@ bool key_of_a_member(Owners& owners, const DocView& view, const LocalNames::Name
         if (std::string_view(ts_node_type(node)) != "composite_literal") {
             continue;
         }
-        const TSNode type = ts_node_child_by_field_name(node, "type", 4);
+        const TSNode type = analysis::parse::field(node, "type");
         const auto owner =
             owners.named(analysis::parse::node_text(type, view.text()), owners.here());
         return owner && std::ranges::any_of(owners.members(*owner), [&](const Declared& member) {

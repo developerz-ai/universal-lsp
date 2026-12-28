@@ -2,6 +2,7 @@
 
 #include "analysis/extract/rust_macro_names.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/tree_walk.hpp"
@@ -23,9 +24,7 @@ namespace {
 
 using Text = std::string_view;
 
-Text type_of(TSNode node) {
-    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
-}
+using parse::type_of;
 
 /// One attribute as written: the segments of its path, and its list if it has one.
 struct Attribute {
@@ -37,10 +36,8 @@ struct Attribute {
 /// nests to the left one node per segment, so it is walked, not recursed.
 void segments_of(TSNode path, Text source, std::vector<Text>& out) {
     const auto first = out.size();
-    for (; type_of(path) == "scoped_identifier";
-         path = ts_node_child_by_field_name(path, "path", 4)) {
-        if (const auto name = ts_node_child_by_field_name(path, "name", 4);
-            !ts_node_is_null(name)) {
+    for (; type_of(path) == "scoped_identifier"; path = parse::field(path, "path")) {
+        if (const auto name = parse::field(path, "name"); !ts_node_is_null(name)) {
             out.push_back(parse::node_text(name, source));
         }
     }
@@ -70,7 +67,7 @@ Attribute standalone(TSNode attribute_item, Text source) {
     const auto attribute = first_named(attribute_item);
     if (type_of(attribute) == "attribute") {
         segments_of(first_named(attribute), source, out.path);
-        out.arguments = ts_node_child_by_field_name(attribute, "arguments", 9);
+        out.arguments = parse::field(attribute, "arguments");
     }
     return out;
 }
@@ -185,9 +182,9 @@ std::string_view rust_aliased(TSNode item, std::string_view source) {
     if (type_of(item) != "type_item") {
         return {};
     }
-    auto target = ts_node_child_by_field_name(item, "type", 4);
+    auto target = parse::field(item, "type");
     if (!ts_node_is_null(target) && type_of(target) == "generic_type") {
-        target = ts_node_child_by_field_name(target, "type", 4);
+        target = parse::field(target, "type");
     }
     if (ts_node_is_null(target) ||
         (type_of(target) != "type_identifier" && type_of(target) != "scoped_type_identifier")) {
@@ -205,7 +202,7 @@ static bool may_be_left_out(TSNode item, std::string_view source) {
         return true;
     }
     // `mod a { #![cfg(windows)] ... }`: an inner attribute at the head of its body.
-    const auto body = ts_node_child_by_field_name(item, "body", 4);
+    const auto body = parse::field(item, "body");
     for (const TSNode child : parse::named_children(body)) {
         if (type_of(child) == "inner_attribute_item") {
             if (rust_removes(child, source)) {
@@ -228,7 +225,7 @@ std::optional<std::string> rust_relocated(TSNode item, std::string_view source) 
     static constexpr std::array names{Text{"path"}};
     // `#[path = "a/b.rs"]`, its string without an escape; empty for any other spelling.
     const auto written = [&](TSNode attribute_item) {
-        const auto value = ts_node_child_by_field_name(first_named(attribute_item), "value", 5);
+        const auto value = parse::field(first_named(attribute_item), "value");
         const bool plain = type_of(value) == "string_literal" &&
                            ts_node_named_child_count(value) == 1 &&
                            type_of(ts_node_named_child(value, 0)) == "string_content";
@@ -295,7 +292,7 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
                 !after.empty() && type_of(after.front()) == "empty_statement" ? around : TSNode{};
         }
         std::vector<Text> name;
-        segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
+        segments_of(parse::field(node, "macro"), source, name);
         const auto place = ts_node_is_null(around) ? parse::parent_of(node) : around;
         const bool among_items =
             type_of(place) == "source_file" || (type_of(place) == "declaration_list" &&

@@ -1,6 +1,7 @@
 // Where a typed name is visible inside its function: `r Router` of a closure
 // says nothing about the `r` outside it.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 
@@ -47,9 +48,7 @@ Span bytes_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 // `var r`, JavaScript's: the whole function has it. C#'s `var` is a node of
 // another type.

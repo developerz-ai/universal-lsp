@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "argument_counts.hpp"
@@ -13,9 +14,7 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+using parse::type_of;
 
 /// `1-2`: what a list of parameters can be given.
 std::string range_of_list(TSNode list) {
@@ -26,7 +25,7 @@ std::string range_of_list(TSNode list) {
 }
 
 TSNode parameters_of(TSNode node) {
-    return ts_node_child_by_field_name(node, "parameters", 10);
+    return parse::field(node, "parameters");
 }
 
 /// How many arguments the constructor at `node` takes, `1-2`, or `1-` when there is no most;
@@ -44,12 +43,12 @@ std::string constructor_takes(TSNode node) {
         return range_of_list(parameters_of(parse::parent_of(parse::parent_of(node))));
     }
     if (type == "enum_constant") {
-        const TSNode list = ts_node_child_by_field_name(node, "arguments", 9);
+        const TSNode list = parse::field(node, "arguments");
         const auto count = ts_node_is_null(list) ? std::optional(0U) : arguments_in(list);
         return count ? std::to_string(*count) : std::string{};
     }
     if (type == "record_declaration" && !ts_node_is_null(parameters_of(node))) { // Java's
-        const TSNode body = ts_node_child_by_field_name(node, "body", 4);
+        const TSNode body = parse::field(node, "body");
         const bool written =
             !ts_node_is_null(child_of_type(body, "compact_constructor_declaration"));
         return written ? std::string{} : range_of_list(parameters_of(node));
@@ -68,10 +67,10 @@ std::string constructor_takes(TSNode node) {
 /// this(a: Int)`.
 std::string scala_constructor_takes(TSNode node, std::string_view source) {
     if (type_of(node) == "class_definition") {
-        const TSNode list = ts_node_child_by_field_name(node, "class_parameters", 16);
+        const TSNode list = parse::field(node, "class_parameters");
         return ts_node_is_null(list) ? "0-0" : range_of_list(list);
     }
-    const TSNode name = ts_node_child_by_field_name(node, "name", 4);
+    const TSNode name = parse::field(node, "name");
     const bool constructs = type_of(node) == "function_definition" && !ts_node_is_null(name) &&
                             parse::node_text(name, source) == "this";
     return constructs ? range_of_list(parameters_of(node)) : std::string{};

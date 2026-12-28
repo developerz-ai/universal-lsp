@@ -2,6 +2,7 @@
 
 #include "analysis/extract/rust_macro_names.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -264,9 +265,9 @@ void rust_token_refs(TSNode tree, std::string_view source,
     const Text holder = ts_node_is_null(around) ? Text{} : Text(ts_node_type(around));
     auto reads = holder == "attribute" ? Reads::attribute : Reads::tokens;
     if (holder == "macro_invocation") {
-        auto macro = ts_node_child_by_field_name(around, "macro", 5);
+        auto macro = parse::field(around, "macro");
         if (Text(ts_node_type(macro)) == "scoped_identifier") {
-            macro = ts_node_child_by_field_name(macro, "name", 4);
+            macro = parse::field(macro, "name");
         }
         reads = rust_expression_macro(parse::node_text(macro, source)) ? Reads::expressions : reads;
     }

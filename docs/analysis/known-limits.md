@@ -221,6 +221,28 @@ the behaviour changes, so that change updates it and this page.
   one in a `def` of a class without a name, `Class.new do def show; get 1; end; end`. Pinned:
   `RubyDsl`.
 
+## TypeScript: certain and wrong
+
+Found by asking TypeScript's own checker about four projects
+([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
+brackets are those of three folders of VS Code, unless another project is named.
+
+- **A name that one place alone sees answers for the whole file**, where nothing else there declares
+  it: the own name of a function expression (`(async function ring() { })()`, 148 uses), and a `const`
+  of a callback that holds a function (`const ring = (x) => x`, 44). All 192 are the `test` of a test
+  runner. A `function`, `class` or `type` of a callback is not taken so.
+- **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
+  in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
+  (`include`, `files`) is not read.
+- **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
+  with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
+- **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
+  `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
+  again (234).
+- **An interface and a constant of one name.** With `interface Money extends Coin` beside
+  `const Money = make({ min() { } })`, `min` of a value of the type `Money` is the constant's, where the
+  checker names `Coin.min` (24 more in zod than in 1.4.0).
+
 ## Bases
 
 - **A member more than 64 classes up is a guess** (`kDeepestBase`, `resolve/asked.hpp`). Each

@@ -7,9 +7,8 @@ namespace ulsp::mcp::detail {
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
                     std::uint32_t file, std::uint32_t begin, std::string_view name) {
-    const auto& record = *snap.files()[file];
-    return !record.is_config() &&
-           (indexer::run_for(record.extracted->facts(), name, begin) || shared.has(file, begin));
+    return !snap.files()[file]->is_config() &&
+           (shared.runs(file, begin, name) || shared.has(file, begin));
 }
 
 bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,

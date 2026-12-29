@@ -10,6 +10,7 @@
 #include "index/test_files.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/rename_refusals.hpp"
+#include "mcp/tools/rename_otherwise.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -180,6 +181,36 @@ TEST_F(PlaceSteps, WhetherAWordNamesTwoThings) {
         const auto taken = steps_of([&] { lsp::detail::refuse_shared_words(total, places); });
         places.push_back({file, static_cast<std::uint32_t>(text.find("total"))});
         EXPECT_THROW(lsp::detail::refuse_shared_words(total, places), rpc::RpcError);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Nor does the rename tool go through them for each to know whether the word is another one, that a
+// framework runs the method for: `delay` of Celery's `run`.
+TEST_F(PlaceSteps, WhetherAWordRunsWhatIsRenamed) {
+    const auto cost = [&](int calls) {
+        const auto text = "class Resize:\n    def run(self):\n        return 1\n\n"
+                          "    def evening(self):\n        Resize().delay()\n" +
+                          repeated(calls, "        self.run()\n");
+        load(calls, {{"app/tasks.py", text}});
+        const auto file = snap_->file_index("app/tasks.py").value();
+        std::vector<std::uint32_t> places{static_cast<std::uint32_t>(text.find("delay()"))};
+        for (auto at = text.find("run()"); at != std::string::npos;
+             at = text.find("run()", at + 1)) {
+            places.push_back(static_cast<std::uint32_t>(at));
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls) + 1);
+        std::vector<std::uint32_t> another;
+        const auto taken = steps_of([&] {
+            indexer::SharedWords shared(*snap_);
+            for (const auto place : places) {
+                if (mcp::detail::spells_another(*snap_, shared, file, place, "run")) {
+                    another.push_back(place);
+                }
+            }
+        });
+        EXPECT_EQ(another, std::vector{places.front()});
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);

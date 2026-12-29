@@ -19,8 +19,8 @@
 
 namespace ulsp::mcp::detail {
 
-/// Whether the word at `begin` of `file` is another one that runs `name` (indexer::run_for), or the
-/// name of two things (`shared`): no edit of it does what the rename means.
+/// Whether the word at `begin` of `file` is another one that runs `name`, or the name of two things
+/// (`shared`): no edit of it does what the rename means.
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
                     std::uint32_t file, std::uint32_t begin, std::string_view name);
 

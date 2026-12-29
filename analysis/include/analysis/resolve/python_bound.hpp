@@ -35,8 +35,12 @@ public:
         /// that number.
         FlatMap<FileId, std::uint32_t> circle;
         std::vector<std::vector<FileId>> circles;
+        /// What the imports of a module that run with it run of its circle, but for itself.
+        FlatMap<FileId, std::vector<FileId>> beside;
         /// What an import may run of the circle of the file it stands in, but for that file.
         std::map<std::uint64_t, FlatSet<FileId>> within;
+        /// By module << 32 | reader: the places of halts().
+        FlatMap<std::uint64_t, std::vector<std::uint32_t>> halts;
 
         void clear() { *this = {}; }
     };
@@ -96,7 +100,7 @@ protected:
     /// What an answer depends on, beside the names that were asked for and where the imports lead
     /// that were followed (PythonBound::open). It is another once
     enum class On : std::uint8_t {
-        runs,   // reading `file` does not run a file any more that it ran
+        runs,   // reading `file`, or one in a circle with it, runs one file less
         circle, // something new runs in a circle with `file` in it
         order,  // the statements of `file` bind `name` otherwise, or in another order
     };
@@ -110,6 +114,7 @@ protected:
 
 private:
     std::uint32_t circle(FileId file);
+    const std::vector<FileId>& run_beside(FileId file);
     const FlatSet<FileId>& within(FileId file, std::uint32_t row);
     const extract::TopNames* names_of(FileId file);
 

@@ -90,9 +90,11 @@ private:
     /// What the classes of this file have by `name`: one of them may make the value that stands in
     /// for a module or a library's object, `except ImportError: db = _Db()`.
     std::vector<SymRef> of_stand_in(std::string_view name, extract::RefContext context) const;
-    /// Asks again when the statements of the package `module` bind the name otherwise, or a file
-    /// comes beside it that is called so.
-    void watch(FileId module, Sid name);
+    /// What `module` says of the name. If it is a package this asks again when its statements bind
+    /// the name otherwise, or a file comes beside it that is called so.
+    const PythonName& watched(FileId module, Sid name);
+    /// What the file has found of a name of its own.
+    PythonName::Found& found(PythonName& its) const;
     /// `self.x = 1` in a method of its class makes `member`.
     bool assigned(SymRef member) const;
     /// What the statements give that may be the last to bind `name` for code of `context` here.

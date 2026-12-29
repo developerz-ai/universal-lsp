@@ -175,7 +175,7 @@ const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid na
                                               std::uint32_t at) {
     // Shared by every lookup of this batch; the stems of what it followed are
     // replayed into this file's.
-    auto key = std::tuple{std::vector<FileId>(of.begin(), of.end()), name, at};
+    const WalkAsked key{.files = of, .name = name, .at = at};
     auto it = ws_.export_walks.find(key);
     if (it == ws_.export_walks.end()) {
         Workspace::ExportWalk walk;
@@ -185,13 +185,19 @@ const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid na
             std::vector<std::pair<FileId, Sid>> visited;
             walk_exports(of, name, 0, visited, walk);
         }
-        it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
+        it = ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
     }
     return asked(it->second);
 }
 
 const Workspace::ExportWalk& Lookup::asked(const Workspace::ExportWalk& walk) {
     consulted_.insert(walk.names.begin(), walk.names.end());
+    for (const auto file : walk.circles) {
+        const auto& all = python_circle(ws_, file); // which nobody consults but as a whole
+        if (consulted_.insert(all.front()).second) {
+            consulted_.insert(all.begin(), all.end());
+        }
+    }
     for (const auto k : walk.missing) {
         follow(k);
     }
@@ -423,7 +429,8 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
     // `export * as shapes from './shapes'` there: a member of that module.
-    if (const auto walk = ws_.export_walks.find({targets, consult(item), extract::kNone});
+    if (const auto walk = ws_.export_walks.find(
+            WalkAsked{.files = targets, .name = consult(item), .at = extract::kNone});
         walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
         const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
         const bool one = walk->second.one_module();

@@ -2,7 +2,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_EXPORTS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_EXPORTS_HPP
 
-#include "analysis/extract/python_names.hpp"
+#include "analysis/extract/file_facts.hpp"
 #include "workspace.hpp"
 
 #include <cstdint>
@@ -12,26 +12,6 @@
 #include <vector>
 
 namespace ulsp::analysis::resolve {
-
-/// extract::TopNames::of() the name `sid`, from the indexes of `r`.
-std::vector<extract::TopBinding> top_bindings(const FileRecord& r, Sid sid);
-
-/// Whether the module gives the name a value that no definition stands for (extract::kGivenValue).
-bool given_a_value(const FileRecord& r, Sid sid);
-
-/// So many statements of the module bind the name that none of them is an answer: nobody goes
-/// through them all for each use.
-bool crowded(const FileRecord& r, Sid sid);
-
-/// Whether definitions of the file `file` bind the name there, of one sort, and nothing else does:
-/// the file's own lookup says then all there is to it. Not of a crowded() one.
-bool only_defined(Workspace& ws, FileId file, Sid sid);
-
-/// Whether the module `file` has another by the name once it is read further.
-bool bound_again(Workspace& ws, FileId file, Sid sid);
-
-/// The file of the package that `file` is the `__init__.py` of that is called `name`.
-bool names_a_file(Workspace& ws, FileId file, Sid sid);
 
 /// What who asks the Python module at `path` consults, beside the name (PythonModules::On), and a
 /// change of that says: where its imports lead, which files it runs, what runs in a circle with it,
@@ -55,6 +35,10 @@ Workspace::ExportWalk python_imported(Workspace& ws, FileId file,
 /// python_read() of the one name.
 Workspace::ExportWalk python_attribute(Workspace& ws, FileId file, FileId module, Sid sid,
                                        std::uint32_t at);
+
+/// The interned runs_of() each module that is in a circle with `file`
+/// (Workspace::ExportWalk::circles), itself among them.
+const std::vector<Sid>& python_circle(Workspace& ws, FileId file);
 
 /// The files of module `spec`, as `file` calls it, and of the one that import `row` of it names.
 std::vector<FileId> python_module(Workspace& ws, FileId file, std::string_view spec);

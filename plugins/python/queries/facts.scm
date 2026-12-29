@@ -278,9 +278,11 @@
 ; one of several, by a loop, a `with` or an `except`, or in a function that says `global run`: what
 ; is a function's or a class's own is left out of these. `= None` gives nothing that can be called
 ; or has members. (extract/python_names.hpp)
-(block (expression_statement (assignment
-  left: (identifier) @literal.assigned right: (_) @_v
-  (#not-eq? @_v "None"))))
+; These start at the statement and ask for its parent: a pattern that starts at `module` or `block`
+; is open until that ends, and every node in there is held against it.
+((expression_statement (assignment
+  left: (identifier) @literal.assigned right: (_) @_v)) @_statement
+  (#not-eq? @_v "None") (#has-parent? @_statement block))
 ; Python 2 takes a parameter apart: `def total((shape, limit)):`.
 ([
   (pattern_list [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
@@ -299,31 +301,37 @@
   (delete_statement (expression_list (identifier) @literal.assigned))
 ] (#not-has-ancestor? @literal.assigned lambda for_in_clause))
 ; `limit: int` gives it none.
-(module (expression_statement (assignment
-  left: (identifier) @literal.declared type: (_) !right)))
+((expression_statement (assignment
+  left: (identifier) @literal.declared type: (_) !right)) @_statement
+  (#has-parent? @_statement module))
 ; `__all__ = ["run", "open"]`: what a star takes. It is told where that is one plain list; any
 ; other element, value or use of it is one more thing that gives it a value.
-(module (expression_statement (assignment
-  left: (identifier) @_all (#eq? @_all "__all__")
+((expression_statement (assignment
+  left: (identifier) @_all
   right: [
     (list (string (string_content) @literal.exported))
     (tuple (string (string_content) @literal.exported))
-  ])))
-(module (expression_statement (assignment
-  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
+  ])) @_statement
+  (#eq? @_all "__all__") (#has-parent? @_statement module))
+((expression_statement (assignment
+  left: (identifier) @literal.assigned
   right: [
     (list (_) @_each)
     (tuple (_) @_each)
-  ] (#not-match? @_each "^(#.*|\"[A-Za-z0-9_]*\"|'[A-Za-z0-9_]*')$"))))
-(module (expression_statement (assignment
-  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
-  right: (_) @_value (#not-match? @_value "^[\\[(]"))))
-(module (expression_statement (assignment
-  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
+  ])) @_statement
+  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module)
+  (#not-match? @_each "^(#.*|\"[A-Za-z0-9_]*\"|'[A-Za-z0-9_]*')$"))
+((expression_statement (assignment
+  left: (identifier) @literal.assigned right: (_) @_value)) @_statement
+  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module)
+  (#not-match? @_value "^[\\[(]"))
+((expression_statement (assignment
+  left: (identifier) @literal.assigned
   right: [
     (binary_operator) (call) (subscript) (attribute) (list_comprehension) (generator_expression)
     (parenthesized_expression) (conditional_expression) (boolean_operator) (comparison_operator)
-  ])))
+  ])) @_statement
+  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module))
 (expression_statement (call function: (attribute
   object: (identifier) @literal.assigned (#eq? @literal.assigned "__all__"))))
 (assignment left: (subscript

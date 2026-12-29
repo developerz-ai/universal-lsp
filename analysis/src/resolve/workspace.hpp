@@ -18,11 +18,13 @@
 #include "go_modules.hpp"
 #include "member_writes.hpp"
 #include "provided_as.hpp"
+#include "python_name.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "ruby_built_on.hpp"
 #include "rust_macro_blocks.hpp"
 #include "rust_paths.hpp"
+#include "walk_key.hpp"
 #include "work_count.hpp"
 
 #include <cstdint>
@@ -32,7 +34,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -148,11 +150,15 @@ struct Workspace {
         /// Through a `default` taken for its name, or where a Python module that is not here may
         /// have it.
         bool guessed = false;
+        // Python: modules that are read in a circle. It depends on what each one there runs, and
+        // is asked again and again (python_circle).
+        std::vector<FileId> circles;
         // Python, of PythonBound.
         bool several = false; // definitions of one or the other, whatever a use can mean of them
         std::uint32_t folders = 0;
         bool sure = false;
         bool valued = false; // of what no definition here says a file here gives the value
+        bool handed = false; // PythonBound::valued: not the file that asks alone
         bool given = false;  // the one that asks, and there is nothing else to guess at
 
         /// The name is one module and nothing else. Of two `export *` that each have another by
@@ -178,7 +184,10 @@ struct Workspace {
 
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
     /// batch. Of a name that a function imports the place is where the first such statement begins.
-    std::map<std::tuple<std::vector<FileId>, Sid, std::uint32_t>, ExportWalk> export_walks;
+    std::unordered_map<WalkKey, ExportWalk, WalkHash, WalkEqual> export_walks;
+    /// What Python modules say of the names that were asked for, for the same batch.
+    PythonNameTable python_names;
+    FlatMap<FileId, std::vector<Sid>> python_circles; // python_circle()
     /// Where Python imports lead, for the same batch.
     PythonModules::Known python;
     /// The Python modules that may run more files than before, until the next batch, each with
@@ -211,6 +220,8 @@ struct Workspace {
     std::uint64_t base_cycles = 0;
     /// The file whose references are being resolved, whichever file's scope is asked in.
     FileId asking = kNoFile;
+    /// One more for each file whose references were: what one consulted, the next has not.
+    std::uint64_t turn = 0;
     /// The file whose text spells the member being looked up, in whose language it is meant:
     /// `asking`, or one whose own text says what a definition of it holds (Lookup::type_of).
     FileId speaker = kNoFile;
@@ -261,6 +272,8 @@ struct Workspace {
         written_answers.clear();
         reexport_targets.clear();
         export_walks.clear();
+        python_names.clear();
+        python_circles.clear();
         python.clear();
         rust.clear();
         cpp_units.clear();

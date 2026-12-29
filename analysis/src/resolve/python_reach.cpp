@@ -222,6 +222,26 @@ const std::vector<FileId>& PythonModules::circle_of(FileId file) {
     return known_.circles[circle(file)];
 }
 
+const std::vector<FileId>& PythonModules::run_beside(FileId file) {
+    const auto [known, fresh] = known_.beside.try_emplace(file);
+    auto& out = known->second;
+    const auto* its = facts(file);
+    for (std::uint32_t i = 0; fresh && its != nullptr && i < its->imports.size(); ++i) {
+        if (extract::runs_with_module(*its, i)) {
+            const auto run = run_by(file, i);
+            out.insert(out.end(), run.begin(), run.end());
+        }
+    }
+    if (fresh) {
+        std::ranges::sort(out);
+        const auto again = std::ranges::unique(out);
+        out.erase(again.begin(), again.end());
+        const auto own = circle(file);
+        std::erase_if(out, [&](FileId each) { return each == file || circle(each) != own; });
+    }
+    return out;
+}
+
 const FlatSet<FileId>& PythonModules::within(FileId file, std::uint32_t row) {
     const auto [known, fresh] = known_.within.try_emplace(key(file, row));
     auto& out = known->second;
@@ -230,20 +250,15 @@ const FlatSet<FileId>& PythonModules::within(FileId file, std::uint32_t row) {
     }
     const auto own = circle(file);
     std::vector<FileId> found;
-    const auto run = [&](FileId from, std::uint32_t by) {
-        for (const auto each : run_by(from, by)) {
-            if (each != file && circle(each) == own && out.insert(each).second) {
-                found.push_back(each);
-            }
+    for (const auto each : run_by(file, row)) {
+        if (each != file && circle(each) == own && out.insert(each).second) {
+            found.push_back(each);
         }
-    };
-    run(file, row);
+    }
     for (std::size_t next = 0; next < found.size(); ++next) {
-        const auto from = found[next];
-        const auto* its = facts(from);
-        for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {
-            if (extract::runs_with_module(*its, i)) {
-                run(from, i);
+        for (const auto each : run_beside(found[next])) {
+            if (each != file && out.insert(each).second) {
+                found.push_back(each);
             }
         }
     }
@@ -258,15 +273,17 @@ std::vector<std::uint32_t> PythonModules::halts(FileId module, FileId reader,
         return {};
     }
     depends(On::circle, reader, {});
-    std::vector<std::uint32_t> out;
     const auto own = circle(module);
     const auto its_own = known_.circle.find(reader);
     if (its_own == known_.circle.end() || its_own->second != own) {
-        return out;
+        return {};
     }
     depends(On::order, module, name);
-    for (const auto each : known_.circles[own]) {
-        depends(On::runs, each, {});
+    depends(On::runs, module, {});
+    const auto [known, fresh] = known_.halts.try_emplace(key(module, reader));
+    auto& out = known->second;
+    if (!fresh) {
+        return out;
     }
     const auto* its = facts(module);
     for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {

@@ -1,8 +1,8 @@
 #include "python_uses.hpp"
 
 #include "lookup.hpp"
-#include "paths.hpp"
 #include "python_exports.hpp"
+#include "python_name.hpp"
 #include "python_super.hpp"
 #include "quoted_programs.hpp"
 #include "records.hpp"
@@ -11,7 +11,6 @@
 #include <array>
 #include <iterator>
 #include <optional>
-#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -66,14 +65,12 @@ Outcome PythonUses::value(std::uint32_t ref) {
 
 bool PythonUses::of_module(Sid name, std::uint32_t row) const {
     const auto& facts = in_.self_.surface();
-    const auto text = in_.ws_.strings.str(name);
+    const auto places = in_.self_.bound.find(name);
     const auto first = facts.imports.first_bound[row];
-    for (auto k = first; k < first + facts.imports.bound_count[row]; ++k) {
-        if (extract::bound_name(facts, k) == text && extract::bound_at_top(facts, k)) {
-            return true;
-        }
-    }
-    return false;
+    const auto end = first + facts.imports.bound_count[row];
+    return std::any_of(std::ranges::lower_bound(places, first),
+                       std::ranges::lower_bound(places, end),
+                       [&](std::uint32_t k) { return extract::bound_at_top(facts, k); });
 }
 
 const Workspace::ExportWalk& PythonUses::untold() {
@@ -85,16 +82,24 @@ const Workspace::ExportWalk& PythonUses::untold() {
     return kAny;
 }
 
-void PythonUses::watch(FileId module, Sid name) {
-    const auto path = in_.ws_.files.path(module);
-    if (paths::basename(path) == "__init__.py") {
-        in_.consult(binding_of(in_.ws_.strings.str(name), path));
+const PythonName& PythonUses::watched(FileId module, Sid name) {
+    const auto& its = python_name(in_.ws_, module, name);
+    if (its.of_package) {
+        in_.consulted_.insert(python_binding(in_.ws_, module, name));
     }
+    return its;
+}
+
+PythonName::Found& PythonUses::found(PythonName& its) const {
+    if (its.found.turn != in_.ws_.turn) {
+        its.found = {};
+        its.found.turn = in_.ws_.turn;
+    }
+    return its.found;
 }
 
 bool PythonUses::defines(FileId module, Sid name) {
-    watch(module, name);
-    return only_defined(in_.ws_, module, name);
+    return watched(module, name).only_defined;
 }
 
 bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
@@ -112,40 +117,51 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
     const auto from = in_.exporters(row);
     const auto sid = in_.consult(item);
     if (!star) {
-        if (from.size() != 1) {
-            return false;
-        }
-        watch(from.front(), sid);
-        return !bound_again(in_.ws_, from.front(), sid);
+        return from.size() == 1 && !watched(from.front(), sid).again;
     }
     const auto list = in_.ws_.strings.intern("__all__");
     return !from.empty() && !item.starts_with('_') && std::ranges::all_of(from, [&](FileId file) {
-        in_.consult(binding_of("__all__", in_.ws_.files.path(file)));
+        in_.consulted_.insert(python_binding(in_.ws_, file, list));
         return in_.rec(file).language == "python" && defines(file, sid) &&
                in_.rec(file).exports.find(list).empty();
     });
 }
 
 std::optional<FileId> PythonUses::module_called(Sid name, std::uint32_t enclosing) {
-    std::vector<std::uint32_t> held;
-    const auto rows = in_.imports_in_view(name, enclosing, held);
-    if (rows.size() != 1) {
+    auto& its = python_name(in_.ws_, in_.file_, name);
+    if (!its.imported) {
         return std::nullopt;
     }
-    const auto item = exported_name(in_.self_, rows.front(), name);
-    const auto from = in_.exporters(rows.front());
-    const auto& modules =
-        item.empty() ? from : in_.exported(from, in_.consult(item), extract::kNone).modules;
-    return modules.size() == 1 ? std::optional(modules.front()) : std::nullopt;
+    const auto called = [&]() -> std::optional<FileId> {
+        std::vector<std::uint32_t> held;
+        const auto rows = in_.imports_in_view(name, enclosing, held);
+        if (rows.size() != 1) {
+            return std::nullopt;
+        }
+        const auto item = exported_name(in_.self_, rows.front(), name);
+        const auto from = in_.exporters(rows.front());
+        const auto& modules =
+            item.empty() ? from : in_.exported(from, in_.consult(item), extract::kNone).modules;
+        return modules.size() == 1 ? std::optional(modules.front()) : std::nullopt;
+    };
+    if (its.inside) {
+        return called();
+    }
+    if (!found(its).called) {
+        const auto module = called();
+        found(its).called.emplace(module);
+    }
+    return *found(its).called;
 }
 
 const Workspace::ExportWalk& PythonUses::bound_by(Sid name, std::span<const std::uint32_t> rows) {
     const auto at = in_.self_.surface().imports.range[rows.front()].bytes.begin;
-    const auto key = std::tuple{std::vector{in_.file_}, name, at};
+    const std::array files{in_.file_};
+    const WalkAsked key{.files = files, .name = name, .at = at};
     auto known = in_.ws_.export_walks.find(key);
     if (known == in_.ws_.export_walks.end()) {
         auto walk = python_imported(in_.ws_, in_.file_, rows, name);
-        known = in_.ws_.export_walks.emplace(key, std::move(walk)).first;
+        known = in_.ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
     }
     return in_.asked(known->second);
 }
@@ -154,10 +170,9 @@ std::uint32_t PythonUses::between(Sid name, std::uint32_t at) const {
     if (at == extract::kNone) {
         return at;
     }
-    std::uint32_t above = 0;
-    for (const auto& each : top_bindings(in_.self_, name)) {
-        above = each.end <= at ? std::max(above, each.end) : above;
-    }
+    const auto& all = python_name(in_.ws_, in_.file_, name).all; // in their order
+    const auto below = std::ranges::upper_bound(all, at, {}, &extract::TopBinding::end);
+    const auto above = below == all.begin() ? 0U : std::prev(below)->end;
     const auto& range = in_.self_.surface().imports.range;
     const auto begin = [](const extract::Range& each) { return each.bytes.begin; };
     auto row = std::ranges::upper_bound(range, at, {}, begin);
@@ -171,29 +186,23 @@ std::uint32_t PythonUses::between(Sid name, std::uint32_t at) const {
 }
 
 bool PythonUses::told_by_name(Sid name, std::uint32_t enclosing) {
-    const auto& self = in_.self_;
-    const auto& facts = self.surface();
-    std::vector<std::uint32_t> held;
-    const auto rows = in_.imports_in_view(name, enclosing, held);
-    const bool given = !self.exports.find(name).empty() || given_a_value(self, name);
-    if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
-        return !given && rows.size() == 1 && plainly_taken(name, rows.front());
+    auto& its = python_name(in_.ws_, in_.file_, name);
+    const bool given = its.defined || its.given;
+    if (its.inside) {
+        std::vector<std::uint32_t> held;
+        const auto rows = in_.imports_in_view(name, enclosing, held);
+        if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
+            return !given && rows.size() == 1 && plainly_taken(name, rows.front());
+        }
     }
-    if (given) {
-        return only_defined(in_.ws_, in_.file_, name);
+    if (!found(its).told) {
+        const auto by_imports = [&] { // which alone bind it
+            return its.all.size() == 1 ? plainly_taken(name, its.all.front().row) : its.all.empty();
+        };
+        const bool told = given ? its.only_defined : !its.a_file && by_imports();
+        found(its).told = told;
     }
-    if (names_a_file(in_.ws_, in_.file_, name)) {
-        return false;
-    }
-    const auto named = self.bound.find(name);
-    const auto at_top = [&](std::uint32_t k) { return extract::bound_at_top(facts, k); };
-    const auto imports = static_cast<std::size_t>(std::ranges::count_if(named, at_top));
-    const auto& stars = self.star_exports;
-    if (imports + stars.size() != 1) {
-        return imports + stars.size() == 0;
-    }
-    const auto k = std::ranges::find_if(named, at_top);
-    return plainly_taken(name, imports == 0 ? stars.front() : import_of(facts.imports, *k));
+    return *found(its).told;
 }
 
 const Workspace::ExportWalk* PythonUses::bound(Sid name, RefContext context,
@@ -203,12 +212,15 @@ const Workspace::ExportWalk* PythonUses::bound(Sid name, RefContext context,
 
 const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context,
                                                     std::uint32_t enclosing) {
-    std::vector<std::uint32_t> held;
-    const auto rows = in_.imports_in_view(name, enclosing, held);
-    if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
-        return bound_by(name, rows);
+    const auto& its = python_name(in_.ws_, in_.file_, name);
+    if (its.inside) {
+        std::vector<std::uint32_t> held;
+        const auto rows = in_.imports_in_view(name, enclosing, held);
+        if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
+            return bound_by(name, rows);
+        }
     }
-    if (crowded(in_.self_, name)) {
+    if (its.crowded) {
         return untold();
     }
     // An annotation is looked up once somebody asks for it, from Python 3.14 on, with
@@ -221,7 +233,8 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
 
 bool PythonUses::of_library(Sid name, std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
-    return !in_.imports_in_view(name, enclosing, held).empty() &&
+    return python_name(in_.ws_, in_.file_, name).imported &&
+           !in_.imports_in_view(name, enclosing, held).empty() &&
            statements(name, RefContext::type, enclosing).outside();
 }
 
@@ -276,10 +289,12 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
     }
     if (has == nullptr) {
         // `run = first()`, then `run = second()`: what is called is one of the two.
-        const bool named = !self.exports.find(sid).empty() || !self.bound.find(sid).empty() ||
-                           !self.star_exports.empty();
         if (context != RefContext::call || o.found() || o.kind == Outcome::Kind::external ||
-            o.kind == Outcome::Kind::over_cap || !named) {
+            o.kind == Outcome::Kind::over_cap) {
+            return o;
+        }
+        const auto& its = python_name(in_.ws_, in_.file_, sid);
+        if (!its.defined && !its.imported && self.star_exports.empty()) {
             return o;
         }
         has = &statements(sid, context, enclosing);

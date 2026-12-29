@@ -1,0 +1,66 @@
+// What a Python module says of one of its names: worked out once for all of a batch that ask, as a
+// file calls the few names that it imports again and again.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_NAME_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_NAME_HPP
+
+#include "analysis/extract/python_names.hpp"
+#include "analysis/resolve/types.hpp"
+#include "analysis/support/strings.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+struct Workspace;
+
+struct PythonName {
+    /// extract::TopNames::of() it.
+    std::vector<extract::TopBinding> all;
+    /// By a definition or a variable of the module.
+    bool defined = false;
+    /// By a value that no definition stands for (extract::kGivenValue).
+    bool given = false;
+    /// By an import, a function's own too; `inside`: by such a one.
+    bool imported = false;
+    bool inside = false;
+    /// The module is a package, which has a file that is called so.
+    bool of_package = false;
+    bool a_file = false;
+    /// So many statements bind it that none of them is an answer: nobody goes through them all for
+    /// each use.
+    bool crowded = false;
+    /// Definitions bind it, of one sort, and nothing else does: the file's own lookup says then all
+    /// there is to it. Not where it is crowded.
+    bool only_defined = false;
+    /// The module has another by the name once it is read further.
+    bool again = false;
+    /// binding_of() it, once somebody asked for that.
+    std::optional<Sid> binding;
+
+    /// What the file whose references are resolved found that it is, for code that sees no import
+    /// of a function: asked for each reference, and consulted for by then what that takes.
+    struct Found {
+        std::uint64_t turn = 0;                      // Workspace::turn
+        std::optional<bool> told;                    // PythonUses::told_by_name()
+        std::optional<std::optional<FileId>> called; // PythonUses::module_called()
+    };
+
+    Found found;
+};
+
+/// By file << 32 | name. One stays where it is when another comes.
+using PythonNameTable =
+    std::unordered_map<std::uint64_t, PythonName, ankerl::unordered_dense::hash<std::uint64_t>>;
+
+/// Of the module `file`. Good until the answers of the batch are cleared.
+PythonName& python_name(Workspace& ws, FileId file, Sid name);
+
+/// The interned binding_of() a name of the module `file`.
+Sid python_binding(Workspace& ws, FileId file, Sid name);
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_NAME_HPP

@@ -522,6 +522,9 @@ count as changed.
   - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an
     import each say which files there are (`PythonModules`), and nothing else of it. It is held to
     Python itself: `bin/qa python-names` draws small projects, runs them, and compares.
+  - What a module says of a name is worked out once a batch (`resolve/python_name.hpp`), and what
+    the file that asks finds of it once a file: a name that one `def`, `class` or import binds,
+    nearly each, is asked for by thousands of references and leads to no walk.
   - A walk notes the names that it asked for and, of each module that may be read half way, which
     others its answer hangs on: what they run, and what they have by then (`python_places`). So a
     save asks again whomever it may change.

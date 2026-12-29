@@ -75,7 +75,9 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         return id;
     }
     FlatSet<FileId> dirty;
-    dependents_of_change(ws, id, before, dirty);
+    if (anybody_asked()) {
+        dependents_of_change(ws, id, before, dirty);
+    }
     ws.edited.add(id);
     if (is_swift_manifest(path)) { // targets move
         const bool moved = ws.files.declare(paths::dirname(path),
@@ -238,7 +240,7 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     ws_->clear_answers();
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
-    if (files_resolved_ != 0 || ws_->saved != nullptr) { // else nobody asked yet
+    if (anybody_asked()) {
         dependents_of_circles(*ws_, dirty);
     }
     ws_->python_ran.clear();
@@ -312,6 +314,10 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
     const auto again = std::ranges::unique(stems);
     stems.erase(again.begin(), again.end());
     return stems;
+}
+
+bool Resolver::anybody_asked() const noexcept {
+    return files_resolved_ != 0 || ws_->saved != nullptr;
 }
 
 ResolveStats Resolver::stats() const {

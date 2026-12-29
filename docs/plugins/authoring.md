@@ -197,6 +197,8 @@ way: prefer the first on a pattern that matches every name of a file.
 `(#has-field? @c source)` holds when the node has a child in that field. Ask it where the field
 comes after a list the pattern goes through: written as `source: (_)` behind the list, each entry
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
+So does a pattern that starts at the file's root or at a block. Start it at the statement and ask
+for the parent: `((expression_statement ...) @_statement (#has-parent? @_statement module))`.
 `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (what a Rust macro is given is mostly not Rust, so plugins/rust injects

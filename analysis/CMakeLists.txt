@@ -230,6 +230,7 @@ add_library(ulsp_analysis
     src/resolve/providers.cpp
     src/resolve/python_bound.cpp
     src/resolve/python_exports.cpp
+    src/resolve/python_name.cpp
     src/resolve/python_reach.cpp
     src/resolve/python_readers.cpp
     src/resolve/python_receivers.cpp

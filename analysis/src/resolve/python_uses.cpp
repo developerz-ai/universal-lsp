@@ -274,10 +274,10 @@ std::vector<FileId> PythonUses::modules_at(const Workspace::ExportWalk& first,
             const auto name =
                 path.substr(dot + 1, next == std::string_view::npos ? next : next - dot - 1);
             const auto& step = attribute(files.front(), in_.consult(name), at);
-            files = step.one_module() ? step.modules : std::vector<FileId>{};
-            if (files.empty()) {
-                return files;
+            if (!step.one_module() || step.modules.empty()) {
+                return {};
             }
+            files.front() = step.modules.front();
         }
         dot = next;
     }

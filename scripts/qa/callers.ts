@@ -80,8 +80,24 @@ export async function linkPackages(root: string, files: readonly string[]): Prom
   }
 }
 
-/** What is written behind a Python name at a call. */
-const CALL = /^\s*\(/;
+/** What brackets in Python may follow that are no call of it. */
+const NO_CALLEE =
+  /(?<![\w.])(?:and|assert|await|case|elif|else|except|from|if|in|is|not|or|raise|return|while|with|yield)$/;
+
+/**
+ * Whether Python calls the name between `before` and `after` on its line: `run()`, and `(run)()` or
+ * `(lib.run)()`. In `it(run)()` the brackets are a call themselves, and it is what they return.
+ */
+function calledInPython(before: string, after: string): boolean {
+  let right = after.trimStart();
+  if (!right.startsWith(')')) return right.startsWith('(');
+  let left = before.replace(/(?:\w+\s*\.\s*)+$/, '').trimEnd();
+  while (left.endsWith('(') && right.startsWith(')')) {
+    left = left.slice(0, -1).trimEnd();
+    right = right.slice(1).trimStart();
+  }
+  return right.startsWith('(') && (!/[\p{L}\p{N}_)\]}"']$/u.test(left) || NO_CALLEE.test(left));
+}
 
 /** Every function and method that the index defines once, under a name its file defines once. */
 export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): Question[] {
@@ -105,7 +121,10 @@ export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): 
         defined.set(symbol, [...(defined.get(symbol) ?? []), at]);
       } else {
         add(uses, symbol, path);
-        if (names ? names.called.has(ends) : CALL.test(text.slice(end))) add(calls, symbol, path);
+        const called = names
+          ? names.called.has(ends)
+          : calledInPython(text.slice(0, character), text.slice(end));
+        if (called) add(calls, symbol, path);
       }
     }
   }

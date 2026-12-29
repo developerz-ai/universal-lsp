@@ -1,5 +1,6 @@
 // The rules that read a place: what `x.run`, `run` and `{ run: 1 }` can mean
 // in this file, from its imports, its types and what it declares.
+#include "analysis/extract/python_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
@@ -123,11 +124,17 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
         std::ranges::any_of(files, [&](std::uint32_t f) { return subject.in_file(f); })) {
         return true;
     }
-    // Every file it can mean has a name of its own like that.
+    // Every file it can mean has a name of its own like that, and no `import *` below binds it
+    // again.
     return !std::ranges::all_of(files, [&](std::uint32_t f) {
-        return std::ranges::any_of(subject.namesakes(), [&](const auto& other) {
-            return snap_.row_file(other.first) == f && other.second.empty();
-        });
+        const auto& record = *snap_.files()[f];
+        return std::ranges::any_of(subject.namesakes(),
+                                   [&](const auto& other) {
+                                       return snap_.row_file(other.first) == f &&
+                                              other.second.empty();
+                                   }) &&
+               (record.language() != "python" ||
+                analysis::extract::stars_over(record.extracted->surface(), subject.name).empty());
     });
 }
 

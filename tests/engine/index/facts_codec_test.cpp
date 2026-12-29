@@ -447,7 +447,8 @@ std::size_t times(std::string_view word, std::string_view text) {
 TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
     const std::vector<std::pair<const char*, std::string>> files{
         {"python", "import os.path as where\n\n\nclass Till(Base):\n"
-                   "    def total(self, rows=3):\n        self.sum = only_read(rows)\n"
+                   "    def total(self, rows=3):\n        self.sum = rows\n"
+                   "        only_read(rows)\n"
                    "        return other_read.member('a/route')\n"},
         {"cpp", "#include <vector>\nnamespace shop { using std::vector; }\n"
                 "/* only_read */ int shop::Till::total(int rows) { return only_read(rows); }\n"},

@@ -36,7 +36,7 @@ language python
 def variable __all__ @14:1-14:39 name@14:1-14:8 type=held:.__all__;list sig="__all__ = [\"Shape\", \"Square\", \"total\"]"
 def constant LIMIT @16:1-16:10 name@16:1-16:6 sig="LIMIT = 8"
 def constant DEFAULT_NAME @17:1-17:28 name@17:1-17:13 sig="DEFAULT_NAME: str = \"shape\""
-def constant T @19:1-19:17 name@19:1-19:2 sig="T = TypeVar(\"T\")"
+def constant T @19:1-19:17 name@19:1-19:2 type=held:.T;TypeVar() sig="T = TypeVar(\"T\")"
 def variable Vector @20:1-20:21 name@20:1-20:7 sig="Vector = list[float]"
 def type Matrix @21:1-21:27 name@21:6-21:12 sig="type Matrix = list[Vector]"
 def type Box @22:1-22:22 name@22:6-22:9 sig="type Box[T] = list[T]"
@@ -51,15 +51,15 @@ def class Square @30:1-63:43 name@30:7-30:13 mods=given sig="class Square:" doc=
     def field Square.Meta.ordering @39:9-39:28 name@39:9-39:17 type=held:Meta.ordering;list sig="ordering = [\"side\"]"
   def method Square.__post_init__ @41:5-43:43 name@41:9-41:22 mods=implicit sig="def __post_init__(self) -> None:"
   def field Square.label @42:9-42:39 name@42:14-42:19 sig="self.label = self.name.upper()"
-  def field Square._cache @43:9-43:43 name@43:14-43:20 vis=private sig="self._cache: dict[str, float] = {}"
+  def field Square._cache @43:9-43:43 name@43:14-43:20 vis=private type=dict sig="self._cache: dict[str, float] = {}"
   def method Square.area @46:5-47:28 name@46:9-46:13 mods=getter sig="def area(self) -> float:"
   def method Square.area#1 @50:5-51:36 name@50:9-50:13 sig="def area(self, value: float) -> None:"
-  def method Square.unit @54:5-55:24 name@54:9-54:13 sig="def unit(cls) -> \"Square\":"
+  def method Square.unit @54:5-55:24 name@54:9-54:13 type=Square sig="def unit(cls) -> \"Square\":"
   def method Square.parse @58:5-59:35 name@58:9-58:14 mods=static type=Square sig="def parse(text: str) -> Square:"
   def method Square.save @61:5-63:43 name@61:15-61:19 mods=async type=Coroutine<Row> sig="async def save(self, repo: Repo) -> Row:"
 def class Stack @66:1-78:33 name@66:7-66:12 sig="class Stack(Generic[T], collections.abc.Sized):"
   def method Stack.__init__ @67:5-68:33 name@67:9-67:17 sig="def __init__(self) -> None:"
-  def field Stack.items @68:9-68:33 name@68:14-68:19 sig="self.items: list[T] = []"
+  def field Stack.items @68:9-68:33 name@68:14-68:19 type=list<T> sig="self.items: list[T] = []"
   def method Stack.__len__ @70:5-71:31 name@70:9-70:16 mods=implicit sig="def __len__(self) -> int:"
   def method Stack.get @74:5-74:40 name@74:9-74:12 sig="def get(self, index: int) -> T:"
   def method Stack.get#1 @76:5-76:48 name@76:9-76:12 sig="def get(self, index: slice) -> list[T]:"
@@ -133,9 +133,9 @@ ref type str @43:27-43:30 in=Square.__post_init__
 ref type float @43:32-43:37 in=Square.__post_init__
 ref decorate property @45:6-45:14 in=Square
 ref type float @46:23-46:28 in=Square.area
-ref read side @47:21-47:25 in=Square.area recv=self
+ref read side @47:21-47:25 in=Square.area recv=self rtype=Square
 ref read area @49:6-49:10 in=Square
-ref decorate setter @49:11-49:17 in=Square recv=@area
+ref decorate setter @49:11-49:17 in=Square recv=area
 ref type float @50:27-50:32 in=Square.area
 ref call AttributeError @51:15-51:29 in=Square.area
 ref decorate classmethod @53:6-53:17 in=Square
@@ -149,7 +149,7 @@ ref call float @59:23-59:28 in=Square.parse
 ref type Repo @61:32-61:36 in=Square.save
 ref type Row @61:41-61:44 in=Square.save
 ref call session @62:25-62:32 in=Square.save recv=repo rtype=Repo
-ref call add @63:34-63:37 in=Square.save recv=session
+ref call add @63:34-63:37 in=Square.save recv=session rpath=Repo session() __aenter__() 'await
 ref inherit Generic @66:13-66:20 in=Stack
 ref read T @66:21-66:22 in=Stack
 ref read collections @66:25-66:36 in=Stack

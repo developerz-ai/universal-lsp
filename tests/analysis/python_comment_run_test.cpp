@@ -7,6 +7,7 @@
 //   (tree-sitter-python v0.25.0) parsed it: the repo's Python fixtures, and
 //   python/comment_runs/*.py — comment runs at, above and below their block, at EOF, before
 //   except/else, in brackets and strings, after a syntax error, plus random comment/indent mixes.
+//   comment_runs/service.py is polyglot/pkg/service.py as it was parsed: that one may change.
 //   Never regenerate it from a patched build: it is the reference.
 // - Linear work. Each parse reads its input through a callback that hands out
 //   one byte per call, so the call count is every character the lexer and the

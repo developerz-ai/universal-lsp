@@ -240,6 +240,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
     }
     if (tr != nullptr && tr->role == Role::identifier) {
         const auto name = text(target);
+        if (value != kNoId && value != nil()) {
+            given(name, value);
+        }
         auto* existing = declare_it ? nullptr : lookup(name);
         if (existing != nullptr) {
             if (existing->arity != kNoId) {
@@ -300,6 +303,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         solver_.add_read(object, name, read, why(target, "member"));
         site(property, SiteKind::receiver, object);
         site(property, SiteKind::member, read);
+        if (rules_.style == Style::python) {
+            site(property, SiteKind::def_type, read); // `self.api = Api()` defines it
+        }
         return kNoId;
     }
     // `list[0] = 1`, Swift's `lines[0] = l` (a call node): an element of what is

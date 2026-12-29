@@ -4,6 +4,7 @@
 // is in force from the condition after it, through the body; never in `else`,
 // and after a `guard`, in the scope around. The names of loops, patterns and `catch`
 // (declares), and C's preprocessor conditionals with one branch.
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -150,8 +151,31 @@ TSNode Generator::element_name(TSNode target) {
     return one && is_name(names.front()) ? names.front() : TSNode{};
 }
 
+bool Generator::enters(TSNode n, const NodeRule& r, int depth) {
+    const auto item = rules_.style == Style::python ? parse::parent_of(n) : TSNode{};
+    if (ts_node_is_null(item) || std::string_view(ts_node_type(item)) != "with_item") {
+        return false; // `except Broken as e`, `case Till() as t`
+    }
+    const auto given = named(field(n, r.name));
+    const auto* gr = given.size() == 1 ? rule(given.front()) : nullptr;
+    const auto parts = named(n);
+    if (gr == nullptr || gr->role != Role::identifier || parts.empty()) {
+        return false; // `as (a, b)`, `as self.store`
+    }
+    const auto statement = parse::parent_of(parse::parent_of(item));
+    const bool waits = text(ts_node_child(statement, 0)) == "async";
+    const auto manager = expr(parts.front(), depth + 1);
+    const auto enter = store_.fresh_var(solver_.level());
+    solver_.add_read(manager, store_.intern(waits ? "__aenter__" : "__enter__"), enter,
+                     why(n, "member"));
+    const auto held = store_.fresh_var(solver_.level());
+    solver_.called_on(solver_.add_call(enter, {}, held, why(n, "call")), manager);
+    overwrite_with(given.front(), waits ? awaited(held, n, "await") : held, false, depth);
+    return true;
+}
+
 void Generator::declares(TSNode n, const NodeRule& r, int depth) {
-    if (preprocessed(n, r, depth)) {
+    if (preprocessed(n, r, depth) || enters(n, r, depth)) {
         return;
     }
     if (!r.present.empty()) {

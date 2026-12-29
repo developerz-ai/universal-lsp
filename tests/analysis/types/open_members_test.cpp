@@ -60,6 +60,9 @@ const std::string kPythonEdge = "a.py:Box.use -calls[resolved]-> a.py:Second.run
 const std::string kScriptEdge = "a.js:Box.use -calls[resolved]-> a.js:Second.run";
 const std::string kRubyEdge = "a.rb:Box::use -calls[resolved]-> a.rb:Second::run";
 
+const std::string kPythonVariable = kPython + "api = Second()\n\n\ndef use():\n    api.run()\n";
+const std::string kPythonVariableEdge = "shop/a.py:use -calls[resolved]-> shop/a.py:Second.run";
+
 bool certain(const graph::CodeGraph& g, const std::string& edge) {
     return test::reference_edges(g).find(edge) != std::string::npos;
 }
@@ -106,9 +109,30 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"PythonMixin", "a.py", kPythonBox, kPythonEdge, "b.py",
              "from a import Box, First\n\n\nclass Side:\n    def put(self):\n"
              "        self.api = First()\n\n\nclass Both(Side, Box):\n    pass\n"},
-        Case{"PythonModule", "a.py", kPython + "api = Second()\n\n\ndef use():\n    api.run()\n",
-             "a.py:use -calls[resolved]-> a.py:Second.run", "b.py",
-             "import a\n\na.api = a.First()\n"},
+        Case{"PythonModule", "a.py", kPythonVariable, "a.py:use -calls[resolved]-> a.py:Second.run",
+             "b.py", "import a\n\na.api = a.First()\n"},
+        Case{"PythonModuleOfAPackage", "shop/a.py", kPythonVariable, kPythonVariableEdge, "b.py",
+             "from shop import a\n\na.api = a.First()\n"},
+        Case{"PythonModuleByItsPath", "shop/a.py", kPythonVariable, kPythonVariableEdge, "b.py",
+             "import shop.a\n\n\ndef put(other):\n    shop.a.api = other\n"},
+        Case{"PythonModuleImportedInAFunction", "shop/a.py", kPythonVariable, kPythonVariableEdge,
+             "b.py", "def put(other):\n    from shop import a as till\n\n    till.api = other\n"},
+        Case{"PythonModuleLoaded", "shop/a.py", kPythonVariable, kPythonVariableEdge, "b.py",
+             "import importlib\n\n\ndef put(other):\n"
+             "    importlib.import_module('shop.a').api = other\n"},
+        Case{"PythonModuleLoadedIntoAVariable", "shop/a.py", kPythonVariable, kPythonVariableEdge,
+             "b.py",
+             "from importlib import import_module\n\n\ndef put(other):\n"
+             "    till = import_module('shop.a')\n    till.api = other\n"},
+        Case{"PythonModuleOfTheTable", "shop/a.py", kPythonVariable, kPythonVariableEdge, "b.py",
+             "import sys\n\n\ndef put(other):\n    sys.modules['shop.a'].api = other\n"},
+        Case{"PythonPackage", "shop/__init__.py", kPythonVariable,
+             "shop/__init__.py:use -calls[resolved]-> shop/__init__.py:Second.run", "b.py",
+             "import shop.far\n\nshop.api = shop.First()\n"},
+        Case{"PythonFieldOfAnImportedObject", "a.py", kPythonBox + "\n\nbox = Box()\n", kPythonEdge,
+             "b.py", "from a import box\n\n\ndef put(other):\n    box.api = other\n"},
+        Case{"PythonModuleHeldInAVariable", "shop/a.py", kPythonVariable, kPythonVariableEdge,
+             "b.py", "import shop\n\n\ndef put(other):\n    till = shop.a\n    till.api = other\n"},
         Case{"PythonReturnedField", "a.py",
              kPythonBox + "\n    def give(self):\n        return self.api\n\n\n"
                           "def use(box: Box):\n    box.give().run()\n",
@@ -171,6 +195,33 @@ INSTANTIATE_TEST_SUITE_P(
                  "        self.api = Second()\n\n"
                  "    def use(self):\n        self.api.run()\n",
              kPythonEdge, "b.py", "class Base:\n    api = None\n"},
+        // `api` is a variable of the module, and none of these is a module.
+        Case{"PythonVariableAndAnAttributeOfAParameter", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py", "def put(box, other):\n    box.api = other\n"},
+        Case{"PythonVariableAndAnAttributeOfSelf", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py",
+             "class Shop:\n    def __init__(self, other):\n        self.api = other\n"},
+        Case{"PythonVariableAndAnAttributeOfAnElement", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py",
+             "class Shop:\n    def put(self, other):\n        self.all[0].api = self\n"
+             "        for each in self.all:\n            each.api = other\n"},
+        Case{"PythonVariableAndAnAttributeOfAResult", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py",
+             "from shop.make import make\n\n\ndef put(other):\n    box = make()\n"
+             "    box.api = other\n    make().api = other\n"},
+        Case{"PythonVariableAndAnAttributeOfAnImportedObject", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py",
+             "import shop.tills\nfrom shop.tills import till\n\n\ndef put(other):\n"
+             "    till.api = other\n    shop.tills.api = other\n"},
+        Case{"PythonVariableAndAnObjectOfItsFile", "shop/a.py",
+             kPythonVariable + "\n\ndef put(box, other):\n    box.api = other\n"
+                               "    box.all[0].api = other\n",
+             kPythonVariableEdge, "b.py", "import shop.a\n"},
+        // The parameter hides the module.
+        Case{"PythonVariableAndAParameterCalledLikeTheModule", "shop/a.py", kPythonVariable,
+             kPythonVariableEdge, "b.py",
+             "from shop import a\n\n\ndef put(a, other):\n    a.api = other\n\n\n"
+             "def use():\n    a.use()\n"},
         Case{"PythonMangledName", "a.py",
              kPython + "class Box:\n    def __init__(self):\n        self.__api = Second()\n\n"
                        "    def use(self):\n        self.__api.run()\n",
@@ -205,6 +256,17 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"PythonBesideJavaScript", "a.py", kPythonBox, kPythonEdge, "b.js",
              "export function put(box, other) { box.api = other; }\n"}),
     [](const auto& test) { return test.param.name; });
+
+// A module that imports itself, or takes itself out of the table of modules.
+TEST(OpenMembers, AModuleWritesItsOwnVariableByItsName) {
+    for (const std::string put : {"from shop import a\n\n\ndef put(other):\n    a.api = other\n",
+                                  "import sys\n\n\ndef put(other):\n"
+                                  "    sys.modules[__name__].api = other\n"}) {
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::load(g, {{"shop/a.py", kPythonVariable + "\n\n" + put}});
+        EXPECT_FALSE(certain(g, kPythonVariableEdge)) << test::reference_edges(g);
+    }
+}
 
 // A member read in a third file rests on the same writes.
 TEST(OpenMembers, AThirdFileThatReadsTheMemberResolvesAgain) {

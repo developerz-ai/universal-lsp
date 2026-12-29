@@ -111,7 +111,8 @@ bool Generator::yields(TSNode body) {
 }
 
 void Generator::return_value(TermId value, TSNode n) {
-    const auto& fn = fns_.back();
+    auto& fn = fns_.back();
+    fn.gives = true;
     if (fn.ignore_returns) {
         return;
     }
@@ -286,6 +287,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     if (statements && slot_index_.contains(ret) && bare_return_null() && runs_off(body)) {
         return_value(nil(), body); // PHP: what runs off the end returns null
     }
+    if (rules_.style == Style::python && !annotated && !fns_.back().gives) {
+        solver_.open_parameter(ret); // `raise NotImplementedError`: one below may give anything
+    }
     fns_.pop_back();
     pop_scope();
     solver_.leave_function();
@@ -378,7 +382,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
     }
     auto& info = solver_.klass(sym);
-    const auto self = rules_.self_name.empty() ? store_.nominal(sym, info.params)
+    // Python's `self` is an object of the class or of one below it: what gives it gives that.
+    const auto own = rules_.style == Style::python ? solver_.self_type(sym) : sym;
+    const auto self = rules_.self_name.empty() ? store_.nominal(own, info.params)
                                                : declare_self(r.mixin ? kNoId : sym);
     if (!rules_.self_type.empty()) {
         // `Self`: the type in an annotation, the class in `Self::new()`. In a class that another

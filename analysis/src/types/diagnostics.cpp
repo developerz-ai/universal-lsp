@@ -62,7 +62,7 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         }
         const auto& t = store.term(solver.subject(solver.zonk(c.a)));
         if (t.kind == TermKind::nominal || t.kind == TermKind::statics) {
-            written.insert(method_key(t.name, t.kind == TermKind::statics, c.member));
+            written.insert(method_key(solver.real(t.name), t.kind == TermKind::statics, c.member));
         }
     }
     const std::vector<std::uint32_t> no_reads;
@@ -74,13 +74,14 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
             continue;
         }
         const bool is_static = t.kind == TermKind::statics;
-        const auto owner = solver.member_owner(t.name, call.member, is_static);
+        const auto klass = solver.real(t.name);
+        const auto owner = solver.member_owner(klass, call.member, is_static);
         if (owner == kNoId) {
             continue;
         }
         const auto it = checks.methods.find(method_key(owner, is_static, call.member));
         if (it == checks.methods.end() || !it->second.known ||
-            written.contains(method_key(t.name, is_static, call.member)) ||
+            written.contains(method_key(klass, is_static, call.member)) ||
             written.contains(it->first) ||
             (call.argc >= it->second.min && call.argc <= it->second.max)) {
             continue;

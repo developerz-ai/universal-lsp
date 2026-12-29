@@ -420,10 +420,27 @@ count as changed.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
+- **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
+  of the workspace, `src/`, and then above the importer's own outermost package:
+  `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. A folder
+  that is a package itself is no such start, so `import json` in `far/json/read.py` is the
+  library's. A package in another folder is not found (`backend/app` from `jobs/run.py`).
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
-  decorator makes its type unknown. `return cls()` with no declared result gives nothing: a
-  subclass makes its own.
+  decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`
+  with no declared result gives nothing: a subclass makes its own. `return self` gives the object
+  the method is called on, of a class below too (`extract::kSelfType`), and `with store() as s`
+  what `__enter__` gives.
+- **None says nothing of a Python name** (`Solver::beside_none`): `self.api = None` before or after
+  `self.api = Api()` leaves it an Api. A name that an import binds and the same scope gives another
+  value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
+  (`PythonUses::or_assigned`); a member that the class of the other, written in this file, does not
+  have is the import's (`Solver::lacks`).
+- **What a Python function gives is a copy** (`Solver::give`), and so is what a parameter is handed:
+  `row = self.find()` and then `row = Other()` says nothing of `find()`, `self.show(row)` and
+  `self.show(other)` nothing of `row`. A function that returns nothing gives no type, whatever a
+  variable that holds its result is given later. `self` beside another object of its class is one
+  of the class (`Solver::beside_self`).
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is

@@ -43,7 +43,7 @@ struct ImportRequest {
     bool angled = false;
     /// Gets the stem of every path a plugin callback named, whether a file is
     /// there or not: one appearing or leaving there changes the answer, and no
-    /// stem of the spec says so. Null: nobody watches.
+    /// stem of the spec says so. Of Python `__init__`, where one decides. Null: nobody watches.
     std::vector<std::string>* named_stems = nullptr;
 };
 

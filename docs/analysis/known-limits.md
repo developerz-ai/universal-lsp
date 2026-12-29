@@ -693,6 +693,31 @@ Then:
 - **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
   `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
   `local api = make()` of another file counts as a write of the global `api`.
+- **Python: an object is taken for no module unless something says so.** A module's variable
+  (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
+  `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
+  parameter, an element or an attribute leaves the variable proven. Of 55,900 such writes in eight
+  projects (28,500 files, Home Assistant, Django, Spark and Wagtail among them) 24 were to a module,
+  which the code had out of a table (`module = cache["a.b"]`) or a loop over `sys.modules`. 23 gave it
+  a function, one an object for a variable of a library. Not seen either: a module that another one
+  hands on under a second name.
+- **Python: `query or Query()` is a guess where nobody says the class of the parameter `query`.** No
+  call in the workspace may give it another, and that proves nothing: a class below calls the
+  `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
+  seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
+  function yields, to a `for` or by `@contextmanager` to a `with`, and `self.kind()` of
+  `kind = Store` with an imported `Store`.
+- **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
+  returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
+- **Python: two values of one variable take the type of what it was read from.** After `row =
+  self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
+  `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a
+  function is handed are copies, and keep theirs.
+- **Python: a method that gives `self` or another object of its class** (`return self if ok else
+  Row()`) gives an object of the class. Asked of one of a class below it is either: a guess in the
+  same file, the class's own in another.
+- **Python: a class makes instances of itself where a base of it is not in the workspace**, whatever
+  the `__new__` of that base gives.
 - **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,
   `box.__dict__`, `mock.patch.object`, `Object.assign(box, all)`, `instance_variable_set`.
 - **A class whose base is a value** (`class Low(make_base())`, a base imported and then given another

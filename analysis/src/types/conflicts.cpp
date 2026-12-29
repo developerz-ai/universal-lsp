@@ -113,6 +113,57 @@ TermId Solver::flat_binding(VarId root) {
     return flat;
 }
 
+bool Solver::beside_none(TermId x, TermId y, VarId owner, std::uint32_t reason) {
+    if (!builtins_.python_mro || owner == kNoId) {
+        return false;
+    }
+    const auto root = store_.find(owner);
+    const auto held = store_.var(root).binding;
+    if (held != x && held != y) {
+        return false; // an argument of what the variable holds
+    }
+    const auto given = held == x ? y : x;
+    const auto had = parts(held);
+    const auto more = parts(given);
+    if (had.null_like.empty() && more.null_like.empty()) {
+        return false;
+    }
+    if (had.rest.empty() && !more.rest.empty()) {
+        const bool cycle = occurs_and_adjust(root, given);
+        bind(root, given, reason);
+        if (cycle) {
+            infinite(root, given, reason);
+        }
+    } else if (had.rest.size() == 1 && more.rest.size() == 1) {
+        pairs_.push_back({.a = had.rest.front(), .b = more.rest.front(), .owner = owner});
+    } else {
+        return more.rest.empty();
+    }
+    return true;
+}
+
+bool Solver::beside_self(TermId x, TermId y, VarId owner, std::uint32_t reason) {
+    const auto plain = owner == kNoId ? kNoId : wider(x, y);
+    if (plain == kNoId) {
+        return false;
+    }
+    const auto root = store_.find(owner);
+    const auto held = store_.var(root).binding;
+    if (held == x || held == y) {
+        bind(root, plain, reason);
+    } else {
+        auto had = parts(held); // `self`, or None
+        if (had.null_like.empty() || had.rest.size() != 1 ||
+            (had.rest.front() != x && had.rest.front() != y)) {
+            return false; // an argument of what the variable holds
+        }
+        had.null_like.push_back(plain);
+        bind(root, store_.union_of(had.null_like), reason);
+    }
+    widened_.push_back(root);
+    return true;
+}
+
 void Solver::poison(VarId root, std::uint32_t reason) {
     if (root == kNoId) {
         return;

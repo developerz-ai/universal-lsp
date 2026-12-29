@@ -467,9 +467,13 @@ count as changed.
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
 - **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
   of the workspace, `src/`, and then above the importer's own outermost package:
-  `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. A folder
-  that is a package itself is no such start, so `import json` in `far/json/read.py` is the
-  library's. A package in another folder is not found (`backend/app` from `jobs/run.py`).
+  `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. What none of
+  these answers is looked for in each folder above the importer, the nearest first, as when a project
+  inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
+  file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
+  of Python's library. A folder that is a package itself is no start, so `import json` in
+  `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
+  `jobs/run.py`).
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
   decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`

@@ -719,8 +719,17 @@ Then:
   call in the workspace may give it another, and that proves nothing: a class below calls the
   `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
   seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
-  function yields, to a `for` or by `@contextmanager` to a `with`, and `self.kind()` of
-  `kind = Store` with an imported `Store`.
+  function yields, to a `for` or by `@contextmanager` to a `with`.
+- **Python: a class held in an attribute makes nothing.** After `kind = Store` in a class's body, with
+  an imported `Store`, `self.kind()` has no type. Django's `self.client.force_login(user)` is the
+  common case (`client_class = Client`, `cls.client = cls.client_class()`), a guess in 193 places, and
+  the class alone would prove none of them. These stand in the way as well (measured by writing them
+  out of the source, some of them together): `cls.client = ...` declares no attribute; `response.client = self` and `issue.client = user` are writes to an object
+  that nothing types, the second one's class being imported; four test classes give `self.client`
+  another client, which makes it a guess in every other class too; and `SimpleTestCase` has 2,200
+  classes below it, more than the 512 that are looked through (`Relations::reached`), so whatever
+  else has a `client`, a method of the autoreloader too, counts as one of them. With all of them out
+  of the way 165 are certain.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,

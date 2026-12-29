@@ -254,8 +254,8 @@ The better one of a row is bold, where the difference is more than a tenth. The 
 | Explore once everything is indexed                           | 9.0 ms               | **7.4 ms**        |
 | Who calls this? once everything is indexed                   | 2.0 ms               | **0.9 ms**        |
 | Six agents at once, 348 questions                            | 0.55 s               | 0.57 s            |
-| Files that call a function, found, all six projects together | 92.4 %               | 87.0 %            |
-| Files named that do not use it                               | **1.9 %**            | 7.2 %             |
+| Files that call a function, found, all six projects together | 92.3 %               | 87.0 %            |
+| Files named that do not use it                               | **1.9 %**            | 7.3 %             |
 
 **Where CodeGraph is ahead:** once everything is indexed, it lists callers and explores faster for one agent. For
 six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a

@@ -16,8 +16,8 @@ The better one of a row is bold, where the difference is more than a tenth. The 
 | [Explore](#once-everything-is-indexed) once everything is indexed                             | 9.0 ms               | **7.4 ms**        |
 | [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 2.0 ms               | **0.9 ms**        |
 | [Six agents at once](#six-agents-at-once), 348 questions                                      | 0.55 s               | 0.57 s            |
-| [Files that call a function](#who-calls-a-function), found, all six projects together         | 92.4 %               | 87.0 %            |
-| [Files named](#who-calls-a-function) that do not use it                                       | **1.9 %**            | 7.2 %             |
+| [Files that call a function](#who-calls-a-function), found, all six projects together         | 92.3 %               | 87.0 %            |
+| [Files named](#who-calls-a-function) that do not use it                                       | **1.9 %**            | 7.3 %             |
 
 **Where CodeGraph is ahead:** once everything is indexed, it lists callers and explores faster for one agent. For
 six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
@@ -170,19 +170,19 @@ half have none, and there the right answer is nothing. ulsp was built from the c
 
 | Project                                                                  | Language   | Questions | ulsp finds         | CodeGraph finds | ulsp names wrongly | CodeGraph names wrongly |
 | ------------------------------------------------------------------------ | ---------- | --------- | ------------------ | --------------- | ------------------ | ----------------------- |
-| [Hono](https://github.com/honojs/hono/tree/4eb101dd03e6)                 | TypeScript | 356       | 95.6 %, 474 of 496 | 75.2 %, 373     | 0.0 %, 0 of 532    | 5.3 %, 24 of 457        |
-| [Zod](https://github.com/colinhacks/zod/tree/b500a2ee9513)               | TypeScript | 400       | 82.6 %, 650 of 787 | 72.8 %, 573     | 7.9 %, 57 of 718   | 9.8 %, 64 of 653        |
-| [Excalidraw](https://github.com/excalidraw/excalidraw/tree/c2afe49b0c37) | TypeScript | 400       | 97.8 %, 717 of 733 | 92.9 %, 681     | 0.0 %, 0 of 725    | 2.6 %, 19 of 717        |
-| [tRPC](https://github.com/trpc/trpc/tree/31f6bb68c80c)                   | TypeScript | 400       | 98.5 %, 789 of 801 | 97.8 %, 783     | 1.2 %, 10 of 826   | 1.6 %, 14 of 850        |
+| [Hono](https://github.com/honojs/hono/tree/4eb101dd03e6)                 | TypeScript | 365       | 94.9 %, 469 of 494 | 75.3 %, 372     | 0.0 %, 0 of 526    | 5.1 %, 23 of 455        |
+| [Zod](https://github.com/colinhacks/zod/tree/b500a2ee9513)               | TypeScript | 400       | 82.5 %, 645 of 782 | 72.6 %, 568     | 8.0 %, 57 of 713   | 9.9 %, 64 of 648        |
+| [Excalidraw](https://github.com/excalidraw/excalidraw/tree/c2afe49b0c37) | TypeScript | 400       | 97.8 %, 712 of 728 | 92.9 %, 676     | 0.0 %, 0 of 719    | 2.7 %, 19 of 711        |
+| [tRPC](https://github.com/trpc/trpc/tree/31f6bb68c80c)                   | TypeScript | 400       | 98.5 %, 797 of 809 | 97.8 %, 791     | 1.2 %, 10 of 826   | 1.9 %, 16 of 852        |
 | [Django](https://github.com/django/django/tree/bb4be85f88aa)             | Python     | 400       | 90.0 %, 486 of 540 | 86.7 %, 468     | 1.0 %, 5 of 505    | 20.9 %, 128 of 613      |
 | [Scrapy](https://github.com/scrapy/scrapy/tree/686e4eb6b65b)             | Python     | 400       | 90.3 %, 605 of 670 | 93.6 %, 627     | 0.2 %, 1 of 627    | 5.6 %, 39 of 694        |
 
 - **The draw is a fresh one.** What ulsp missed of two earlier draws was read, and some of it fixed for 1.6, so these
-  questions were drawn when that was done (`--seed 3`). 865 of the 2,356 had come up before all the same: a project has
-  only so many functions that another file calls. On the other 1,491 alone, ulsp finds 93.0 % and CodeGraph 89.1 %.
+  questions were drawn when that was done (`--seed 3`). 850 of the 2,365 had come up before all the same: a project has
+  only so many functions that another file calls. On the other 1,515 alone, ulsp finds 92.9 % and CodeGraph 88.7 %.
 - **Scrapy had no part in that work.** It was chosen before anything was counted on it, and CodeGraph finds more there.
-- **ulsp marks what it only guessed,** and none of that is counted here. With it, it finds 98.7 % of the files, and
-  46.7 % of what it names is wrong.
+- **ulsp marks what it only guessed,** and none of that is counted here. With it, it finds 98.6 % of the files, and
+  47.3 % of what it names is wrong.
 - **What ulsp misses** is mostly a method called on a value whose type it does not know, such as what a function with
   several signatures gives.
 - **Some of what counts as wrong is right,** for both: where a module hands on a function of another one, as Zod's

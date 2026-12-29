@@ -41,6 +41,9 @@ set(_suites
     rails_rename
     rank_lower
     reopened
+    rival_members
+    rival_outside
+    rival_types
     root
     same_name_rename
     struct_key_rename

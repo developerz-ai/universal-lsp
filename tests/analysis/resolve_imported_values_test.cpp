@@ -169,6 +169,26 @@ INSTANTIATE_TEST_SUITE_P(
                       by_default("the other's default behind a name",
                                  "export { make as open, default } from './store.js';\n")));
 
+/// A module that hands on another as its default.
+INSTANTIATE_TEST_SUITE_P(
+    ModuleAsTheDefault, ImportedValues,
+    ::testing::Values(EdgeCase{"JavaScript",
+                               {{"store.js", "export function make() {}\n"},
+                                {"face.js", "export * as default from './store.js';\n"},
+                                {"use.js", "import own from './face.js';\n"
+                                           "function run() { own.make(); }\n"}},
+                               "use.js:run",
+                               "store.js:make",
+                               "certain"},
+                      EdgeCase{"TypeScript",
+                               {{"store.ts", "export function make(): void {}\n"},
+                                {"face.ts", "export * as default from './store';\n"},
+                                {"use.ts", "import own from './face';\n"
+                                           "function run() { own.make(); }\n"}},
+                               "use.ts:run",
+                               "store.ts:make",
+                               "certain"}));
+
 /// A function of the module behind a parameter of the module's name.
 INSTANTIATE_TEST_SUITE_P(
     HiddenModules, ImportedValues,

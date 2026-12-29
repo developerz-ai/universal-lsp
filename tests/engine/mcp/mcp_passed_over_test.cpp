@@ -49,6 +49,38 @@ class Big: Till {
 }
 func f(b: Big) { b.<~open~>("k") }
 )"}}},
+        {"OwnOverloadJava",
+         {{"a/Till.java", R"(package a;
+public class Till {
+  public void <~open~>(String s) {}
+}
+)"},
+          {"a/Big.java", R"(package a;
+public class Big extends Till {
+  public void <!open!>(int n) {}
+  void go() { this.<~open~>("x"); }
+  void ho() { <~open~>("x"); }
+}
+)"},
+          {"a/Use.java", R"(package a;
+class Use {
+  void a(Big b) { b.<~open~>("k"); }
+  void b(Till t) { t.open("k"); }
+  java.util.function.Consumer<String> c(Big b) { return b::<~open~>; }
+}
+)"}}},
+        {"OwnOverloadKotlin", {{"a/Till.kt", R"(package a
+open class Till {
+  fun <~open~>(s: String) {}
+}
+class Big : Till() {
+  fun <!open!>(n: Int) {}
+  fun go() { this.<~open~>("x") }
+  fun ho() { <~open~>("x") }
+}
+fun f(b: Big) { b.<~open~>("k") }
+fun g(t: Till) { t.open("k") }
+)"}}},
         {"MethodThatIsCalledWithKotlin",
          {{"a/Base.kt", R"(package a
 class Till
@@ -61,6 +93,25 @@ open class Base {
 class Desk : Base() {
   fun go(t: Till) { <~with~>(t) { } }
 }
+)"}}},
+        {"OwnMethodThatOverridesJava",
+         {{"a/Till.java", R"(package a;
+public class Till {
+  public void <<open>>(String s) {}
+}
+)"},
+          {"a/Big.java", R"(package a;
+public class Big extends Till {
+  public void <!open!>(String s) {}
+  void go() { this.<<open>>("x"); }
+}
+)"}}},
+        {"OwnOverloadCpp", {{"a.cpp", R"(struct Till { void <~open~>(const char* s) {} };
+struct Big : Till {
+  using Till::open;
+  void <!open!>(int n) {}
+  void run() { this-><~open~>("x"); }
+};
 )"}}},
         {"BaseCSharp", {{"Till.cs", R"(public class Till {
   public void <!Open!>() {}

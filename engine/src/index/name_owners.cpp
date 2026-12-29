@@ -7,6 +7,7 @@
 #include "index/single_refs.hpp"
 
 #include <algorithm>
+#include <set>
 
 namespace ulsp::indexer {
 
@@ -120,13 +121,32 @@ bool FileNames::alone_in_its_type(const NameSubject& subject) {
         return it->second;
     }
     const Row own = type_of_member(snap_, snap_.graph().ref(subject.nodes.front()).row);
-    it->second = std::ranges::none_of(subject.namesakes_in(subject.owner), [&](Row other) {
-        const Row its = type_of_member(snap_, other);
-        return own == kNoIndex || its == kNoIndex // each file of Lua has its `M`
-                   ? own == its && subject.in_file(snap_.row_file(other))
-                   : its == own || SymbolParts::possible(snap_, own, its);
-    });
+    it->second = !inherits_another(subject) &&
+                 std::ranges::none_of(subject.namesakes_in(subject.owner), [&](Row other) {
+                     const Row its = type_of_member(snap_, other);
+                     return own == kNoIndex || its == kNoIndex // each file of Lua has its `M`
+                                ? own == its && subject.in_file(snap_.row_file(other))
+                                : its == own || SymbolParts::possible(snap_, own, its);
+                 });
     return it->second;
+}
+
+bool FileNames::inherits_another(const NameSubject& subject) const {
+    if (!overloads(subject)) {
+        return false;
+    }
+    const auto& g = snap_.graph();
+    std::set<std::uint32_t> overridden;
+    for (const auto node : overridden_by(snap_, subject.nodes.front())) {
+        overridden.insert(g.canonical(node));
+    }
+    const auto another = [&](Row row) {
+        return analysis::graph::callable(snap_.symbols().kind[row]) &&
+               !overridden.contains(g.canonical(snap_.row_node(row)));
+    };
+    return std::ranges::any_of(built_on(snap_, subject.owner), [&](std::string_view base) {
+        return base != subject.owner && std::ranges::any_of(subject.namesakes_in(base), another);
+    });
 }
 
 bool FileNames::in_its_type(const NameSubject& subject, std::uint32_t begin) {

@@ -296,7 +296,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     }
     const auto name = place.kind == Place::Kind::plain ? std::string_view(subject.name)
                                                        : std::string_view(place.receiver);
-    return proves(subject, place, begin) && !bound_elsewhere(subject, name, begin)
+    return proves(subject, place, begin) && !bound_elsewhere(subject, name, begin) &&
+                   !(ref && or_a_member(subject, *ref))
                ? SiteMeaning::subject
                : SiteMeaning::open;
 }

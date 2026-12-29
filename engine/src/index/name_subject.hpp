@@ -239,6 +239,15 @@ std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row ge
 /// The type `row` is declared in, one outside its body too; kNoRow for none.
 analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
 
+/// The names of the types that one called `type` is built on, itself first and the nearest before
+/// the others: up to one called `until`, and no more than some hundreds.
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view until = {});
+/// Whether `type` is `base`, or may be built on it: too many are in between to tell.
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
+/// Whether they are one, or one is built on the other.
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b);
+
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.

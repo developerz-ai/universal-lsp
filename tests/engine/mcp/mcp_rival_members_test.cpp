@@ -454,6 +454,14 @@ fun e(s: String) = with(s) { undock() }
 fun g(p: lib.Pier) = with(p.crane) { <~undock~>() }
 fun h(t: Till) = t.let { undock() }
 )"}}},
+        {"FunctionBesideWhatABlockRunsOnKotlin",
+         {{"a/Till.kt", "package a\nclass Till { fun undock() = 1 }\n"}, {"a/Top.kt", R"(package a
+fun <!undock!>() = 2
+fun a(t: Till) = with(t) { undock() }
+fun b() = <<undock>>()
+fun e(s: String) = with(s) { <<undock>>() }
+fun g(p: lib.Pier) = with(p.crane) { <~undock~>() }
+)"}}},
         {"CompanionKotlin", {{"a/Till.kt", R"(package a
 class Till {
   fun undock() = 2

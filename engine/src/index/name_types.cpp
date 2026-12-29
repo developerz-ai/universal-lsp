@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <deque>
-#include <set>
 
 namespace ulsp::indexer {
 
@@ -18,7 +16,6 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::extract::TypeVia;
-using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -267,49 +264,20 @@ std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_
 
 /// Whether one of the types is a base of the other, or they are one.
 bool FileNames::related(std::string_view type, const NameSubject& subject) const {
-    if (type == subject.owner) {
-        return true;
-    }
-    const auto& t = snap_.symbols();
-    const auto& g = snap_.graph();
-    const auto reaches = [&](std::string_view from, std::string_view to) {
-        std::deque<std::uint32_t> queue;
-        std::set<std::uint32_t> seen;
-        for (const Row row : snap_.exact(from)) {
-            if (t.name(row) == from && names_type(t.kind[row])) {
-                queue.push_back(snap_.row_node(row));
-            }
-        }
-        constexpr std::size_t furthest = 256;
-        while (!queue.empty() && seen.size() < furthest) {
-            const auto node = queue.front();
-            queue.pop_front();
-            if (!seen.insert(node).second) {
-                continue;
-            }
-            if (const auto row = g.ref(node).row; row != kNoIndex && t.name(row) == to) {
-                return true;
-            }
-            for (const QueryEdge& e : g.out(node)) {
-                if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
-                    e.kind == EdgeKind::implements) {
-                    queue.push_back(e.node);
-                }
-            }
-        }
-        return seen.size() >= furthest;
-    };
-    return reaches(type, subject.owner) || reaches(subject.owner, type);
+    return related_types(snap_, type, subject.owner);
 }
 
-bool FileNames::beside_its_own(std::string_view type, const NameSubject& subject) const {
+bool FileNames::overloads(const NameSubject& subject) const {
     constexpr std::array<std::string_view, 5> overloading{"java", "kotlin", "csharp", "swift",
                                                           "cpp"};
     return subject.member &&
            std::ranges::find(overloading, subject.language) != overloading.end() &&
            analysis::graph::callable(
-               snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row]) &&
-           related(type, subject);
+               snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row]);
+}
+
+bool FileNames::beside_its_own(std::string_view type, const NameSubject& subject) const {
+    return overloads(subject) && is_built_on(snap_, type, subject.owner);
 }
 
 bool FileNames::companion(std::string_view name) const {

@@ -214,7 +214,8 @@ std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t encl
     auto files = self_.imports[rows.front()].targets;
     const auto into = [&](std::string_view name) {
         in_exports(files, name, RefContext::type); // walks there, where another module may have it
-        const auto walk = ws_.export_walks.find({files, consult(name), extract::kNone});
+        const auto walk = ws_.export_walks.find(
+            WalkAsked{.files = files, .name = consult(name), .at = extract::kNone});
         const bool one = walk != ws_.export_walks.end() && walk->second.one_module();
         files = one ? walk->second.modules : std::vector<FileId>{};
     };

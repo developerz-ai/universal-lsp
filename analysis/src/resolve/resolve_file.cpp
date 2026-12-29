@@ -16,6 +16,7 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -184,7 +185,11 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
+    if (constexpr std::size_t most = 1U << 16U; ws.python_names.size() > most) {
+        ws.python_names.clear(); // most were the names of files that are done
+    }
     ws.asking = ws.speaker = file;
+    ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,

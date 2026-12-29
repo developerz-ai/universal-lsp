@@ -2,6 +2,7 @@
 // whose base is a guess.
 #include "lookup.hpp"
 #include "python_exports.hpp"
+#include "python_name.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
 
@@ -9,7 +10,6 @@
 #include <array>
 #include <iterator>
 #include <optional>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -80,13 +80,17 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
 bool PythonUses::typed_here(std::string_view receiver, RefContext context,
                             std::uint32_t enclosing) {
     const auto first = receiver.substr(0, receiver.find('.'));
-    if (first.empty() || first.front() == '?' || in_.held_in_function(first, enclosing)) {
+    if (first.empty() || first.front() == '?') {
         return true;
     }
-    const auto sid = in_.consult(first);
-    if (in_.self_.exports.find(sid).empty() && !given_a_value(in_.self_, sid)) {
+    const auto sid = in_.ws_.strings.intern(first);
+    if (const auto& its = python_name(in_.ws_, in_.file_, sid); !its.defined && !its.given) {
         return true; // the type is of another scope, or of an `isinstance`
     }
+    if (in_.held_in_function(first, enclosing)) {
+        return true;
+    }
+    in_.consulted_.insert(sid);
     const auto* has = bound(sid, context, enclosing);
     if (has == nullptr || (has->given && has->empty() && has->folders == 0)) {
         return true;
@@ -153,16 +157,17 @@ Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_v
 }
 
 const Workspace::ExportWalk& PythonUses::attribute(FileId module, Sid name, std::uint32_t at) {
-    if (module == in_.file_ && crowded(in_.self_, name)) {
+    if (module == in_.file_ && python_name(in_.ws_, module, name).crowded) {
         return untold();
     }
     // Of another module it is the same wherever at the top this one asks.
     const auto own = module == in_.file_ ? between(name, at) : at == extract::kNone ? at : 0;
-    const auto key = std::tuple{std::vector{module, in_.file_}, name, own};
+    const std::array files{module, in_.file_};
+    const WalkAsked key{.files = files, .name = name, .at = own};
     auto known = in_.ws_.export_walks.find(key);
     if (known == in_.ws_.export_walks.end()) {
         auto walk = python_attribute(in_.ws_, in_.file_, module, name, own);
-        known = in_.ws_.export_walks.emplace(key, std::move(walk)).first;
+        known = in_.ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
     }
     return in_.asked(known->second);
 }
@@ -227,10 +232,18 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
                            RefContext context, std::uint32_t enclosing, bool lacks) {
     const auto dot = receiver.find('.');
     const auto first = receiver.substr(0, dot);
+    const auto sid = in_.ws_.strings.intern(first);
+    // Most are `self`, a variable or a class of the file: nothing that the module says is another,
+    // and nobody else has a say.
+    if (const auto& its = python_name(in_.ws_, in_.file_, sid);
+        !its.imported && !its.of_package && in_.self_.star_exports.empty() &&
+        its.only_defined == (its.defined || its.given)) {
+        return o;
+    }
     if (in_.held_in_function(first, enclosing)) { // `def f(till: Till): till.open()`
         return o;
     }
-    const auto sid = in_.consult(first);
+    in_.consulted_.insert(sid);
     const auto* has = bound(sid, context, enclosing);
     if (has == nullptr) { // of a module that has more to say of it, or that has the next of a path
         const auto module = module_called(sid, enclosing);
@@ -267,16 +280,17 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
     for (const auto module : on.modules) {
         take(read(module, name, context, at));
     }
-    const bool valued = dot == std::string_view::npos && has->valued;
-    const bool here = valued && given_a_value(in_.self_, sid);
-    if (here && !lacks && !all.empty()) { // `run = _Stand()` beside the file run.py
+    const bool whole = dot == std::string_view::npos;
+    const bool here = python_name(in_.ws_, in_.file_, sid).given;
+    if (whole && has->valued && here && !lacks && !all.empty()) {
+        // `run = _Stand()` beside the file run.py.
         take(Outcome::of(of_stand_in(name, context), graph::Provenance::heuristic));
     }
     if (all.empty()) {
         if (on.outside) { // whichever has the name here
             o = {};
             o.kind = Outcome::Kind::external;
-        } else if (valued && !here && o.kind == Outcome::Kind::external) {
+        } else if (whole && has->valued && !here && o.kind == Outcome::Kind::external) {
             // `from lib import run`, and below it the value that a module here gives `run`.
             o = in_.global(in_.consult(name), context, true, false, enclosing);
             o.demote();

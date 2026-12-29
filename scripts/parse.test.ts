@@ -120,6 +120,30 @@ describe.skipIf(Bun.which('c++') === null || process.platform === 'win32')('bin/
     expect(done.said).toContain('with the flags of its directory');
   });
 
+  it('reads what still includes a header that is gone', async () => {
+    rmSync(`${here}/engine/include/engine/two.hpp`);
+    const broken = await parse();
+    expect(broken).toMatchObject({ code: 1 });
+    expect(broken.said).toMatch(/two\.hpp is gone, and engine\/src\/a\.cpp includes it/);
+
+    await write('engine/include/engine/one.hpp', '#pragma once\ninline int two() { return 2; }\n');
+    const whole = await parse();
+    expect(whole).toMatchObject({ code: 0 });
+    expect(whole.said).toContain('two.hpp is gone, and nothing includes it');
+
+    await write('engine/src/c_win.cpp', '#include "engine/two.hpp"\n');
+    expect((await parse()).said).toContain(
+      'two.hpp: gone, and no source of the dev build reads engine/src/c_win.cpp',
+    );
+  });
+
+  it('reads a source that ends in .cc as one in .cpp', async () => {
+    await write('engine/src/c.cc', '#include "engine/one.hpp"\nint c() { return zwei(); }\n');
+    const done = await parse();
+    expect(done).toMatchObject({ code: 1 });
+    expect(done.said).toContain('\nengine/src/c.cc:2:');
+  });
+
   it('names what the dev build does not compile, and reads it when it is asked for', async () => {
     for (const file of ['engine/src/c_win.cpp', 'tests/fixtures/sample.cpp'] as const)
       await write(file, `${SOURCES[file]}\n`);

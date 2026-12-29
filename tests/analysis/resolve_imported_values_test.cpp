@@ -144,6 +144,31 @@ INSTANTIATE_TEST_SUITE_P(
         made("not what `require` gives", kMade + "export function all() {}\n",
              "const own = require('./store.js');\nfunction run() { own.all(); }\n", "all")));
 
+/// `face` hands the function `make` of store.js on as its default.
+EdgeCase by_default(const char* what, const std::string& face) {
+    return {what,
+            {{"store.js", "export function make() {}\nexport default make;\n"},
+             {"face.js", face},
+             {"use.js", "import own from './face.js';\nfunction run() { own(); }\n"}},
+            "use.js:run",
+            "store.js:make",
+            "certain"};
+}
+
+/// The grammar of JavaScript has a word for `default` there, and that of TypeScript a name.
+INSTANTIATE_TEST_SUITE_P(
+    JavaScriptDefault, ImportedValues,
+    ::testing::Values(by_default("in a clause of names", "export { make as default } from "
+                                                         "'./store.js';\n"),
+                      by_default("of the module's own names",
+                                 "import { make } from './store.js';\nexport { make as default, "
+                                 "make };\n"),
+                      by_default("the other's default", "export { default } from './store.js';\n"),
+                      by_default("the other's default before a name",
+                                 "export { default, make as open } from './store.js';\n"),
+                      by_default("the other's default behind a name",
+                                 "export { make as open, default } from './store.js';\n")));
+
 /// A function of the module behind a parameter of the module's name.
 INSTANTIATE_TEST_SUITE_P(
     HiddenModules, ImportedValues,

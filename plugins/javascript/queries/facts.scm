@@ -23,8 +23,8 @@
 ; Without a source, `export { a, b as c }`: names of the module's own (exported_aliases).
 (export_statement
   (export_clause [
-    (export_specifier alias: (_) @import.name)
-    (export_specifier name: (_) @import.name !alias)])) @import.reexport
+    (export_specifier alias: ["default" (_)] @import.name)
+    (export_specifier name: ["default" (_)] @import.name !alias)])) @import.reexport
 ; `export default till`, `export default class Till {}`: what the module calls its default.
 (export_statement "default" @import.name value: (identifier)) @import.reexport
 (export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
@@ -35,7 +35,8 @@
   left: (member_expression property: (property_identifier) @import.name) @_exports
   right: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
   (#eq? @_exports "module.exports"))
-(export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
+(export_statement
+  (namespace_export ["default" (_)] @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration
    (variable_declarator

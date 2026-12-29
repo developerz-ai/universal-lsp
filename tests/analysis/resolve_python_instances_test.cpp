@@ -136,6 +136,25 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.py:go",
                  "db.py:run",
                  "certain"},
+        EdgeCase{"a stand-in that answers any name it lacks",
+                 {{"far.py", "class Far:\n    def run(self):\n        return 0\n"},
+                  {"db.py", "def run():\n    return 0\n"},
+                  {"use.py", "try:\n    import db\nexcept ImportError:\n\n    class _Db:\n"
+                             "        def __getattr__(self, name):\n            return print\n\n"
+                             "    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "db.py:run",
+                 "candidate"},
+        EdgeCase{
+            "a stand-in that answers any name",
+            {{"far.py", "class Far:\n    def run(self):\n        return 0\n"},
+             {"db.py", "def run():\n    return 0\n"},
+             {"use.py", "try:\n    import db\nexcept ImportError:\n\n    class _Db:\n"
+                        "        def __getattribute__(self, name):\n            return print\n\n"
+                        "    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+            "use.py:go",
+            "db.py:run",
+            "candidate"},
         EdgeCase{"a stand-in of a class that is not here",
                  {{"db.py", "def run():\n    return 0\n"},
                   {"use.py", "import lib\n\ntry:\n    import db\nexcept ImportError:\n\n"

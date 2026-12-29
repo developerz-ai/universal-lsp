@@ -147,11 +147,12 @@ std::optional<FileId> PythonUses::module_called(Sid name, std::uint32_t enclosin
     if (its.inside) {
         return called();
     }
-    if (!found(its).called) {
-        const auto module = called();
-        found(its).called.emplace(module);
+    if (const auto& known = found(its).called) {
+        return *known;
     }
-    return *found(its).called;
+    const auto module = called();
+    found(its).called.emplace(module);
+    return module;
 }
 
 const Workspace::ExportWalk& PythonUses::bound_by(Sid name, std::span<const std::uint32_t> rows) {
@@ -195,14 +196,15 @@ bool PythonUses::told_by_name(Sid name, std::uint32_t enclosing) {
             return !given && rows.size() == 1 && plainly_taken(name, rows.front());
         }
     }
-    if (!found(its).told) {
-        const auto by_imports = [&] { // which alone bind it
-            return its.all.size() == 1 ? plainly_taken(name, its.all.front().row) : its.all.empty();
-        };
-        const bool told = given ? its.only_defined : !its.a_file && by_imports();
-        found(its).told = told;
+    if (const auto known = found(its).told) {
+        return *known;
     }
-    return *found(its).told;
+    const auto by_imports = [&] { // which alone bind it
+        return its.all.size() == 1 ? plainly_taken(name, its.all.front().row) : its.all.empty();
+    };
+    const bool told = given ? its.only_defined : !its.a_file && by_imports();
+    found(its).told = told;
+    return told;
 }
 
 const Workspace::ExportWalk* PythonUses::bound(Sid name, RefContext context,

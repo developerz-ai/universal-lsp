@@ -322,6 +322,20 @@ TEST_F(LspFamilyRename, WhatHandsTheNameOnIsWritten) {
     EXPECT_EQ(edited(reply, uri("gate/index.ts"), index_), "export { Fresh } from './fake';\n");
 }
 
+// `export { low as Fake }` is a name that the hub chose: it stays, and so does who has it from
+// there.
+TEST_F(LspFamilyRename, WhatAModuleCallsSoAgainStays) {
+    const std::string hub = "import { Fake as low } from './fake';\nexport { low as Fake };\n";
+    const std::string use = "import { Fake } from './hub';\nexport const one = () => new Fake();\n";
+    spit(repo() / "gate/hub.ts", hub);
+    spit(repo() / "gate/use.ts", use);
+    settle_index();
+    const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/hub.ts"), hub), with(hub, "Fake as", "Fresh as"));
+    EXPECT_FALSE(reply.result().require("changes").field(uri("gate/use.ts")).present());
+}
+
 TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {
     const auto reply = rename("gate/pick.ts", pick_, "typescript", "pick(");
     ASSERT_EQ(reply.error(), 0) << reply.message();

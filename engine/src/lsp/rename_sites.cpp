@@ -56,16 +56,22 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
     for (std::size_t s = 0; s < symbols.size(); ++s) {
         asked.push_back({snap.row_node(symbols[s].row), indexed[s].places});
     }
-    const auto meanings =
-        indexer::site_meanings(snap, asked, name_scan(service, symbols.front(), 0, stop));
+    const auto scan = name_scan(service, symbols.front(), 0, stop);
+    const auto meanings = indexer::site_meanings(snap, asked, scan);
     for (std::size_t s = 0; s < symbols.size(); ++s) {
+        std::vector<indexer::ReferenceSite> places;
+        for (const auto& [file, begin, certain] : indexed[s].places) {
+            const auto end = begin + static_cast<std::uint32_t>(symbols[s].name.size());
+            places.push_back({.file = file, .begin = begin, .end = end, .certain = certain});
+        }
+        const auto renamed = indexer::by_another_name(snap, asked[s].node, places, scan);
         for (std::size_t k = indexed[s].site.size(); k-- > 0;) {
             const auto at = sites[s].begin() + static_cast<std::ptrdiff_t>(indexed[s].site[k]);
             if (at->declaration ||
                 (s == 0 && own_use(own, at->text.uri, at->span.begin) != nullptr)) {
                 continue;
             }
-            if (meanings[s][k] == indexer::SiteMeaning::other) {
+            if (meanings[s][k] == indexer::SiteMeaning::other || renamed[k]) {
                 sites[s].erase(at);
             } else if (meanings[s][k] != indexer::SiteMeaning::listed) {
                 at->certain = meanings[s][k] == indexer::SiteMeaning::subject;

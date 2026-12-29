@@ -31,7 +31,8 @@ protected:
         return out.empty() ? 0 : out.front();
     }
 
-    /// Every line that a rename of a symbol tells, with a `?` where it is not proven.
+    /// Every line that takes a symbol by its name, with a `?` where that is not proven. A rename
+    /// writes them but for what is another name of it (renamed_names_test.cpp).
     Lines told_as(std::uint32_t symbol) const {
         const indexer::NameScan scan{.root = repo()};
         Lines out;

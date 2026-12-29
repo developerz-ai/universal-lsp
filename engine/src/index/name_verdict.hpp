@@ -133,6 +133,10 @@ public:
     std::optional<SiteMeaning> meaning(const NameSubject& subject, std::uint32_t begin,
                                        bool certain, ParseBudget& budget);
 
+    /// Whether the name at `begin`, which means the subject, is another name of it that is spelled
+    /// like its own (by_another_name, name_uses.hpp): by the imports alone, no syntax is read.
+    bool by_another_name(const NameSubject& subject, std::uint32_t begin); // name_linked.cpp
+
     /// What a rename writes for the name at `begin`.
     std::string renamed(const NameSubject& subject, std::uint32_t begin,
                         const std::string& new_name);

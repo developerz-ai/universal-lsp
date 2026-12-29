@@ -44,7 +44,8 @@ struct NameFamily {
 NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan);
 
 /// What each of the family is asked for, as one symbol's: a place is told once, and what is proven
-/// of one of them is of all.
+/// of one of them is of all. Here and in family_sites() what a rename leaves (by_another_name) is
+/// none of either.
 NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan);
 
 /// The reference sites of the family (settled_sites), one a place: certain where it can mean

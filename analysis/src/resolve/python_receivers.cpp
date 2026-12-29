@@ -112,25 +112,30 @@ Outcome PythonUses::or_typed(Outcome typed, const Outcome& named) {
 
 Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_view name,
                                  RefContext context, std::uint32_t enclosing) {
-    auto proven = graph::Provenance::resolved;
-    const auto cls = in_.type_named(type, enclosing, proven);
-    if (!cls || proven != graph::Provenance::resolved) {
-        return o;
+    auto named = in_.types_named(type, enclosing);
+    const bool proven = named.certain() && named.provenance == graph::Provenance::resolved;
+    if (o.kind == Outcome::Kind::external && !proven) {
+        return o; // `lib.Point.open()`, whichever Point is here
     }
-    auto either = of_guessed_bases(*cls, false, name, context);
+    // Of several each: `except ImportError: class Till: ..` beside the library's.
+    auto classes = std::move(named.targets);
+    std::erase_if(classes, [&](SymRef each) {
+        return each.def == extract::kNone ||
+               !extract::names_type(in_.rec(each.file).surface().defs.kind[each.def]);
+    });
+    auto either = of_guessed_bases(std::move(classes), false, name, context);
     return either.found() ? either : o;
 }
 
 Outcome PythonUses::or_above(const Outcome& o, SymRef owner, std::string_view name,
                              RefContext context) {
-    auto either = of_guessed_bases(owner, true, name, context);
+    auto either = of_guessed_bases({owner}, true, name, context);
     return either.found() ? either : o;
 }
 
-Outcome PythonUses::of_guessed_bases(SymRef cls, bool above, std::string_view name,
+Outcome PythonUses::of_guessed_bases(std::vector<SymRef> classes, bool above, std::string_view name,
                                      RefContext context) {
     constexpr std::size_t most = 32; // classes; more are no list of candidates
-    std::vector<SymRef> classes{cls};
     std::vector<SymRef> found;
     const auto add = [](std::vector<SymRef>& all, std::span<const SymRef> more) {
         std::ranges::copy_if(more, std::back_inserter(all), [&](SymRef each) {

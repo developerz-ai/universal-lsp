@@ -48,8 +48,8 @@ public:
     /// Else `typed`, a member by that type, is one of those: `named` is found without it.
     static Outcome or_typed(Outcome typed, const Outcome& named);
 
-    /// `o`, that nothing is known to be `name` of the class `type`: what that may have from a base
-    /// that is a guess (`except ImportError: Till = object`), if anything.
+    /// `o`, that nothing is known to be `name` of the class `type`: what that may have, where which
+    /// class it is, or a base of it, is a guess (`except ImportError: Till = object`), if anything.
     Outcome or_inherited(Outcome o, std::string_view type, std::string_view name,
                          extract::RefContext context, std::uint32_t enclosing);
     /// The same of `super().name` in a method of `owner`.
@@ -96,9 +96,9 @@ private:
     /// What the classes of this file have by `name`: one of them may make the value that stands in
     /// for a module or a library's object, `except ImportError: db = _Db()`.
     std::vector<SymRef> of_stand_in(std::string_view name, extract::RefContext context) const;
-    /// Each member `name` that `cls`, or only what is `above` it, may have by its bases, as far as
-    /// those are told: a guess.
-    Outcome of_guessed_bases(SymRef cls, bool above, std::string_view name,
+    /// Each member `name` that one of `classes`, or only what is `above` the first, may have by its
+    /// bases, as far as those are told: a guess.
+    Outcome of_guessed_bases(std::vector<SymRef> classes, bool above, std::string_view name,
                              extract::RefContext context);
     /// What `module` says of the name. If it is a package this asks again when its statements bind
     /// the name otherwise, or a file comes beside it that is called so.

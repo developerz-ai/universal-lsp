@@ -40,7 +40,7 @@ struct Arity {
     /// Function and method definition rows, and those of variables outside
     /// functions and classes (called through, they take anything), sorted, and the
     /// arguments each needs and takes; `most` is kAnyArity for `...` and parameter
-    /// packs.
+    /// packs. A component of a Java record has one too: what its accessor takes.
     std::vector<std::uint32_t> function;
     std::vector<std::uint8_t> least;
     std::vector<std::uint8_t> most;

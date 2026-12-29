@@ -254,6 +254,7 @@ Constructs.java:Constructs.extras -references[resolved]-> Constructs.java:Constr
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.Shape.unit
 Constructs.java:Constructs.main -calls[resolved]-> Constructs.java:Constructs.name
 Constructs.java:Constructs.main -references[resolved]-> Constructs.java:Constructs.Shape
+Constructs.java:Constructs.name -calls[resolved]-> Constructs.java:Constructs.Square.side
 Constructs.java:Constructs.name -reads_candidate[heuristic of 1]-> Constructs.java:Constructs.Circle.radius
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Circle
 Constructs.java:Constructs.name -references[resolved]-> Constructs.java:Constructs.Square

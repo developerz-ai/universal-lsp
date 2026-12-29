@@ -7,6 +7,7 @@
 #include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
@@ -348,7 +349,8 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const bool callable = (extract::callable(kind) &&
                            !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
                           (called && extract::names_type(kind) &&
-                           (language == "python" || language == "kotlin" || language == "swift"));
+                           (language == "python" || language == "kotlin" || language == "swift")) ||
+                          (called && makes_accessor(rec(target.file), target.def));
     const auto& found = rec(target.file);
     const bool accessor = shares_packages(rec(ws_.speaker), found) &&
                           found.surface().str(found.surface().defs.name[target.def]) != name;

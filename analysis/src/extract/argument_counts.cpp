@@ -169,8 +169,15 @@ void add_call(Arity& arity, std::uint32_t ref, TSNode name) {
     }
 }
 
+bool record_component(TSNode node) {
+    const auto type = type_of(node);
+    return (type == "formal_parameter" || type == "spread_parameter") &&
+           type_of(parse::parent_of(parse::parent_of(node))) == "record_declaration";
+}
+
 void add_function(Arity& arity, std::uint32_t def, TSNode function, bool on_first) {
-    auto takes = taken_by(parameters_of(function));
+    auto takes = record_component(function) ? std::optional(Takes{.least = 0, .most = 0})
+                                            : taken_by(parameters_of(function));
     if (takes && on_first) {
         takes->least -= takes->least == 0 ? 0U : 1U;
     }

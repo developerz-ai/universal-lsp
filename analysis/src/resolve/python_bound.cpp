@@ -137,6 +137,9 @@ private:
         std::erase_if(all, [at](const TopBinding& b) { return b.end != kNone && b.end > at; });
         extract::in_order(all);
         auto has = Binds::no;
+        const bool holds = // else each value is the one variable's
+            std::ranges::any_of(all, [](const auto& b) { return b.by == By::definition; });
+        bool named = false;
         auto last = all.size(); // from there on none is asked: this one ran for sure
         for (auto i = all.size(); i-- > 0 && has != Binds::surely;) {
             const auto back = led_back_;
@@ -144,7 +147,10 @@ private:
             switch (const auto& by = all[i]; by.by) {
             case By::definition:
             case By::variable:
-                define(file, name, all, by);
+                if (!std::exchange(named, true)) {
+                    name_all(file, all, holds);
+                }
+                define(file, name, by, holds);
                 break;
             case By::value:
                 (depth_ == 1 ? out_.given : out_.valued) = true;
@@ -211,16 +217,17 @@ private:
         return !before.empty() && before.front() <= bound->end;
     }
 
-    /// `last`, one of `all`, may be the last to bind the name.
-    void define(FileId file, std::string_view name, const std::vector<TopBinding>& all,
-                const TopBinding& last) {
-        const bool holds =
-            std::ranges::any_of(all, [](const auto& b) { return b.by == By::definition; });
+    /// The functions and classes among `all`, or its variable's values where it `holds` none.
+    void name_all(FileId file, const std::vector<TopBinding>& all, bool holds) {
         for (const auto& each : all) {
             if (each.by == (holds ? By::definition : By::variable)) {
                 out_.defs.push_back({file, each.row});
             }
         }
+    }
+
+    /// `last` may be the last to bind the name, which `holds` a function or a class too.
+    void define(FileId file, std::string_view name, const TopBinding& last, bool holds) {
         const auto [known, fresh] = defined_.try_emplace(std::pair(file, std::string(name)));
         out_.things += fresh ? 1U : 0U;
         auto& [by_definition, by_value] = known->second;

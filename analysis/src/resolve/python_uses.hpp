@@ -95,6 +95,8 @@ private:
     /// What the statements give that may be the last to bind `name` for code of `context` here.
     const Workspace::ExportWalk& statements(Sid name, extract::RefContext context,
                                             std::uint32_t enclosing);
+    /// Of a crowded() name, about which it says nothing.
+    static const Workspace::ExportWalk& untold();
     /// The same; null where told_by_name().
     const Workspace::ExportWalk* bound(Sid name, extract::RefContext context,
                                        std::uint32_t enclosing);

@@ -770,6 +770,9 @@ Then:
   condition (`if fast: run = quick.run`). In ten projects (29,900 files) that is 333 of 1,074,000
   uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71 in Django.
   Pinned: `PythonNames`; held to Python by `bin/qa python-names`.
+- **Python: a name that more than 128 statements of its module bind is told by none of them**: a use
+  of it is a guess or none, as one of a name with that many definitions, or each call of a generated
+  module would go through them all. Pinned: `PythonSteps`.
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a

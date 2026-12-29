@@ -66,9 +66,23 @@ Outcome PythonUses::value(std::uint32_t ref) {
 
 bool PythonUses::of_module(Sid name, std::uint32_t row) const {
     const auto& facts = in_.self_.surface();
-    return std::ranges::any_of(in_.self_.bound.find(name), [&](std::uint32_t k) {
-        return import_of(facts.imports, k) == row && extract::bound_at_top(facts, k);
-    });
+    const auto text = in_.ws_.strings.str(name);
+    const auto first = facts.imports.first_bound[row];
+    for (auto k = first; k < first + facts.imports.bound_count[row]; ++k) {
+        if (extract::bound_name(facts, k) == text && extract::bound_at_top(facts, k)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const Workspace::ExportWalk& PythonUses::untold() {
+    static const auto kAny = [] {
+        Workspace::ExportWalk any;
+        any.guessed = any.valued = true;
+        return any;
+    }();
+    return kAny;
 }
 
 void PythonUses::watch(FileId module, Sid name) {
@@ -194,6 +208,9 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
     if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
         return bound_by(name, rows);
     }
+    if (crowded(in_.self_, name)) {
+        return untold();
+    }
     // An annotation is looked up once somebody asks for it, from Python 3.14 on, with
     // `from __future__ import annotations` or in quotes; type checkers read each one so.
     const auto at = context == RefContext::type
@@ -253,12 +270,16 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
         return or_imported(std::move(o), def, sid, context, enclosing);
     }
     const auto* has = bound(sid, context, enclosing);
+    if (has == &untold()) {
+        o.demote();
+        return o;
+    }
     if (has == nullptr) {
         // `run = first()`, then `run = second()`: what is called is one of the two.
         const bool named = !self.exports.find(sid).empty() || !self.bound.find(sid).empty() ||
                            !self.star_exports.empty();
         if (context != RefContext::call || o.found() || o.kind == Outcome::Kind::external ||
-            !named) {
+            o.kind == Outcome::Kind::over_cap || !named) {
             return o;
         }
         has = &statements(sid, context, enclosing);
@@ -270,7 +291,7 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
             bound = std::move(value);
         }
     }
-    if (bound.found()) {
+    if (bound.found() || bound.kind == Outcome::Kind::over_cap) {
         return bound;
     }
     if (o.certain() || has->sure || has->outside()) { // a module, or what a library has

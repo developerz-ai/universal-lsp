@@ -17,6 +17,9 @@ using extract::TopBinding;
 
 constexpr std::string_view kList = "__all__";
 
+/// As many as Lookup::global looks through.
+constexpr std::size_t kMostStatements = std::size_t{4} * kCandidateCap;
+
 /// The modules as the files of a workspace are now. What the answers depend on goes into a walk.
 class LiveModules final : public PythonModules {
 public:
@@ -98,7 +101,9 @@ private:
 };
 
 void take(Workspace& ws, const PythonBound& bound, Workspace::ExportWalk& out) {
-    out.defs.insert(out.defs.end(), bound.defs.begin(), bound.defs.end());
+    const auto more = std::min(bound.defs.size(), kMostStatements + 1); // of more none is listed
+    out.defs.insert(out.defs.end(), bound.defs.begin(),
+                    bound.defs.begin() + static_cast<std::ptrdiff_t>(more));
     out.modules.insert(out.modules.end(), bound.modules.begin(), bound.modules.end());
     out.guessed = out.guessed || bound.other();
     out.valued = out.valued || bound.valued || bound.given;
@@ -198,10 +203,14 @@ bool given_a_value(const FileRecord& r, Sid sid) {
     });
 }
 
+bool crowded(const FileRecord& r, Sid sid) {
+    return r.exports.find(sid).size() + r.module_words->find(sid).size() > kMostStatements;
+}
+
 bool only_defined(Workspace& ws, FileId file, Sid sid) {
     const auto& r = ws.records[file];
     const auto rows = r.exports.find(sid);
-    if (!r.star_exports.empty() || rows.empty()) {
+    if (!r.star_exports.empty() || rows.empty() || crowded(r, sid)) {
         return false;
     }
     if (rows.size() == 1 && r.bound.find(sid).empty() && !given_a_value(r, sid)) {
@@ -211,6 +220,9 @@ bool only_defined(Workspace& ws, FileId file, Sid sid) {
 }
 
 bool bound_again(Workspace& ws, FileId file, Sid sid) {
+    if (crowded(ws.records[file], sid)) {
+        return true;
+    }
     const auto all = top_bindings(ws.records[file], sid);
     return differs(all) || (!all.empty() && names_a_file(ws, file, sid));
 }

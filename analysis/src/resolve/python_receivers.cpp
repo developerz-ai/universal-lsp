@@ -129,6 +129,9 @@ Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_v
 }
 
 const Workspace::ExportWalk& PythonUses::attribute(FileId module, Sid name, std::uint32_t at) {
+    if (module == in_.file_ && crowded(in_.self_, name)) {
+        return untold();
+    }
     // Of another module it is the same wherever at the top this one asks.
     const auto own = module == in_.file_ ? between(name, at) : at == extract::kNone ? at : 0;
     const auto key = std::tuple{std::vector{module, in_.file_}, name, own};

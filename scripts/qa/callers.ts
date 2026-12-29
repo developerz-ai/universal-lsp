@@ -33,6 +33,7 @@ import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
+import { tsNames } from './lib/ts-names.ts';
 import { at, list, ulsp } from './lib/ulsp.ts';
 import { copyFiles, snapshotTree } from './lib/workspace.ts';
 import type { ScipIndex } from './scip-decode.ts';
@@ -79,59 +80,37 @@ export async function linkPackages(root: string, files: readonly string[]): Prom
   }
 }
 
-/** What is written behind the name at a use: a call, with its type arguments or `?.` before it. */
-const CALL = /^\s*(?:\?\.\s*)?(?:<[^()=;]*>\s*)?\(/;
-/** Behind the name of a `const` that may be a function, which SCIP calls a term. */
-const HELD = /^\s*(?::[^=]+)?=\s*(?:async\b\s*)?(?=function\b|\(|\w+\s*=>|<)/;
-/** Lines that are looked at behind a name for a call's type arguments, or a function's parameters. */
-const LINES = { call: 8, parameters: 60 };
-
-/** Whether a `const` holds a function: `(a, b) =>`, and not the number of `(1 + 2)`. */
-function holdsFunction(behind: string): boolean {
-  const [upTo] = HELD.exec(behind) ?? [];
-  if (upTo === undefined) return false;
-  const value = behind.slice(upTo.length);
-  if (/^(?:function\b|\w+\s*=>)/.test(value)) return true;
-  const open = value.startsWith('<') ? value.indexOf('(') : 0;
-  for (let i = open, depth = 0; i >= 0 && i < value.length; i++) {
-    if (value[i] === '(') depth++;
-    else if (value[i] === ')' && --depth === 0)
-      return /^\s*(?::[^;]*?)?=>/.test(value.slice(i + 1));
-  }
-  return false;
-}
-
-/** What follows a name that ends at `end` of `lines[line]`, its comments blank. */
-function behindName(path: string, lines: string[], line: number, end: number, most: number) {
-  const first = (lines[line] as string).slice(end);
-  if (path.endsWith('.py')) return first; // where a line ends, so does what is called
-  const all = [first, ...lines.slice(line + 1, line + most)].join('\n');
-  return all.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ' ');
-}
+/** What is written behind a Python name at a call. */
+const CALL = /^\s*\(/;
 
 /** Every function and method that the index defines once, under a name its file defines once. */
 export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): Question[] {
-  const lines = new Map([...source].map(([path, text]) => [path, text.split('\n')]));
-  const defined = new Map<string, { name: string; path: string; behind: string }[]>();
+  const defined = new Map<string, { name: string; path: string; holds: boolean }[]>();
   const calls = new Map<string, Set<string>>();
   const uses = new Map<string, Set<string>>();
   const add = (to: Map<string, Set<string>>, symbol: string, path: string) =>
     to.set(symbol, (to.get(symbol) ?? new Set()).add(path));
-  for (const { path, occurrences } of idx.documents)
+  for (const { path, occurrences } of idx.documents) {
+    const all = source.get(path) ?? '';
+    const lines = all.split('\n');
+    const starts = lines.map(() => 0);
+    for (let i = 1; i < lines.length; i++)
+      starts[i] = (starts[i - 1] as number) + (lines[i - 1] as string).length + 1;
+    const names = path.endsWith('.py') ? undefined : tsNames(path, all);
     for (const { line, character, end, symbol, roles } of occurrences) {
-      const all = lines.get(path) ?? [];
-      const text = all[line];
+      const text = lines[line];
       if (text === undefined || end === null || symbol.startsWith('local ')) continue;
-      const most = roles & DEFINITION ? LINES.parameters : LINES.call;
-      const behind = behindName(path, all, line, end, most);
+      const ends = (starts[line] as number) + end;
       if (roles & DEFINITION) {
-        const at = { name: text.slice(character, end), path, behind };
+        const holds = names?.functions.has(ends) ?? false;
+        const at = { name: text.slice(character, end), path, holds };
         defined.set(symbol, [...(defined.get(symbol) ?? []), at]);
       } else {
         add(uses, symbol, path);
-        if (CALL.test(behind)) add(calls, symbol, path);
+        if (names ? names.called.has(ends) : CALL.test(text.slice(end))) add(calls, symbol, path);
       }
     }
+  }
   const tied = new Map<string, Set<string>>();
   for (const [symbol, others] of idx.implementations ?? [])
     for (const other of others) {
@@ -148,7 +127,7 @@ export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): 
     if (site === undefined || sites.length !== 1 || names.get(`${site.path}#${site.name}`) !== 1)
       continue;
     const kind = symbolKind(symbol);
-    if (kind !== 'function' && !(kind === 'term' && holdsFunction(site.behind))) continue;
+    if (kind !== 'function' && !(kind === 'term' && site.holds)) continue;
     if (!/^[A-Za-z_]\w*$/.test(site.name) || /^(?:constructor|__\w+__)$/.test(site.name)) continue;
     const elsewhere = (paths?: Set<string>) =>
       new Set([...(paths ?? [])].filter((path) => path !== site.path));

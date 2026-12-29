@@ -16,6 +16,9 @@ using namespace ulsp::analysis;
 using test::Save;
 
 const std::string kAbove = "export class A {\n"
+                           "  list() { return [this.far()]; }\n" // of what is told below
+                           "  get early() { return this.far(); }\n"
+                           "  maybe(x: boolean) { if (x) return null; return this.far(); }\n"
                            "  me() { return this; }\n"
                            "  typed(): this { return this; }\n"
                            "  arrow = () => this;\n"
@@ -109,6 +112,9 @@ INSTANTIATE_TEST_SUITE_P(
         same("of its own class", "new A().me().run();", "A.run"),
         same("of an interface", "j.me().run();", "J.run"),
         same("an element", "new B().all()[0].run();", "B.run"),
+        same("an element that is told later", "new B().list()[0].run();", "B.run"),
+        same("a getter that is told later", "new B().early.run();", "B.run"),
+        same("this, or nothing", "new B().maybe(true)!.run();", "B.run"),
         same("behind its promise", "(await new B().later()).run();", "B.run"),
         same("by a class between", "new N().up().run();", "N.run"),
         same("by a getter of one between", "new N().near.run();", "N.run"),

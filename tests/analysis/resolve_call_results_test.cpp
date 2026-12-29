@@ -1,6 +1,7 @@
 // What a call gives is the caller's: `let y = this.make(); y = new Store()` says nothing of `make`,
 // nor of what another caller has of it (Solver::give). In TypeScript, JavaScript and Lua; Python's
-// are in resolve_python_instances_test.cpp.
+// are in resolve_python_instances_test.cpp. And what a function gives that returns in several
+// places: the one type all of them have, or nothing.
 #include "edge_cases.hpp"
 #include "override_edges.hpp"
 
@@ -93,5 +94,104 @@ INSTANTIATE_TEST_SUITE_P(
                  "a.ts:go",
                  "a.ts:Store.run",
                  "certain"}));
+
+/// `go` in a Page with a Store and a list of them, whose `find` returns `returns`.
+EdgeCase several(const char* what, const std::string& file, const std::string& returns,
+                 const std::string& go, const std::string& expected = "certain") {
+    return page(what, file,
+                "  held = new Store();\n  rows = [new Store()];\n  find(x) { " + returns + " }\n" +
+                    "  made() { return new Store(); }\n  go() { " + go + " }\n",
+                expected);
+}
+
+const std::string kNull = "if (x) return null; return this.held;";
+const std::string kEmpty = "if (x) return []; return this.rows;";
+
+INSTANTIATE_TEST_SUITE_P(
+    LeaveWhatTheyWereReadOf, CallResults,
+    ::testing::Values(several("null beside a field", "a.ts", kNull, "this.held.run();"),
+                      several("and in JavaScript", "a.js", kNull, "this.held.run();"),
+                      several("nothing beside it", "a.ts", "if (x) return; return this.held;",
+                              "this.held.run();"),
+                      several("another object beside it", "a.ts",
+                              "if (x) return new Other(); return this.held;", "this.held.run();"),
+                      several("an empty list beside one", "a.ts", kEmpty, "this.rows[0].run();"),
+                      several("a list of others beside it", "a.ts",
+                              "if (x) return [new Other()]; return this.rows;",
+                              "this.rows[0].run();")));
+
+INSTANTIATE_TEST_SUITE_P(
+    OfSeveralReturns, CallResults,
+    ::testing::Values(
+        several("a field, or null", "a.ts", kNull, "this.find(1)?.run();"),
+        several("in JavaScript", "a.js", kNull, "this.find(1)?.run();"),
+        several("a field, or nothing", "a.ts", "if (x) return; return this.held;",
+                "this.find(1)?.run();"),
+        several("a list, or an empty one", "a.ts", kEmpty, "this.find(1)[0].run();"),
+        several("a list, or null", "a.ts", "if (x) return null; return this.rows;",
+                "this.find(1)?.[0].run();"),
+        several("two that are made", "a.ts", "if (x) return new Store(); return new Store();",
+                "this.find(1).run();"),
+        several("one that a method below makes", "a.ts",
+                "if (x) return this.made(); return new Store();", "this.find(1).run();"),
+        several("what it gives itself", "a.ts",
+                "if (x > 3) return this.find(x - 1); return new Store();", "this.find(1).run();"),
+        several("what another gives, which gives this one's", "a.ts",
+                "if (x) return this.other(x); return new Store(); }\n"
+                "  other(x) { if (x) return this.find(x); return new Store();",
+                "this.find(1).run();"),
+        several("one of its parameters", "a.ts", "if (x) return x; return new Store();",
+                "this.find(new Other()).run();", "candidate"),
+        several("two objects alike", "a.ts",
+                "if (x) return { ok: true, row: new Store() };\n"
+                "    return { ok: false, row: new Store() };",
+                "this.find(1).row.run();"),
+        several("two functions", "a.ts",
+                "if (x) return () => new Store(); return () => new Store();",
+                "this.find(1)().run();"),
+        several("two of two classes", "a.ts", "if (x) return new Other(); return this.held;",
+                "this.find(1).run();", "candidate"),
+        several("lists of two", "a.ts", "if (x) return [new Other()]; return this.rows;",
+                "this.find(1)[0].run();", "candidate")));
+
+TEST(CallResults, OfAClassWithABaseGiveThemselvesToo) {
+    const EdgeCase c{
+        "what it gives itself, below another class",
+        {{"a.ts", kStores + "class Base { size = 1; }\nclass Page extends Base {\n"
+                            "  find(x) { if (x) return this.find(x - 1); return this.made(); }\n"
+                            "  made() { return new Store(); }\n"
+                            "  go() { this.find(1).run(); }\n}\n"}},
+        "a.ts:Page.go",
+        "a.ts:Store.run",
+        "certain"};
+    EXPECT_EQ(test::edge(c), c.expected) << test::edges_of(c.files);
+}
+
+/// `go` of a module, which calls `make`, a function of any type, for a Store. It is called for an
+/// Other as well.
+EdgeCase generic(const char* what, const std::string& make, const std::string& store,
+                 const std::string& other) {
+    return {what,
+            {{"a.ts", kStores + make + "function go(all: Store[]) { " + store +
+                          " }\nfunction by(all: Other[]) { " + other + " }\n"}},
+            "a.ts:go",
+            "a.ts:Store.run",
+            "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAFunctionOfAnyType, CallResults,
+    ::testing::Values(
+        generic("one of two",
+                "function one<T>(a: T, b: T, x: boolean) { if (x) return a; return b; }\n",
+                "one(new Store(), new Store(), true).run();",
+                "one(new Other(), new Other(), true).run();"),
+        generic("the first, or another",
+                "function first<T>(all: T[], b: T) { if (all.length) return all[0]; return b; }\n",
+                "first(all, new Store()).run();", "first(all, new Other()).run();"),
+        generic("the first, or nothing",
+                "function first<T>(all: T[]) { if (!all.length) return undefined; "
+                "return all[0]; }\n",
+                "first(all)!.run();", "first(all)!.run();")));
 
 } // namespace

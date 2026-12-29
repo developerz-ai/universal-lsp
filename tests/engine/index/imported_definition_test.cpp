@@ -8,7 +8,6 @@
 #include <ostream>
 #include <set>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace ulsp::test {
@@ -79,112 +78,121 @@ struct Beside {
     std::string text;
     std::string spec;
     std::string use;
-
-    friend void PrintTo(const Beside& c, std::ostream* out) { *out << c.what; }
 };
 
-/// `here`: the file that asks has the other one, and not the module.
-using Crossed = std::tuple<Way, Beside, bool>;
-
-class Definitions : public ImportedDefinition, public testing::WithParamInterface<Crossed> {
+class Definitions : public ImportedDefinition, public testing::WithParamInterface<Way> {
 protected:
-    /// `asks` begins as every file that asks does, and has the statement in line 2.
+    /// `asks` begins as every file that asks does, and has the statement in line 2. The other one
+    /// of `besides` is in the module, and then in the file that asks.
     void check(const std::string& module_path, const std::string& module,
-               const std::string& asks_path, const std::string& asks) {
-        const auto& [way, beside, here] = GetParam();
-        Files files{{module_path, module + (here ? "" : beside.text)},
-                    {asks_path, asks + (here ? beside.text : beside.use)}};
-        files.insert(files.end(), way.files.begin(), way.files.end());
-        load(files);
-        expect_taken(way.lines, exact(module_path, "f"),
-                     exact(here ? asks_path : module_path, beside.spec));
+               const std::string& asks_path, const std::string& asks,
+               const std::vector<Beside>& besides) {
+        const auto& way = GetParam();
+        for (const auto& beside : besides) {
+            for (const bool here : {false, true}) {
+                SCOPED_TRACE(beside.what + (here ? ", in the file that asks" : ", in the module"));
+                Files files{{module_path, module + (here ? "" : beside.text)},
+                            {asks_path, asks + (here ? beside.text : beside.use)}};
+                files.insert(files.end(), way.files.begin(), way.files.end());
+                snap_.reset();
+                index_.reset();
+                load(files);
+                expect_taken(way.lines, exact(module_path, "f"),
+                             exact(here ? asks_path : module_path, beside.spec));
+            }
+        }
     }
 };
 
 class ScriptDefinitions : public Definitions {};
 
+const std::vector<Beside> kInScripts{
+    Beside{"in a function", "export function outer() {\n  function f() {}\n  return f();\n}\n",
+           "outer.f", ""},
+    Beside{"in a namespace",
+           "export namespace Box {\n  export function f() {}\n"
+           "  export const low = () => f();\n}\n",
+           "Box.f", "export const two = () => m.Box.f();\n"},
+    Beside{"in a class", "export class Tin {\n  f() {}\n  low() { this.f(); }\n}\n", "Tin.f",
+           "export const two = () => new m.Tin().f();\n"},
+    Beside{"in an object", "export const pot = {\n  f() {},\n};\n", "pot.f",
+           "export const two = () => m.pot.f();\n"}};
+
 TEST_P(ScriptDefinitions, AreToldApart) {
-    const auto& way = std::get<Way>(GetParam());
+    const auto& way = GetParam();
     check("a/mod.ts", "export function f() {}\nexport default f;\n", "use.ts",
-          "import * as m from './a/mod';\n" + way.statement + "\nexport const one = () => f();\n");
+          "import * as m from './a/mod';\n" + way.statement + "\nexport const one = () => f();\n",
+          kInScripts);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     EachWay, ScriptDefinitions,
-    testing::Combine(
-        testing::Values(Way{"from its file", "import { f } from './a/mod';", {}, {"use.ts:2"}},
-                        Way{"as the default", "import f from './a/mod';", {}, {"use.ts:2"}},
-                        Way{"handed on", "export { f } from './a/mod';", {}, {"use.ts:2"}},
-                        Way{"by a star",
-                            "import { f } from './hub';",
-                            {{"hub.ts", "export * from './a/mod';\n"}},
-                            {"use.ts:2"}},
-                        Way{"by its name",
-                            "import { f } from './hub';",
-                            {{"hub.ts", "export { f } from './a/mod';\n"}},
-                            {"use.ts:2", "hub.ts:1"}},
-                        Way{"imported first",
-                            "import { f } from './hub';",
-                            {{"hub.ts", "import { f } from './a/mod';\nexport { f };\n"}},
-                            {"use.ts:2", "hub.ts:1", "hub.ts:2"}},
-                        Way{"by another name and back",
-                            "import { f } from './hub';",
-                            {{"hub.ts", "export { g as f } from './far';\n"},
-                             {"far.ts", "export { f as g } from './a/mod';\n"}},
-                            {"use.ts:2", "hub.ts:1", "far.ts:1"}},
-                        Way{"required", "const { f } = require('./a/mod');", {}, {"use.ts:2"}}),
-        testing::Values(Beside{"in a function",
-                               "export function outer() {\n  function f() {}\n  return f();\n}\n",
-                               "outer.f", ""},
-                        Beside{"in a namespace",
-                               "export namespace Box {\n  export function f() {}\n"
-                               "  export const low = () => f();\n}\n",
-                               "Box.f", "export const two = () => m.Box.f();\n"},
-                        Beside{"in a class",
-                               "export class Tin {\n  f() {}\n  low() { this.f(); }\n}\n", "Tin.f",
-                               "export const two = () => new m.Tin().f();\n"},
-                        Beside{"in an object", "export const pot = {\n  f() {},\n};\n", "pot.f",
-                               "export const two = () => m.pot.f();\n"}),
-        testing::Bool()));
+    testing::Values(Way{"from its file", "import { f } from './a/mod';", {}, {"use.ts:2"}},
+                    Way{"as the default", "import f from './a/mod';", {}, {"use.ts:2"}},
+                    Way{"handed on", "export { f } from './a/mod';", {}, {"use.ts:2"}},
+                    Way{"by a star",
+                        "import { f } from './hub';",
+                        {{"hub.ts", "export * from './a/mod';\n"}},
+                        {"use.ts:2"}},
+                    Way{"by its name",
+                        "import { f } from './hub';",
+                        {{"hub.ts", "export { f } from './a/mod';\n"}},
+                        {"use.ts:2", "hub.ts:1"}},
+                    Way{"imported first",
+                        "import { f } from './hub';",
+                        {{"hub.ts", "import { f } from './a/mod';\nexport { f };\n"}},
+                        {"use.ts:2", "hub.ts:1", "hub.ts:2"}},
+                    Way{"by another name and back",
+                        "import { f } from './hub';",
+                        {{"hub.ts", "export { g as f } from './far';\n"},
+                         {"far.ts", "export { f as g } from './a/mod';\n"}},
+                        {"use.ts:2", "hub.ts:1", "far.ts:1"}},
+                    Way{"required", "const { f } = require('./a/mod');", {}, {"use.ts:2"}}));
 
 class PythonDefinitions : public Definitions {};
 
+const std::vector<Beside> kInPython{
+    Beside{"in a function", "def outer():\n    def f():\n        pass\n    return f()\n", "outer.f",
+           ""},
+    Beside{"a method", "class Tin:\n    def f(self):\n        pass\n", "Tin.f",
+           "def two():\n    a.mod.Tin().f()\n"},
+    Beside{"an attribute", "class Tin:\n    f = 3\n    low = f * 2\n", "Tin.f",
+           "def two():\n    return a.mod.Tin.f\n"},
+    Beside{"a class in a class", "class Pot:\n    class f:\n        pass\n", "Pot.f",
+           "def two():\n    return a.mod.Pot.f()\n"}};
+
 TEST_P(PythonDefinitions, AreToldApart) {
-    const auto& way = std::get<Way>(GetParam());
+    const auto& way = GetParam();
     check("a/mod.py", "def f():\n    pass\n\n\n", "use.py",
-          "import a.mod\n" + way.statement + "\n\n\ndef one():\n    f()\n\n\n");
+          "import a.mod\n" + way.statement + "\n\n\ndef one():\n    f()\n\n\n", kInPython);
 }
 
 INSTANTIATE_TEST_SUITE_P(
     EachWay, PythonDefinitions,
-    testing::Combine(
-        testing::Values(
-            Way{"from its file", "from a.mod import f", {{"a/__init__.py", ""}}, {"use.py:2"}},
-            Way{"by a star",
-                "from hub import f",
-                {{"a/__init__.py", ""}, {"hub.py", "from a.mod import *\n"}},
-                {"use.py:2"}},
-            Way{"by its name",
-                "from hub import f",
-                {{"a/__init__.py", ""}, {"hub.py", "from a.mod import f\n"}},
-                {"use.py:2", "hub.py:1"}}),
-        testing::Values(Beside{"in a function",
-                               "def outer():\n    def f():\n        pass\n    return f()\n",
-                               "outer.f", ""},
-                        Beside{"a method", "class Tin:\n    def f(self):\n        pass\n", "Tin.f",
-                               "def two():\n    a.mod.Tin().f()\n"},
-                        Beside{"an attribute", "class Tin:\n    f = 3\n    low = f * 2\n", "Tin.f",
-                               "def two():\n    return a.mod.Tin.f\n"},
-                        Beside{"a class in a class", "class Pot:\n    class f:\n        pass\n",
-                               "Pot.f", "def two():\n    return a.mod.Pot.f()\n"}),
-        testing::Bool()));
+    testing::Values(
+        Way{"from its file", "from a.mod import f", {{"a/__init__.py", ""}}, {"use.py:2"}},
+        Way{"by a star",
+            "from hub import f",
+            {{"a/__init__.py", ""}, {"hub.py", "from a.mod import *\n"}},
+            {"use.py:2"}},
+        Way{"by its name",
+            "from hub import f",
+            {{"a/__init__.py", ""}, {"hub.py", "from a.mod import f\n"}},
+            {"use.py:2", "hub.py:1"}}));
 
 class RustDefinitions : public Definitions {};
 
+const std::vector<Beside> kInRust{
+    Beside{"in a function", "pub fn outer() {\n    fn f() {}\n    f();\n}\n", "outer::f", ""},
+    Beside{"in a module", "pub mod low {\n    pub fn f() {}\n}\n", "low::f",
+           "pub fn two() {\n    a::low::f()\n}\n"},
+    Beside{"a method", "pub struct Tin;\nimpl Tin {\n    pub fn f(&self) {}\n}\n", "Tin::f",
+           "pub fn two(tin: a::Tin) {\n    tin.f()\n}\n"}};
+
 TEST_P(RustDefinitions, AreToldApart) {
-    const auto& way = std::get<Way>(GetParam());
+    const auto& way = GetParam();
     check("src/a.rs", "pub fn f() {}\n", "src/user.rs",
-          "use crate::a;\n" + way.statement + "\n\npub fn one() {\n    f()\n}\n");
+          "use crate::a;\n" + way.statement + "\n\npub fn one() {\n    f()\n}\n", kInRust);
 }
 
 const Files kCrate{
@@ -199,29 +207,20 @@ Files in_crate(const std::string& hub) {
 
 INSTANTIATE_TEST_SUITE_P(
     EachWay, RustDefinitions,
-    testing::Combine(
-        testing::Values(
-            Way{"from its file", "use crate::a::f;", in_crate(""), {"src/user.rs:2"}},
-            Way{"beside another", "use crate::a::{self as b, f};", in_crate(""), {"src/user.rs:2"}},
-            Way{"all of it in braces", "use {crate::a::{f}};", in_crate(""), {"src/user.rs:2"}},
-            Way{"by `super`", "use super::a::f;", in_crate(""), {"src/user.rs:2"}},
-            Way{"handed on", "pub use crate::a::f;", in_crate(""), {"src/user.rs:2"}},
-            Way{"by a glob",
-                "use crate::hub::f;",
-                in_crate("pub use crate::a::*;\n"),
-                {"src/user.rs:2"}},
-            Way{"by its name",
-                "use crate::hub::f;",
-                in_crate("pub use super::a::f;\n"),
-                {"src/user.rs:2", "src/hub.rs:1"}}),
-        testing::Values(Beside{"in a function", "pub fn outer() {\n    fn f() {}\n    f();\n}\n",
-                               "outer::f", ""},
-                        Beside{"in a module", "pub mod low {\n    pub fn f() {}\n}\n", "low::f",
-                               "pub fn two() {\n    a::low::f()\n}\n"},
-                        Beside{"a method",
-                               "pub struct Tin;\nimpl Tin {\n    pub fn f(&self) {}\n}\n", "Tin::f",
-                               "pub fn two(tin: a::Tin) {\n    tin.f()\n}\n"}),
-        testing::Bool()));
+    testing::Values(
+        Way{"from its file", "use crate::a::f;", in_crate(""), {"src/user.rs:2"}},
+        Way{"beside another", "use crate::a::{self as b, f};", in_crate(""), {"src/user.rs:2"}},
+        Way{"all of it in braces", "use {crate::a::{f}};", in_crate(""), {"src/user.rs:2"}},
+        Way{"by `super`", "use super::a::f;", in_crate(""), {"src/user.rs:2"}},
+        Way{"handed on", "pub use crate::a::f;", in_crate(""), {"src/user.rs:2"}},
+        Way{"by a glob",
+            "use crate::hub::f;",
+            in_crate("pub use crate::a::*;\n"),
+            {"src/user.rs:2"}},
+        Way{"by its name",
+            "use crate::hub::f;",
+            in_crate("pub use super::a::f;\n"),
+            {"src/user.rs:2", "src/hub.rs:1"}}));
 
 // `declare module './store'` is of the file that its own folder calls so: each has another.
 TEST_F(ImportedDefinition, WhatIsDeclaredForAFileIsOfItsFolder) {

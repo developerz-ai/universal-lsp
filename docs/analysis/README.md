@@ -367,6 +367,10 @@ count as changed.
   none. `App["scene"]` is the member's type, `ReturnType<typeof make>` what a call of `make` gives,
   `InstanceType<typeof App>` an `App`. A member whose type is a type parameter of the function around
   has none, for each call makes another of it.
+- **What a value is handed to** (`Solver::meet`): `const all: Low[] = rows()`, `log(this.rows)` with
+  `log(x: any[])`. A type that is known in all its parts neither learns there nor loses anything,
+  so `this.rows` stays a list of rows in every other method, and `all` one of `Low`. What a value
+  taught a parameter without a type, another value may contradict: then it has none.
 - **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
   `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
   script there. A member is looked for in every part, and is certain where one has it and says

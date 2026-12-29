@@ -366,10 +366,13 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     auto slot = [&](FlatMap<Sym, TermId>& slots, bool declared) {
         if (const auto s = slots.find(c.member); s != slots.end()) {
             written(s->second);
-            const bool none = builtins_.python_mro && null_like(store_.shallow(s->second)) &&
-                              !doubts_.declared.contains(store_.term(s->second).name);
+            const bool typed =
+                !doubts_.dynamic || doubts_.declared.contains(store_.term(s->second).name);
+            const bool none =
+                builtins_.python_mro && !typed && null_like(store_.shallow(s->second));
             if (declared && !none) {
-                flows(c.b, s->second, index);
+                flows(c.b, s->second, index, typed);
+                doubts_.told[index] = s->second; // not a copy of it
             } else {
                 unify(s->second, c.b, index);
             }

@@ -239,12 +239,55 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
     }
 }
 
-void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
+void Solver::flows(TermId a, TermId b, std::uint32_t reason, bool typed) {
     if (store_.term(store_.shallow(b)).kind == TermKind::var || shares_shape(a, b)) {
-        unify(a, b, reason);
+        typed ? meet(a, b, reason) : unify(a, b, reason);
     }
     // Otherwise a check only: a value never rewrites the declared type it
     // flows into, and a slot's type is never guessed from a value's.
+}
+
+void Solver::meet(TermId a, TermId b, std::uint32_t reason) {
+    // `const all: Low[] = rows()`, `log(this.rows)` with `log(x: any[])`: neither has anything to
+    // learn, and a conflict would take what the list holds from everybody who has it.
+    const bool value = settled(a);
+    const bool slot = settled(b);
+    if (value && slot) {
+        return;
+    }
+    // Nor does the one that has nothing to learn lose anything to the other: that meets a copy.
+    FlatMap<VarId, TermId> none;
+    unify(value ? instantiate_at(a, none, 0) : a, slot ? instantiate_at(b, none, 0) : b, reason);
+}
+
+bool Solver::settled(TermId t) {
+    stack_.clear();
+    seen_.clear();
+    stack_.push_back(t);
+    while (!stack_.empty()) {
+        const auto cur = stack_.back();
+        stack_.pop_back();
+        if (!step()) {
+            return false;
+        }
+        if (!seen_.insert(cur).second) {
+            continue;
+        }
+        const Term& term = store_.term(cur);
+        if (term.kind == TermKind::var) {
+            const auto& v = store_.var(store_.find(term.name));
+            if (v.binding == kNoId ||
+                (v.reason != kNoId && log_[v.reason].kind == ConstraintKind::flows)) {
+                return false;
+            }
+            stack_.push_back(v.binding);
+            continue;
+        }
+        for (const auto a : store_.args(cur)) {
+            stack_.push_back(a);
+        }
+    }
+    return true;
 }
 
 void Solver::solve_equalities() {
@@ -314,7 +357,7 @@ bool Solver::try_waiting(std::uint32_t index) {
             return false;
         }
         if (shares_shape(c.a, c.b)) {
-            unify(c.a, c.b, index);
+            meet(c.a, c.b, index);
         } else {
             make_check(index);
         }

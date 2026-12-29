@@ -240,7 +240,13 @@ private:
 
     bool step();
     void unify(TermId a, TermId b, std::uint32_t reason);
-    void flows(TermId a, TermId b, std::uint32_t reason);
+    /// `typed`: `b` has a type of its own, and no other value might have come first.
+    void flows(TermId a, TermId b, std::uint32_t reason, bool typed);
+    /// The value `a` in `b`, of one shape: what either does not know yet, it learns of the other.
+    void meet(TermId a, TermId b, std::uint32_t reason);
+    /// `t` is known in all its parts, and none of them is known by what flowed there: another
+    /// value might have come first.
+    bool settled(TermId t);
     // conflicts.cpp
     bool same_shape(TermId x, TermId y) const;
     /// The order shapes_ is in: terms of one shape are neither before the other, and

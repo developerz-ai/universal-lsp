@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/time_limit.hpp"
@@ -21,11 +22,7 @@ namespace {
 /// The receiver of a name that is given something else than what its factory makes (kProvided).
 constexpr std::string_view kNamedAlone = "?provided[]";
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_is_null(node) ? TSNode{}
-                                 : ts_node_child_by_field_name(
-                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 bool is(TSNode node, std::string_view type) {
     return !ts_node_is_null(node) && std::string_view(ts_node_type(node)) == type;

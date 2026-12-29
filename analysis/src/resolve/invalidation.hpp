@@ -23,6 +23,7 @@ struct FileSurface {
     std::string language;
     std::vector<PlacedEntry> entries;
     std::vector<std::string> reexports;
+    std::vector<Sid> kept; // FileRecord::kept
     std::vector<ImportBinding> imports;
     std::vector<BaseEntry> bases;
     std::vector<KeywordParameter> parameters;

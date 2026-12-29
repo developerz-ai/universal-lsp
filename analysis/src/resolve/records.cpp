@@ -266,6 +266,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         }
         r.reexports = r.reexports || !given.empty();
         r.exported_as = Index(std::move(given));
+        r.kept = kept_inside(ws.strings, r);
     }
     const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;

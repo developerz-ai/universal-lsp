@@ -151,6 +151,7 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .language = record.language,
             .entries = entries_seen(record),
             .reexports = reexports_of(ws.strings, facts),
+            .kept = record.kept,
             .imports = import_bindings(facts),
             .bases = inheritance(facts),
             .parameters = keyword_parameters(facts),
@@ -456,9 +457,15 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     for (const auto& parameter : changed(before.parameters, after.parameters)) {
         askers.add(std::get<1>(parameter));
     }
+    const bool known = told_apart(ws, before, after);
+    // What `export` is put on, or taken off, goes before what an `export *` has, or no more.
+    for (const auto name : changed(before.kept, after.kept)) {
+        if (!known || !readers.add_importing(name, dirty)) {
+            askers.add(name);
+        }
+    }
     if (after.reexports != before.reexports) {
         FlatSet<Sid> reexported;
-        const bool known = told_apart(ws, before, after);
         // A barrel hands on thousands of names, and one statement of it changed.
         std::vector<std::string> kept;
         if (known || record.language == "python") { // whose lines say all that there is to it

@@ -520,7 +520,9 @@ call the same: its constructors in Java, C#, Dart and C++, its destructor, and t
 before a C++ member that stands outside it (`int Gate::run() {}`). A handle of one of them
 renames the type: none is renamed alone. An import statement that is proven to take the symbol is
 written too, also where its file only hands the name on: `export { open as start } from './a'`
-keeps `start`.
+keeps `start`. So does a name that a module chose and that is spelled as the symbol's:
+`export { start as open }`, or `pub use a::start as open;`, stays, and with it the imports and calls
+of who has it from there. A default export has no name, so `export { default as open }` is written.
 
 **Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
 method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the

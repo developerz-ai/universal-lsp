@@ -93,7 +93,7 @@ ulsp_add_test(analysis_rust_given_items_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_rust_taken_test
-    SOURCES rust_taken_test.cpp
+    SOURCES rust_taken_test.cpp rust_links_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_golden_test

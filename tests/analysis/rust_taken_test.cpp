@@ -1,91 +1,21 @@
-// What a `use` takes by a name, asked of the facts of some files alone (rust_taken): by the module
-// a path leads to, from wherever it starts, and through each `use` on the way.
-#include "analysis/resolve/rust_taken.hpp"
+// What a `use` takes by a name, asked of the facts of some files alone (RustLinks): by the module a
+// path leads to, from wherever it starts, and through each `use` on the way.
 #include "project.hpp"
-#include "support.hpp"
+#include "rust_files.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
-#include <map>
-#include <memory>
-#include <optional>
 #include <ostream>
 #include <string>
-#include <string_view>
-#include <vector>
 
 namespace {
 
 using namespace ulsp::analysis;
-using Sources = std::map<std::string, std::string>;
-
-class Given final : public resolve::RustFiles {
-public:
-    explicit Given(const Sources& files) {
-        std::vector<resolve::RustCrates::Source> sources;
-        std::vector<resolve::RustCrates::Manifest> manifests;
-        for (const auto& [path, text] : files) {
-            const auto file = static_cast<resolve::FileId>(paths_.size());
-            paths_.push_back(path);
-            const bool rust = path.ends_with(".rs");
-            facts_.push_back(test::extract("rust", rust ? text : ""));
-            if (rust) {
-                sources.push_back({file, path});
-            } else {
-                manifests.push_back({path, text});
-            }
-        }
-        crates_ = std::make_unique<resolve::RustCrates>(sources, manifests);
-    }
-
-    const extract::FileFacts* facts(resolve::FileId file) override {
-        return paths_[file].ends_with(".rs") ? &facts_[file] : nullptr;
-    }
-
-    std::string_view path(resolve::FileId file) override { return paths_[file]; }
-
-    std::optional<resolve::FileId> file(std::string_view path) override {
-        const auto found = std::ranges::find(paths_, path);
-        return found == paths_.end()
-                   ? std::nullopt
-                   : std::optional(static_cast<resolve::FileId>(found - paths_.begin()));
-    }
-
-    const resolve::RustCrates& crates() override { return *crates_; }
-
-    std::vector<resolve::SymRef> exported_macros(std::string_view name) override {
-        std::vector<resolve::SymRef> out;
-        for (std::uint32_t file = 0; file < facts_.size(); ++file) {
-            const auto& f = facts_[file];
-            for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
-                if (f.defs.kind[d] == extract::DefKind::macro && f.str(f.defs.name[d]) == name &&
-                    (f.defs.modifiers[d] & extract::modifier::exported) != 0) {
-                    out.push_back({file, d});
-                }
-            }
-        }
-        return out;
-    }
-
-    /// `src/a.rs:T`, one after the other: what those are.
-    std::string said(const resolve::RustTaken& taken) const {
-        std::string out;
-        for (const auto& ref : taken.defs) {
-            const auto& f = facts_[ref.file];
-            out += (out.empty() ? "" : " ") + paths_[ref.file] + ":" +
-                   (ref.def == extract::kNone ? "*"
-                                              : std::string(f.str(f.defs.qualified_name[ref.def])));
-        }
-        return out + (taken.outside ? " outside" : "") + (taken.untold ? " untold" : "");
-    }
-
-private:
-    std::vector<std::string> paths_;
-    std::vector<extract::FileFacts> facts_;
-    std::unique_ptr<resolve::RustCrates> crates_;
-};
+using test::Given;
+using test::kEdition2021;
+using test::Sources;
 
 struct Asked {
     std::string what;
@@ -97,8 +27,6 @@ struct Asked {
     friend void PrintTo(const Asked& c, std::ostream* out) { *out << c.what; }
 };
 
-const std::string kEdition2021 =
-    "[package]\nname = \"k\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 const Sources kFiles{
     {"Cargo.toml", kEdition2021},
     {"src/lib.rs", "pub mod a;\npub mod hub;\npub mod user;\nmod deep;\npub struct Top;\n"},
@@ -117,7 +45,8 @@ TEST_P(RustTaken, IsWhatThePathLeadsTo) {
     const auto file = given.file(GetParam().file);
     ASSERT_TRUE(file);
     ASSERT_LT(GetParam().row, given.facts(*file)->imports.size());
-    EXPECT_EQ(given.said(rust_taken(given, *file, GetParam().row, "T")), GetParam().expected);
+    EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, GetParam().row, "T")),
+              GetParam().expected);
 }
 
 // The resolver follows the same path by a walk of its own (RustPaths), over all of a workspace.
@@ -129,7 +58,7 @@ TEST_P(RustTaken, IsWhatTheResolverSaysOfAUse) {
     const auto file = given.file(asked.file);
     ASSERT_TRUE(file);
     const auto& imports = given.facts(*file)->imports;
-    const auto taken = rust_bound(given, *file, asked.row, "T");
+    const auto taken = resolve::RustLinks(given).bound(*file, asked.row, "T");
     const auto a_type = [&](const resolve::SymRef& ref) {
         return ref.def != extract::kNone &&
                extract::names_type(given.facts(ref.file)->defs.kind[ref.def]);
@@ -263,6 +192,14 @@ INSTANTIATE_TEST_SUITE_P(
               kUser,
               0,
               "src/a.rs:T src/a.rs:low::T"},
+        // Tokio's `crate::os` is its own for docs.rs and std's for everybody else.
+        Asked{"in a module that is one of another crate elsewhere",
+              {{"src/hub.rs", "#[cfg(unix)]\npub use crate::a;\n#[cfg(not(unix))]\n"
+                              "pub use std::a;\n"},
+               {kUser, "use crate::hub::a::T;\n"}},
+              kUser,
+              0,
+              "src/a.rs:T outside"},
         Asked{"by a glob of what is private there",
               {{"src/a.rs", "struct T;\n"},
                {"src/hub.rs", "pub use crate::a::*;\n"},
@@ -334,6 +271,43 @@ INSTANTIATE_TEST_SUITE_P(
               kUser,
               0,
               " outside"},
+        Asked{"a crate that the manifest names",
+              {{"Cargo.toml", kEdition2021 + "[dependencies]\nfar = \"1\"\n"},
+               {kUser, "use far::T;\n"}},
+              kUser,
+              0,
+              " outside"},
+        Asked{"handed on from there, before what a glob has",
+              {{"src/hub.rs", "pub use std::a::T;\npub use crate::a::*;\n"},
+               {kUser, "use crate::hub::T;\n"}},
+              kUser,
+              0,
+              " outside"},
+        Asked{"a name that is nobody's", {{kUser, "use far::T;\n"}}, kUser, 0, " untold"},
+        Asked{"a crate that a workspace names which is not here",
+              {{"Cargo.toml", kEdition2021 + "[dependencies]\nfar = { workspace = true }\n"},
+               {kUser, "use far::T;\n"}},
+              kUser,
+              0,
+              " untold"},
+        Asked{"a module that a macro writes",
+              {{kUser, "mods! { gen }\nuse gen::T;\n"}, {"src/user/gen.rs", "pub struct T;\n"}},
+              kUser,
+              0,
+              " untold"},
+        Asked{"by a glob, or by what a macro writes there",
+              {{"src/hub.rs", "pub use std::a::*;\ninclude!(\"gen.rs\");\n"},
+               {"src/gen.rs", "pub struct T;\n"},
+               {kUser, "use crate::hub::T;\n"}},
+              kUser,
+              0,
+              " untold"},
+        Asked{"by a glob, or by that of a module that is not here",
+              {{"src/hub.rs", "pub use std::a::*;\nmod gen;\npub use gen::*;\n"},
+               {kUser, "use crate::hub::T;\n"}},
+              kUser,
+              0,
+              " untold"},
         Asked{"a module that nobody has", {{kUser, "use crate::gen::T;\n"}}, kUser, 0, " untold"},
         Asked{"what a module has not", {{kUser, "use crate::deep::T;\n"}}, kUser, 0, " untold"},
         Asked{"of a type in the function",
@@ -347,29 +321,56 @@ INSTANTIATE_TEST_SUITE_P(
               0,
               " untold"}));
 
-TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
-    const std::string tree = "{crate::a::T, crate::low::T as Other, crate::a::Own as T}";
-    Given given({{"Cargo.toml", kEdition2021},
-                 {"src/lib.rs", "pub mod a;\npub mod low;\npub mod user;\n"},
-                 {"src/a.rs", "pub struct T;\npub struct Own;\n"},
-                 {"src/low.rs", "pub struct T;\n"},
-                 {"src/user.rs", "use " + tree + ";\n"}});
-    const auto at = [&](std::string_view before) {
-        const auto place = static_cast<std::uint32_t>(tree.find(before) + before.size());
-        return given.said(rust_taken(given, *given.file("src/user.rs"), 0, "T", place));
-    };
-    EXPECT_EQ(at("crate::a::"), "src/a.rs:T");
-    EXPECT_EQ(at("crate::low::"), "src/low.rs:T");
-    EXPECT_EQ(at("Own as "), "src/a.rs:Own");
-}
-
-// In 2015 the path of a `use` starts at the root of the crate, wherever it is written.
-TEST(RustTakenOf2015, StartsAtTheRoot) {
-    Given given({{"Cargo.toml", "[package]\nname = \"k\"\nversion = \"0.1.0\"\n"},
-                 {"src/lib.rs", "pub mod a;\npub mod user;\n"},
-                 {"src/a.rs", "pub struct T;\n"},
-                 {"src/user.rs", "use a::T;\npub mod a {\n    pub struct T;\n}\n"}});
-    EXPECT_EQ(given.said(rust_taken(given, *given.file("src/user.rs"), 0, "T")), "src/a.rs:T");
-}
+// `use crate::shop; use shop::open;` in a test: the second was taken for a crate nobody has.
+INSTANTIATE_TEST_SUITE_P(
+    InAFunction, RustTaken,
+    testing::Values(
+        Asked{"of a module that it imports",
+              {{kUser, "fn one() {\n    use crate::a;\n    use a::T;\n}\n"}},
+              kUser,
+              1,
+              kT},
+        Asked{"of a type that it imports",
+              {{"src/a.rs", "pub enum K {\n    T,\n}\n"},
+               {kUser, "fn one() {\n    use K::T;\n    use crate::a::K;\n}\n"}},
+              kUser,
+              0,
+              "src/a.rs:K::T"},
+        Asked{"of what a block around imports",
+              {{kUser,
+                "fn one() {\n    use crate::a;\n    if true {\n        use a::T;\n    }\n}\n"}},
+              kUser,
+              1,
+              kT},
+        Asked{"of what a glob there has",
+              {{"src/hub.rs", "pub use crate::a;\n"},
+               {kUser, "fn one() {\n    use crate::hub::*;\n    use a::T;\n}\n"}},
+              kUser,
+              1,
+              kT},
+        Asked{"of its own, before the file's",
+              {{kUser, "mod a {\n    pub struct T;\n}\nfn one() {\n    use crate::a;\n"
+                       "    use a::T;\n}\n"}},
+              kUser,
+              1,
+              kT},
+        Asked{"of the file's, which another function has not",
+              {{kUser, "mod a {\n    pub struct T;\n}\nfn two() {\n    use crate::a;\n}\n"
+                       "fn one() {\n    use a::T;\n}\n"}},
+              kUser,
+              1,
+              "src/user.rs:a::T"},
+        Asked{"of a crate that it imports from",
+              {{kUser, "fn one() {\n    use std::a;\n    use a::T;\n}\n"}},
+              kUser,
+              1,
+              " outside"},
+        Asked{"of a function called as the module it is in",
+              {{"src/a.rs", "pub mod T;\n"},
+               {"src/a/T.rs", "pub fn T() {}\n"},
+               {kUser, "use crate::a::T;\nfn one() {\n    use T::T;\n}\n"}},
+              kUser,
+              1,
+              "src/a.rs:T src/a/T.rs:T"}));
 
 } // namespace

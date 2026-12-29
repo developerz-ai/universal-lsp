@@ -40,7 +40,8 @@ IndexedPlaces indexed_places(const FilesByUri& files, const Symbol& symbol,
 
 /// An edge speaks for a whole function: reads each of `sites`, a list for each of `symbols`, to
 /// tell `io.load` from the `json.load` beside it (indexer::site_meanings), and drops what is
-/// another's. `own` is the first symbol; the others are of its snapshot.
+/// another's, or another name of it (indexer::by_another_name). `own` is the first symbol; the
+/// others are of its snapshot.
 void settle_sites(Service& service, const FilesByUri& files, const std::vector<Symbol>& symbols,
                   const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
                   const std::stop_token& stop);

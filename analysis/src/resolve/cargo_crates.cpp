@@ -225,6 +225,8 @@ void CargoCrates::add_crates(const CargoManifest& package, Package& out) const {
             add_library(crate, *of);
             continue;
         }
+        crate.lost =
+            crate.lost || dependency->path || (written.inherited && dependency == &written);
         for (const auto& patch : workspace == nullptr ? package.patches : workspace->patches) {
             const auto* const patched = patch.package == dependency->package && !dependency->path
                                             ? library(*patch.path)
@@ -350,6 +352,7 @@ CargoCrate CargoCrates::named(std::string_view file, std::span<const FileId> roo
         const auto& one = found->second;
         out.doubt = out.doubt || one.doubt || (out.known && out.roots != one.roots);
         out.known = true;
+        out.lost = out.lost || one.lost;
         for (const auto root : one.roots) {
             add_unique(out.roots, root);
         }

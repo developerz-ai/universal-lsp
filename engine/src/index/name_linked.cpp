@@ -2,9 +2,8 @@
 // links between modules, Rust by its paths, others by the whole name (FileNames::linked). By the
 // definition and not by its file and name, for a file may have several of one name: `make` beside
 // `Button.make`. The rest is asked of the files that a statement names (name_handed_on.cpp).
-#include "analysis/resolve/rust_taken.hpp"
 #include "engine/index/queries.hpp"
-#include "index/index_layout.hpp"
+#include "index/indexed_rust.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -19,52 +18,6 @@ using analysis::extract::RefContext;
 using analysis::graph::NodeKind;
 
 namespace {
-
-class IndexedRust final : public analysis::resolve::RustFiles {
-public:
-    IndexedRust(const IndexSnapshot& snap, std::uint32_t own, const FileFacts& facts)
-        : snap_(snap), own_(own), facts_(facts) {}
-
-    /// Of a file that is one of Rust.
-    const FileFacts& of(std::uint32_t file) const {
-        return file == own_ ? facts_ : snap_.files()[file]->extracted->surface();
-    }
-
-    const FileFacts* facts(std::uint32_t file) override {
-        return snap_.files()[file]->language() == "rust" ? &of(file) : nullptr;
-    }
-
-    std::string_view path(std::uint32_t file) override { return snap_.files()[file]->path; }
-
-    std::optional<std::uint32_t> file(std::string_view path) override {
-        return snap_.file_index(path);
-    }
-
-    const analysis::resolve::RustCrates& crates() override {
-        return snap_.layout().rust_crates(snap_.files());
-    }
-
-    std::vector<analysis::resolve::SymRef> exported_macros(std::string_view name) override {
-        const auto& t = snap_.symbols();
-        std::vector<analysis::resolve::SymRef> out;
-        for (const auto row : snap_.exact(name)) {
-            if (t.name(row) == name && t.kind[row] == NodeKind::macro &&
-                t.language(row) == "rust") {
-                const auto file = snap_.row_file(row);
-                const auto def = snap_.row_def(row);
-                if ((of(file).defs.modifiers[def] & analysis::extract::modifier::exported) != 0) {
-                    out.push_back({file, def});
-                }
-            }
-        }
-        return out;
-    }
-
-private:
-    const IndexSnapshot& snap_;
-    std::uint32_t own_;
-    const FileFacts& facts_;
-};
 
 bool is_module(const IndexSnapshot& snap, const NameSubject& subject) {
     return snap.symbols().kind[snap.graph().ref(subject.nodes.front()).row] == NodeKind::module;
@@ -132,8 +85,7 @@ const Exports& FileNames::exported(std::uint32_t import, std::uint32_t at) {
         out = ScriptExports(snap_, words_.root())
                   .of(*facts_, file_, import, item.empty() ? kWholeModule : item);
     } else if (language == "rust") {
-        IndexedRust files(snap_, file_, *facts_);
-        const auto taken = rust_bound(files, file_, import, facts_->str(imports.bound_names[at]));
+        const auto taken = rust().bound(snap_, file_, import, facts_->str(imports.bound_names[at]));
         for (const auto& ref : taken.spaces) {
             out.found.emplace(ref.file, ref.def);
         }
@@ -293,20 +245,35 @@ Has FileNames::taken_by_path(const NameSubject& subject, std::uint32_t import,
     if (subject.member) {
         return Has::another; // a method is no item
     }
+    return of_rust(subject, by_path(subject, import, begin));
+}
+
+analysis::resolve::RustTaken FileNames::by_path(const NameSubject& subject, std::uint32_t import,
+                                                std::optional<std::uint32_t> begin) {
     const auto spec = facts_->str(facts_->imports.spec[import]);
     const auto tree = text_.find(spec, facts_->imports.range[import].bytes.begin);
     const auto place = begin && tree <= *begin && *begin < tree + spec.size()
                            ? std::optional(static_cast<std::uint32_t>(*begin - tree))
                            : std::nullopt;
-    IndexedRust files(snap_, file_, *facts_);
-    return of_rust(subject, rust_taken(files, file_, import, subject.name, place));
+    return rust().taken(snap_, file_, import, subject.name, place);
+}
+
+IndexedRust& FileNames::rust() {
+    if (as_indexed()) {
+        return snap_.rust();
+    }
+    if (!rust_) {
+        rust_ = std::make_shared<IndexedRust>(file_, *facts_);
+    }
+    return *rust_;
 }
 
 Has FileNames::of_rust(const NameSubject& subject,
                        const analysis::resolve::RustTaken& taken) const {
-    const IndexedRust files(snap_, file_, *facts_);
     const auto module = [&](const analysis::resolve::SymRef& ref) {
-        return ref.def == kNone || files.of(ref.file).defs.kind[ref.def] == DefKind::module;
+        const FileFacts& facts =
+            ref.file == file_ ? *facts_ : snap_.files()[ref.file]->extracted->surface();
+        return ref.def == kNone || facts.defs.kind[ref.def] == DefKind::module;
     };
     // `use crate::time::sleep` takes a function and the module it is in: what the file reaches
     // through that is a use of its own.
@@ -358,8 +325,7 @@ std::optional<Has> FileNames::called(const NameSubject& subject, std::uint32_t i
     }
     const auto [known, fresh] = called_.try_emplace({&subject, import});
     if (fresh) {
-        IndexedRust files(snap_, file_, *facts_);
-        known->second = of_rust(subject, rust_bound(files, file_, import, subject.name));
+        known->second = of_rust(subject, rust().bound(snap_, file_, import, subject.name));
     }
     return known->second;
 }

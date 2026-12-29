@@ -250,6 +250,12 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
                                            std::span<const SitePlace> places,
                                            const std::string& new_name, const NameScan& scan);
 
+/// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
+/// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is
+/// when the symbol is renamed, for the module goes on calling it so.
+std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::span<const ReferenceSite> sites, const NameScan& scan);
+
 /// From here on a symbol is the dense nodes of its definitions: one, or each place of a
 /// container that several files open (places_of, queries.hpp).
 using SymbolNodes = std::span<const std::uint32_t>;

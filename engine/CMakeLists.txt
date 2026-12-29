@@ -359,6 +359,7 @@ add_library(ulsp_index
     src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_layout.cpp
+    src/index/indexed_rust.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp
@@ -395,6 +396,7 @@ add_library(ulsp_index
     src/index/name_verdict.cpp
     src/index/name_imported.cpp
     src/index/name_linked.cpp
+    src/index/name_renamed.cpp
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp

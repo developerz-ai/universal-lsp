@@ -1,5 +1,6 @@
 // What each listed reference of a symbol means, read in the text
 // (index/name_verdict.hpp judges, as it does an occurrence no edge covers).
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -187,6 +189,90 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
             if (out[i].empty()) {
                 unread(i);
             }
+        },
+        [&](auto /*a*/, auto i) { unread(i); });
+    return out;
+}
+
+namespace {
+
+/// Whether a file of the index gives `name` to something that is called otherwise there.
+bool given_anew(const IndexSnapshot& snap, std::string_view language, std::string_view name) {
+    const bool rust = language == "rust";
+    return std::ranges::any_of(snap.files(), [&](const RecordPtr& record) {
+        if (record->is_config() ||
+            !(rust ? record->language() == "rust" : is_script(record->language())) ||
+            !analysis::extract::may_have(record->extracted->beside().words, name)) {
+            return false;
+        }
+        const auto& facts = record->extracted->surface();
+        const auto& imports = facts.imports;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+                const auto at = imports.first_bound[i] + k;
+                if (facts.str(imports.bound_names[at]) == name &&
+                    gives_another(rust ? taken_from(facts.str(imports.spec[i]), name)
+                                       : exported_item(facts, i, at),
+                                  name)) {
+                    return true;
+                }
+            }
+        }
+        const auto& aliases = *facts.namespace_aliases;
+        for (std::uint32_t a = 0; a < aliases.size(); ++a) {
+            if (facts.str(aliases.name[a]) == name &&
+                gives_another(facts.str(aliases.target[a]), name)) {
+                return true;
+            }
+        }
+        return false;
+    });
+}
+
+} // namespace
+
+std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::span<const ReferenceSite> sites, const NameScan& scan) {
+    std::vector<bool> out(sites.size());
+    const auto row = snap.graph().ref(node).row;
+    if (row == kNoIndex || sites.empty()) {
+        return out;
+    }
+    const auto& t = snap.symbols();
+    const auto language = t.language(row);
+    if ((!is_script(language) && language != "rust") ||
+        t.kind[row] == analysis::graph::NodeKind::method ||
+        t.kind[row] == analysis::graph::NodeKind::field || // which no module gives a name
+        !given_anew(snap, language, t.name(row))) {
+        return out;
+    }
+    std::vector<SitePlace> places;
+    places.reserve(sites.size());
+    std::ranges::transform(sites, std::back_inserter(places), [](const ReferenceSite& site) {
+        return SitePlace{site.file, site.begin, site.certain};
+    });
+    const auto unread = [&](std::size_t i) {
+        if (sites[i].certain) { // else nobody writes it
+            throw core::BudgetExceeded("indexer::by_another_name",
+                                       "'" + snap.files()[sites[i].file]->path +
+                                           "' could not be read in time to tell whether '" +
+                                           std::string(t.name(row)) + "' is another name there",
+                                       "nothing was written; ask again");
+        }
+    };
+    each_file(
+        snap, std::array{SymbolPlaces{node, places}}, scan,
+        [&](const NameSubject& subject, Names& names, auto /*a*/, auto i) {
+            auto& file = names.file();
+            const auto at =
+                identifier_in(names.text(), {sites[i].begin, sites[i].end}, subject.name).begin;
+            const auto said = file.in_time(std::optional<bool>{}, [&] {
+                return std::optional(file.by_another_name(subject, at));
+            });
+            if (!said) {
+                unread(i);
+            }
+            out[i] = said.value_or(false);
         },
         [&](auto /*a*/, auto i) { unread(i); });
     return out;

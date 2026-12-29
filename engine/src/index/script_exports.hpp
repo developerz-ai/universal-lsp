@@ -25,6 +25,9 @@ using Exported = std::pair<std::uint32_t, std::uint32_t>;
 struct Exports {
     /// One, or several where a file has a type and a value of the name, or two `export *` disagree.
     std::set<Exported> found;
+    /// Those of `found` that a module on the way gives another name, whatever a later one calls
+    /// them: `export { open as low }` and `export { low as open }`.
+    std::set<Exported> renamed;
     /// Or something without a name: `export default memo(run)`, a module that `require` gives.
     bool unnamed = false;
     /// Of a file that does not say what it hands out by the name: `module.exports = api`.
@@ -43,15 +46,20 @@ std::string_view exported_item(const analysis::extract::FileFacts& facts, std::u
 bool without_a_name(const analysis::extract::FileFacts& facts, std::uint32_t import,
                     std::uint32_t at);
 
+/// Whether what a statement calls `name` has another name, `as`, from there on. `default` is none,
+/// so who hands a default on by some name, or imports it, says the definition's again.
+bool gives_another(std::string_view name, std::string_view as);
+
 /// One question. Borrows the snapshot and `root`, the workspace's.
 class ScriptExports {
 public:
     ScriptExports(const IndexSnapshot& snap, const std::filesystem::path& root)
         : snap_(snap), root_(root) {}
 
-    /// What import `import` of `file`, whose facts those are, takes as `item`.
+    /// What import `import` of `file`, whose facts those are, takes as `item`; `rest`: what is then
+    /// asked of that, `open` of `kit.open()` for `import * as kit`.
     Exports of(const analysis::extract::FileFacts& facts, std::uint32_t file, std::uint32_t import,
-               std::string_view item);
+               std::string_view item, std::string rest = {});
 
 private:
     using Facts = analysis::extract::FileFacts;
@@ -71,6 +79,7 @@ private:
         std::string item;
         std::string rest;
         bool itself = false;
+        bool renamed = false; // Exports::renamed, by the modules so far
 
         friend auto operator<=>(const Step&, const Step&) = default;
     };
@@ -78,15 +87,14 @@ private:
     const Facts& facts(std::uint32_t file) const;
     void go(Step step);
     void look(const Step& step);
-    /// Goes on with what import `import` takes: `item` of its module.
-    void follow(std::uint32_t file, std::uint32_t import, std::string_view item,
-                const std::string& rest);
-    /// Follows what is imported as `name` for all of the file, or handed on by that name; whether
-    /// anything is.
-    bool taken(std::uint32_t file, std::string_view name, bool handed_on, const std::string& rest);
+    /// Goes on from `step` with what import `import` of its file takes: `item` of its module.
+    void follow(const Step& step, std::uint32_t import, std::string_view item);
+    /// Follows what is imported as Step::item for all of the file, or handed on by that name;
+    /// whether anything is.
+    bool taken(const Step& step, bool handed_on);
     Own own_of(std::uint32_t file, std::string_view name) const;
     /// Whether the file has any.
-    bool add(std::uint32_t file, const Own& own, const std::string& rest);
+    bool add(const Step& step, const Own& own);
 
     const IndexSnapshot& snap_;
     const std::filesystem::path& root_;
@@ -96,6 +104,7 @@ private:
     std::uint32_t asking_ = 0;
     const Facts* own_ = nullptr; // of the file that asks
     Exports out_;
+    std::set<Exported> by_name_; // those of what is found that are not renamed on every way
 };
 
 } // namespace ulsp::indexer

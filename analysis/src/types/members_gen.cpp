@@ -249,9 +249,10 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     if (rules_.closed_classes) { // `private row;` behind the constructor that writes it
         for (const auto m : members) {
             const auto* r = rule(m);
-            const auto name = r != nullptr && r->role == Role::field
-                                  ? member_name(text(field(m, r->name)))
-                                  : std::string_view{};
+            if (r == nullptr || r->role != Role::field) {
+                continue;
+            }
+            const auto name = member_name(text(field(m, r->name)));
             if (name.empty()) {
                 continue;
             }

@@ -9,7 +9,6 @@
 #include "shared_packages.hpp"
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <ranges>
 #include <utility>
@@ -156,7 +155,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (!r.live) {
             continue;
         }
-        if (r.language == "python" ? !only_defined(r, sid) : !r.exported_as.find(sid).empty()) {
+        if (r.language == "python" ? !only_defined(ws_, f, sid)
+                                   : !r.exported_as.find(sid).empty()) {
             barrel = true; // `export { f as run }`: no `run` of its own is meant
         } else if (const auto rows = r.exports.find(sid); !rows.empty()) {
             for (const auto d : rows) {
@@ -186,7 +186,10 @@ const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid na
         }
         it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
     }
-    const auto& walk = it->second;
+    return asked(it->second);
+}
+
+const Workspace::ExportWalk& Lookup::asked(const Workspace::ExportWalk& walk) {
     consulted_.insert(walk.names.begin(), walk.names.end());
     for (const auto k : walk.missing) {
         follow(k);
@@ -207,7 +210,9 @@ Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context) {
     const bool one = found.size() == 1;
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     ClosedSets(*this).of_module(o);
-    if (walk.guessed || (walk.several && one)) {
+    // What is called, or stands for a type, is no module.
+    const bool module = context == RefContext::read && walk.modules.size() + walk.folders != 0;
+    if (walk.guessed || (one && (walk.several || (self_.language == "python" && module)))) {
         o.demote();
     }
     return o;
@@ -361,8 +366,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
     if (!c_family(language)) {
         const auto& names = facts.namespace_aliases->name;
         for (const auto& line : bound_lines(facts)) {
-            if (!std::ranges::binary_search(but, line)) {
-                out.insert(ws.strings.intern(line.substr(0, line.find('\x1f'))));
+            if (const auto name = ws.strings.find(line.substr(0, line.find('\x1f')));
+                name && !std::ranges::binary_search(but, line)) {
+                out.insert(*name);
             }
         }
         const auto lines = but.empty() ? std::vector<std::string>{} : alias_lines(facts);
@@ -407,29 +413,14 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
 
 Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
                             extract::RefContext context) {
-    // `from pkg import mod`: the package's own `mod` when it has one, else the file
-    // pkg/mod.py, as Python's import looks.
-    std::optional<FileId> submodule;
-    const auto targets = exporters(row, item, &submodule);
-    bool either = false; // it may be that file, and may not
-    if (submodule) {
-        const auto& has = exported(targets, consult(item), extract::kNone);
-        either = !has.sure && (has.guessed || !has.empty());
-        if (!has.sure && has.empty()) {
-            auto o = in_exports(std::array{*submodule}, name, context);
-            if (either) {
-                o.demote();
-            }
-            return o;
-        }
-    }
+    const auto targets = exporters(row);
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
     // `export * as shapes from './shapes'` there: a member of that module.
     if (const auto walk = ws_.export_walks.find({targets, consult(item), extract::kNone});
         walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
         const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
-        const bool one = walk->second.one_module() && !either;
+        const bool one = walk->second.one_module();
         auto o = in_exports(modules, name, context);
         if (o.kind == Outcome::Kind::none && context == extract::RefContext::call) {
             o = in_exports(modules, name, extract::RefContext::read);
@@ -442,11 +433,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     if (!type.found()) {
         // `export const shared = new Store()`: where it is written says what it holds. Else a
         // value, or a module's re-export: what the name alone says.
-        auto o = held_member(in_exports(targets, item, extract::RefContext::read), name, context);
-        if (either) {
-            o.demote();
-        }
-        return o;
+        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
     }
     std::vector<SymRef> members;
     for (const auto owner : type.targets) {
@@ -454,7 +441,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
         members.insert(members.end(), found.begin(), found.end());
     }
     auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
-    if (!type.certain() || either) {
+    if (!type.certain()) {
         o.demote();
     }
     if (o.kind == Outcome::Kind::none) {

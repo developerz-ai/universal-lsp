@@ -5,6 +5,7 @@
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -137,7 +138,10 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
         const auto parent = global ? name.substr(0, 2) : cpp_parent(name);
         if (parent.empty()) {
-            return by_name(name, RefContext::type, enclosing);
+            auto found = by_name(name, RefContext::type, enclosing);
+            return self_.language == "python"
+                       ? PythonUses(*this).as_type(std::move(found), name, enclosing)
+                       : found;
         }
         if (self_.language == "cpp") {
             return cpp().outcome(cpp().qualified(parent, cpp_last(name), RefContext::type,

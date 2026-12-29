@@ -73,7 +73,20 @@ INSTANTIATE_TEST_SUITE_P(
                   {"far/json/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
                  "far/json/read.py:go",
                  "far/json/__init__.py:loads",
-                 "none"}));
+                 "none"},
+        EdgeCase{"a library with the name of a file beside it",
+                 {{"far/__init__.py", ""},
+                  {"far/json.py", "def loads(text):\n    return text\n"},
+                  {"far/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
+                 "far/read.py:go",
+                 "far/json.py:loads",
+                 "none"},
+        EdgeCase{"where a script finds that file",
+                 {{"far/json.py", "def loads(text):\n    return text\n"},
+                  {"far/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
+                 "far/read.py:go",
+                 "far/json.py:loads",
+                 "certain"}));
 
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.

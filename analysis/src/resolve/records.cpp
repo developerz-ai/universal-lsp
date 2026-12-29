@@ -80,6 +80,20 @@ static void rust_macro_calls(StringPool& strings, FileRecord& r) {
     }
 }
 
+/// FileRecord::module_words.
+static std::vector<std::pair<Sid, std::uint32_t>> module_words(StringPool& strings,
+                                                               const extract::FileFacts& facts) {
+    std::vector<std::pair<Sid, std::uint32_t>> out;
+    const auto& literals = facts.literals;
+    for (std::uint32_t k = 0; facts.language == "python" && k < literals.size(); ++k) {
+        if (const auto label = facts.str(literals.label[k]);
+            label == extract::kListedName || label == extract::kGivenValue) {
+            out.emplace_back(strings.intern(facts.str(literals.value[k])), k);
+        }
+    }
+    return out;
+}
+
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path) {
     FileRecord r;
@@ -219,9 +233,17 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     std::vector<std::pair<Sid, std::uint32_t>> bound;
     bound.reserve(im.bound_names.size());
     for (std::uint32_t k = 0; k < im.bound_names.size(); ++k) {
-        bound.emplace_back(ws.strings.intern(r.surface().str(im.bound_names[k])), k);
+        const auto name = r.surface().str(im.bound_names[k]);
+        bound.emplace_back(ws.strings.intern(name), k);
+        if (const auto first = extract::bound_name(r.surface(), k);
+            r.language == "python" && first != name) {
+            bound.emplace_back(ws.strings.intern(first), k);
+        }
     }
     r.bound = Index(std::move(bound));
+    if (auto words = module_words(ws.strings, r.surface()); !words.empty()) {
+        r.module_words.edit() = Index(std::move(words));
+    }
     if (r.language == "csharp" || r.language == "php") {
         // Not once it is resolved: a file that comes in the same batch asks for it before.
         r.import_scopes = import_namespaces(r.surface());

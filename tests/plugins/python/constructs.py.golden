@@ -223,6 +223,11 @@ import "." @9:1-9:22 names=sibling
 import ".." @10:1-10:28 names=up=parent
 import ".store" @11:1-11:39 names=Repo,Row=Record
 import ".kinds" @12:1-12:21 names=*
+literal exported "Shape" @14:13-14:18
+literal exported "Square" @14:22-14:28
+literal exported "total" @14:32-14:37
+literal assigned "first" @18:1-18:6
+literal assigned "second" @18:8-18:14
 
 ## edges
 constructs.py -calls[resolved]-> constructs.py:Square.unit

@@ -476,22 +476,37 @@ count as changed.
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
   of Python's library. A folder that is a package itself is no start, so `import json` in
   `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
-  `jobs/run.py`).
+  `jobs/run.py`). The importer's own folder is a start as when the file is run as a script: in a
+  package, `from html import escape` beside an `html.py` is the library's.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the
   module that it takes the name from, as far as one that runs whatever else does. An indented one
-  (`if`, `try`) may not run, and neither a star whose module has an `__all__` nor one whose module
-  is not here need have the name. If that leaves one thing the name is that, for certain. If it
-  leaves several, or what a module that is not here may have, those that are known are candidates:
-  of `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
+  (`if`, `try`) may not run. If that leaves one thing the name is that, for certain. If it leaves
+  several, or what a module that is not here may have, those that are known are candidates: of
+  `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
-    stands above it.
+    stands above it. An annotation, in quotes or not, is looked up once somebody asks for it, and
+    means what the module has in the end; a base is looked up where it stands.
+  - Two modules may import each other. A statement that leads back to the name that is asked for
+    gives what the rest gives, and is not sure. Where one of the two may be read before the other is
+    at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
+  - A file of a package is the package's name from the first import on that runs it, wherever that
+    is: `from pkg import run` may be `pkg/run.py` although `pkg/__init__.py` has a `run`, unless a
+    statement there runs the file first. A module is never what is called or stands for a type.
+  - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
+    without one all but a `_name`. A list that is put together may leave out any name.
+  - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
+    other`) is told by the plugin (`@literal.assigned`), and nobody knows what it is.
   - The definitions of one name in one file are one thing here: which of them is meant is told
     elsewhere.
   - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an
-    import each say where an import leads (`PythonModules`), and nothing else of it.
+    import each say which files there are (`PythonModules`), and nothing else of it. It is held to
+    Python itself: `bin/qa python-names` draws small projects, runs them, and compares.
+  - A walk notes the names that it asked for and, of each module that may be read half way, which
+    others its answer hangs on: what they run, and what they have by then (`python_places`). So a
+    save asks again whomever it may change.
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
   decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`

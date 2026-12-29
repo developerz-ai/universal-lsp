@@ -154,8 +154,18 @@ ImportResolution resolve_python(const ImportRequest& r, const ModuleFileLookup& 
     } else {
         // sys.path roots: the importer's own directory, the workspace root, src/. Where none has
         // the module, a folder above the importer (add_above).
-        for (const std::string_view root :
-             {paths::dirname(r.importer), std::string_view{}, std::string_view{"src"}}) {
+        const auto own = paths::dirname(r.importer);
+        const auto first = spec.substr(0, spec.find('.'));
+        // Its own directory is one when it is run as a script. `from html import escape` in a
+        // package that has an html.py is the library's.
+        const bool shadows = of_the_library(first) && !own.empty() && holds(files, own, first);
+        if (shadows && r.named_stems != nullptr) {
+            r.named_stems->emplace_back("__init__"); // one that comes or goes changes this
+        }
+        for (const std::string_view root : {own, std::string_view{}, std::string_view{"src"}}) {
+            if (shadows && root == own && is_package(files, own)) {
+                continue;
+            }
             if (auto b = paths::join(root, dotted_to_path(spec))) {
                 bases.push_back(std::move(*b));
             }

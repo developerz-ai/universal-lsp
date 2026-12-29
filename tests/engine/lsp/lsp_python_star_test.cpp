@@ -212,12 +212,22 @@ protected:
                                   "except ImportError:\n    pass\n\nwrap()\n");
         spit(repo() / "parts.py", "from session.kinds import session as base\nimport lib.session\n"
                                   "def session():\n    return base()\nsession()\n");
+        spit(repo() / "typed.py", "from other import Till\n\ndef line(till: Till):\n"
+                                  "    return till\n\nclass Drawer(Till):\n    pass\n\n"
+                                  "class Till:\n    pass\n");
         LspPythonStar::SetUp();
-        for (const std::string path : {"above.py", "below.py", "parts.py"}) {
+        for (const std::string path : {"above.py", "below.py", "parts.py", "typed.py"}) {
             open(uri(path), slurp(repo() / path), "python");
         }
     }
 };
+
+// As a type checker reads it: looked up once the module is there. A base is where it stands.
+TEST_F(LspPythonRebound, AnAnnotationIsTheClassTheModuleHasInTheEnd) {
+    use_ = uri("typed.py");
+    EXPECT_EQ(definition(2, 16), (std::vector<Loc>{{"typed.py", 8, 6}}));
+    EXPECT_EQ(definition(5, 14), (std::vector<Loc>{{"other.py", 0, 6}}));
+}
 
 // `from fast import Drawer` is an import that fails, and then no `pack` is defined.
 TEST_F(LspPythonRebound, ANameThatALibraryMayBringIsNotRenamed) {

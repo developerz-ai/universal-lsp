@@ -151,7 +151,8 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     }
     auto base = imported_member(receiver, name, extract::RefContext::type, scope);
     if (self_.language == "python") {
-        base = PythonUses(*this).held(std::move(base), qualifier, scope);
+        base = PythonUses(*this).member(std::move(base), qualifier, name,
+                                        extract::RefContext::inherit, scope);
     }
     return base.provenance == graph::Provenance::resolved ? base.definition() : std::nullopt;
 }

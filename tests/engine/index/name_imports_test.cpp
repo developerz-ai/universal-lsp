@@ -52,7 +52,7 @@ TEST_F(NameImports, WhatAPackageHandsOnIsNoUseOfItsNamesake) {
     EXPECT_EQ(unexplained("other.py:far"), Lines{});
 }
 
-// Python gives it for an `__all__` alone, which no fact tells.
+// Python gives it for an `__all__` alone, and tills.py has none.
 TEST_F(NameImports, AStarDoesNotSayThatItHandsOnALowName) {
     load_stars();
     EXPECT_EQ(unexplained("shop/tills.py:_low"), Lines{"use.py:3"});
@@ -123,6 +123,30 @@ TEST_F(NameImports, AUseOfANameThatALibraryMayBindAgainIsNotProven) {
     for (const auto* line : {"sure.py:8", "near.py:1", "near.py:3", "late.py:4?"}) {
         EXPECT_TRUE(found.contains(line)) << line;
     }
+}
+
+// `from shop import models, views`: what `models` is the package says, and not views.py.
+TEST_F(NameImports, TheOtherNamesOfAStatementSayNothingOfOne) {
+    const std::string till = "class Till:\n    pass\n";
+    load({{"shop/__init__.py", ""},
+          {"shop/models.py", till},
+          {"shop/views.py", "from accounts import models\n"},
+          {"accounts/__init__.py", ""},
+          {"accounts/models.py", till},
+          {"use.py", "from shop import models, views\n\nmodels.Till()\n"}});
+    EXPECT_EQ(sites("shop/models.py:Till"), Lines{"use.py:3"});
+    EXPECT_EQ(sites("accounts/models.py:Till"), Lines{});
+}
+
+// An annotation is looked up once the module is there, a base and a call where they stand.
+TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEnd) {
+    const std::string till = "class Till:\n    pass\n";
+    load({{"kit.py", till},
+          {"use.py", "from kit import Till\n\n\ndef line(till: Till):\n    return till\n\n\n"
+                     "class Drawer(Till):\n    pass\n\n\n" +
+                         till}});
+    EXPECT_EQ(sites("use.py:Till"), Lines{"use.py:4"});
+    EXPECT_EQ(sites("kit.py:Till"), (Lines{"use.py:1", "use.py:8"}));
 }
 
 // Which of the two runs the file does not say, and what a function of it imports it has not.

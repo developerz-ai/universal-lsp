@@ -83,13 +83,6 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
 /// Such an import exports every name of its module (`export * from`, `from a import *`).
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
 
-/// Of `targets`, the files of module `spec`, those `item` may be taken from. Python's
-/// `from pkg import mod`: not pkg/mod.py, which is `mod` itself (`submodule`, when given).
-std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,
-                                     std::string_view spec, const std::vector<FileId>& targets,
-                                     std::string_view item,
-                                     std::optional<FileId>* submodule = nullptr);
-
 inline constexpr std::string_view kDefaultExport = "default";
 
 /// What the module calls the name import `i` of `r` binds as `bound`; empty when it is the

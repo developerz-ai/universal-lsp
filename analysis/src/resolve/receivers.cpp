@@ -300,11 +300,13 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                           });
     const bool own = inner && !no_value;
     if (self_.language != "csharp" && !rust && !own) { // a Rust value is no module of its name
-        if (auto imported = imported_member(receiver_sid, name, context, enclosing);
-            imported.kind != Outcome::Kind::none) {
-            return self_.language == "python"
-                       ? PythonUses(*this).held(std::move(imported), receiver, enclosing)
-                       : imported;
+        auto imported = imported_member(receiver_sid, name, context, enclosing);
+        if (self_.language == "python") {
+            imported =
+                PythonUses(*this).member(std::move(imported), receiver, name, context, enclosing);
+        }
+        if (imported.kind != Outcome::Kind::none) {
+            return imported;
         }
     }
     // A path (`plugin::Plugin`) names a scope, never a value: a variable of

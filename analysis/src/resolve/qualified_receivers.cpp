@@ -164,8 +164,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         const bool last = scope == extract::kNone ||
                           (self_.language == "php" && defs.kind[scope] == DefKind::module);
         if (o.kind != Outcome::Kind::none || last) {
-            return self_.language == "python"
-                       ? PythonUses(*this).held(std::move(o), receiver, enclosing)
+            return self_.language == "python" && !receiver.empty()
+                       ? PythonUses(*this).held(std::move(o), receiver, context, enclosing)
                        : o;
         }
         do {

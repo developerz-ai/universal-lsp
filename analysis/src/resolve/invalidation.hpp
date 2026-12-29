@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,11 @@ void dependents_of_paths(Workspace& ws, std::span<const std::string> paths, Flat
 void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                             const extract::FileFacts& after,
                             const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty);
+
+/// Python: what the module at `path` runs, and what it has by then: each import with the names that
+/// are bound between the last one and it, and the files a star of a package runs. Empty for another
+/// language.
+std::vector<std::string> python_places(const extract::FileFacts& facts, std::string_view path);
 
 /// By place in `names`, which the imports of `facts` bind: whether a lookup made for another file
 /// may ask for it, which a definition here has in its type or among its bases.

@@ -758,15 +758,18 @@ Then:
 - **TypeScript, JavaScript: a condition with an empty list, and a variable that is null later.** The
   element of `x ? [] : this.rows` is of no known type, nor is `row` after `let row = new Row();` and
   `row = null`. What a function returns in two places is told (`if (x) return []; return this.rows;`).
-- **Python: what binds a name of a module again and is no definition and no import** is not seen, and
-  the name stays certain: `run, walk = make()`, `for run in rows`, `with make() as run`, an assignment
-  in a function that says `global run`, `del run`. 66 names in ten projects (29,900 files) are bound
-  in both ways. A `lambda` at the top counts as code that runs where it stands, and so its name is
-  what was bound above it. A star may bring any name of a module with an `__all__`, listed or not: one
-  that is not and has a builtin's name (`open`) takes the builtin's place.
-- **Python: `try: from lib import run`, `except ImportError: def run()` leaves the definition a
-  guess**, also where the library is never there: 221 uses in the same projects.
-  Pinned: `PythonNames`.
+- **Python: some of what binds a name of a module again is not seen**, and the name stays certain:
+  an assignment in a function that says `global run` (an import there is seen), `case run:`,
+  `globals()[name] = ..`, `setattr` on a module, and what a module's `__getattr__` gives. `run =
+  None` under an `if` or a `try` is left out on purpose: nobody calls it. A `lambda` at the top
+  counts as code that runs where it stands, and so its name is what was bound above it. A name that
+  a star brings and a builtin has (`open`) takes the builtin's place.
+- **Python: a name that two statements may give is a guess**, also where the one that is meant is
+  plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
+  is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a
+  condition (`if fast: run = quick.run`). In ten projects (29,900 files) that is 333 of 1,074,000
+  uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71 in Django.
+  Pinned: `PythonNames`; held to Python by `bin/qa python-names`.
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a

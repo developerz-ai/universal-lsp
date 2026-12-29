@@ -7,6 +7,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "definition_readers.hpp"
 #include "invalidation.hpp"
+#include "paths.hpp"
 #include "records.hpp"
 #include "workspace.hpp"
 
@@ -90,6 +91,46 @@ bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::st
     const auto type = facts.str(facts.defs.type[def]);
     const auto at = type.find(extract::kModuleType);
     return at != std::string_view::npos && type.substr(at).find(spec) != std::string_view::npos;
+}
+
+std::vector<std::string> python_places(const extract::FileFacts& facts, std::string_view path) {
+    std::vector<std::string> out;
+    if (facts.language != "python") {
+        return out;
+    }
+    const auto& im = facts.imports;
+    const auto& said = facts.literals;
+    std::uint32_t d = 0;
+    std::uint32_t k = 0;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        const auto begin = im.range[i].bytes.begin;
+        std::string line;
+        for (; d < facts.defs.size() && facts.defs.range[d].bytes.begin < begin; ++d) {
+            if (facts.defs.parent[d] == extract::kNone) {
+                line += std::string(facts.str(facts.defs.name[d])) + ' ';
+            }
+        }
+        for (; k < said.size() && said.range[k].bytes.begin < begin; ++k) {
+            if (facts.str(said.label[k]) == extract::kGivenValue) {
+                line += std::string(facts.str(said.value[k])) + "= ";
+            }
+        }
+        line += im.range[i].start_col == 0 ? "import " : "may import ";
+        line += extract::runs_with_module(facts, i) ? "" : "later ";
+        line += facts.str(im.spec[i]);
+        for (auto name = im.first_bound[i]; name < im.first_bound[i] + im.bound_count[i]; ++name) {
+            line += ' ';
+            line += facts.str(im.exported_names[name]);
+        }
+        out.push_back(std::move(line));
+    }
+    for (std::uint32_t row = 0; paths::stem(path) == "__init__" && row < said.size(); ++row) {
+        if (const auto value = facts.str(said.value[row]);
+            facts.str(said.label[row]) == extract::kListedName || value == "__all__") {
+            out.emplace_back(value); // a star runs the file of that name
+        }
+    }
+    return out;
 }
 
 void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,

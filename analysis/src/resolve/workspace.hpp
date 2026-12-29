@@ -6,6 +6,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "analysis/resolve/python_bound.hpp"
 #include "analysis/resolve/saved.hpp"
 #include "autoload.hpp"
 #include "cargo_crates.hpp"
@@ -147,20 +148,33 @@ struct Workspace {
         /// Through a `default` taken for its name, or where a Python module that is not here may
         /// have it.
         bool guessed = false;
-        bool several = false; // Python: of one or the other, whatever a use can mean of them
-        bool sure = false;    // Python: PythonBound::sure
+        // Python, of PythonBound.
+        bool several = false; // definitions of one or the other, whatever a use can mean of them
+        std::uint32_t folders = 0;
+        bool sure = false;
 
         /// The name is one module and nothing else. Of two `export *` that each have another by
         /// it, or a value, it is neither.
-        bool one_module() const { return modules.size() == 1 && defs.empty() && !guessed; }
+        bool one_module() const {
+            return modules.size() + folders == 1 && defs.empty() && !guessed;
+        }
+
+        /// In Python, one definition or one module.
+        bool one() const {
+            return !guessed &&
+                   (one_module() || (!several && !defs.empty() && modules.size() + folders == 0));
+        }
 
         /// Nothing here is known to have it.
         bool empty() const { return modules.empty() && defs.empty(); }
     };
 
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
-    /// batch.
+    /// batch. Of a name that a function imports the place is where the first such statement begins.
     std::map<std::tuple<std::vector<FileId>, Sid, std::uint32_t>, ExportWalk> export_walks;
+    /// Where Python imports lead, for the same batch, and what asks for those of a file.
+    PythonModules::Known python;
+    FlatMap<FileId, Sid> brought_by;
     /// Where Rust paths lead, for the state of the files since the last change.
     RustPaths rust;
     /// Root file -> its C/C++ translation unit, for the same batch.
@@ -238,6 +252,8 @@ struct Workspace {
         written_answers.clear();
         reexport_targets.clear();
         export_walks.clear();
+        python.clear();
+        brought_by.clear();
         rust.clear();
         cpp_units.clear();
         cpp_functions.clear();

@@ -291,8 +291,12 @@ struct FileRecord : Resolved {
     std::vector<std::uint32_t> rust_macro_modules;
     /// Rust: the modules of the file itself whose `#[path]` says which file they are.
     std::vector<std::uint32_t> rust_moved;
-    /// Name -> the places of Imports::bound_names that bind it, of any import.
+    /// Name -> the places of Imports::bound_names that bind it, of any import. In Python both
+    /// `shop.tills` and `shop` of `import shop.tills`.
     Index bound;
+    /// Python: what the module's `__all__` lists, and what it gives a value that no definition
+    /// stands for -> rows of facts.literals (extract::says_of_a_module).
+    OnDemand<Index> module_words;
     /// The imports that hand on every name of their module (`export * from`).
     std::vector<std::uint32_t> star_exports;
     /// ECMAScript: names an export clause gives what is not `exports`' of that name, a

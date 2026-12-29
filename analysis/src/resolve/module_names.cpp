@@ -7,6 +7,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_exports.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
 
@@ -132,36 +133,13 @@ bool Lookup::binds_module(std::uint32_t row, std::string_view bound) const {
            (!name || exported_name(self_, row, *name).empty());
 }
 
-std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,
-                                     std::string_view spec, const std::vector<FileId>& targets,
-                                     std::string_view item, std::optional<FileId>* submodule) {
-    if (language != "python") {
+std::vector<FileId> Lookup::exporters(std::uint32_t row) const {
+    const auto& targets = self_.imports[row].targets;
+    if (self_.language != "python" || targets.empty()) {
         return targets;
     }
-    // `from pkg import mod`: pkg/mod.py (or pkg/mod/__init__.py) is what `mod` is, and
-    // says no `mod` of its own.
-    const auto package = spec.substr(spec.rfind('.') + 1);
-    std::vector<FileId> out;
-    for (const auto file : targets) {
-        auto path = files.path(file);
-        path = paths::stem(path) == "__init__" ? paths::dirname(path) : path;
-        if (paths::stem(path) == item &&
-            (package.empty() || paths::basename(paths::dirname(path)) == package)) {
-            if (submodule != nullptr) {
-                *submodule = file;
-            }
-        } else {
-            out.push_back(file);
-        }
-    }
-    return out;
-}
-
-std::vector<FileId> Lookup::exporters(std::uint32_t row, std::string_view item,
-                                      std::optional<FileId>* submodule) const {
-    const auto spec = self_.surface().str(self_.surface().imports.spec[row]);
-    return module_exporters(ws_.files, self_.language, spec, self_.imports[row].targets, item,
-                            submodule);
+    // `from pkg import run, till`: pkg/run.py is what `run` may be, and says nothing of `till`.
+    return python_named(ws_, file_, row);
 }
 
 std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclosing, int depth) {
@@ -198,7 +176,7 @@ Outcome Lookup::module_member(std::string_view module, std::string_view name, Re
     const auto bound = ws_.strings.find(module);
     auto o = bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
     if (self_.language == "python") {
-        o = PythonUses(*this).held(std::move(o), module, enclosing);
+        o = PythonUses(*this).member(std::move(o), module, name, context, enclosing);
     }
     if (o.kind != Outcome::Kind::none || module.find('.') == std::string_view::npos) {
         return o;

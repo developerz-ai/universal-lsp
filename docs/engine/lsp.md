@@ -200,13 +200,13 @@ In Python it goes to the file from each name of `store.tills` in an import (`sto
 `from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
 the imports of the packages between. It looks as Python does: at the last statement of the package
 that binds the name, a definition, an import (not in a function of it) or a `from .tills import *`,
-and then at the file beside it that is called so. Where several can be the last, as of a name that
-`try` and `except ImportError` both import, each is named and none is proven, and so is one that an
-`import *` of a library further down may bring again
+and at the file beside it that is called so, unless the package runs that file above the statement.
+Where several can be the last, as of a name that `try` and `except ImportError` both import, each is
+named and none is proven, and so is one that an `import *` of a library further down may bring again
 ([the rule](../analysis/README.md)). A renamed name of a library leads nowhere, whatever is called
-so here. Of two modules that an import may mean none is taken, and `from ...tills` leads nowhere
-where that is above the workspace. What an `__all__` lists is not read: an `import *` of a module
-that has one may bring any name of it, a `_name` too.
+so here. An annotation leads to what the module has in the end, as a type checker reads it, and a
+base to what stands above it. `from ...tills` leads nowhere where that is above the workspace. An
+`import *` brings what a plain `__all__` lists, and may bring any name where that is put together.
 
 `hover`, `references`, `implementation`, `prepareCallHierarchy`, `ulsp/impact` and `rename` mean the
 same definition at a name in an import statement, and where only an alias has it, as `definition`

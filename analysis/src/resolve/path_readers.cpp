@@ -108,6 +108,29 @@ bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_vie
     return moved || !std::ranges::all_of(awaited, &Awaited::second);
 }
 
+/// Python: `run` of a package may be its file run.py, which came or went at `path`, whatever else
+/// the package has by the name (PythonModules::beside). Who took it there asked for the name, and
+/// got there by an import that says the package or is relative: `relative`, all that have one.
+void readers_of_package(Workspace& ws, std::string_view path, const FlatSet<FileId>& relative,
+                        FlatSet<FileId>& dirty) {
+    const auto module = paths::stem(path) == "__init__" ? paths::dirname(path) : path;
+    const auto package = paths::dirname(module);
+    const auto name = ws.strings.find(paths::stem(module));
+    FlatSet<FileId> asked;
+    if (name) {
+        ws.reverse.dependents_of_name(*name, asked);
+    }
+    if (asked.empty()) {
+        return;
+    }
+    const auto own = ws.files.find(std::string(package) + "/__init__.py");
+    FlatSet<FileId> there;
+    ws.reverse.dependents_of_stem(paths::basename(package), there);
+    std::ranges::copy_if(asked, std::inserter(dirty, dirty.end()), [&](FileId file) {
+        return file == own || relative.contains(file) || there.contains(file);
+    });
+}
+
 } // namespace
 
 void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
@@ -121,10 +144,22 @@ void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
     for (const auto stem : stems) {
         ws.reverse.dependents_of_stem(stem, waiting);
     }
+    FlatSet<FileId> relative;
+    ws.reverse.dependents_of_stem({}, relative);
+    for (const auto& path : paths) {
+        if (paths::extension(path) == ".py") {
+            readers_of_package(ws, path, relative, dirty);
+        }
+    }
     FlatSet<std::string_view> through;
     for (const auto file : waiting) {
         if (resolves_again(ws, file, stems, through, dirty)) {
             dirty.insert(file);
+            if (ws.records[file].language == "python") { // what it runs is another (python_places)
+                if (const auto asked = ws.strings.find(brought_by(ws.files.path(file)))) {
+                    ws.reverse.dependents_of_name(*asked, dirty);
+                }
+            }
         }
     }
     for (const auto& path : paths) {

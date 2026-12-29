@@ -83,10 +83,6 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
 /// Such an import exports every name of its module (`export * from`, `from a import *`).
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
 
-/// The statements of `r` that hand on all of a module (FileRecord::star_exports) and may give it
-/// `name`: in Python those alone after which nothing else binds it (extract::stars_over).
-std::span<const std::uint32_t> stars_over(const FileRecord& r, Sid sid, std::string_view name);
-
 /// Of `targets`, the files of module `spec`, those `item` may be taken from. Python's
 /// `from pkg import mod`: not pkg/mod.py, which is `mod` itself (`submodule`, when given).
 std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,

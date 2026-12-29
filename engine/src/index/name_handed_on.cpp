@@ -1,9 +1,9 @@
 // The import statements that are proven to take a symbol, by the name it has, from the file that
-// declares it or from one that hands it on: `export { open } from './a'`, `from .a import open` or
-// `from .a import *` in a package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where
-// the file does nothing else with the name, and the statement is a use all the same: a rename has
-// to write it.
-#include "analysis/extract/python_names.hpp"
+// declares it or from one that hands it on: `from .a import open` or `from .a import *` in a
+// package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where the file does nothing
+// else with the name, and the statement is a use all the same: a rename has to write it. Scripts
+// and the languages that import by whole names are asked elsewhere (FileNames::linked).
+#include "analysis/resolve/python_bound.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -64,11 +64,37 @@ std::string_view taken_name(const FileFacts& facts, std::uint32_t import, std::u
                : exported;
 }
 
-/// What the `import *` of a Python module may give it by the subject's name, over what else does.
-enum class Starred : std::uint8_t {
-    nothing,
-    one,    // of a file here, whichever definition that is
-    unseen, // of a module that is not here
+/// The Python modules of an index. File `own`, which asks, has the text that `facts` are of.
+class IndexedModules final : public analysis::resolve::PythonModules {
+public:
+    IndexedModules(const IndexSnapshot& snap, const std::filesystem::path& root, std::uint32_t own,
+                   const FileFacts& facts)
+        : snap_(snap), root_(root), own_(own), facts_(facts) {}
+
+    const FileFacts* facts(std::uint32_t file) override {
+        const auto& record = snap_.files()[file];
+        return file == own_          ? &facts_
+               : record->is_config() ? nullptr
+                                     : &record->extracted->surface();
+    }
+
+    Named named(std::uint32_t file, std::uint32_t row, std::string_view item) override {
+        const FileFacts& its = *facts(file);
+        const std::string spec(its.str(its.imports.spec[row]));
+        auto& files = files_.try_emplace(file, snap_, file, root_).first->second;
+        Named out{.module = files.of(spec), .beside = {}};
+        if (!item.empty()) {
+            out.beside = files.of(spec + (spec.ends_with('.') ? "" : ".") + std::string(item));
+        }
+        return out;
+    }
+
+private:
+    const IndexSnapshot& snap_;
+    const std::filesystem::path& root_;
+    std::uint32_t own_;
+    const FileFacts& facts_;
+    std::map<std::uint32_t, NamedFiles> files_;
 };
 
 /// What two that have a say both say; `first`: nothing where it has none yet.
@@ -96,7 +122,13 @@ public:
     Has taken(const FileFacts& facts, std::uint32_t file, std::uint32_t import) {
         const auto names = facts.imports.bound_count[import];
         for (std::uint32_t k = 0; k < names; ++k) {
-            if (taken_name(facts, import, k) == subject_.name) {
+            if (facts.language == "python") { // `import open` names the module
+                const auto at = facts.imports.first_bound[import] + k;
+                if (facts.str(facts.imports.exported_names[at]) == subject_.name) {
+                    IndexedModules modules(snap_, root_, file, facts);
+                    return of_module(modules, python_taken(modules, file, import, subject_.name));
+                }
+            } else if (taken_name(facts, import, k) == subject_.name) {
                 return from(facts, file, import, most_hops);
             }
         }
@@ -105,11 +137,15 @@ public:
 
     /// What `file`, whose facts those are, calls by the name at its top level.
     Has at_top(const FileFacts& facts, std::uint32_t file, int hops = most_hops) {
+        if (facts.language == "python") {
+            IndexedModules modules(snap_, root_, file, facts);
+            return of_module(modules, python_bound(modules, std::span(&file, 1), subject_.name));
+        }
         const bool ours = subject_.in_file(file);
         const bool other = std::ranges::binary_search(others_, file);
         const auto& imports = facts.imports;
-        std::optional<Has> by_name; // before any `*`
-        bool for_itself = false;    // some of it imported, and not handed on in so many words
+        std::optional<Has> by_name;
+        bool for_itself = false; // some of it imported, and not handed on in so many words
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto at = imports.first_bound[i] + k;
@@ -121,81 +157,30 @@ public:
                 }
             }
         }
-        const auto over = starred(facts, file, hops);
+        const bool defined = ours || other;
         if (by_name) {
-            // `try: from other import Open`, `except ImportError: class Open`: either.
-            if (ours || other || (for_itself && !handed_too(facts, file, *by_name, hops))) {
-                return Has::untold;
-            }
-            return bound_again(*by_name, over, facts, file, hops);
+            return defined || (for_itself && *by_name != Has::subject) ? Has::untold : *by_name;
         }
-        if (ours || other) {
-            const auto own = ours && other ? Has::untold : ours ? Has::subject : Has::another;
-            return bound_again(own, over, facts, file, hops);
-        }
-        const auto star = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
-        return over == Starred::unseen ? bound_again(star, over, facts, file, hops) : star;
+        return ours == other ? Has::untold : ours ? Has::subject : Has::another;
     }
 
 private:
-    /// What `file` has by the name where an `import *` below `has` may bind it once more.
-    Has bound_again(Has has, Starred over, const FileFacts& facts, std::uint32_t file, int hops) {
-        if (over == Starred::nothing) {
-            return has;
+    /// What a name of a Python module is, by what it may be bound to there.
+    Has of_module(analysis::resolve::PythonModules& modules,
+                  const analysis::resolve::PythonBound& bound) const {
+        std::optional<Has> all;
+        for (const auto [file, def] : bound.defs) {
+            const FileFacts& facts = *modules.facts(file);
+            const bool ours = subject_.in_file(file);
+            const bool same = facts.str(facts.defs.name[def]) == subject_.name; // else an alias
+            all = both(all, !same || ours == std::ranges::binary_search(others_, file) ? Has::untold
+                            : ours ? Has::subject
+                                   : Has::another);
         }
-        if (over == Starred::one) {
-            return both(has, by_star(facts, file, hops - 1));
+        if (bound.unseen || !bound.modules.empty()) { // neither is the subject
+            return all == Has::subject || all == Has::either ? Has::either : Has::untold;
         }
-        // One that is not here is not the subject.
-        return has == Has::subject || has == Has::either ? Has::either : Has::untold;
-    }
-
-    /// Whether what a script imports by the name, `has`, is what it hands on by it: it may import
-    /// one and `export * from './b'` another.
-    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, int hops) {
-        if (facts.language == "python") {
-            return true; // see bound_again
-        }
-        const auto starred = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
-        return starred == has || (starred == Has::untold && has == Has::subject);
-    }
-
-    Starred starred(const FileFacts& facts, std::uint32_t file, int hops) {
-        auto out = Starred::nothing;
-        if (hops == 0) {
-            return out;
-        }
-        for (const auto i : analysis::extract::stars_over(facts, subject_.name)) {
-            const auto files = named_in(file).of(facts.str(facts.imports.spec[i]));
-            auto one = files.empty() ? Starred::unseen : Starred::nothing;
-            for (const auto to : files) {
-                one = std::max(one, top_of(to, hops - 1));
-            }
-            // One below that has it and runs whatever else does takes it from the one not seen.
-            if (one != Starred::nothing && (one == Starred::unseen || out == Starred::nothing ||
-                                            analysis::extract::runs_for_good(facts, i))) {
-                out = one;
-            }
-        }
-        return out;
-    }
-
-    /// The same of all that `file` may have at its top level by the name.
-    Starred top_of(std::uint32_t file, int hops) {
-        const auto [known, fresh] = tops_.try_emplace({file, hops}, Starred::nothing);
-        const auto& record = snap_.files()[file];
-        if (!fresh || record->is_config()) {
-            return known->second;
-        }
-        const FileFacts& facts = record->extracted->surface();
-        const auto& imports = facts.imports;
-        bool has = subject_.in_file(file) || std::ranges::binary_search(others_, file);
-        for (std::uint32_t at = 0; !has && at < imports.bound_names.size(); ++at) {
-            has = facts.str(imports.bound_names[at]) == subject_.name &&
-                  imports.bound_visible[at].empty();
-        }
-        const auto over = starred(facts, file, hops);
-        return known->second = over == Starred::nothing && has ? Starred::one : over;
+        return all.value_or(Has::untold);
     }
 
     Has gives(std::uint32_t file, int hops) {
@@ -205,29 +190,6 @@ private:
             known->second = at_top(record->extracted->surface(), file, hops);
         }
         return known->second;
-    }
-
-    /// The same of what `file` hands on whole: `export * from './a'`, Python's `from .a import *`.
-    Has by_star(const FileFacts& facts, std::uint32_t file, int hops) {
-        const auto& imports = facts.imports;
-        const bool python = facts.language == "python";
-        std::vector<std::uint32_t> stars;
-        for (std::uint32_t i = 0; i < imports.size(); ++i) {
-            if (python ? imports.bound_count[i] == 1 &&
-                             facts.str(imports.bound_names[imports.first_bound[i]]) == "*"
-                       : imports.reexport[i] != 0 && imports.bound_count[i] == 0) {
-                stars.push_back(i);
-            }
-        }
-        if (stars.empty() || (python && subject_.name.starts_with('_'))) {
-            return Has::untold; // `_name` not without an `__all__` that says so
-        }
-        std::optional<Has> all;
-        for (const auto i : stars) {
-            const auto has = module_gives(file, facts.str(imports.spec[i]), hops);
-            all = has == Has::untold ? all : both(all, has);
-        }
-        return all.value_or(Has::untold);
     }
 
     /// What the module that `import` of `file` takes the name from gives.
@@ -256,7 +218,6 @@ private:
     std::map<std::uint32_t, NamedFiles> named_;
     std::vector<std::uint32_t> others_; // the files with another definition of the name, sorted
     std::map<std::pair<std::uint32_t, int>, Has> known_;
-    std::map<std::pair<std::uint32_t, int>, Starred> tops_;
 };
 
 } // namespace
@@ -280,10 +241,34 @@ Has FileNames::handed(const NameSubject& subject, const NamePlace& place, std::u
         (text_[before] != '"' && text_[before] != '\'')) {
         return Has::untold;
     }
-    if (subject.in_file(file_)) {
-        return proves(subject, place, begin) ? Has::subject : Has::untold;
+    if (subject.in_file(file_) && !proves(subject, place, begin)) {
+        return Has::untold;
     }
     return HandedOn(snap_, subject, words_.root()).at_top(*facts_, file_);
+}
+
+bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view name,
+                                std::uint32_t begin) {
+    if (language_->id() != "python") {
+        return false;
+    }
+    IndexedModules modules(snap_, words_.root(), file_, *facts_);
+    const auto& imports = facts_->imports;
+    auto has = python_bound(modules, std::span(&file_, 1), name,
+                            runs_at(*facts_, begin, enclosing(begin)));
+    for (const auto row : binding(name, begin)) {
+        for (std::uint32_t k = 0; k < imports.bound_count[row]; ++k) {
+            const auto at = imports.first_bound[row] + k;
+            if (!imports.bound_visible[at].empty() &&
+                facts_->str(imports.bound_names[at]) == name) { // of a function around it
+                has = python_taken(modules, file_, row, facts_->str(imports.exported_names[at]));
+            }
+        }
+    }
+    const auto its = [&](std::uint32_t file) { return subject.in_file(file); };
+    const bool nothing = has.things == 0 && !has.unseen; // `self`, a class in a class
+    return !nothing && !(has.one() && std::ranges::all_of(has.modules, its) &&
+                         std::ranges::all_of(has.defs, its, &analysis::resolve::SymRef::file));
 }
 
 } // namespace ulsp::indexer

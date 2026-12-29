@@ -1,13 +1,14 @@
 #include "lsp/imported_python.hpp"
 
-#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/resolve/python_bound.hpp"
 
 #include <algorithm>
 #include <iterator>
-#include <set>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -17,6 +18,7 @@ namespace {
 
 using analysis::graph::EdgeKind;
 using analysis::parse::type_of;
+using analysis::resolve::PythonBound;
 
 std::string_view text_of(const DocView& view, TSNode node) {
     return analysis::parse::node_text(node, view.text());
@@ -54,45 +56,34 @@ bool ends_in(std::string_view path, std::string_view tail) {
     return path == tail || (path.ends_with(tail) && path[path.size() - tail.size() - 1] == '/');
 }
 
-/// What an import takes: `item` of module `spec`.
-struct Taken {
-    std::string spec;
-    std::string item; // empty: the module
+/// The modules that the files of a snapshot import, by the words of the statement. `facts`: those
+/// of the document that asks, as its text is now.
+class Modules final : public analysis::resolve::PythonModules {
+public:
+    Modules(const Context& ctx, const FileFacts& facts)
+        : snap_(*ctx.snap), own_(*ctx.file), facts_(facts) {}
 
-    friend bool operator==(const Taken&, const Taken&) = default;
-};
+    const FileFacts* facts(std::uint32_t file) override {
+        const auto& record = snap_.files()[file];
+        return file == own_          ? &facts_
+               : record->is_config() ? nullptr
+                                     : &record->extracted->surface();
+    }
 
-/// What the imports of a file bind `name` to, of those whose names `sees` says are seen. More than
-/// one after `try` and `except ImportError`: which of them runs is not told.
-template <typename Sees>
-std::vector<Taken> brought(const FileFacts& facts, std::string_view name, const Sees& sees) {
-    const auto& imports = facts.imports;
-    std::vector<Taken> out;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
-             ++k) {
-            if (facts.str(imports.bound_names[k]) != name || !sees(imports.bound_visible[k])) {
-                continue;
-            }
-            // `import store.tills as tills` says no item: the module.
-            Taken one{std::string(facts.str(imports.spec[i])),
-                      std::string(facts.str(imports.exported_names[k]))};
-            if (std::ranges::find(out, one) == out.end()) {
-                out.push_back(std::move(one));
+    Named named(std::uint32_t file, std::uint32_t row, std::string_view item) override {
+        const FileFacts& its = *facts(file);
+        const std::string spec(its.str(its.imports.spec[row]));
+        Named out;
+        if (const auto module = called(file, spec)) {
+            out.module.push_back(*module);
+        }
+        if (const auto dot = spec.ends_with('.') ? "" : "."; !item.empty()) {
+            if (const auto beside = called(file, spec + dot + std::string(item))) {
+                out.beside.push_back(*beside);
             }
         }
+        return out;
     }
-    return out;
-}
-
-void doubt(std::vector<Symbol>& all) {
-    std::ranges::for_each(all, [](Symbol& each) { each.certain = false; });
-}
-
-/// The modules that the files of a snapshot import, by the words of the statement.
-class Modules {
-public:
-    Modules(const Context& ctx, const std::stop_token& stop) : snap_(*ctx.snap), stop_(stop) {}
 
     /// The file of the module at `path`, `store/tills`: a file or a package.
     std::optional<std::uint32_t> at(const std::string& path) const {
@@ -105,7 +96,7 @@ public:
     }
 
     /// The file that `from`, a file, means by module `spec`: `store.tills`, `..parts`.
-    std::optional<std::uint32_t> named(std::uint32_t from, std::string_view spec) const {
+    std::optional<std::uint32_t> called(std::uint32_t from, std::string_view spec) {
         if (spec.starts_with('.')) {
             const auto there = from_here(from, spec);
             return there ? at(*there) : std::nullopt;
@@ -130,106 +121,11 @@ public:
         return found;
     }
 
-    /// What `from` gets by `what`, as Python looks: what the module has of the name, and then the
-    /// file beside it that is called so.
-    std::vector<Symbol> taken(Service& service, const Context& ctx, std::uint32_t from,
-                              const Taken& what) const {
-        Asked asked;
-        return taken(service, ctx, from, what, asked, 0);
-    }
-
-    Symbol whole(const Context& ctx, std::uint32_t file) const {
-        return {.folder = ctx.folder, .snap = ctx.snap, .view = {}, .name = {}, .module = file};
-    }
-
     std::string_view path(std::uint32_t file) const {
         return module_path(snap_.files()[file]->path);
     }
 
 private:
-    /// The names that modules were asked for: two packages may hand on each other.
-    using Asked = std::set<std::pair<std::uint32_t, std::string>>;
-
-    static constexpr int most = 8; // packages that hand it on
-
-    std::vector<Symbol> taken(Service& service, const Context& ctx, std::uint32_t from,
-                              const Taken& what, Asked& asked, int depth) const {
-        const auto module = named(from, what.spec);
-        if (what.item.empty()) {
-            return module ? std::vector{whole(ctx, *module)} : std::vector<Symbol>{};
-        }
-        if (module) {
-            bool unseen = false;
-            if (auto has = held(service, ctx, *module, what.item, asked, depth, unseen)) {
-                if (unseen) {
-                    doubt(*has);
-                }
-                return std::move(*has);
-            }
-        }
-        const auto beside =
-            named(from, what.spec + (what.spec.ends_with('.') ? "" : ".") + what.item);
-        return beside ? std::vector{whole(ctx, *beside)} : std::vector<Symbol>{};
-    }
-
-    /// What `module` calls `item`: what it defines, or else what it imports by the name; and what
-    /// it takes whole from others below that (extract::stars_over). nullopt: nothing that it says.
-    /// `unseen`: it may be another's, of a module that is not here.
-    std::optional<std::vector<Symbol>> held(Service& service, const Context& ctx,
-                                            std::uint32_t module, const std::string& item,
-                                            Asked& asked, int depth, bool& unseen) const {
-        if (snap_.files()[module]->is_config() || depth == most ||
-            !asked.emplace(module, item).second) {
-            return std::nullopt;
-        }
-        const FileFacts& facts = snap_.files()[module]->extracted->surface();
-        std::vector<Symbol> out;
-        for (const Row row : snap_.rows_of_file(module)) {
-            const auto def = snap_.row_def(row);
-            if (facts.defs.parent[def] == kNone && facts.str(facts.defs.name[def]) == item) {
-                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop_));
-            }
-        }
-        const auto stars = analysis::extract::stars_over(facts, item);
-        if (!out.empty() && stars.empty()) {
-            return out;
-        }
-        // What a function or a class of it imports is no name of the module.
-        const auto handed =
-            brought(facts, item, [](analysis::extract::Span seen) { return seen.empty(); });
-        // `from . import coins`, of the package that `coins` is in: the file.
-        const bool itself = handed.size() == 1 && handed.front().item == item &&
-                            named(module, handed.front().spec) == module;
-        if (out.empty() && !handed.empty() && !itself) {
-            if (handed.size() > 1) {
-                return out;
-            }
-            out = taken(service, ctx, module, handed.front(), asked, depth + 1);
-            if (out.empty() || stars.empty()) {
-                return out;
-            }
-        }
-        std::size_t told = out.empty() ? 0 : 1;
-        bool open = false; // a module that is not here may be what gives it
-        for (const auto star : stars) {
-            const auto there = named(module, facts.str(facts.imports.spec[star]));
-            bool beyond = !there;
-            auto some =
-                there ? held(service, ctx, *there, item, asked, depth + 1, beyond) : std::nullopt;
-            // One below that has it and runs whatever else does takes it from that module's.
-            open = beyond || (open && !(some && analysis::extract::runs_for_good(facts, star)));
-            if (some) {
-                std::ranges::move(*some, std::back_inserter(out));
-                ++told;
-            }
-        }
-        unseen = unseen || open;
-        if (told > 1) { // the statement that runs last has it: `try` and `except` do not tell
-            doubt(out);
-        }
-        return told == 0 ? std::nullopt : std::optional(std::move(out));
-    }
-
     /// Where `..parts` leads from `file`; nullopt above the workspace, as the index has it.
     std::optional<std::string> from_here(std::uint32_t file, std::string_view spec) const {
         const auto rest = std::min(spec.find_first_not_of('.'), spec.size());
@@ -248,8 +144,8 @@ private:
     }
 
     /// The length of the longest path that an import of `from` spells the module at `path` by.
-    std::size_t spelled(std::uint32_t from, std::string_view path) const {
-        const FileFacts& facts = snap_.files()[from]->extracted->surface();
+    std::size_t spelled(std::uint32_t from, std::string_view path) {
+        const FileFacts& facts = *this->facts(from);
         const auto& imports = facts.imports;
         std::size_t longest = 0;
         const auto weigh = [&](const std::string& way) {
@@ -275,8 +171,13 @@ private:
     }
 
     const indexer::IndexSnapshot& snap_;
-    std::stop_token stop_;
+    std::uint32_t own_;
+    const FileFacts& facts_;
 };
+
+Symbol whole(const Context& ctx, std::uint32_t file) {
+    return {.folder = ctx.folder, .snap = ctx.snap, .view = {}, .name = {}, .module = file};
+}
 
 /// The import statement around `path`, the `store.tills` or the `Till` in it, or a null node; a
 /// name with an `as` has a node of its own between them.
@@ -304,9 +205,9 @@ TSNode name_at(const analysis::parse::TreeHandle& tree, std::uint32_t begin, std
     return type_of(node) == "identifier" ? node : TSNode{};
 }
 
-/// What the import statement around `name` takes by it: `Till` of `store`, by either name of
-/// `import Till as Base`. nullopt outside of one.
-std::optional<Taken> listed(const DocView& view, TSNode name) {
+/// The words by which the import statement around `name` takes it from a module: `Till` of `store`,
+/// by either name of `import Till as Base`; "" for the module itself. nullopt outside of one.
+std::optional<std::string_view> listed(const DocView& view, TSNode name) {
     auto path = ts_node_parent(name);
     if (type_of(path) == "aliased_import") { // `Base`: what stands before it
         constexpr std::string_view field = "name";
@@ -316,24 +217,55 @@ std::optional<Taken> listed(const DocView& view, TSNode name) {
     if (ts_node_is_null(statement)) {
         return std::nullopt;
     }
-    std::string words(text_of(view, path));
-    return type_of(statement) == "import_statement"
-               ? Taken{std::move(words), {}}
-               : Taken{module_of(view, statement), std::move(words)};
+    return type_of(statement) == "import_statement" ? std::string_view{} : text_of(view, path);
 }
 
-/// The same of the import that binds `name` where it is used.
-std::optional<Taken> bound(const DocView& view, TSNode name, const std::stop_token& stop) {
+/// What the statement around `at` takes by `item`.
+PythonBound taken_at(Modules& modules, const FileFacts& facts, std::uint32_t file, std::uint32_t at,
+                     std::string_view item) {
+    const auto& range = facts.imports.range;
+    const auto row = std::ranges::find_if(range, [at](const analysis::extract::Range& r) {
+        return r.bytes.begin <= at && at < r.bytes.end;
+    });
+    return row == range.end()
+               ? PythonBound{}
+               : python_taken(modules, file, static_cast<std::uint32_t>(row - range.begin()), item);
+}
+
+/// What `name` is where it is used, as far as an import binds it.
+PythonBound bound(Modules& modules, const FileFacts& facts, std::uint32_t file, const DocView& view,
+                  TSNode name) {
     const auto parent = ts_node_parent(name);
     if ((type_of(parent) == "attribute" && is_field(parent, "attribute", name)) ||
         (type_of(parent) == "keyword_argument" && is_field(parent, "name", name))) {
-        return std::nullopt; // a member of something, a parameter
+        return {}; // a member of something, a parameter
     }
+    const auto text = text_of(view, name);
     const auto at = ts_node_start_byte(name);
-    auto out = brought(view.facts(stop), text_of(view, name), [at](analysis::extract::Span seen) {
-        return seen.empty() || (at >= seen.begin && at < seen.end);
-    });
-    return out.size() == 1 ? std::optional(std::move(out.front())) : std::nullopt;
+    const auto& imports = facts.imports;
+    std::optional<PythonBound> own; // of an import in the function around it
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
+             ++k) {
+            const auto seen = imports.bound_visible[k];
+            if (facts.str(imports.bound_names[k]) == text && at >= seen.begin && at < seen.end) {
+                if (own) {
+                    return {}; // which of them runs is not told
+                }
+                own = python_taken(modules, file, i, facts.str(imports.exported_names[k]));
+            }
+        }
+    }
+    if (own) {
+        return *std::move(own);
+    }
+    const bool imported =
+        std::ranges::any_of(analysis::extract::top_bindings(facts, text), [](const auto& by) {
+            return by.by != analysis::extract::TopBinding::By::definition;
+        });
+    return imported ? python_bound(modules, std::span(&file, 1), text,
+                                   runs_at(facts, at, definition_at(facts, at)))
+                    : PythonBound{};
 }
 
 } // namespace
@@ -358,9 +290,9 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     if (!ctx.snap || !ctx.folder || !ctx.file) {
         return out;
     }
-    const Modules modules(ctx, stop);
+    Modules modules(ctx, view.facts(stop));
     const auto spec = from ? module_of(view, statement) : std::string(text_of(view, path));
-    const auto file = modules.named(*ctx.file, spec);
+    const auto file = modules.called(*ctx.file, spec);
     if (!file) {
         return out;
     }
@@ -371,7 +303,7 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
         here = behind ? directory(here) : here;
         behind = behind || ts_node_eq(each, name);
     }
-    out.push_back(modules.whole(ctx, modules.at(std::string(here)).value_or(*file)));
+    out.push_back(whole(ctx, modules.at(std::string(here)).value_or(*file)));
     return out;
 }
 
@@ -384,12 +316,23 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const DocVi
     if (ts_node_is_null(name) || !ctx.snap || !ctx.folder || !ctx.file) {
         return std::nullopt;
     }
+    const FileFacts& facts = view.facts(stop);
+    Modules modules(ctx, facts);
     const auto in_statement = listed(view, name);
-    const auto taken = in_statement ? in_statement : bound(view, name, stop);
-    if (!taken) {
-        return std::nullopt;
+    const auto has =
+        in_statement ? taken_at(modules, facts, *ctx.file, ts_node_start_byte(name), *in_statement)
+                     : bound(modules, facts, *ctx.file, view, name);
+    std::vector<Symbol> found;
+    for (const auto [file, def] : has.defs) {
+        if (const auto row = indexed_row(*ctx.snap, file, *modules.facts(file), def);
+            row != kNoRow) {
+            found.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, has.one(), stop));
+        }
     }
-    auto found = Modules(ctx, stop).taken(service, ctx, *ctx.file, *taken);
+    for (const auto file : has.modules) {
+        found.push_back(whole(ctx, file));
+        found.back().certain = has.one();
+    }
     // `Till` of `from lib import Till as Theirs` is the library's, whatever is called so here.
     const bool renamed = in_statement && type_of(ts_node_parent(name)) != "dotted_name";
     const bool aliased =

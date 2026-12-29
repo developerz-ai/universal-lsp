@@ -1,6 +1,7 @@
 #include "python_uses.hpp"
 
 #include "lookup.hpp"
+#include "python_exports.hpp"
 #include "python_super.hpp"
 #include "quoted_programs.hpp"
 #include "records.hpp"
@@ -84,35 +85,93 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
     return either.found() ? either : o; // more than are listed: the import's alone
 }
 
-Outcome PythonUses::or_starred(Outcome o, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
-    if (!o.certain() || o.targets.front().def == extract::kNone) {
-        return o;
-    }
-    const auto target = o.targets.front();
-    const auto& facts = in_.self_.surface();
-    const auto sid = in_.consult(name);
-    const auto stars = stars_over(in_.self_, sid, name);
-    const bool at_top = target.file != in_.file_ || facts.defs.parent[target.def] == extract::kNone;
+const Workspace::ExportWalk* PythonUses::bound_again(Sid name, std::uint32_t at,
+                                                     std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
-    if (stars.empty() || !at_top ||
-        std::ranges::any_of(in_.imports_in_view(sid, enclosing, held), [&](std::uint32_t i) {
-            return !facts.imports.visible[i].empty(); // a function's own
+    if (bound_once(in_.self_, name) ||
+        std::ranges::any_of(in_.imports_in_view(name, enclosing, held), [&](std::uint32_t i) {
+            return !in_.self_.surface().imports.visible[i].empty(); // a function's own
         })) {
+        return nullptr;
+    }
+    if (at != extract::kNone) { // code between the same two statements finds the same
+        const auto all = top_bindings(in_.self_, name);
+        const auto below = std::ranges::upper_bound(all, at, {}, &extract::TopBinding::end);
+        at = below == all.begin() ? 0 : std::prev(below)->end;
+    }
+    return &in_.exported(std::array{in_.file_}, name, at);
+}
+
+Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext context,
+                             std::uint32_t enclosing) {
+    const auto& facts = in_.self_.surface();
+    const auto of_a_scope = [&](SymRef t) { // a function's or a class's
+        return t.file == in_.file_ && t.def != extract::kNone &&
+               facts.defs.parent[t.def] != extract::kNone;
+    };
+    if ((!o.found() && o.kind != Outcome::Kind::external) ||
+        std::ranges::any_of(o.targets, of_a_scope)) {
         return o;
     }
-    // What stands above it at the top of the file runs before it, a class's body too.
-    auto around = enclosing;
-    while (around != extract::kNone && extract::names_type(facts.defs.kind[around])) {
-        around = facts.defs.parent[around];
-    }
-    if (around == extract::kNone && in_.at_ < facts.imports.range[stars.front()].bytes.begin) {
+    const auto sid = in_.consult(name);
+    const auto at = extract::runs_at(facts, in_.at_, enclosing);
+    const auto* has = bound_again(sid, at, enclosing);
+    if (has == nullptr) {
         return o;
     }
-    const auto kind = in_.rec(target.file).surface().defs.kind[target.def];
-    auto all = in_.in_exports(std::array{in_.file_}, name,
-                              accepts(context, kind) ? context : RefContext::read);
-    return all.found() ? all : o;
+    auto bound = in_.of_walk(*has, context);
+    if (!bound.found() && context == RefContext::call) {
+        bound = in_.of_walk(*has, RefContext::read); // `run = wrap(..)`
+    }
+    if (context == RefContext::type && at != extract::kNone) {
+        // Python reads an annotation where it stands, or once somebody asks for it.
+        const auto later = in_.of_walk(*bound_again(sid, extract::kNone, enclosing), context);
+        if (later.targets != bound.targets || later.certain() != bound.certain()) {
+            std::ranges::copy_if(later.targets, std::back_inserter(bound.targets), [&](SymRef t) {
+                return std::ranges::find(bound.targets, t) == bound.targets.end();
+            });
+            bound = Outcome::of(std::move(bound.targets), graph::Provenance::heuristic);
+            bound.demote();
+        }
+    }
+    if (bound.found()) {
+        return bound;
+    }
+    if (o.certain() || has->sure) { // a module, or what one that is not here has
+        o = {};
+        o.kind = Outcome::Kind::external;
+    }
+    return o;
+}
+
+Outcome PythonUses::held(Outcome o, std::string_view receiver, std::uint32_t enclosing) {
+    if (!o.found()) {
+        return o;
+    }
+    auto name = in_.consult(receiver); // `import shop.tills` has the whole of it
+    if (in_.self_.bound.find(name).empty()) {
+        name = in_.consult(receiver.substr(0, receiver.find('.')));
+    }
+    const auto at = extract::runs_at(in_.self_.surface(), in_.at_, enclosing);
+    const auto* has = bound_again(name, at, enclosing);
+    if (has == nullptr || (has->empty() && !has->guessed)) {
+        return o; // nothing here binds it, or one statement
+    }
+    const auto here = [&](SymRef t) { return t.file == in_.file_; };
+    const bool own = std::ranges::any_of(has->defs, here);
+    std::vector<FileId> imported = has->modules;
+    for (const auto def : has->defs) {
+        if (!here(def) && std::ranges::find(imported, def.file) == imported.end()) {
+            imported.push_back(def.file);
+        }
+    }
+    // An import and a value of the file's own: what the value is says more (or_assigned).
+    const bool one =
+        std::ranges::any_of(o.targets, here) ? own && imported.empty() : imported.size() == 1;
+    if (has->guessed || !one) {
+        o.demote();
+    }
+    return o;
 }
 
 std::optional<SymRef> PythonUses::constructor(SymRef cls, std::string_view keyword) {

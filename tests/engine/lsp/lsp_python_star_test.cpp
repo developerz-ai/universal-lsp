@@ -113,11 +113,11 @@ TEST_F(LspPythonStar, WhatNoStarHandsOnIsNotFollowed) {
     EXPECT_EQ(definition(3, 25), std::vector<Loc>{}) << "`_low` without an `__all__`";
 }
 
-TEST_F(LspPythonStar, OfTwoStarsThatHaveItBothAreNamed) {
-    const std::vector<Loc> both{{"two/a.py", 0, 4}, {"two/b.py", 0, 4}};
-    EXPECT_EQ(definition(2, 17), both);
-    EXPECT_EQ(definition(2, 25), both);
-    EXPECT_NE(hover(2, 17).find("not proven"), std::string::npos) << hover(2, 17);
+TEST_F(LspPythonStar, OfTwoStarsThatHaveItTheLastIsNamed) {
+    const std::vector<Loc> last{{"two/b.py", 0, 4}};
+    EXPECT_EQ(definition(2, 17), last);
+    EXPECT_EQ(definition(2, 25), last);
+    EXPECT_EQ(hover(2, 17).find("not proven"), std::string::npos) << hover(2, 17);
 }
 
 TEST_F(LspPythonStar, HoverAndReferencesMeanWhatTheJumpDoes) {
@@ -157,7 +157,7 @@ TEST_F(LspPythonStar, AnAliasIsNoNameToRenameTheDefinitionBy) {
 }
 
 /// `mine` has a `run` and then takes all of a file with another; the one `late` takes a library may
-/// bring again; and that of `ours` stands below its star.
+/// bring again; that of `ours` stands below its star, and the star of `gone` below a library's.
 class LspPythonStarBelow : public LspPythonStar {
 protected:
     void SetUp() override {
@@ -168,8 +168,11 @@ protected:
         spit(repo() / "late/impl.py", run);
         spit(repo() / "ours/__init__.py", "from .impl import *\n" + run);
         spit(repo() / "ours/impl.py", run);
+        spit(repo() / "gone/__init__.py", "from lib import run\nfrom .impl import *\n");
+        spit(repo() / "gone/impl.py", run);
         spit(repo() / "below.py", "from mine import run as one\nfrom late import run as two\n"
-                                  "from ours import run as three\none()\ntwo()\nthree()\n");
+                                  "from ours import run as three\none()\ntwo()\nthree()\n"
+                                  "from gone import run as four\nfour()\n");
         LspPythonStar::SetUp();
         use_ = uri("below.py");
         open(use_, slurp(repo() / "below.py"), "python");
@@ -177,19 +180,18 @@ protected:
 };
 
 TEST_F(LspPythonStarBelow, TheOneThatRunsLastIsMeant) {
-    for (const auto& [line, character] : {std::pair{0U, 18U}, {0U, 26U}, {3U, 1U}}) {
-        EXPECT_EQ(definition(line, character),
-                  (std::vector<Loc>{{"mine/__init__.py", 0, 4}, {"mine/impl.py", 0, 4}}))
-            << line << ":" << character;
-        EXPECT_NE(hover(line, character).find("not proven"), std::string::npos)
-            << hover(line, character);
-    }
-    for (const auto& [line, character] : {std::pair{2U, 18U}, {2U, 26U}, {5U, 1U}}) {
-        EXPECT_EQ(definition(line, character), (std::vector<Loc>{{"ours/__init__.py", 1, 4}}))
-            << line << ":" << character;
-        EXPECT_EQ(hover(line, character).find("not proven"), std::string::npos)
-            << hover(line, character);
-    }
+    const auto leads = [&](std::vector<std::pair<std::uint32_t, std::uint32_t>> places,
+                           const Loc& to) {
+        for (const auto& [line, character] : places) {
+            EXPECT_EQ(definition(line, character), std::vector<Loc>{to})
+                << line << ":" << character;
+            EXPECT_EQ(hover(line, character).find("not proven"), std::string::npos)
+                << hover(line, character);
+        }
+    };
+    leads({{0, 18}, {0, 26}, {3, 1}}, {"mine/impl.py", 0, 4});
+    leads({{2, 18}, {2, 26}, {5, 1}}, {"ours/__init__.py", 1, 4});
+    leads({{6, 18}, {6, 26}, {7, 1}}, {"gone/impl.py", 0, 4});
 }
 
 TEST_F(LspPythonStarBelow, WhatALibraryMayBringAgainIsNotProven) {

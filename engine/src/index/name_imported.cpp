@@ -346,7 +346,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
             return SiteMeaning::other;
         }
-        if (certain && reach(subject, refs.enclosing[*ref]).ways <= 1) {
+        if (certain && reach(subject, refs.enclosing[*ref]).ways <= 1 &&
+            (refs.receiver[*ref].length != 0 || !bound_elsewhere(subject, subject.name, begin))) {
             return SiteMeaning::listed;
         }
         if (const auto told = by_namespace(subject, *ref)) {
@@ -378,7 +379,11 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {
         return SiteMeaning::other;
     }
-    return proves(subject, place, begin) ? SiteMeaning::subject : SiteMeaning::open;
+    const auto name = place.kind == Place::Kind::plain ? std::string_view(subject.name)
+                                                       : std::string_view(place.receiver);
+    return proves(subject, place, begin) && !bound_elsewhere(subject, name, begin)
+               ? SiteMeaning::subject
+               : SiteMeaning::open;
 }
 
 } // namespace ulsp::indexer

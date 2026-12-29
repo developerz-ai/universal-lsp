@@ -459,7 +459,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
         const bool known = told_apart(ws, before, after);
         // A barrel hands on thousands of names, and one statement of it changed.
         std::vector<std::string> kept;
-        if (known) {
+        if (known || record.language == "python") { // whose lines say all that there is to it
             auto was = before.reexports;
             auto now = after.reexports;
             std::ranges::sort(was);

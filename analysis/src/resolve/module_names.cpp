@@ -7,6 +7,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_uses.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -196,6 +197,9 @@ Outcome Lookup::module_member(std::string_view module, std::string_view name, Re
     // Not consulted: only an import of this file binds such a name.
     const auto bound = ws_.strings.find(module);
     auto o = bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
+    if (self_.language == "python") {
+        o = PythonUses(*this).held(std::move(o), module, enclosing);
+    }
     if (o.kind != Outcome::Kind::none || module.find('.') == std::string_view::npos) {
         return o;
     }
@@ -228,7 +232,7 @@ std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t encl
     auto files = self_.imports[rows.front()].targets;
     const auto into = [&](std::string_view name) {
         in_exports(files, name, RefContext::type); // walks there, where another module may have it
-        const auto walk = ws_.export_walks.find({files, consult(name)});
+        const auto walk = ws_.export_walks.find({files, consult(name), extract::kNone});
         const bool one = walk != ws_.export_walks.end() && walk->second.one_module();
         files = one ? walk->second.modules : std::vector<FileId>{};
     };

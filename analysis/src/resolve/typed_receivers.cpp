@@ -7,6 +7,7 @@
 #include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 #include "wrappers.hpp"
@@ -334,6 +335,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                         extract::is_member(rec(target.file).surface(), target.def)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
+    }
+    if (in.itself && PythonUses(there).of_instances(target)) {
+        return std::nullopt; // what `self.api = Api()` gives; the class may have its base's
     }
     if (!taker.empty()) {
         return FunctionTypes(there).taken({&target, 1}, parameter, &in);

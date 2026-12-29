@@ -1,10 +1,10 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
-#include "analysis/extract/python_names.hpp"
 #include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_exports.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
 
@@ -23,8 +23,8 @@ using graph::Provenance;
 static std::vector<std::string> reexport_lines(const extract::FileFacts& facts) {
     const auto& im = facts.imports;
     std::vector<std::string> out(im.size());
-    std::uint32_t below = 0; // Python: the `import *` further down, which bind a name again
-    for (auto i = static_cast<std::uint32_t>(im.size()); i-- > 0;) {
+    std::uint32_t stars = 0;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
         if (!exports_import(facts, i)) {
             continue;
         }
@@ -37,19 +37,10 @@ static std::vector<std::string> reexport_lines(const extract::FileFacts& facts) 
             line += facts.str(im.exported_names[im.first_bound[i] + k]);
         }
         if (facts.language == "python" && exports_all(facts, i)) {
-            line += '\x1f' + std::to_string(below++);
-            line += extract::runs_for_good(facts, i) ? "" : "?";
+            // The last of several that have a name gives it.
+            line += '\x1f' + std::to_string(stars++);
+            line += extract::bound_by_import(facts, i, im.first_bound[i]).sure ? "" : "?";
         }
-    }
-    return out;
-}
-
-/// Python: the names that an `import *` further down may bind again (names_under_stars), a line
-/// each.
-static std::vector<std::string> starred_lines(const extract::FileFacts& facts) {
-    std::vector<std::string> out;
-    for (const auto& [name, stars] : extract::names_under_stars(facts)) {
-        out.push_back(std::string(name) + '\x1f' + std::to_string(stars));
     }
     return out;
 }
@@ -150,7 +141,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
     if (c_family(facts.language)) {
         return out;
     }
-    std::ranges::move(starred_lines(facts), std::back_inserter(out));
+    std::ranges::move(bound_lines(facts), std::back_inserter(out));
     std::ranges::move(alias_lines(facts), std::back_inserter(out));
     return out;
 }
@@ -158,44 +149,41 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
 Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
                            RefContext context) {
     const auto sid = consult(name);
-    auto usable = [&](const FileRecord& r, std::uint32_t d) {
-        ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d) &&
-               seen_bare(self_, r, d);
-    };
-    std::vector<SymRef> found;
+    Workspace::ExportWalk own;
     bool barrel = false;
     for (const auto f : files) {
         const auto& r = rec(f);
         if (!r.live) {
             continue;
         }
-        if (!r.exported_as.find(sid).empty()) {
+        if (r.language == "python" ? !only_defined(r, sid) : !r.exported_as.find(sid).empty()) {
             barrel = true; // `export { f as run }`: no `run` of its own is meant
         } else if (const auto rows = r.exports.find(sid); !rows.empty()) {
             for (const auto d : rows) {
-                if (usable(r, d)) {
-                    found.push_back({f, d});
-                }
+                own.defs.push_back({f, d});
             }
-            barrel = barrel || (r.language == "python" && !stars_over(r, sid, name).empty());
         } else {
             barrel = barrel || r.reexports;
         }
     }
-    if (!barrel) {
-        auto o = Outcome::of(std::move(found), Provenance::resolved);
-        ClosedSets(*this).of_module(o);
-        return o;
-    }
-    // A barrel (`export * from`): the walk is shared by every lookup of this
-    // batch; the stems of what it followed are replayed into this file's.
-    auto key = std::pair{std::vector<FileId>(files.begin(), files.end()), sid};
+    // A barrel (`export * from`) is walked.
+    return of_walk(barrel ? exported(files, sid, extract::kNone) : own, context);
+}
+
+const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid name,
+                                              std::uint32_t at) {
+    // Shared by every lookup of this batch; the stems of what it followed are
+    // replayed into this file's.
+    auto key = std::tuple{std::vector<FileId>(of.begin(), of.end()), name, at};
     auto it = ws_.export_walks.find(key);
     if (it == ws_.export_walks.end()) {
         Workspace::ExportWalk walk;
-        std::vector<std::pair<FileId, Sid>> visited;
-        walk_exports(files, sid, name, 0, visited, walk);
+        if (self_.language == "python") {
+            walk = python_exports(ws_, of, name, at);
+        } else {
+            std::vector<std::pair<FileId, Sid>> visited;
+            walk_exports(of, name, 0, visited, walk);
+        }
         it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
     }
     const auto& walk = it->second;
@@ -203,15 +191,23 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     for (const auto k : walk.missing) {
         follow(k);
     }
-    found.clear();
+    return walk;
+}
+
+Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context) {
+    std::vector<SymRef> found;
     for (const auto ref : walk.defs) {
-        if (usable(rec(ref.file), ref.def)) {
+        ++ws_.candidates_examined;
+        const auto& r = rec(ref.file);
+        if (accepts(context, r.surface().defs.kind[ref.def]) && !is_member(r.surface(), ref.def) &&
+            seen_bare(self_, r, ref.def)) {
             found.push_back(ref);
         }
     }
+    const bool one = found.size() == 1;
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     ClosedSets(*this).of_module(o);
-    if (walk.guessed) {
+    if (walk.guessed || (walk.several && one)) {
         o.demote();
     }
     return o;
@@ -238,9 +234,10 @@ void Lookup::follow(std::uint64_t statement) {
     }
 }
 
-void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_view name,
-                          std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
+void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
+                          std::vector<std::pair<FileId, Sid>>& visited,
                           Workspace::ExportWalk& out) {
+    const auto name = ws_.strings.str(sid);
     // A chain of barrels deeper than this is a cycle the visited set missed
     // or a pathological tree: past it the name stays unresolved, never guessed.
     constexpr std::uint32_t max_reexport_depth = 8;
@@ -264,22 +261,17 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 auto res = resolve_import({.language = r.language,
                                            .importer = ws_.files.path(f),
                                            .spec = r.surface().str(im.spec[i]),
-                                           .bound = r.language == "python"
-                                                        ? python_members(r.surface(), i)
-                                                        : std::vector<std::string_view>{}},
+                                           .bound = {}},
                                           ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
                 out.missing.push_back(key);
-                out.outside = true;
             }
             // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
             // module does not say what its default is, most likely one called `run`, unproven.
             auto there = exported_name(r, i, as);
-            // A copy: the recursion may rehash the map.
-            const auto targets = module_exporters(ws_.files, r.language,
-                                                  r.surface().str(im.spec[i]), it->second, there);
+            const auto targets = it->second; // a copy: the recursion may rehash the map
             if (there == extract::kWholeModule) {
                 std::ranges::copy_if(targets, std::back_inserter(out.modules), [&](FileId module) {
                     return std::ranges::find(out.modules, module) == out.modules.end();
@@ -297,7 +289,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             if (next != sid) {
                 out.names.push_back(next);
             }
-            walk_exports(targets, next, there, depth + 1, visited, out);
+            walk_exports(targets, next, depth + 1, visited, out);
         };
         if (const auto given = r.exported_as.find(sid); !given.empty()) {
             const auto called =
@@ -323,15 +315,11 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             }
             continue;
         }
-        const bool python = r.language == "python";
-        const auto stars = stars_over(r, sid, name);
         if (const auto rows = r.exports.find(sid); !rows.empty()) {
             for (const auto d : rows) {
                 out.defs.push_back({f, d});
             }
-            if (!python || stars.empty()) {
-                continue; // its own definition shadows anything it re-exports
-            }
+            continue; // its own definition shadows anything it re-exports
         }
         if (depth == max_reexport_depth) {
             continue;
@@ -346,24 +334,9 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         if (named && r.unseen_names == extract::UnseenNames::es_module) {
             continue; // before any of its `export * from`, also where no file has it
         }
-        bool open = false; // an `import *` of a library may be what gives it
-        const bool before = std::exchange(out.outside, false);
-        for (const auto i : stars) {
-            const auto had = out.defs.size();
-            out.outside = false;
+        for (const auto i : r.star_exports) {
             pass_on(i, name, sid);
-            // One below that has the name and runs whatever else does takes it from the library's.
-            const bool taken = out.defs.size() != had && extract::runs_for_good(r.surface(), i);
-            open = python && (out.outside || (open && !taken));
-            if (python) {
-                out.missing.push_back((std::uint64_t{f} << 32U) | i); // its file may go
-            }
         }
-        if (python && !stars.empty()) {
-            out.names.push_back(ws_.strings.intern("*")); // each of those modules may get another
-        }
-        out.outside = before || open;
-        out.guessed = out.guessed || open;
     }
 }
 
@@ -387,7 +360,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
     constexpr std::uint32_t max_reexport_depth = 8;
     if (!c_family(language)) {
         const auto& names = facts.namespace_aliases->name;
-        for (const auto& line : starred_lines(facts)) {
+        for (const auto& line : bound_lines(facts)) {
             if (!std::ranges::binary_search(but, line)) {
                 out.insert(ws.strings.intern(line.substr(0, line.find('\x1f'))));
             }
@@ -438,17 +411,25 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     // pkg/mod.py, as Python's import looks.
     std::optional<FileId> submodule;
     const auto targets = exporters(row, item, &submodule);
-    if (submodule &&
-        in_exports(targets, item, extract::RefContext::read).kind == Outcome::Kind::none) {
-        return in_exports(std::array{*submodule}, name, context);
+    bool either = false; // it may be that file, and may not
+    if (submodule) {
+        const auto& has = exported(targets, consult(item), extract::kNone);
+        either = !has.sure && (has.guessed || !has.empty());
+        if (!has.sure && has.empty()) {
+            auto o = in_exports(std::array{*submodule}, name, context);
+            if (either) {
+                o.demote();
+            }
+            return o;
+        }
     }
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
     // `export * as shapes from './shapes'` there: a member of that module.
-    if (const auto walk = ws_.export_walks.find({targets, consult(item)});
+    if (const auto walk = ws_.export_walks.find({targets, consult(item), extract::kNone});
         walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
         const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
-        const bool one = walk->second.one_module();
+        const bool one = walk->second.one_module() && !either;
         auto o = in_exports(modules, name, context);
         if (o.kind == Outcome::Kind::none && context == extract::RefContext::call) {
             o = in_exports(modules, name, extract::RefContext::read);
@@ -461,7 +442,11 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     if (!type.found()) {
         // `export const shared = new Store()`: where it is written says what it holds. Else a
         // value, or a module's re-export: what the name alone says.
-        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
+        auto o = held_member(in_exports(targets, item, extract::RefContext::read), name, context);
+        if (either) {
+            o.demote();
+        }
+        return o;
     }
     std::vector<SymRef> members;
     for (const auto owner : type.targets) {
@@ -469,7 +454,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
         members.insert(members.end(), found.begin(), found.end());
     }
     auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
-    if (!type.certain()) {
+    if (!type.certain() || either) {
         o.demote();
     }
     if (o.kind == Outcome::Kind::none) {

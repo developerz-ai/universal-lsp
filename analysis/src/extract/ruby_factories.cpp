@@ -13,9 +13,10 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
+#include <unordered_map>
 #include <utility>
-#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -133,61 +134,75 @@ TSNode called(TSNode node) {
     return is(node, "simple_symbol") ? node : is(text, "string_content") ? text : TSNode{};
 }
 
-/// The factory that `call` asks for, `association :keeper, factory: :user` that of a `:user`: its
-/// name, or what else stands there. A null node where `**options` behind it may say another.
-TSNode needed(TSNode call, std::string_view source) {
-    auto out = first_argument(call);
-    for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
-        if (is(argument, "hash_splat_argument")) {
-            out = TSNode{};
-        } else if (is(argument, "pair") && key_of(argument, source) == "factory") {
-            const auto value = field(argument, "value"); // `[:user, :admin]`: with a trait
-            out = is_list(value) ? ts_node_named_child(value, 0) : value;
-        }
-    }
-    return out;
-}
+/// What the options of a call are in the end: of a key that is given twice Ruby keeps the last, and
+/// `**options` may have another for each that stands before it.
+struct Options {
+    std::unordered_map<std::string_view, TSNode> last;
+    bool open = false; // what is not among them may be said all the same
 
-/// The options of `call` that hold whatever a `**options` gives: what stands before it may be said
-/// otherwise there.
-std::vector<TSNode> sure_options(TSNode call) {
-    std::vector<TSNode> out;
-    for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
-        if (is(argument, "hash_splat_argument")) {
-            out.clear();
-        } else if (is(argument, "pair")) {
-            out.push_back(argument);
+    /// What the first of `keys` is given that is among them; a null node where none is.
+    TSNode of(std::initializer_list<std::string_view> keys) const {
+        for (const auto key : keys) {
+            if (const auto found = last.find(key); found != last.end()) {
+                return found->second;
+            }
         }
+        return {};
     }
-    return out;
-}
+};
 
-/// What the options of factory `call` say that it makes, "" where that is not known; nullopt where
-/// they say nothing of it. The last of two counts: `**options` may have another class than what
-/// stands before it, and none against what stands behind.
-std::optional<std::string> told_by_options(TSNode call, std::string_view source) {
+Options options_of(TSNode call, std::string_view source) {
+    Options out;
     const auto name = first_argument(call);
-    std::optional<std::string> cls; // whatever it is built on
-    std::optional<std::string> parent;
+    const bool traits = !defines_factory(call, source); // `association :till, :open, *more`
     for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
-        if (ts_node_eq(argument, name) || ts_node_is_extra(argument) ||
-            is(argument, "block_argument")) {
-            continue;
-        }
-        if (!is(argument, "pair")) {
-            cls = std::string{}; // `**options`
-            continue;
-        }
-        const auto key = key_of(argument, source);
-        const auto value = field(argument, "value");
-        const bool symbol = is(value, "simple_symbol");
-        if (key == "class" || key == "class_name" || (key == "from" && !symbol && !cls)) {
-            cls = class_said(value, source);
-        } else if (key == "parent" || key == "from") {
-            parent = made_under(value, source);
+        if (is(argument, "pair")) {
+            const auto value = field(argument, "value"); // `parent:` alone is what is called so
+            out.last[key_of(argument, source)] =
+                ts_node_is_null(value) ? field(argument, "key") : value;
+        } else if (is(argument, "hash_splat_argument") ||
+                   (!traits && !ts_node_eq(argument, name) && !ts_node_is_extra(argument) &&
+                    !is(argument, "block_argument"))) {
+            out.last.clear();
+            out.open = true;
         }
     }
-    return cls ? cls : parent;
+    return out;
+}
+
+/// The factory that `call` asks for, `association :keeper, factory: :user` that of a `:user`: its
+/// name, or what else stands there. A null node where that is not known.
+TSNode needed(TSNode call, std::string_view source) {
+    const auto options = options_of(call, source);
+    const auto factory = options.of({"factory"}); // `[:user, :admin]`: with a trait
+    if (ts_node_is_null(factory) && !options.open) {
+        return first_argument(call);
+    }
+    return is_list(factory) ? ts_node_named_child(factory, 0) : factory;
+}
+
+/// What the factory with `options` is built on.
+TSNode base_in(const Options& options) {
+    return options.of({"parent", "from"});
+}
+
+/// The class that `options` give, whatever the factory is built on. `from: 'Till'` is one too, but
+/// for a `class_name`, which goes before it.
+TSNode class_in(const Options& options) {
+    const auto cls = options.of({"class", "class_name"});
+    const auto from = options.of({"from"});
+    return ts_node_is_null(cls) && !options.open && !is(from, "simple_symbol") ? from : cls;
+}
+
+/// What `options` say that a factory makes, "" where that is not known; nullopt where they say
+/// nothing of it.
+std::optional<std::string> told_by(const Options& options, std::string_view source) {
+    const auto cls = class_in(options);
+    if (!ts_node_is_null(cls) || options.open) {
+        return class_said(cls, source);
+    }
+    const auto base = base_in(options);
+    return ts_node_is_null(base) ? std::nullopt : std::optional(made_under(base, source));
 }
 
 /// The factory that `call` is written in, whose class it has; or a null node.
@@ -205,7 +220,7 @@ std::string factory_makes(TSNode call, std::string_view source) {
     if (!defines_factory(call, source)) {
         return {};
     }
-    if (auto told = told_by_options(call, source)) {
+    if (auto told = told_by(options_of(call, source), source)) {
         return *told;
     }
     if (const auto around = factory_around(call, source); !ts_node_is_null(around)) {
@@ -247,29 +262,25 @@ void Collector::find_factories(const FileFacts& f) {
             return; // worked out: no definition
         }
         providers_.push_back({call, name, false});
-        const auto told = told_by_options(call, source_);
+        const auto options = options_of(call, source_);
+        const auto told = told_by(options, source_);
         if (!told && ts_node_is_null(factory_around(call, source_))) {
             name_it(name, RefContext::association, false);
         }
-        for (const TSNode option : sure_options(call)) {
-            const auto key = key_of(option, source_);
-            const auto value = field(option, "value");
-            if (key == "aliases") {
-                if (is_symbol(value)) {
-                    providers_.push_back({call, value, false});
-                }
-                for (const TSNode alias :
-                     parse::named_children(is_list(value) ? value : TSNode{})) {
-                    if (is_symbol(alias)) {
-                        providers_.push_back({call, alias, false});
-                    }
-                }
-            } else if ((key == "parent" || key == "from") && is(value, "simple_symbol")) {
-                name_it(value, RefContext::call, false);
-            } else if ((key == "class" || key == "class_name" || key == "from") &&
-                       is(value, "string") && told != "" && told == class_said(value, source_)) {
-                name_it(called(value), RefContext::association, false);
+        const auto aliases = options.of({"aliases"});
+        if (is_symbol(aliases)) {
+            providers_.push_back({call, aliases, false});
+        }
+        for (const TSNode alias : parse::named_children(is_list(aliases) ? aliases : TSNode{})) {
+            if (is_symbol(alias)) {
+                providers_.push_back({call, alias, false});
             }
+        }
+        if (const auto base = base_in(options); is(base, "simple_symbol")) {
+            name_it(base, RefContext::call, false);
+        }
+        if (const auto cls = class_in(options); is(cls, "string") && told != "") {
+            name_it(called(cls), RefContext::association, false);
         }
         read_body(call);
     };

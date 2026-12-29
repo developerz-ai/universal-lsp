@@ -186,6 +186,28 @@ INSTANTIATE_TEST_SUITE_P(
         given("a member that is assigned", "app.failed = (c) => { c.text('x'); };"),
         given("one whose type has a name", "app.missed = (c) => c.text('x');")));
 
+/// `assigned` to a method of a class in the same file.
+Callback instead(std::string what, const std::string& assigned,
+                 std::string to = "ctx.ts:Ctx.text") {
+    return written(std::move(what),
+                   "export function early(x: Desk) { x.plain = (c) => { c.text('a'); }; }\n"
+                   "class Own { text(x: string) {} }\n"
+                   "class Desk {\n  plain(c: Ctx): void {}\n"
+                   "  second(name: string, c: Ctx) { return c; }\n  own(c: Own): void {}\n}\n"
+                   "class Low extends Desk {}\n"
+                   "export function run(x: Desk, low: Low) { " +
+                       assigned + " }\n",
+                   std::move(to));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    InPlaceOfAMethod, Callbacks,
+    ::testing::Values(
+        instead("the first parameter", "x.plain = (c) => { c.text('x'); };"),
+        instead("the second", "x.second = (name, c) => { c.text('x'); return c; };"),
+        instead("of a type of the file", "x.own = (c) => { c.text('x'); };", "use.ts:Own.text"),
+        instead("a method of the class above", "low.plain = (c) => { c.text('x'); };")));
+
 INSTANTIATE_TEST_SUITE_P(
     NothingIsSaid, Callbacks,
     ::testing::Values(

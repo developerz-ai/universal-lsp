@@ -28,6 +28,7 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     }
     b.open_classes = rules.open_classes;
     b.open_bases = rules.style == Style::typescript;
+    b.closed_classes = rules.closed_classes;
     b.wrappers = !rules.wrappers.empty();
     if (!rules.constructor.empty()) {
         b.constructor = store.intern(rules.constructor);

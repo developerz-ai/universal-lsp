@@ -346,6 +346,9 @@ private:
     std::optional<std::vector<TermId>> parameters(TermId extension) const;
     /// Every class last searched, and all above it, is in this file.
     bool searched_whole() const;
+    /// Whether a write to `member` of `klass` is to a slot of its own, new where there is none;
+    /// else a base's, whose declaration says its type. nullopt: it may be declared further down.
+    std::optional<bool> adds_member(Sym klass, Sym member, bool is_static);
     /// How many bases up from `klass` `from` is, or -1 when it is none of them
     /// or the budget ran out. Each base visited is a step.
     int distance(Sym klass, Sym from);

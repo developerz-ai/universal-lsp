@@ -1,7 +1,8 @@
 // What says its type in TypeScript keeps it: a field that the constructor gives a value, wherever
 // it is declared (Doubts::bare); a name with a written type, whatever stands beside it in a list or
 // in a variable (Binding::copied); what a method takes, null too, for the function that is assigned
-// to it (Expected::handed_to).
+// to it (Expected::handed_to); a member that a class here has of its base, whatever is written to
+// it (Solver::adds_member).
 #include "edge_cases.hpp"
 
 namespace {
@@ -98,6 +99,64 @@ INSTANTIATE_TEST_SUITE_P(
                  "(row, at) => { if (row) { row.run(); } }", "interface"),
         assigned("and takes less", "row: Row | undefined, at: string",
                  "(row) => { if (row) { row.run(); } }")));
+
+/// `body`, with a `Shop` of another file that has rows, a row and a first one of all.
+EdgeCase shop(const char* what, const std::string& body, const std::string& from = "go",
+              const std::string& to = "Row", const std::string& expected = "certain") {
+    auto c = row(what, "import { Best, Shop } from './shop';\n" + body, from, expected, to);
+    c.files["shop.ts"] = "import { Row } from './types';\n"
+                         "export class Best extends Row { run() {} }\n"
+                         "export class Shop { rows: Row[]; row: Row; static first: Row; }\n";
+    if (to == "Best") {
+        c.to = "shop.ts:Best.run";
+    }
+    return c;
+}
+
+/// A shop of this file whose class says no more, and who writes its rows; `let` has another type.
+std::string here(const std::string& rows) {
+    return "class Here extends Shop { }\nclass Desks {\n  private here: Here;\n"
+           "  go() { this.here.rows[0].run(); }\n  set(rows: Row[]) { this.here.rows = " +
+           rows + "; }\n  size() { const f = () => 1; let all = far(); all = this.here.rows; }\n}";
+}
+
+const std::string kRowOfHere = "class Here extends Shop { }\n"
+                               "function set(here: Here) { here.row = new Best(); }\n"
+                               "function go(here: Here) { here.row.run(); }";
+const std::string kMadeInHere = "class Here extends Shop {\n"
+                                "  constructor() { super(); this.row = new Best(); }\n"
+                                "  size() { const f = () => 1; }\n  go() { this.row.run(); }\n}";
+const std::string kOfABaseHere = "class Desk0 { row: Row; }\nclass Here extends Desk0 {\n"
+                                 "  constructor() { super(); this.row = new Best(); }\n"
+                                 "  size() { const f = () => 1; }\n  go() { this.row.run(); }\n}";
+const std::string kFirst = "class Here extends Shop {\n"
+                           "  static set() { Here.first = new Best(); const f = () => 1; }\n"
+                           "  go() { Here.first.run(); }\n}";
+
+INSTANTIATE_TEST_SUITE_P(
+    AWriteDeclaresNothing, KeptTypes,
+    ::testing::Values(
+        shop("a list of a written type", here("rows"), "Desks.go"),
+        shop("a list that a cast types", here("(rows as Row[])"), "Desks.go"),
+        shop("an object of a class below", kRowOfHere),
+        shop("which is not what it is", kRowOfHere, "go", "Best", "none"),
+        shop("in the constructor", kMadeInHere, "Here.go"),
+        shop("and not of that class", kMadeInHere, "Here.go", "Best", "none"),
+        shop("to a member of a base in this file", kOfABaseHere, "Here.go"),
+        shop("nor of that class", kOfABaseHere, "Here.go", "Best", "none"),
+        shop("to a static one", kFirst, "Here.go", "Best", "candidate"),
+        shop("but a field that stands below has it",
+             "class Here extends Shop {\n  constructor() { super(); this.own = new Row(); }\n"
+             "  go() { const f = () => this.own; f().run(); }\n  private readonly own;\n}",
+             "Here.go"),
+        shop("and one below that says its type",
+             "class Here extends Shop {\n  constructor() { super(); this.own = far(); }\n"
+             "  go() { const f = () => this.own; f().run(); }\n  private own: Row;\n}",
+             "Here.go"),
+        shop("and what a class without a base does not list",
+             "class Here {\n  constructor() { this.own = new Row(); }\n"
+             "  go() { this.own.run(); }\n}",
+             "Here.go")));
 
 // Which of two signatures a call means the types of its arguments say, which are not compared.
 INSTANTIATE_TEST_SUITE_P(

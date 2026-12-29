@@ -149,6 +149,34 @@ TEST(TypesSolver, AValueNeverRewritesADeclaredType) {
     EXPECT_TRUE(solver.errors().empty());
 }
 
+TEST(TypesSolver, AValueTakesNothingFromADeclaredTypeNorGivesItAnything) {
+    // const rows: List<Low> = bases; const all: List<unknown> = bases; const open = [];
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto of = [&](TermId element) {
+        return s.nominal(s.intern("List"), std::vector<TermId>{element});
+    };
+    const auto bases = s.fresh_var(0);
+    const auto rows = s.fresh_var(0);
+    const auto all = s.fresh_var(0);
+    const auto element = s.fresh_var(0);
+    solver.add(eq(bases, of(s.nominal(s.intern("Base")))));
+    solver.add(eq(rows, of(s.nominal(s.intern("Low")))));
+    solver.add(eq(all, of(s.unknown())));
+    solver.add(flow(bases, rows));
+    solver.add(flow(bases, all));
+    solver.add(flow(of(element), rows)); // it says what an empty list holds
+    solver.solve();
+    EXPECT_EQ(show(s, solver, bases), "List<Base<>,>");
+    EXPECT_EQ(show(s, solver, rows), "List<Low<>,>");
+    EXPECT_EQ(show(s, solver, element), "Low<>");
+    // And no longer, once another one says otherwise.
+    solver.add(flow(of(element), bases));
+    solver.solve();
+    EXPECT_EQ(show(s, solver, element), "unknown");
+    EXPECT_EQ(show(s, solver, bases), "List<Base<>,>");
+}
+
 TEST(TypesSolver, LetGeneralizationGivesEachUseItsOwnInstance) {
     TypeStore s;
     Solver solver(s, kDefaultBudget);

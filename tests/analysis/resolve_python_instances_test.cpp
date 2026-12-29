@@ -48,6 +48,9 @@ INSTANTIATE_TEST_SUITE_P(
              "import db\n\n\ndef go():\n    store = db.make()\n    store.run()\n"),
         uses("an attribute", kBox,
              "from db import Box\n\n\ndef go(box: Box):\n    box.store.run()\n"),
+        uses("an attribute that a function made",
+             kImports + "class Box:\n    def __init__(self):\n        self.store = build()\n",
+             "from db import Box\n\n\ndef go(box: Box):\n    box.store.run()\n"),
         uses("an attribute of the class's body", kBox,
              "from db import Box\n\n\ndef go(box: Box):\n    box.spare.run()\n"),
         uses("an attribute of an attribute", kBox,
@@ -104,6 +107,22 @@ INSTANTIATE_TEST_SUITE_P(
                   {"db.py", "def run():\n    return 0\n"},
                   {"use.py", kImports + "try:\n    import db\nexcept ImportError:\n"
                                         "    db = Other()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "db.py:run",
+                 "candidate"},
+        EdgeCase{"a module, or else a stand-in without the function",
+                 {{"far.py", "class Far:\n    def run(self):\n        return 0\n"},
+                  {"db.py", "def run():\n    return 0\n"},
+                  {"use.py", "try:\n    import db\nexcept ImportError:\n\n    class _Db:\n"
+                             "        limit = 1\n\n    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "db.py:run",
+                 "certain"},
+        EdgeCase{"a stand-in of a class that is not here",
+                 {{"db.py", "def run():\n    return 0\n"},
+                  {"use.py", "import lib\n\ntry:\n    import db\nexcept ImportError:\n\n"
+                             "    class _Db(lib.Base):\n        limit = 1\n\n    db = _Db()\n\n\n"
+                             "def go():\n    db.run()\n"}},
                  "use.py:go",
                  "db.py:run",
                  "candidate"}));
@@ -222,6 +241,78 @@ INSTANTIATE_TEST_SUITE_P(
               "        if store is None:\n            store = Store()\n"
               "        store.run()\n",
               "candidate")));
+
+// What one place does with a value says nothing of what gave it, nor of who else has it.
+INSTANTIATE_TEST_SUITE_P(
+    HeldByAnother, PythonInstances,
+    ::testing::Values(
+        keeps("handed on, beside another",
+              "    def take(self, x):\n        return x\n\n"
+              "    def go(self):\n        late = Store()\n        self.take(late)\n"
+              "        self.take(Other())\n        late.run()\n"),
+        keeps("what a method gives, and one caller has another value too",
+              "    def make(self):\n        return Store()\n\n"
+              "    def mix(self):\n        late = self.make()\n        late = Other()\n"
+              "        return late\n\n"
+              "    def go(self):\n        self.make().run()\n"),
+        keeps("nothing, and one caller has a Store too",
+              "    def make(self):\n        raise NotImplementedError\n\n"
+              "    def mix(self):\n        late = self.make()\n        late = Store()\n"
+              "        return late\n\n"
+              "    def go(self):\n        self.make().run()\n",
+              "candidate"),
+        keeps("nothing, awaited, and one caller has a Store too",
+              "    async def make(self):\n        raise NotImplementedError\n\n"
+              "    async def mix(self):\n        late = await self.make()\n"
+              "        late = Store()\n        return late\n\n"
+              "    async def go(self):\n        late = await self.make()\n        late.run()\n",
+              "candidate")));
+
+/// `method` of a class Row, and what `go` in there runs of it; `below`, what stands below the
+/// class.
+EdgeCase row(const char* what, const std::string& method, const std::string& expected = "certain",
+             const std::string& from = "Row.go", const std::string& below = "") {
+    return {what,
+            {{"far.py", "class Far:\n    def run(self):\n        return 2\n"},
+             {"row.py", "class Row:\n    def other(self) -> 'Row':\n        return Row()\n\n"
+                        "    def run(self):\n        return 1\n\n" +
+                            method + below}},
+            "row.py:" + from,
+            "row.py:Row.run",
+            expected};
+}
+
+const std::string kEither = "    def either(self, n):\n        row = self\n        if n:\n"
+                            "            row = self.other()\n        return row\n\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    ItselfOrAnother, PythonInstances,
+    ::testing::Values(
+        row("itself, or what a method says is of its class",
+            "    def go(self, n):\n        row = self\n        if n:\n"
+            "            row = self.other()\n        row.run()\n"),
+        row("the same in one expression",
+            "    def go(self, n):\n        row = self.other() if n else self\n        row.run()\n"),
+        row("that method, where another caller does so",
+            kEither + "    def go(self):\n        self.other().run()\n"),
+        row("another name of it, that has a second value",
+            "    def go(self):\n        one = self\n        one = 3\n        two = self\n"
+            "        two.run()\n        return one\n"),
+        row("what gives either", kEither, "certain", "go",
+            "\ndef go():\n    Row().either(1).run()\n"),
+        row("asked of a class below", kEither, "candidate", "go",
+            "\nclass Low(Row):\n    def run(self):\n        return 3\n\n\n"
+            "def go():\n    Low().either(1).run()\n"),
+        // The call stands above what it calls: the second `return` is read after it.
+        EdgeCase{"itself, and further down another",
+                 {{"row.py", "def go():\n    Row().either(1).run()\n\n\n"
+                             "class Row:\n    def either(self, n):\n        if n:\n"
+                             "            return self\n        return Far()\n\n"
+                             "    def run(self):\n        return 1\n\n\n"
+                             "class Far:\n    def run(self):\n        return 2\n"}},
+                 "row.py:go",
+                 "row.py:Row.run",
+                 "candidate"}));
 
 const std::string kNodes = "class Node:\n    def me(self):\n        return self\n\n"
                            "    def far(self):\n        return self.me()\n\n"

@@ -125,15 +125,26 @@ def other
   Till.undock
 end
 )"}}},
-        {"FieldAndMethodJava", {{"a/Till.java", R"(package a;
+        {"FieldAndMethodJava",
+         {{"a/Till.java", R"(package a;
 public class Till {
   int undock;
   public int <!undock!>() {
-    return this.<~undock~>;
+    return this.undock;
   }
   void up() {
-    this.<~undock~>++;
+    this.undock++;
     if (this.<<undock>>() > 1) { up(); }
+  }
+  Runnable later() {
+    return this::<~undock~>;
+  }
+}
+)"},
+          {"a/Low.java", R"(package a;
+class Low extends Till {
+  int bare() {
+    return undock;
   }
 }
 )"}}},
@@ -142,11 +153,22 @@ namespace A;
 class Till {
     private $undock = 1;
     public function <!undock!>() {
-        return $this-><~undock~>;
+        return $this->undock;
     }
     public function up() {
-        $this-><~undock~> = 2;
+        $this->undock = 2;
         return $this-><<undock>>();
+    }
+}
+)"}}},
+        {"FieldAndMethodPhpRead", {{"a.php", R"(<?php
+namespace A;
+class Till {
+    public function <!undock!>() {
+        return $this->hasMany(Rope::class);
+    }
+    public function ropes() {
+        return $this-><<undock>>;
     }
 }
 )"}}},
@@ -169,15 +191,42 @@ impl Till {
     }
 }
 )"}}},
-        {"FieldAndMethodJavaField", {{"a/Till.java", R"(package a;
+        {"FieldAndMethodJavaField",
+         {{"a/Till.java", R"(package a;
 public class Till {
   int <!undock!>;
   public int undock() {
-    return this.<~undock~>;
+    return this.<<undock>>;
   }
   void up() {
-    this.<~undock~>++;
+    this.<<undock>>++;
     if (this.undock() > 1) { up(); }
+  }
+}
+)"},
+          {"a/Use.java", R"(package a;
+class Use {
+  int reads(Till t) {
+    return t.<<undock>>;
+  }
+}
+)"}}},
+        {"FieldAndMethodJavaOfABase",
+         {{"a/Base.java", R"(package a;
+class Base {
+  int undock;
+}
+)"},
+          {"a/Till.java", R"(package a;
+public class Till extends Base {
+  public int <!undock!>() {
+    return this.undock;
+  }
+  int bare() {
+    return undock;
+  }
+  int call() {
+    return <<undock>>();
   }
 }
 )"}}},
@@ -186,11 +235,22 @@ public class Till {
 class Till {
     private var undock = 1
     fun <!undock!>(): Int {
-        return this.<~undock~>
+        return this.undock
     }
     fun up(): Int {
-        this.<~undock~> = 2
+        this.undock = 2
         return this.<<undock>>()
+    }
+    fun later() = this::<~undock~>
+}
+)"}}},
+        {"FieldAndMethodKotlinCalled", {{"a.kt", R"(package a
+
+class Till {
+    val <!undock!>: (Int) -> Int = { 1 }
+    fun held() = this.<<undock>>
+    fun called(): Int {
+        return this.<<undock>>(2)
     }
 }
 )"}}},

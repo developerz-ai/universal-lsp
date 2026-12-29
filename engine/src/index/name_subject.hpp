@@ -256,6 +256,9 @@ std::string_view owner_part(std::string_view qualified);
 std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
+/// Languages in which how a name is written says whether a field is meant or a method: one never
+/// overrides the other, and `this.size` is not `this.size()`.
+bool fields_are_apart(std::string_view language);
 /// Languages in which a file is a module: what an import takes is another file's.
 bool files_are_modules(std::string_view language);
 /// Languages whose imports say a definition by its whole name (`com.shop.Till`, `App\Till`),

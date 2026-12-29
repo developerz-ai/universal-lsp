@@ -527,7 +527,8 @@ of who has it from there. A default export has no name, so `export { default as 
 **Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
 method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the
 name `Till` is proven to mean that one in this file, and it has nothing else called `undock`; where
-the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). Whatever found a place,
+the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from a
+method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the other. Whatever found a place,
 one that is proven to mean a definition which stays is not written, `allow_heuristic` or not: the
 answer lists it under `left as they are, proven to mean another symbol of the name`
 (`engine/src/index/proven_elsewhere.hpp`).

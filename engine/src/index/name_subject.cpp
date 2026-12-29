@@ -58,6 +58,11 @@ bool holds_anything(std::string_view language) {
            language == "ruby" || language == "php";
 }
 
+bool fields_are_apart(std::string_view language) {
+    constexpr std::array<std::string_view, 4> those{"java", "kotlin", "php", "rust"};
+    return std::ranges::find(those, language) != those.end();
+}
+
 bool files_are_modules(std::string_view language) {
     return language == "python" || speech(language) == speech("typescript");
 }

@@ -460,15 +460,26 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
             // every Box: only the class's own `this` writes its slots.
             const bool own = std::ranges::equal(store_.args(obj), it->second.params);
             if (it->second.params.empty() || own) {
-                slot(it->second.members, it->second.table == kNoId);
+                const auto adds = adds_member(it->first, c.member, false);
+                if (!adds) {
+                    return false;
+                }
+                if (*adds) {
+                    slot(it->second.members, it->second.table == kNoId);
+                }
             }
         }
         return true;
     case TermKind::statics:
         if (const auto it = classes_.find(real(term.name)); it != classes_.end()) {
-            // `cls.far = Store()`: an instance has it too, in Python.
-            slot(builtins_.python_mro ? it->second.members : it->second.statics,
-                 it->second.table == kNoId);
+            const auto adds = adds_member(it->first, c.member, true);
+            if (!adds) {
+                return false;
+            }
+            if (*adds) { // `cls.far = Store()`: an instance has it too, in Python
+                slot(builtins_.python_mro ? it->second.members : it->second.statics,
+                     it->second.table == kNoId);
+            }
         }
         return true;
     case TermKind::unknown:

@@ -75,6 +75,8 @@ struct Builtins {
     /// A member the file does not show is looked for in other files: always, or (TypeScript)
     /// where a class has a base that is not here.
     bool open_classes = false, open_bases = false;
+    /// A class lists its members (TypeScript): a write adds none (Solver::adds_member).
+    bool closed_classes = false;
     /// The arguments pick between a member and the standard scope function
     /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
     bool overloads = false;

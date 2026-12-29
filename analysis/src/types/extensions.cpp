@@ -218,6 +218,25 @@ bool Solver::searched_whole() const {
     });
 }
 
+std::optional<bool> Solver::adds_member(Sym klass, Sym member, bool is_static) {
+    const auto* info = find_class(klass);
+    if (!builtins_.closed_classes || info == nullptr ||
+        (is_static ? info->statics : info->members).contains(member)) {
+        return true;
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    const bool inherited = find_member(klass, member, 0, local, owner) != kNoId;
+    if (inherited && !is_static) {
+        return false;
+    }
+    if (!final_) {
+        return std::nullopt;
+    }
+    // One that nothing here declares, of a class that is here with all its bases, is kept.
+    return is_static ? info->bases.empty() : searched_whole();
+}
+
 void Solver::read_missing(TermId object, const Constraint& c, std::uint32_t index) {
     if (const auto it = otherwise_.find(index);
         it != otherwise_.end() && !(it->second.called && builtins_.overloads)) {

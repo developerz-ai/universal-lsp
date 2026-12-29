@@ -245,6 +245,17 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
+    if (rules_.closed_classes) { // `private row;` behind the constructor that writes it
+        for (const auto m : members) {
+            const auto* r = rule(m);
+            const auto name = r != nullptr && r->role == Role::field
+                                  ? member_name(text(field(m, r->name)))
+                                  : std::string_view{};
+            if (!name.empty()) {
+                (void)slot(solver_, klass, store_.intern(name), modified(m, r->modifier));
+            }
+        }
+    }
     if (!index_.declarator_rows() && !rules_.bare_members) {
         return;
     }

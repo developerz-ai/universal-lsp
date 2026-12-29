@@ -1,8 +1,8 @@
 // The import statements that are proven to take a symbol, by the name it has, from the file that
-// declares it or from one that hands it on: `export { open } from './a'`, `from .a import open` or
-// `from .a import *` in a package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where
-// the file does nothing else with the name, and the statement is a use all the same: a rename has
-// to write it.
+// declares it or from one that hands it on: `from .a import open` or `from .a import *` in a
+// package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where the file does nothing
+// else with the name, and the statement is a use all the same: a rename has to write it. Scripts
+// and the languages that import by whole names are asked elsewhere (FileNames::linked).
 #include "analysis/resolve/python_bound.hpp"
 #include "index/name_verdict.hpp"
 
@@ -144,8 +144,8 @@ public:
         const bool ours = subject_.in_file(file);
         const bool other = std::ranges::binary_search(others_, file);
         const auto& imports = facts.imports;
-        std::optional<Has> by_name; // before any `*`
-        bool for_itself = false;    // some of it imported, and not handed on in so many words
+        std::optional<Has> by_name;
+        bool for_itself = false; // some of it imported, and not handed on in so many words
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto at = imports.first_bound[i] + k;
@@ -157,15 +157,11 @@ public:
                 }
             }
         }
+        const bool defined = ours || other;
         if (by_name) {
-            const bool defined = ours || other;
-            return defined || (for_itself && !handed_too(facts, file, *by_name, hops)) ? Has::untold
-                                                                                       : *by_name;
+            return defined || (for_itself && *by_name != Has::subject) ? Has::untold : *by_name;
         }
-        if (ours || other) {
-            return ours && other ? Has::untold : ours ? Has::subject : Has::another;
-        }
-        return hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
+        return ours == other ? Has::untold : ours ? Has::subject : Has::another;
     }
 
 private:
@@ -187,13 +183,6 @@ private:
         return all.value_or(Has::untold);
     }
 
-    /// Whether what a script imports by the name, `has`, is what it hands on by it: it may import
-    /// one and `export * from './b'` another.
-    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, int hops) {
-        const auto starred = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
-        return starred == has || (starred == Has::untold && has == Has::subject);
-    }
-
     Has gives(std::uint32_t file, int hops) {
         // Once: of a hundred barrels each may hand on all the others.
         const auto [known, fresh] = known_.try_emplace({file, hops}, Has::untold);
@@ -201,19 +190,6 @@ private:
             known->second = at_top(record->extracted->surface(), file, hops);
         }
         return known->second;
-    }
-
-    /// The same of what `file` hands on whole: `export * from './a'`.
-    Has by_star(const FileFacts& facts, std::uint32_t file, int hops) {
-        const auto& imports = facts.imports;
-        std::optional<Has> all;
-        for (std::uint32_t i = 0; i < imports.size(); ++i) {
-            if (imports.reexport[i] != 0 && imports.bound_count[i] == 0) {
-                const auto has = module_gives(file, facts.str(imports.spec[i]), hops);
-                all = has == Has::untold ? all : both(all, has);
-            }
-        }
-        return all.value_or(Has::untold);
     }
 
     /// What the module that `import` of `file` takes the name from gives.

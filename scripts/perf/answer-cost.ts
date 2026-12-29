@@ -13,7 +13,8 @@
  *
  * One thread, for which one reads a file first is chance. And questions that end long before the
  * eight seconds an answer has: callgrind takes tens of times as long, and `explore Searcher`, cut
- * short there, counted from 90 to 320 million.
+ * short there, counted from 90 to 320 million. No other limit cuts them short, and an answer that
+ * is not the one at full speed fails (countAnswer).
  *
  * A count belongs to a compiler, which the binary names. On another than the pins' nothing is
  * compared, and that is said; in CI it fails, or a new runner image would end the gate without a
@@ -42,7 +43,13 @@ import {
   parseBaseline,
   type Row,
 } from './gate.ts';
-import { countAnswer, type Query, QueryGrowthError, SETTLED_MS } from './query-growth.ts';
+import {
+  countAnswer,
+  type Query,
+  QueryGrowthError,
+  SETTLED_MS,
+  stillClock,
+} from './query-growth.ts';
 
 export const PROJECT = 'ripgrep';
 export const PINS = 'bench/baselines/answers.json';
@@ -123,11 +130,12 @@ async function measure(ulsp: string): Promise<Record<string, number>> {
     XDG_RUNTIME_DIR: scratch.dir,
     ULSP_MAX_THREADS: '1',
   };
+  const still = await stillClock(scratch.dir);
   const init = await run([ulsp, 'init', '--no-marker'], root, env);
   if (init.code !== 0) throw new QueryGrowthError(`ulsp init exited ${init.code}: ${init.stderr}`);
   const counts = await runPool(ANSWERS, planWorkers().aux, async (query) => [
     query.args.join(' '),
-    await countAnswer(ulsp, query, root, env),
+    await countAnswer(ulsp, query, root, env, still),
   ]);
   return Object.fromEntries(counts);
 }

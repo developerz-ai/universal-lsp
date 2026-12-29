@@ -51,16 +51,21 @@ describe('answer cost', () => {
     const project = (await loadManifest()).repos.find(({ name }) => name === PROJECT);
     if (!project) throw new Error(`the manifest has no ${PROJECT}`);
     const fetched = fetchedDir('corpus', project);
+    const said = ANSWERS.map(({ args, answer: { field, key, value } }) => {
+      const json = JSON.stringify({ data: { [field]: key ? [{ [key]: value }] : value } });
+      return [args.join(' '), `echo '${json}' ;;`];
+    });
     const fx = await fixture({
-      ulsp: '#!/bin/sh\nexit 0\n',
+      ulsp: `#!/bin/sh
+case "$1 $2" in
+${said.map(([asked, echo]) => `"${asked}") ${echo}`).join('\n')}
+esac
+`,
       'bin/readelf': "#!/bin/sh\necho '  [     0]  GCC: (Elsewhere) 9.9.9'\n",
       'bin/valgrind': `#!/bin/sh
 echo "==1== Collected : 1000" >&2
 case "$*" in
-${ANSWERS.map(({ args, answer: { field, key, value } }) => {
-  const json = JSON.stringify({ data: { [field]: key ? [{ [key]: value }] : value } });
-  return `*"ulsp ${args.join(' ')} "*) echo '${json}' ;;`;
-}).join('\n')}
+${said.map(([asked, echo]) => `*"ulsp ${asked} "*) ${echo}`).join('\n')}
 esac
 `,
       [`${fetched}/.complete`]: `${basename(fetched)}\n`, // as if it were there: no download

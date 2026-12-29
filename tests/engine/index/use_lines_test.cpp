@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -17,9 +18,17 @@ using Lines = std::vector<std::uint32_t>;
 
 class UseLines : public NameUses {
 protected:
-    Lines lines(const std::string& user, const std::string& used) const {
-        const indexer::UseEdge edge{node(user), node(used)};
+    indexer::UseLines use(const std::string& user, const std::string& used) const {
+        indexer::UseEdge edge{node(user), node(used), indexer::EdgeProof::guess};
+        for (const auto& e : snap_->graph().out(edge.user)) {
+            edge.proof =
+                e.node == edge.used ? std::max(edge.proof, indexer::proof_of(e)) : edge.proof;
+        }
         return indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}).front();
+    }
+
+    Lines lines(const std::string& user, const std::string& used) const {
+        return use(user, used).lines;
     }
 };
 
@@ -40,6 +49,7 @@ TEST_F(UseLines, OnlyWhatIsProvenIsNamedBesideAnyOther) {
     EXPECT_EQ(lines("m.php:both", "m.php:Lid::put"), Lines{8});
     EXPECT_EQ(lines("m.ts:all", "m.ts:Row.cut"), Lines{4});
     EXPECT_EQ(lines("m.ts:all", "m.ts:Col.cut"), Lines{5});
+    EXPECT_EQ(use("m.py:two", "m.py:Kind.go").open, Lines{16}) << "may be of either";
 }
 
 // Django's managers: `User.objects` and `Kind.objects` in one test.

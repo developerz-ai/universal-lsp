@@ -225,6 +225,7 @@ add_library(ulsp_analysis
     src/resolve/overrides_across.cpp
     src/resolve/overrides_expected.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/proven_refs.cpp
     src/resolve/providers.cpp
     src/resolve/python_bound.cpp
     src/resolve/python_exports.cpp
@@ -262,6 +263,9 @@ add_library(ulsp_analysis
     src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
+    src/resolve/rust_crates.cpp
+    src/resolve/rust_taken.cpp
+    src/resolve/rust_tree.cpp
     src/resolve/rust_uses.cpp
     src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp

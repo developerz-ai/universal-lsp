@@ -140,7 +140,14 @@ void CliJson::question_commands() {
                                  "defmodule Plot do\n  def go(n), do: Area.of(n)\nend\n");
     spit(repo() / "web/names.ts", "export function given() {}\n");
     spit(repo() / "web/index.ts", "export { given } from './names';\n");
+    // `uncertain_lines`: a call of the name, beside the one that is proven.
+    spit(repo() / "web/quay.ts", "export class Quay { moor() { return 1; } }\n"
+                                 "export function quay(): Quay { return new Quay(); }\n");
+    spit(repo() / "web/dock.ts", "import { quay } from './quay';\nimport { other } from 'lib';\n"
+                                 "export function dock() {\n  quay().moor();\n"
+                                 "  other().moor();\n}\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("relations", {"relations", "Quay.moor"});
     answers("relations", {"relations", "Area.of"});
     answers("impact", {"impact", "Area.of"});
     answers("relations", {"relations", "given"});

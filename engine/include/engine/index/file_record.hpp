@@ -210,11 +210,24 @@ struct KeywordTarget {
     friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
 };
 
+/// What one reference is proven to mean, of a name whose references in its scope do not all mean
+/// the same (analysis::resolve::ProvenRef): a row for each definition that it may be, where it is
+/// proven to be one of them.
+struct ProvenRef {
+    std::uint32_t reference = 0; // FileFacts reference row
+    std::uint64_t node = 0;      // the definition's graph-lite node; 0: nothing is proven
+
+    friend bool operator==(const ProvenRef&, const ProvenRef&) = default;
+};
+
 /// What only resolving a file tells of it, and no definition or edge of the graph holds. A
 /// saved file whose text only moved is not resolved again: it keeps the one it had
 /// (LiveIndex::apply), so whatever is added here is never lost to such a save.
 struct ResolvedTables {
     std::vector<KeywordTarget> keyword_targets; // sorted by reference row
+    /// By reference row: all of a name in a scope, or none. Of those with none here the edges of
+    /// the scope say what they mean (reference_sites.hpp).
+    std::vector<ProvenRef> proven_refs;
 
     friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
 };

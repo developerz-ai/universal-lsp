@@ -50,8 +50,10 @@ struct RustUse {
     bool of_crate = false;
 };
 
-/// The paths of one `use` as its text spells them. Pure.
-std::vector<RustUse> read_rust_use(std::string_view tree);
+/// The paths of one `use` as its text spells them; `places`, one for each: where each segment
+/// stands in it. Pure.
+std::vector<RustUse> read_rust_use(std::string_view tree,
+                                   std::vector<std::vector<std::uint32_t>>* places = nullptr);
 
 /// The uses of one file.
 struct RustUses {

@@ -29,8 +29,8 @@ NameVerdict FileNames::by_run(const NameSubject& subject, std::uint32_t begin) {
     if (!ref || !facts_->str(facts_->refs.receiver[*ref]).starts_with(analysis::extract::kRun)) {
         return NameVerdict::explained; // `receive(:perform_later)`, a comment, a method's name
     }
-    const Reach& scope = reach(subject, facts_->refs.enclosing[*ref]);
-    if (scope.subject) {
+    const Reach scope = reach_of(subject, *ref);
+    if (scope.listed) {
         return NameVerdict::known;
     }
     if (scope.others != 0 && scope.others >= scope.ways) {

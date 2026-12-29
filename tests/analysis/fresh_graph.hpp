@@ -62,11 +62,15 @@ struct Answers {
     std::vector<std::string> lines; // one an edge as the graph's sink has it, and one a file
 };
 
-/// What `g` answers. Not what the keyword labels of the files `unlabelled` name.
+/// What `g` answers. Not what the keyword labels of the files `unlabelled` name, nor which of
+/// their references are proven.
 inline Answers answers(const graph::CodeGraph& g, const Project& files,
                        const std::set<std::string>& unlabelled) {
     const auto& resolver = g.resolver();
     const auto place = [&](resolve::SymRef at) {
+        if (at.file == resolve::kNoFile) {
+            return Place{.path = "nothing"};
+        }
         Place out{.path = resolver.path(at.file)};
         if (at.def != extract::kNone) {
             const auto& facts = resolver.surface(at.file);
@@ -97,6 +101,13 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
                                  .kind = "label",
                                  .number = k.parameter,
                                  .to = place(k.callee)});
+        }
+        if (!unlabelled.contains(path)) {
+            for (const auto& row : resolver.proven_refs(*file)) {
+                out.edges.push_back({.from = {.path = path, .line = row.reference},
+                                     .kind = "means",
+                                     .to = place(row.to)});
+            }
         }
         const auto kept = resolver.resolution(*file);
         std::string line = path + " parked=" + std::to_string(kept.parked) +
@@ -161,8 +172,8 @@ inline std::vector<std::string> waits(const graph::CodeGraph& g, const Project& 
 }
 
 /// How `updated` falls short of a graph built afresh from `files`: empty when it does not.
-/// `unlabelled`: its files restored and not resolved since, whose labels the engine's own
-/// records keep (indexer::ResolvedTables).
+/// `unlabelled`: its files restored and not resolved since, whose labels and proven references the
+/// engine's own records keep (indexer::ResolvedTables).
 inline std::string differs(const graph::CodeGraph& updated, const Project& files,
                            const std::set<std::string>& unlabelled, ExtractedFiles& extracted) {
     graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};

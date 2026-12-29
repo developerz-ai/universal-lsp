@@ -415,7 +415,10 @@ languages too, a "none" names those that were read, and says nothing of the othe
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
-`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
+`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`,
+`use super::Open` in a `mod tests` of the file itself, `import Shop.Till, only: [open: 1]`. It goes
+by the definition, not by the file: of a `make` beside a `Button.make`, `import { make }` takes the
+first alone.
 What a file hands on whole counts too (`export * from './a'`, `from .a import *`, but for a
 `_name`, which Python hands on for an `__all__` alone). An import that may take it from somewhere
 else is listed as unexplained, also where its module, or one behind a file that hands on, is a file
@@ -478,7 +481,8 @@ dependents are by file, each path once: first how many each file has, then
 
 `relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
 user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
-place: `app/a.py:3 (2 uses)`.
+place: `app/a.py:3 (2 uses)`. A function that is proven to call `till().open()` may write
+`other().open()` as well: `at line 9; uncertain at line 10`. The edge is proven by line 9 alone.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
@@ -768,10 +772,9 @@ has its turn, and the files to show are read before the first. `impact` and `sym
 time the same way. The summary's `source for 5` counts the symbols of which the answer has at least
 the first line; the others are under `Not shown above`.
 
-A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
-certain edge, from a scope that writes the name in more than one way, and stands in a file
-past the 1 MiB: nothing speaks against it, and `explore` did not look. The heading counts
-both.
+A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` stands in a
+function with a proven use of the symbol, is not proven itself, and is in a file past the 1 MiB:
+nothing speaks against it, and `explore` did not look. The heading counts both.
 
 A container that several files open (a C# partial class, a Ruby class) is one symbol in both
 sections, at the place that was ranked first, and used wherever any of its places is.

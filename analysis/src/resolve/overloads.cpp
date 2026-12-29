@@ -62,6 +62,11 @@ std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
 
 } // namespace
 
+bool makes_accessor(const FileRecord& there, std::uint32_t def) {
+    return there.language == "java" && there.surface().defs.kind[def] == DefKind::field &&
+           counts_of(there, def).has_value();
+}
+
 bool Overloads::in_sight(SymRef target) const {
     const auto& there = in_.rec(target.file);
     if (!is_private(there, target.def)) {

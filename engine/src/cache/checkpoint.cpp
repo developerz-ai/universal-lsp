@@ -1,6 +1,7 @@
 #include "engine/cache/checkpoint.hpp"
 
 #include "cache/checkpoint_dir.hpp"
+#include "cache/proven_refs_codec.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/location.hpp"
@@ -29,6 +30,7 @@ enum Section : std::uint8_t {
     facts_section = 9,
     search_section = 10,
     keyword_targets_section = 12,
+    proven_refs_section = 13,
 };
 
 constexpr std::uint8_t records_format = 1;
@@ -203,6 +205,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     if (const auto targets = encode_keyword_targets(records); !targets.empty()) {
         ulix.add(keyword_targets_section, encode_cold_block(targets));
     }
+    if (const auto proven = encode_proven_refs(records); !proven.empty()) {
+        ulix.add(proven_refs_section, encode_cold_block(proven));
+    }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -340,6 +345,11 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                                           : std::string_view{},
                            "KEYWORD_TARGETS");
         auto next = targets.done() ? n : targets.u32();
+        std::string proven_scratch;
+        const auto stored_proven = file.section(proven_refs_section);
+        auto proven = decode_proven_refs(
+            stored_proven ? decode_cold_block(*stored_proven, proven_scratch) : std::string_view{},
+            n, out.state.meta.node_end);
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
@@ -381,6 +391,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                 if (next <= i || next > n || (next == n && !targets.done())) {
                     targets.fail("invalid record ordinal");
                 }
+            }
+            if (const auto found = proven.find(i); found != proven.end()) {
+                if (config) {
+                    r.fail("record '" + rec->path + "' is no source and has proven references");
+                }
+                rec->resolved.proven_refs = std::move(found->second);
             }
             if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);

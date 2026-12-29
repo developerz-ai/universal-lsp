@@ -1,7 +1,10 @@
 // What the index proves of a place whoever asks: which definition stands there, or which ones a
 // certain edge gives it (index/asked_name.hpp).
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "index/name_verdict.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <set>
@@ -59,6 +62,91 @@ std::size_t FileNames::ways(const std::string& name, std::uint32_t scope, bool a
     return found.size();
 }
 
+void FileNames::add_edge(Reach& out, std::set<std::string_view>& others, const NameSubject& subject,
+                         Row to, bool sure) const {
+    const auto& t = snap_.symbols();
+    const auto part = subject.part(to);
+    const bool ours = subject.has_node(snap_.row_node(to));
+    out.unsure = out.unsure || !sure;
+    out.proven += sure && (part || ours) && out.proven == 0 ? 1U : 0U;
+    if (ours) {
+        out.subject = true;
+    } else if (part) {
+        (*part ? out.along : out.again) |= sure;
+    } else if (subject.type && sure && subject.has_node(snap_.row_node(name_owner(snap_, to)))) {
+        out.along = true;
+    } else if (same_template(t.qualified_name(to), subject)) {
+        return; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
+    } else if (sure) {
+        others.insert(t.qualified_name(to));
+    } else {
+        out.guessed = true;
+    }
+}
+
+const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
+    const auto [it, fresh] = reach_.try_emplace({&subject, scope});
+    Reach& out = it->second;
+    if (!fresh) {
+        return out;
+    }
+    std::set<std::string_view> others;
+    if (const auto node = node_of(scope); node != kNoIndex) {
+        for (const QueryEdge& e : snap_.graph().out(node)) {
+            const Row to = snap_.graph().ref(e.node).row;
+            if (to != kNoIndex && is_dependency(e.kind) &&
+                snap_.symbols().name(to) == subject.name) {
+                add_edge(out, others, subject, to, certain(e));
+            }
+        }
+    }
+    out.listed = out.subject;
+    out.others = others.size();
+    out.proven += out.others;
+    out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
+    return out;
+}
+
+FileNames::Reach FileNames::reach_of(const NameSubject& subject, std::uint32_t ref) {
+    const Reach& scope = reach(subject, facts_->refs.enclosing[ref]);
+    const auto alone = proven_alone(ref);
+    if (!alone) {
+        return scope;
+    }
+    Reach out;
+    std::set<std::string_view> others;
+    for (const Row to : *alone) {
+        add_edge(out, others, subject, to, true);
+    }
+    // By the rule of the list itself: that leaves out what is proven to be another's.
+    const SingleRefs single(snap_, subject.nodes.front(),
+                            [&](std::uint32_t node) { return subject.has_node(node); });
+    out.listed = scope.listed && single.of(file_, ref) != RefMeaning::another;
+    out.others = others.size();
+    out.proven += out.others;
+    out.ways = 1;
+    out.single = true;
+    return out;
+}
+
+std::optional<std::vector<Row>> FileNames::proven_alone(std::uint32_t ref) const {
+    if (!as_indexed()) {
+        return std::nullopt;
+    }
+    const auto kept = proven_ref(snap_, file_, ref);
+    if (kept.empty()) {
+        return std::nullopt;
+    }
+    std::vector<Row> rows;
+    for (const ProvenRef& each : kept) {
+        const auto node = snap_.graph().dense(each.node);
+        if (const Row row = node ? snap_.graph().ref(*node).row : kNoIndex; row != kNoIndex) {
+            rows.push_back(row);
+        }
+    }
+    return rows;
+}
+
 const std::vector<Row>& FileNames::meant(const AskedName& name, std::uint32_t scope) {
     const auto [it, fresh] = meant_.try_emplace({&name, scope});
     const auto node = fresh ? node_of(scope) : kNoIndex;
@@ -106,7 +194,8 @@ std::optional<ProvenPlace> FileNames::proven(const AskedName& name, std::uint32_
         !parameters_at(begin).empty()) {
         return std::nullopt;
     }
-    const auto& rows = meant(name, facts_->refs.enclosing[*ref]);
+    const auto alone = proven_alone(*ref);
+    const auto& rows = alone ? *alone : meant(name, facts_->refs.enclosing[*ref]);
     return rows.empty() ? std::nullopt : std::optional(ProvenPlace{rows, false});
 }
 

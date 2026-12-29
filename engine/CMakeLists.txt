@@ -292,6 +292,7 @@ add_library(ulsp_index
     src/cache/merkle.cpp
     src/cache/overlay.cpp
     src/cache/pack_store.cpp
+    src/cache/proven_refs_codec.cpp
     src/cache/resolve_codec.cpp
     src/cache/stored_resolutions.cpp
     src/cache/snapshot_export.cpp
@@ -392,6 +393,7 @@ add_library(ulsp_index
     src/index/scanned_files.cpp
     src/index/name_verdict.cpp
     src/index/name_imported.cpp
+    src/index/name_linked.cpp
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp
@@ -403,6 +405,7 @@ add_library(ulsp_index
     src/index/saved_index.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
+    src/index/single_refs.cpp
     src/index/protobuf.cpp
     src/index/query_edge.cpp
     src/index/query_graph.cpp

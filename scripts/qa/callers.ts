@@ -33,7 +33,7 @@ import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
-import { tsNames } from './lib/ts-names.ts';
+import { lineStarts, tsNames } from './lib/ts-names.ts';
 import { at, list, ulsp } from './lib/ulsp.ts';
 import { copyFiles, snapshotTree } from './lib/workspace.ts';
 import type { ScipIndex } from './scip-decode.ts';
@@ -93,9 +93,7 @@ export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): 
   for (const { path, occurrences } of idx.documents) {
     const all = source.get(path) ?? '';
     const lines = all.split('\n');
-    const starts = lines.map(() => 0);
-    for (let i = 1; i < lines.length; i++)
-      starts[i] = (starts[i - 1] as number) + (lines[i - 1] as string).length + 1;
+    const starts = lineStarts(all);
     const names = path.endsWith('.py') ? undefined : tsNames(path, all);
     for (const { line, character, end, symbol, roles } of occurrences) {
       const text = lines[line];
@@ -193,44 +191,59 @@ export function callersOf(data: unknown): Set<string> {
 
 const share = (part: number, of: number) => (of === 0 ? '-' : `${((part / of) * 100).toFixed(1)}%`);
 
-export async function callersMain(argv: string[]): Promise<number> {
-  const p = parseArgs(argv, ['--as', '--functions', '--seed']);
-  const n = intFlag(p, '--functions', 200);
-  const seed = intFlag(p, '--seed', 1);
-  const language = p.values['--as'] as keyof typeof INDEXERS;
-  const spec = INDEXERS[language];
-  const [directory] = p.positional;
-  if (!directory || !spec)
-    throw new QaError('usage: bin/qa callers <directory> --as typescript|python [--functions N]');
-  if (!(await has('codegraph'))) throw new QaError('codegraph is not installed');
+export type As = keyof typeof INDEXERS;
+
+/**
+ * The project in `directory` in copies under `dir`, one for each of `arms` and one that the
+ * language's own tool has read: its index, and the text of the files in that.
+ */
+export async function indexed(directory: string, as: As, dir: string, arms: readonly string[]) {
+  const spec = INDEXERS[as];
+  if (!spec) throw new QaError(`--as: one of ${Object.keys(INDEXERS).join(', ')}`);
   const row = (await loadManifest()).repos.find((r) => r.name === spec.row);
   if (!row?.scip) throw new QaError(`${spec.row} has no indexer in the manifest`);
   const target = await resolveTarget(directory);
   const name = basename(target.root);
+  const judge = join(dir, 'judge');
+  const { root, files } = await snapshotTree(target.root, judge);
+  for (const arm of arms) copyFiles(root, files, join(dir, arm));
+  for (const each of [root, ...arms.map((arm) => join(dir, arm))]) await trackAll(each);
 
-  using scratch = new Scratch(`callers-${name}`);
-  const ours = await snapshotTree(target.root, join(scratch.dir, 'ulsp'));
-  const theirs = join(scratch.dir, 'codegraph');
-  const judge = join(scratch.dir, 'judge');
-  copyFiles(ours.root, ours.files, theirs);
-  copyFiles(ours.root, ours.files, judge);
-  for (const root of [ours.root, theirs, judge]) await trackAll(root);
-
-  await linkPackages(judge, ours.files);
+  await linkPackages(judge, files);
   const { scope: _, ...pinned } = row.scip;
   const commands = spec.commands?.map((c) => [...c]) ?? pinned.commands;
   step(`${name}: ${pinned.indexer}`);
-  const sources = scopedSources(ours.files, undefined, spec.languages);
-  const { index } = await runIndexer({ ...pinned, commands }, judge, sources, scratch.dir);
+  const sources = scopedSources(files, undefined, spec.languages);
+  const { index } = await runIndexer({ ...pinned, commands }, judge, sources, dir);
   const text = new Map<string, string>();
   for (const { path } of index.documents) text.set(path, await Bun.file(join(judge, path)).text());
+  return { name, root: dir, index, text, indexer: pinned.indexer };
+}
+
+export async function callersMain(argv: string[]): Promise<number> {
+  const p = parseArgs(argv, ['--as', '--functions', '--seed']);
+  const n = intFlag(p, '--functions', 200);
+  const seed = intFlag(p, '--seed', 1);
+  const [directory] = p.positional;
+  if (!directory)
+    throw new QaError('usage: bin/qa callers <directory> --as typescript|python [--functions N]');
+  if (!(await has('codegraph'))) throw new QaError('codegraph is not installed');
+  using scratch = new Scratch('callers');
+  const arms = ['ulsp', 'codegraph'] as const;
+  const { name, index, text, indexer } = await indexed(
+    directory,
+    p.values['--as'] as As,
+    scratch.dir,
+    arms,
+  );
+  const [root, theirs] = arms.map((arm) => join(scratch.dir, arm)) as [string, string];
   const judged = new Set(text.keys());
   const all = questions(index, text);
   const asked = draw(all, n, seed);
   step(`${name}: ${index.documents.length} files, ${all.length} functions, ${asked.length} drawn`);
 
   const base = { scratch: scratch.dir, timeoutMs: TIMEOUT_MS };
-  const ctx = { ...base, bin: ulspBin(), root: ours.root, cacheHome: scratch.cacheHome };
+  const ctx = { ...base, bin: ulspBin(), root, cacheHome: scratch.cacheHome };
   const init = await ulsp(ctx, 'init', ['--no-marker']);
   if (init.problem) throw new QaError(`ulsp init: ${init.problem}`);
   const env = { ...process.env, CODEGRAPH_TELEMETRY: '0', CODEGRAPH_NO_UPDATE_CHECK: '1' };
@@ -284,7 +297,7 @@ export async function callersMain(argv: string[]): Promise<number> {
   const out = join(reportDir(new Date()), `callers-${name}.json`);
   writeReport(out, {
     versions,
-    indexer: pinned.indexer,
+    indexer,
     seed,
     tallies: Object.fromEntries(rows),
     questions: asked.map((q, i) => ({

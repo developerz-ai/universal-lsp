@@ -125,12 +125,18 @@ std::vector<SearchHit> every_match(
     const IndexSnapshot& snap, std::string_view query,
     const std::function<bool(Row)>& only = [](Row /*row*/) { return true; });
 
+/// Where one symbol uses another, in the file of the one that does (use_lines.hpp).
+struct UseLines {
+    std::vector<std::uint32_t> lines;
+    /// Of a proven use: those that write the name as well and are not proven to mean it.
+    std::vector<std::uint32_t> open;
+};
+
 /// One edge of a node, seen from that node.
 struct Related {
     std::uint32_t node = 0; // dense, the other end
     QueryEdge edge;
-    /// Where the one uses the other, in the user's file (use_lines.hpp); empty where not asked.
-    std::vector<std::uint32_t> lines{};
+    UseLines use{}; // empty where not asked
 };
 
 struct Relations {

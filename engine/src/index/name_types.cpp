@@ -257,7 +257,7 @@ std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_
     const auto written = analysis::extract::held(facts_->str(refs.receiver_type[ref]));
     // Whether other code may write what the type rests on, the resolver knows: no edge of this
     // scope is certain then, but one that another way to write the name has.
-    const auto& scope = reach(subject, refs.enclosing[ref]);
+    const Reach scope = reach_of(subject, ref);
     const bool guessed = !written.members.empty() &&
                          (scope.unsure || scope.proven < std::max<std::size_t>(scope.ways, 1));
     return guessed ? std::string_view{} : receiver_type(ref);

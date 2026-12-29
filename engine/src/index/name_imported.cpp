@@ -10,15 +10,16 @@ namespace ulsp::indexer {
 
 using analysis::extract::DefKind;
 using analysis::extract::kNone;
-using analysis::extract::kWholeModule;
+using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::graph::NodeKind;
 
 namespace {
 
-/// Whether `is(module)` of a `declare module "bun"` that declares the subject, by its name.
-template <class Is>
-bool declared_in(const IndexSnapshot& snap, const NameSubject& subject, const Is& is) {
+/// `Bun` in `Bun.Server` of a file that imports nothing, where `declare module "bun"` declares
+/// `Server`: a library's global is called what its module is, and the runtime gives it.
+bool module_global(const IndexSnapshot& snap, const NameSubject& subject, std::string_view name) {
+    const auto small = [](unsigned char c) { return std::tolower(c); };
     return std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
         const auto& ref = snap.graph().ref(node);
         if (ref.row == kNoIndex) {
@@ -26,175 +27,77 @@ bool declared_in(const IndexSnapshot& snap, const NameSubject& subject, const Is
         }
         const auto& facts = snap.files()[ref.file]->extracted->surface();
         const auto module = facts.ambient_module(snap.row_def(ref.row));
-        return module != kNone && is(facts.str(facts.defs.name[module]));
-    });
-}
-
-/// `Bun` in `Bun.Server` of a file that imports nothing, where `declare module "bun"` declares
-/// `Server`: a library's global is called what its module is, and the runtime gives it.
-bool module_global(const IndexSnapshot& snap, const NameSubject& subject, std::string_view name) {
-    const auto small = [](unsigned char c) { return std::tolower(c); };
-    return declared_in(snap, subject, [&](std::string_view module) {
-        return std::ranges::equal(module, name, {}, small, small);
+        return module != kNone &&
+               std::ranges::equal(facts.str(facts.defs.name[module]), name, {}, small, small);
     });
 }
 
 } // namespace
 
-const std::set<Exported>& FileNames::exported(std::uint32_t import, std::uint32_t at) {
-    const auto [known, fresh] = exported_.try_emplace(at);
-    if (fresh) {
-        known->second = ScriptExports(snap_, words_.root())
-                            .of(*facts_, file_, import, exported_item(*facts_, import, at));
-    }
-    return known->second;
-}
-
-std::optional<Has> FileNames::linked_as(const NameSubject& subject, std::uint32_t import,
-                                        std::uint32_t at) {
-    const auto& imports = facts_->imports;
-    const auto item = exported_item(*facts_, import, at);
-    const auto spec = facts_->str(imports.spec[import]);
-    if (item == subject.name && !subject.member &&
-        declared_in(snap_, subject, [&](std::string_view module) { return module == spec; })) {
-        return Has::subject;
-    }
-    const auto& found = exported(import, at);
-    // `const run = require('./run')`, a default without a name: whatever that is made of.
-    if ((subject.nested && subject.owner != module_function) || subject.member || subject.lexical ||
-        (item == kWholeModule && imports.exported_names[at].length == 0) ||
-        (item == "default" && found.empty())) {
-        return std::nullopt;
-    }
-    bool ours = false;
-    bool another = false;
-    for (const Exported& each : found) {
-        const bool named = each.name == subject.name;
-        const auto part = std::ranges::find(
-            subject.parts(), each.file, [&](const SymbolPart& p) { return snap_.row_file(p.row); });
-        if (named && !subject.in_file(each.file) && part != subject.parts().end()) {
-            if (!part->proven) {
-                return Has::untold; // `run.js` beside `run.d.ts`
-            }
-            ours = true;
-            continue;
-        }
-        (named && subject.in_file(each.file) ? ours : another) = true;
-    }
-    return ours && another ? Has::either
-           : ours          ? Has::subject
-           : another       ? Has::another
-                           : Has::untold;
-}
-
-Has FileNames::said_whole(const NameSubject& subject, std::uint32_t import) {
-    const auto& imports = facts_->imports;
-    bool ours = false;
-    bool another = false;
-    // `import shop.{Till, Purse}` is several of one place.
-    const auto begin = imports.range[import].bytes.begin;
-    for (auto i = import; i < imports.size() && imports.range[i].bytes.begin == begin; ++i) {
-        for (const Row row :
-             named_whole(snap_, subject.name, language_->id(), facts_->str(imports.spec[i]))) {
-            const auto part = subject.part(row);
-            if (part == false) {
-                return Has::untold;
-            }
-            (part || subject.has_node(snap_.row_node(row)) ? ours : another) = true;
-        }
-    }
-    return ours && another ? Has::either
-           : ours          ? Has::subject
-           : another       ? Has::another
-                           : Has::untold;
-}
-
-std::optional<Has> FileNames::linked(const NameSubject& subject, std::uint32_t import) {
-    const bool whole = says_whole_names(language_->id());
-    if (!whole && !is_script(language_->id())) {
-        return std::nullopt;
-    }
-    const auto [known, fresh] = linked_.try_emplace({&subject, import});
-    if (fresh && whole) {
-        known->second = said_whole(subject, import);
-    } else if (fresh) {
-        const auto& imports = facts_->imports;
-        for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
-            const auto at = imports.first_bound[import] + k;
-            if (facts_->str(imports.bound_names[at]) == subject.name ||
-                facts_->str(imports.exported_names[at]) == subject.name) {
-                if (const auto has = linked_as(subject, import, at)) {
-                    known->second = known->second.value_or(*has) == *has ? *has : Has::either;
-                }
+const std::vector<std::uint32_t>& FileNames::own_defs(const NameSubject& subject) {
+    const auto [known, fresh] = own_defs_.try_emplace(&subject);
+    if (fresh && subject.in_file(file_)) {
+        for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
+            if (node_of(d) != kNoIndex && subject.has_node(node_of(d))) {
+                known->second.push_back(d);
             }
         }
     }
     return known->second;
 }
 
-Has FileNames::takes(const NameSubject& subject, const NamePlace& place, std::uint32_t begin,
-                     std::uint32_t end) {
-    const bool whole = says_whole_names(language_->id());
-    const auto import = whole || is_script(language_->id()) ? import_at(begin, end) : std::nullopt;
-    if (!import) {
-        return handed(subject, place, begin, end);
-    }
-    if (whole && end < text_.size() && (text_[end] == '.' || text_[end] == '\\')) {
-        return Has::untold; // `import open.Till.open`: a package
-    }
-    return linked(subject, *import).value_or(Has::untold);
-}
-
-bool FileNames::may_bind(const NameSubject& subject, std::uint32_t import) {
-    const auto has = linked(subject, import);
-    if (has == Has::subject || has == Has::another) {
-        return has == Has::subject;
-    }
-    // A module that is not here may have it, and what a file calls so for itself alone is not it.
-    return has && is_script(language_->id()) ? !outside(facts_->str(facts_->imports.spec[import]))
-                                             : brings(subject, import);
-}
-
-bool FileNames::used_through(const NameSubject& subject, std::uint32_t import) {
-    const auto& refs = facts_->refs;
-    const auto& imports = facts_->imports;
-    if (imports.reexport[import] != 0 || subject.in_file(file_)) {
-        return false; // it binds nothing here, or the bare name is the file's own
-    }
-    bool ours = false;
-    for (const auto& [begin, ref] : references(subject.name).at) {
-        if (refs.context[ref] == RefContext::import || refs.receiver[ref].length != 0 ||
-            refs.keyword_owner(ref) != nullptr) {
-            continue;
+bool FileNames::nearer(const NameSubject& subject, std::uint32_t begin) {
+    const auto& defs = facts_->defs;
+    const auto around = [&](DefKind kind) {
+        auto at = enclosing(begin);
+        while (at != kNone && defs.kind[at] != kind) {
+            at = defs.parent[at];
         }
-        const Reach& scope = reach(subject, refs.enclosing[ref]);
-        if (scope.unsure || scope.ways > 1) {
-            continue;
+        return at;
+    };
+    return std::ranges::any_of(own_defs(subject), [&](std::uint32_t d) {
+        const auto up = defs.parent[d];
+        if (up == kNone || begin < defs.range[up].bytes.begin ||
+            begin >= defs.range[up].bytes.end) {
+            return false;
         }
-        const auto rows = binding(subject.name, begin);
-        if (rows.size() != 1 ||
-            imports.range[rows.front()].bytes.begin != imports.range[import].bytes.begin) {
-            continue;
+        if (names_type(defs.kind[up])) { // Python reads a class's names bare in its body alone
+            return language_->rules().receivers.implicit_self ||
+                   (language_->id() == "python" && enclosing(begin) == up);
         }
-        if (scope.others != 0) {
-            return false; // `import static shop.Low.open` is of each `open` that Low has
-        }
-        ours = ours || scope.subject || scope.along;
-    }
-    return ours;
+        return language_->id() != "rust" || around(DefKind::module) == up;
+    });
 }
 
 std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
     const auto rows = binding(subject.name, begin);
-    if (rows.empty()) {
+    const bool stated = import_at(begin, begin + 1).has_value();
+    if (rows.empty() || (!stated && nearer(subject, begin))) {
         return std::nullopt;
     }
-    // `try: from other import run`, `except ImportError: def run()`: it is either.
-    const bool defined = !subject.member && !subject.nested && subject.in_file(file_);
     return std::ranges::any_of(rows, [&](std::uint32_t row) {
-        return may_bind(subject, row) ||
-               (defined && enclosing(facts_->imports.range[row].bytes.begin) == kNone);
+        return may_bind(subject, row, stated) || declared_beside(subject, row);
     });
+}
+
+bool FileNames::declared_beside(const NameSubject& subject, std::uint32_t import) {
+    const auto scope = enclosing(facts_->imports.range[import].bytes.begin);
+    return std::ranges::any_of(own_defs(subject),
+                               [&](std::uint32_t d) { return facts_->defs.parent[d] == scope; });
+}
+
+/// `try: from fast import run`, `except ImportError: def run()`, or an import of another there.
+bool FileNames::either_of(const NameSubject& subject, std::uint32_t import) {
+    if (language_->id() != "python") {
+        return false; // elsewhere a module binds a name once, or `#[cfg]` picks one
+    }
+    const auto& range = facts_->imports.range;
+    const auto scope = enclosing(range[import].bytes.begin);
+    return declared_beside(subject, import) ||
+           std::ranges::any_of(binding(subject.name), [&](std::uint32_t row) {
+               return range[row].bytes.begin != range[import].bytes.begin &&
+                      enclosing(range[row].bytes.begin) == scope;
+           });
 }
 
 std::string_view FileNames::type_itself(std::uint32_t ref) {
@@ -246,7 +149,7 @@ NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t impor
     for (auto i = import; i < imports.size() && imports.range[i].bytes.begin == begin; ++i) {
         const bool names_it =
             facts_->str(imports.spec[i]).ends_with(subject.owner + "." + subject.name);
-        if (subject.member ? !subject.owner.empty() && names_it : may_bind(subject, i)) {
+        if (subject.member ? !subject.owner.empty() && names_it : may_bind(subject, i, true)) {
             return NameVerdict::open;
         }
     }
@@ -303,30 +206,33 @@ std::optional<SiteMeaning> FileNames::by_namespace(const NameSubject& subject, s
 }
 
 SiteMeaning FileNames::listed_import(const NameSubject& subject, std::uint32_t begin) {
+    if (out_of_scope(subject, begin)) {
+        return SiteMeaning::other; // no import takes what a function has for itself
+    }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
     const auto import = import_at(begin, end);
     if (!import) {
         return SiteMeaning::listed; // C++'s `using namespace shop`: a name the resolver looks up
     }
-    const bool modules = files_are_modules(language_->id());
-    if (!modules && !imported(subject, begin).value_or(true)) {
-        return SiteMeaning::other;
-    }
     // That the file uses the subject says nothing of the statement: `a.run()` does beside
     // `import { run } from './hub'`, and what a hub hands on may be of a file nobody indexed.
     const auto has = takes(subject, {}, begin, end);
-    if (has == Has::subject || (has == Has::untold && used_through(subject, *import))) {
-        return SiteMeaning::listed;
+    if (has == Has::subject) {
+        return SiteMeaning::subject;
     }
-    if (!modules ||
-        (has != Has::another && by_import(subject, *import) != NameVerdict::explained)) {
+    const auto& language = language_->id();
+    const bool modules = files_are_modules(language);
+    if ((has == Has::another && (modules || links_exactly(language))) ||
+        (modules && by_import(subject, *import) == NameVerdict::explained)) {
+        return either_of(subject, *import) ? SiteMeaning::open : SiteMeaning::other;
+    }
+    if (!modules && !imported(subject, begin).value_or(true)) {
+        return SiteMeaning::other;
+    }
+    if (has == Has::another || !used_through(subject, *import, has == Has::either)) {
         return SiteMeaning::open;
     }
-    // `try: from other import run`, `except ImportError: def run()`: it is either.
-    const bool defined = !subject.member && !subject.nested && subject.in_file(file_) &&
-                         enclosing(facts_->imports.range[*import].bytes.begin) == kNone;
-    return defined || binding(subject.name, begin).size() > 1 ? SiteMeaning::open
-                                                              : SiteMeaning::other;
+    return has == Has::either ? SiteMeaning::listed : SiteMeaning::subject;
 }
 
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
@@ -346,7 +252,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
             return SiteMeaning::other;
         }
-        if (certain && reach(subject, refs.enclosing[*ref]).ways <= 1 &&
+        // A buffer that is not what was indexed has it of all that the scope writes.
+        if (certain && (as_indexed() || reach(subject, refs.enclosing[*ref]).ways <= 1) &&
             (refs.receiver[*ref].length != 0 || !bound_elsewhere(subject, subject.name, begin))) {
             return SiteMeaning::listed;
         }
@@ -374,6 +281,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     if (place.kind == Place::Kind::local &&
         by_provided(subject, place.declared) == NameVerdict::known) {
         return SiteMeaning::subject;
+    }
+    if (const auto ours = by_use(subject, place, begin, end)) {
+        return *ours ? SiteMeaning::subject : SiteMeaning::other;
     }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {

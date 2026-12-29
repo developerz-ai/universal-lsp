@@ -49,7 +49,7 @@ std::optional<NameVerdict> FileNames::by_provided(const NameSubject& subject, st
     if (!ref || !facts_->str(refs.receiver[*ref]).starts_with(analysis::extract::kProvided)) {
         return std::nullopt;
     }
-    const Reach& scope = reach(subject, refs.enclosing[*ref]);
+    const Reach scope = reach_of(subject, *ref);
     return scope.subject                            ? NameVerdict::known
            : scope.others != 0 || !subject.provider ? NameVerdict::explained
                                                     : NameVerdict::open;

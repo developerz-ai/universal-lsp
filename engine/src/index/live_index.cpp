@@ -157,6 +157,10 @@ ResolvedTables LiveIndex::resolved_tables(FileId file) const {
         out.keyword_targets.push_back(
             {target.reference, materializer.node(target.callee), target.parameter});
     }
+    for (const auto& [reference, to] : code_graph_->resolver().proven_refs(file)) {
+        const bool proven = to.file != kNoFile;
+        out.proven_refs.push_back({reference, proven ? materializer.node(to) : 0});
+    }
     return out;
 }
 

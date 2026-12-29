@@ -31,6 +31,9 @@ std::optional<unsigned> arguments_in(TSNode list);
 /// What the parameters in `list` take; nullopt when that cannot be read.
 std::optional<Takes> taken_by(TSNode list);
 
+/// Whether `node` is `int x` of Java's `record Point(int x)`, which makes the field and `x()`.
+bool record_component(TSNode node);
+
 /// The rows of Arity for reference `ref`, the call named `name`, and definition `def` at
 /// `function`; none where the syntax does not say. `on_first`: C#'s `M(this Store s)`, whose
 /// first parameter is what stands before the dot in `s.M()`, and an argument in `Ext.M(s)`.

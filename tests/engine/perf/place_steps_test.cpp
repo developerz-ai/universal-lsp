@@ -105,10 +105,34 @@ TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
         load(calls, {{"app/till.py", "def shut():\n    return 1\n\n\ndef evening():\n" +
                                          repeated(calls, "    shut()\n")}});
         const indexer::UseEdge edge{node("evening"), node("shut")};
-        std::vector<std::vector<std::uint32_t>> lines;
+        std::vector<indexer::UseLines> lines;
         const auto taken = steps_of(
             [&] { lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}); });
-        EXPECT_EQ(lines.front().size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Of a name whose uses in one function are not all proven the index keeps each, and is asked for
+// each.
+TEST_F(PlaceSteps, UsesOfOneFunctionThatAreNotAllProven) {
+    const auto cost = [&](int calls) {
+        load(calls, {{"app/till.py", "class Till:\n    def shut(self):\n        return 1\n\n\n"
+                                     "def till() -> Till:\n    return Till()\n\n\n"
+                                     "def evening(other):\n" +
+                                         repeated(calls, "    till().shut()\n"
+                                                         "    other.make().shut()\n")}});
+        const indexer::UseEdge edge{node("evening"), node("Till.shut")};
+        std::vector<indexer::ReferenceSite> sites;
+        std::vector<indexer::UseLines> lines;
+        const auto taken = steps_of([&] {
+            sites = indexer::reference_sites(*snap_, edge.used);
+            lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count_if(sites, &indexer::ReferenceSite::certain), calls);
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().open.size(), static_cast<std::size_t>(calls));
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
@@ -152,10 +176,18 @@ TEST_F(PlaceSteps, ATypeAskedByItsName) {
                                     "class Other:\n    tills = 2\n\n\ndef evening(x):\n" +
                                         repeated(uses, "    Kind.tills.shut()\n") +
                                         "    x.tills.shut()\n"}});
-        std::vector<indexer::ReferenceSite> sites;
-        const auto taken = steps_of(
-            [&] { sites = indexer::settled_sites(*snap_, node("Kind.tills"), {.root = repo()}); });
-        EXPECT_EQ(std::ranges::count(sites, true, &indexer::ReferenceSite::certain), uses);
+        const auto text = slurp(repo() / "app/kind.py");
+        // As of a buffer that is not the file: nothing is asked of what the index proves.
+        std::vector<indexer::SitePlace> places;
+        for (const auto& site : indexer::reference_sites(*snap_, node("Kind.tills"))) {
+            const auto at = indexer::identifier_in(text, {site.begin, site.end}, "tills");
+            places.push_back({site.file, at.begin, false});
+        }
+        std::vector<indexer::SiteMeaning> meanings;
+        const auto taken = steps_of([&] {
+            meanings = indexer::site_meanings(*snap_, node("Kind.tills"), places, {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::subject), uses);
         return taken;
     };
     EXPECT_LE(growth(cost, 250), linear);

@@ -124,7 +124,7 @@ std::optional<NameVerdict> FileNames::abroad_by_facts(const NameSubject& subject
     }
     // What a certain edge says it is, unless that only stands for the subject.
     const auto scope = facts_->refs.enclosing[*ref];
-    const Reach& to = reach(subject, scope);
+    const Reach to = reach_of(subject, *ref);
     if (to.others == 0 || to.others < to.ways) {
         return std::nullopt;
     }

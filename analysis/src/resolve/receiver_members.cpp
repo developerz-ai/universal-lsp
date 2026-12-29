@@ -347,7 +347,18 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
         return ruby().member(owner, name, context);
     }
     Asked<std::optional<std::vector<SymRef>>> asked;
-    return find_member(owner, name, context, depth, static_only, asked);
+    auto found = find_member(owner, name, context, depth, static_only, asked);
+    // `p.x()` of `record Point(int x)`, where no type it is built on declares an `x()`.
+    if (context == RefContext::call && rec(owner.file).language == "java" &&
+        (!found || found->empty())) {
+        auto made = direct_members(owner, name, RefContext::read, static_only);
+        std::erase_if(made, [&](SymRef member) {
+            return !makes_accessor(rec(member.file), member.def) ||
+                   Overloads(*this).takes(member) != Tri::yes;
+        });
+        return made.empty() ? found : std::optional(std::move(made));
+    }
+    return found;
 }
 
 std::optional<std::vector<SymRef>>

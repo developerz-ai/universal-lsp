@@ -37,17 +37,30 @@ std::string whole_set_note(const indexer::Impact& impact) {
                : "";
 }
 
-std::string use_lines(const std::vector<std::uint32_t>& lines, bool of_the_subject) {
+namespace {
+
+/// `at lines 9, 14`; "" for none.
+std::string at_lines(const std::vector<std::uint32_t>& lines) {
     constexpr std::size_t shown = 5;
     if (lines.empty()) {
         return {};
     }
-    std::string out = lines.size() == 1 ? "  at line " : "  at lines ";
+    std::string out = lines.size() == 1 ? "at line " : "at lines ";
     for (std::size_t i = 0; i < std::min(lines.size(), shown); ++i) {
         out += (i == 0 ? "" : ", ") + std::to_string(lines[i]);
     }
-    out += lines.size() > shown ? ", +" + std::to_string(lines.size() - shown) + " more" : "";
-    return of_the_subject ? out + " of the subject" : out;
+    return out +
+           (lines.size() > shown ? ", +" + std::to_string(lines.size() - shown) + " more" : "");
+}
+
+} // namespace
+
+std::string use_lines(const indexer::UseLines& use, bool of_the_subject) {
+    auto out = at_lines(use.lines);
+    if (const auto open = at_lines(use.open); !open.empty()) {
+        out += (out.empty() ? "" : "; ") + ("uncertain " + open);
+    }
+    return out.empty() ? out : "  " + out + (of_the_subject ? " of the subject" : "");
 }
 
 } // namespace ulsp::render

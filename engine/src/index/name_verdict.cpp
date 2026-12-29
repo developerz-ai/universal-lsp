@@ -144,46 +144,6 @@ std::optional<std::uint32_t> FileNames::reference(const std::string& name, std::
     return it == at.end() ? std::nullopt : std::optional(it->second);
 }
 
-const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
-    const auto [it, fresh] = reach_.try_emplace({&subject, scope});
-    Reach& out = it->second;
-    if (!fresh) {
-        return out;
-    }
-    const auto& t = snap_.symbols();
-    std::set<std::string_view> others;
-    bool mine = false;
-    if (const auto node = node_of(scope); node != kNoIndex) {
-        for (const QueryEdge& e : snap_.graph().out(node)) {
-            const NodeRef& to = snap_.graph().ref(e.node);
-            if (to.row == kNoIndex || !is_dependency(e.kind) || t.name(to.row) != subject.name) {
-                continue;
-            }
-            const auto part = subject.part(to.row);
-            out.unsure = out.unsure || !certain(e);
-            mine = mine || (certain(e) && (part || subject.has_node(e.node)));
-            if (subject.has_node(e.node)) {
-                out.subject = true;
-            } else if (part) {
-                (*part ? out.along : out.again) |= certain(e);
-            } else if (subject.type && certain(e) &&
-                       subject.has_node(snap_.row_node(name_owner(snap_, to.row)))) {
-                out.along = true;
-            } else if (same_template(t.qualified_name(to.row), subject)) {
-                continue; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
-            } else if (certain(e)) {
-                others.insert(t.qualified_name(to.row));
-            } else {
-                out.guessed = true;
-            }
-        }
-    }
-    out.others = others.size();
-    out.proven = out.others + (mine ? 1 : 0);
-    out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
-    return out;
-}
-
 /// `export const { run } = till;` defines `run` and reads the member, or what a module that is
 /// loaded there exports: only the syntax tells it from `run` after a comma of another kind.
 bool FileNames::may_take_a_member(std::uint32_t begin) const {
@@ -318,9 +278,12 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         });
         return listed ? std::optional(NameVerdict::known) : std::nullopt;
     }
-    const Reach& scope = reach(subject, refs.enclosing[ref]);
-    if (scope.subject) {
+    const Reach scope = reach_of(subject, ref);
+    if (scope.listed) {
         return NameVerdict::known;
+    }
+    if (scope.single && scope.others != 0) {
+        return NameVerdict::explained; // proven of this very place
     }
     if (const auto told = elixir_meaning(subject, ref)) {
         return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
@@ -443,6 +406,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
+    if (const auto ours = by_use(subject, place, begin, end)) {
+        return *ours ? NameVerdict::taken : NameVerdict::explained;
+    }
     // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
     const bool pattern = place.kind == Place::Kind::key || place.shorthand;
     if (!subject.member && !subject.nested && pattern && !place.receiver.empty() &&
@@ -454,7 +420,8 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
         const auto has = takes(subject, place, begin, end);
         // A path may name a module that is no file: `use shop::till::Open`.
         verdict = has == Has::subject ? NameVerdict::taken
-                  : has == Has::another && files_are_modules(language_->id())
+                  : has == Has::another &&
+                          (files_are_modules(language_->id()) || links_exactly(language_->id()))
                       ? NameVerdict::explained
                       : NameVerdict::open;
     }

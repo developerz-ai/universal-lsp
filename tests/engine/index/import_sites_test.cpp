@@ -179,8 +179,7 @@ TEST_F(ImportSites, WhatTheBareNameIsProvenToMeanItsImportTakes) {
           {"a/mod.ts", "export function g() {}\n"},
           {"both.ts", "import * as a from './a/mod';\nimport { main as g } from './b';\n"
                       "export const one = () => a.g() ||\n  g();\n"}});
-    EXPECT_TRUE(sites("f.js:f").contains("use.js:2"));
-    EXPECT_FALSE(sites("f.js:f").contains("use.js:1?"));
+    EXPECT_EQ(sites("f.js:f"), (Lines{"f.js:2", "use.js:1", "use.js:2"}));
     EXPECT_EQ(sites("a/mod.ts:g"), Lines{"both.ts:3"}) << "written two ways, and one is main";
 }
 

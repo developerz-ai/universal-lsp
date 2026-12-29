@@ -64,6 +64,14 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./callers.ts')).callersMain(args),
   },
   {
+    usage:
+      'bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]',
+    about: 'what a rename would write, judged by the same index: wrong, silent or needlessly open',
+    valued: ['--as', '--symbols', '--seed', '--against'],
+    args: [1, 1],
+    run: async (args) => (await import('./renames.ts')).renamesMain(args),
+  },
+  {
     usage: 'bin/qa typing [directory] [--changes N] [--files N] [--seed S]',
     about: 'half-typed code of every language, indexed and asked about: does any end the process',
     valued: ['--changes', '--files', '--seed'],

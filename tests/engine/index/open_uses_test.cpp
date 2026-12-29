@@ -264,12 +264,15 @@ protected:
               {"src/user.rs", user}});
     }
 
+    /// What no edge says, an import that is proven to take it too.
     std::set<std::string> open(bool imports_told) const {
         const indexer::NameScan scan{.root = repo(), .imports_told = imports_told};
+        const auto uses = indexer::unexplained_uses(*snap_, node("src/till.rs:Till"), scan);
         std::set<std::string> out;
-        for (const auto& use :
-             indexer::unexplained_uses(*snap_, node("src/till.rs:Till"), scan).unexplained) {
-            out.insert(at(use.file, use.line));
+        for (const auto* list : {&uses.unexplained, &uses.taken}) {
+            for (const auto& use : *list) {
+                out.insert(at(use.file, use.line));
+            }
         }
         return out;
     }

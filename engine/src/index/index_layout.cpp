@@ -139,6 +139,23 @@ const PathWords& IndexLayout::words(std::span<const RecordPtr> files, std::strin
     return found->words;
 }
 
+const analysis::resolve::RustCrates& IndexLayout::rust_crates(std::span<const RecordPtr> files) {
+    rust_crates_read_.call([&] {
+        std::vector<analysis::resolve::RustCrates::Source> sources;
+        std::vector<analysis::resolve::RustCrates::Manifest> manifests;
+        for (std::uint32_t file = 0; file < files.size(); ++file) {
+            const FileRecord& record = *files[file];
+            if (record.path.ends_with(".rs")) {
+                sources.push_back({file, record.path});
+            } else if (record.path == "Cargo.toml" || record.path.ends_with("/Cargo.toml")) {
+                manifests.push_back({record.path, record.config});
+            }
+        }
+        rust_crates_ = std::make_unique<analysis::resolve::RustCrates>(sources, manifests);
+    });
+    return *rust_crates_;
+}
+
 const analysis::resolve::ProjectConfig& IndexLayout::project(std::span<const RecordPtr> files,
                                                              const std::filesystem::path& root) {
     project_read_.call([&] {

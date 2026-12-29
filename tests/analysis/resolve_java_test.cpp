@@ -37,6 +37,48 @@ TEST(Resolve, JavaStaticImportsCollectCandidatesAcrossOwners) {
     }
 }
 
+// `record Point(int x)` makes `x()`: who calls that uses the component.
+TEST(Resolve, JavaACallOfARecordsAccessorIsOfTheComponent) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(
+        g,
+        {{"src/p/Point.java", "package p; public record Point(int x, int... rest) "
+                              "implements Comparable<Point> {\n"
+                              "  int sum() { return x() + this.x() + rest().length; }\n"
+                              "  public int compareTo(Point other) { return other.x(); }\n}\n"},
+         {"src/p/Line.java", "package p; public record Line(Point start) {\n"
+                             "  int left() { return start().x(); }\n}\n"},
+         {"src/p/Shape.java", "package p; public interface Shape { int area(); }\n"},
+         {"src/p/Square.java", "package p; public record Square(int area) implements Shape {}\n"},
+         {"src/p/Box.java", "package p; public class Box extends lib.Holder {\n  int size;\n"
+                            "  int twice() { return size() * 2; }\n}\n"},
+         {"src/app/Main.java", "package app; import p.*; class Main {\n"
+                               "  int go(Point p) { return p.x(); }\n"
+                               "  int more(Point p) { return p.x(1); }\n"
+                               "  int of(Square s) { return s.area(); }\n}\n"}});
+    const std::string x = " -calls[resolved]-> src/p/Point.java:Point.x";
+    for (const std::string from : {"src/p/Point.java:Point.sum", "src/p/Point.java:Point.compareTo",
+                                   "src/p/Line.java:Line.left", "src/app/Main.java:Main.go"}) {
+        EXPECT_TRUE(has_edge(g, from + x)) << from << "\n" << test::reference_edges(g);
+    }
+    const auto edges = test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "src/p/Point.java:Point.sum -calls[resolved]-> "
+                            "src/p/Point.java:Point.rest"))
+        << edges;
+    EXPECT_TRUE(has_edge(g, "src/p/Line.java:Line.left -calls[resolved]-> "
+                            "src/p/Line.java:Line.start"))
+        << edges;
+    EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.of -calls[resolved]-> "
+                            "src/p/Shape.java:Shape.area"))
+        << "who asks for the interface's finds the call\n"
+        << edges;
+    EXPECT_EQ(edges.find("Main.more -calls"), std::string::npos) << "an accessor takes nothing\n"
+                                                                 << edges;
+    EXPECT_EQ(edges.find("Box.twice -calls"), std::string::npos)
+        << "a field makes no method: that is the library's\n"
+        << edges;
+}
+
 TEST(Resolve, JavaStaticImportsDoNotInheritInterfaceMethods) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);

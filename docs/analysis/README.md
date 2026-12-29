@@ -810,6 +810,11 @@ count as changed.
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. The file-level import edge of a `use` goes to the
   last module on its path that is certain.
+- **What a `use` takes, asked of an index** (`resolve/rust_taken.hpp`): a rename has the facts of
+  each file and no workspace of the resolver's, so it asks a walk of its own, which gives the
+  definitions a path leads to, what is another crate's (`std`, a registry's) and what nobody says.
+  Of two that an `#[cfg]` picks from it gives both. A test holds it to what the resolver says of
+  the same files.
 - <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
   item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a
   candidate beside it, another item of the name, a glob, an outer module. Where a path can mean

@@ -32,6 +32,10 @@ struct Call {
     std::vector<SymRef> by_default{};
 };
 
+/// Whether definition `def` is a component of a Java record, whose accessor a call of it runs:
+/// `p.x()` of `record Point(int x)`.
+bool makes_accessor(const FileRecord& there, std::uint32_t def);
+
 /// The methods the call of `lookup`, which outlives this, may mean. Says yes to any when it is
 /// resolving none.
 class Overloads {

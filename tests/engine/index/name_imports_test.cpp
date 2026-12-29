@@ -14,14 +14,6 @@ using Lines = std::set<std::string>;
 
 class NameImports : public NameUses {
 protected:
-    Lines taken(const std::string& spec) const {
-        Lines out;
-        for (const auto& use : scan(spec).taken) {
-            out.insert(at(use.file, use.line));
-        }
-        return out;
-    }
-
     /// The listed sites of it, with a `?` where they are not proven.
     Lines sites(const std::string& spec) const {
         Lines out;

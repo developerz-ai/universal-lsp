@@ -265,13 +265,19 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         }
     }
     std::ranges::sort(providers);
-    // Copies: `add` moves the text. What a function that no import binds gives, `parseInt(x)`, no
-    // other file can say for certain, and all of them would hold its name (reduce_to_surface).
-    std::vector<std::string> imported;
+    // Copies: `add` moves the text. What a function gives that the file neither imports nor has,
+    // `parseInt(x)`, no other file can say, and all of them would hold its name
+    // (reduce_to_surface).
+    std::vector<std::string> functions;
     for (std::size_t n = 0; typescript && n < facts.imports.bound_names.size(); ++n) {
-        imported.emplace_back(facts.str(facts.imports.bound_names[n]));
+        functions.emplace_back(facts.str(facts.imports.bound_names[n]));
     }
-    std::ranges::sort(imported);
+    for (std::uint32_t i = 0; typescript && i < d.size(); ++i) {
+        if (extract::callable(d.kind[i])) { // `ReturnType<typeof create>`
+            functions.emplace_back(facts.str(d.name[i]));
+        }
+    }
+    std::ranges::sort(functions);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
@@ -306,7 +312,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
-                   !callee.empty() && (python || std::ranges::binary_search(imported, callee) ||
+                   !callee.empty() && (python || std::ranges::binary_search(functions, callee) ||
                                        std::ranges::binary_search(providers, i))) {
             // `store = Store()` with an imported class, `store = make()` with an imported function;
             // `return Store()` of what nobody calls.

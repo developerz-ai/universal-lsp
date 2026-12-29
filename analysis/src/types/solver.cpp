@@ -279,7 +279,8 @@ bool Solver::settled(TermId t) {
         const Term& term = store_.term(cur);
         if (term.kind == TermKind::var) {
             const auto& v = store_.var(store_.find(term.name));
-            if (v.binding == kNoId ||
+            // Of a poisoned one the shapes it met are still to be learned.
+            if (v.binding == kNoId || v.binding == store_.unknown() ||
                 (v.reason != kNoId && log_[v.reason].kind == ConstraintKind::flows)) {
                 return false;
             }

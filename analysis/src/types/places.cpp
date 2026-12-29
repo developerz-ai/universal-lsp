@@ -184,4 +184,18 @@ void Places::steps(std::string_view path, std::string& out) const {
     out += path;
 }
 
+std::string counted_from(const extract::FileFacts& facts, std::uint32_t in, std::string hint) {
+    const std::int64_t name =
+        in == extract::kNone ? 0 : std::int64_t{facts.defs.name_range[in].bytes.begin};
+    for (auto at = hint.find(extract::kInPlace); at != std::string::npos;) {
+        const auto place = extract::in_place(std::string_view(hint).substr(at));
+        const auto end = hint.find(':', hint.find(':', at) + 1);
+        const auto digits = std::to_string(place.length).size() + 1;
+        const auto said = extract::spelled_in_place(place.from - name, place.length);
+        hint.replace(at, end + digits - at, said);
+        at = hint.find(extract::kInPlace, at + said.size());
+    }
+    return hint;
+}
+
 } // namespace ulsp::analysis::types

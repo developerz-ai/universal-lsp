@@ -98,13 +98,14 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         const auto receiver = solver.subject(solver.zonk(c.a));
         const auto& t = store.term(receiver);
         const auto member = store.name(c.member);
-        if (t.kind != TermKind::nominal || !closed(solver, checks, t.name, 0, memo) ||
+        const auto klass = solver.real(t.name);
+        if (t.kind != TermKind::nominal || !closed(solver, checks, klass, 0, memo) ||
             std::ranges::find(rules.object_members, member) != rules.object_members.end()) {
             continue;
         }
         out.push_back({.span = c.why.span,
                        .code = "type.member",
-                       .message = "`" + std::string(store.name(t.name)) + "` has no member `" +
+                       .message = "`" + std::string(store.name(klass)) + "` has no member `" +
                                   std::string(member) + "`"});
     }
     std::ranges::sort(out, {}, [](const TypeDiagnostic& d) {

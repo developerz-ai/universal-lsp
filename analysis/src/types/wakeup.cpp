@@ -128,7 +128,7 @@ bool Solver::run_checks() {
             continue;
         }
         wakeup_.state[i] = State::done;
-        unify(log_[i].a, log_[i].b, i);
+        meet(log_[i].a, log_[i].b, i);
         moved = true;
     }
     if (!exhausted_) {

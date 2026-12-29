@@ -68,8 +68,10 @@ public:
                            Otherwise otherwise);
     std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why);
 
-    /// Queues `result` = the one type all of `values` have.
-    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
+    /// Queues `result` = the one type all of `values` have. `returned`: by a function of a script,
+    /// whose `[]` and `this.rows` are one (merged).
+    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why,
+                        bool returned = false);
     /// A `narrow` constraint; `value` is what the part has at `first`, where it has one.
     std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
                          TermId value = kNoId);
@@ -122,6 +124,10 @@ public:
     }
 
     bool is_self(Sym name) const { return self_types_.contains(name); }
+
+    /// `t`, or what a promise of it holds, is `self` or another object of its class (wider).
+    /// Asked once find_doubts() ran.
+    bool either(TermId t) const;
 
     /// Resolve bindings already equated during a walk without deciding member
     /// reads or calls before the rest of the class declarations are known.
@@ -215,8 +221,10 @@ public:
     bool null_like(TermId t) const;
     /// Python: `Store()` and an annotation `Store`, of a class that another file has.
     bool same_class(TermId a, TermId b) const;
-    /// Python: an object of the class, for `self` beside another object of it; else kNoId.
+    /// An object of the class, for `self` beside another object of it; else kNoId.
     TermId wider(TermId a, TermId b);
+    /// The type of two values with one shape, with what only one says left unknown; else kNoId.
+    TermId merged(TermId a, TermId b, std::uint32_t reason);
     /// `value` is of a class of this file with no base, and that has no `member`.
     bool lacks(TermId value, std::string_view member) const;
     bool never(TermId t) const;
@@ -240,7 +248,13 @@ private:
 
     bool step();
     void unify(TermId a, TermId b, std::uint32_t reason);
-    void flows(TermId a, TermId b, std::uint32_t reason);
+    /// `typed`: `b` has a type of its own, and no other value might have come first.
+    void flows(TermId a, TermId b, std::uint32_t reason, bool typed);
+    /// The value `a` in `b`, of one shape: what either does not know yet, it learns of the other.
+    void meet(TermId a, TermId b, std::uint32_t reason);
+    /// `t` is known in all its parts, and none of them is known by what flowed there: another
+    /// value might have come first.
+    bool settled(TermId t);
     // conflicts.cpp
     bool same_shape(TermId x, TermId y) const;
     /// The order shapes_ is in: terms of one shape are neither before the other, and
@@ -358,14 +372,20 @@ private:
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
     TermId seen_on(TermId object, TermId result);
+    TermId seen_on(TermId object, TermId result, int& left);
     /// Equates the call `index` with what it gives, the function's `result`; false: not told yet.
     bool give(const Constraint& c, std::uint32_t index, TermId result);
     /// The variable whose type the constraint `reason` copied, or kNoId.
     VarId copy_of(std::uint32_t reason) const;
     /// `from` is the class, or one above it that this file has.
     bool descends(Sym klass, Sym from, int depth);
-    /// Not told yet: it, or what a `Coroutine` of Python is of. None there: more may be told.
+    /// Not told yet: it, or what a promise is of. None in Python: more may be told.
     bool open(TermId result) const;
+    /// `object` is of a class that has a base, whose `self` it is too.
+    bool below(TermId object);
+    /// `[this.me()]`, read of an object below: a part of `result` is not known yet, and may be
+    /// `self`. The constraint `index` waits for it, until told_.
+    bool late_self(TermId object, TermId result, std::uint32_t index);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.
@@ -382,6 +402,8 @@ private:
     /// `owner`'s arguments, as `klass<args>` reaches it through its bases.
     bool owner_args(Sym klass, std::span<const TermId> args, Sym owner, int depth,
                     std::vector<TermId>& out);
+    /// `run(0)`, what `run` of `obj` takes first: said here, or a path for the resolver.
+    bool read_parameter(TermId obj, const Constraint& c, std::uint32_t index);
     /// A member of generic `owner` read through `obj`'s type arguments.
     bool read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
                       std::uint32_t index);
@@ -398,6 +420,12 @@ private:
     bool final_ = false;
     /// finish() got stuck once: generic member reads may now be decided.
     bool generic_reads_ = false;
+    /// finish() got stuck for good: what is not known by now never is.
+    bool told_ = false;
+    /// What waits for that.
+    std::vector<std::uint32_t> late_;
+    /// What a class reads of its own members, `this.me`, where it has a base (below).
+    FlatSet<TermId> own_members_;
     std::uint32_t level_ = 0;
 
     std::vector<Constraint> log_;

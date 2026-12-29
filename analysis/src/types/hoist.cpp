@@ -248,7 +248,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             declare(text(name), {.type = seen(name, store_.fresh_var(solver_.level() + 1)),
                                  .annotated = false,
                                  .scheme = std::nullopt,
-                                 .arity = kNoId});
+                                 .arity = kNoId,
+                                 .hoisted = rules_.closed_classes});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
             if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`

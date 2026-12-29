@@ -44,9 +44,14 @@ struct Binding {
     bool overloaded = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
+    /// A function that is declared further down (TypeScript): its arity is not read yet.
+    bool hoisted = false;
     /// Python's `self`: what a value of it is, where that is no longer this variable. Whatever
     /// else a name is given that held it says nothing of `self`.
     TermId copied = kNoId;
+
+    /// A function by declaration, and no variable that may hold one.
+    bool function() const noexcept { return arity != kNoId || overloaded || hoisted; }
 };
 
 struct Scope {
@@ -95,6 +100,9 @@ struct Fn {
     bool ignore_returns = false;
     /// Something in it returns a value.
     bool gives = false;
+    /// What a script's returns, whose type nobody wrote, and where the first is.
+    std::vector<TermId> returned{};
+    TSNode returned_at{};
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
     /// A generator whose value a framework hands on (Generator::hands_on): the type of what it

@@ -141,6 +141,8 @@ public:
     TermId external(Sym callee);
     /// `member` of `receiver`: `m`, or `m()` for a call's result.
     TermId foreign(Sym member, TermId receiver);
+    /// `id`, a term that has some, with other arguments, as many.
+    TermId with_args(TermId id, std::span<const TermId> args);
     TermId fresh_var(std::uint32_t level);
 
     const Term& term(TermId id) const { return terms_[id]; }

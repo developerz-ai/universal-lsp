@@ -1,7 +1,7 @@
 #include "analysis/types/annotate.hpp"
 
-#include "analysis/parse/ts_handles.hpp"
 #include "places.hpp"
+#include "value_writes.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -14,198 +14,6 @@
 
 namespace ulsp::analysis::types {
 namespace {
-
-std::uint64_t key(extract::Span s) {
-    return (std::uint64_t{s.begin} << 32U) | s.end;
-}
-
-/// The comments (extras of the grammar) of a tree, outermost only, in order:
-/// listed in one walk the first time asked, then found by a binary search. A
-/// lookup from the root per access passed every earlier declaration: N^2 for a
-/// file of N.
-class Comments {
-public:
-    explicit Comments(TSNode root) : root_(root) {}
-
-    /// The end of the comment holding byte `at`, or `at` when none does.
-    std::uint32_t skip(std::uint32_t at) {
-        if (!listed_) {
-            list();
-        }
-        auto it = std::ranges::upper_bound(spans_, at, {}, &extract::Span::begin);
-        if (it == spans_.begin()) {
-            return at;
-        }
-        --it;
-        return at < it->end ? it->end : at;
-    }
-
-private:
-    void list() {
-        listed_ = true;
-        parse::TreeCursor cursor(root_);
-        for (;;) {
-            const TSNode node = cursor.node();
-            if (ts_node_is_extra(node)) {
-                spans_.push_back(
-                    {.begin = ts_node_start_byte(node), .end = ts_node_end_byte(node)});
-            } else if (ts_tree_cursor_goto_first_child(cursor.get())) {
-                continue;
-            }
-            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return;
-                }
-            }
-        }
-    }
-
-    TSNode root_;
-    bool listed_ = false;
-    std::vector<extract::Span> spans_;
-};
-
-/// The first byte from `from` on that is no blank, none of `skip` and in no
-/// comment, or the end of `source`.
-std::size_t next_token(Comments& comments, std::string_view source, std::size_t from,
-                       std::string_view skip) {
-    std::size_t at = from;
-    while (at < source.size()) {
-        const char c = source[at];
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' ||
-            skip.find(c) != std::string_view::npos) {
-            ++at;
-            continue;
-        }
-        const auto past = comments.skip(static_cast<std::uint32_t>(at));
-        if (past == at) {
-            return at;
-        }
-        at = past;
-    }
-    return at;
-}
-
-/// A type this file declares under the name the rules give a value type
-/// (`class Array`): the type engine names `[Int]` and that class alike, so a
-/// site of the name is proven neither.
-StringMap<bool> shadowed_values(const TypeRules& rules, const extract::FileFacts& facts) {
-    StringMap<bool> values;
-    if (!rules.array_type.empty()) {
-        values.emplace(rules.array_type, true);
-    }
-    for (const auto& m : rules.mutating) {
-        values.emplace(m.type, true);
-    }
-    StringMap<bool> shadowed;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        const auto name = facts.str(facts.defs.name[d]);
-        if (extract::names_type(facts.defs.kind[d]) && values.contains(name)) {
-            shadowed.emplace(std::string(name), true);
-        }
-    }
-    return shadowed;
-}
-
-/// The `TypeRules::mutating` row of `type` lists `method`.
-bool changes_in_place(const TypeRules& rules, std::string_view type, std::string_view method) {
-    return std::ranges::any_of(rules.mutating, [&](const MutatingRule& m) {
-        return m.type == type && std::ranges::find(m.methods, method) != m.methods.end();
-    });
-}
-
-/// `self.lines.append(l)` with `lines` of a value type whose `append` changes it in
-/// place: the read of `lines` is a write. Proven three ways, or left a read: the
-/// call's receiver has that type, the receiver is that very member read (the same
-/// term, not a copy of it in a variable), and only `.`, `?`, `!` or comments
-/// stand between the two names. No type of the file shares the value type's name.
-void mutations(const FileTypes& types, extract::FileFacts& facts, Comments& comments,
-               std::string_view source, const StringMap<bool>& shadowed) {
-    if (types.rules().mutating.empty()) {
-        return;
-    }
-    FlatMap<std::uint64_t, const Site*> receivers;
-    FlatMap<TermId, const Site*> members;
-    for (const auto& s : types.sites()) {
-        if (s.kind == SiteKind::receiver) {
-            receivers.emplace(key(s.span), &s);
-        } else if (s.kind == SiteKind::member) {
-            members.emplace(s.origin, &s);
-        }
-    }
-    auto& refs = facts.refs;
-    FlatMap<std::uint64_t, std::uint32_t> reads;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] == extract::RefContext::read) {
-            reads.emplace(key(refs.range[r].bytes), r);
-        }
-    }
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto type =
-            extract::wrapped(extract::written(facts.str(refs.receiver_type[r])).type).type;
-        if (refs.context[r] != extract::RefContext::call ||
-            refs.receiver_via[r] != extract::TypeVia::type || shadowed.contains(type) ||
-            !changes_in_place(types.rules(), type, facts.str(refs.name[r]))) {
-            continue;
-        }
-        const auto call = refs.range[r].bytes;
-        const auto receiver = receivers.find(key(call));
-        if (receiver == receivers.end()) {
-            continue;
-        }
-        const auto member = members.find(receiver->second->origin);
-        if (member == members.end() || member->second->span.end > call.begin) {
-            continue;
-        }
-        if (next_token(comments, source, member->second->span.end, ".?!") != call.begin) {
-            continue;
-        }
-        if (const auto read = reads.find(key(member->second->span)); read != reads.end()) {
-            refs.context[read->second] = extract::RefContext::write;
-        }
-    }
-}
-
-/// `self.cache["a"] = 1` with `cache` proven of a class this file declares: the
-/// subscript's setter runs on the object the property holds, which is read, not
-/// written. A class of another file is no type this file tells from a struct, so
-/// that write stays (facts.scm: arrays and dictionaries are values), and so does
-/// one of a class named as a value type is (`class Array` beside `[Int]`).
-void reference_subscripts(const FileTypes& types, extract::FileFacts& facts, Comments& comments,
-                          std::string_view source, const StringMap<bool>& shadowed) {
-    StringMap<bool> classes;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        if (facts.defs.kind[d] == extract::DefKind::class_ &&
-            !shadowed.contains(facts.str(facts.defs.name[d]))) {
-            classes.emplace(std::string(facts.str(facts.defs.name[d])), true);
-            classes.emplace(std::string(facts.str(facts.defs.qualified_name[d])), true);
-        }
-    }
-    if (classes.empty()) {
-        return;
-    }
-    FlatMap<std::uint64_t, const Site*> values; // the property's own type, at its name
-    for (const auto& s : types.sites()) {
-        if ((s.kind == SiteKind::member || s.kind == SiteKind::name) && types.readable(s)) {
-            values.emplace(key(s.span), &s);
-        }
-    }
-    auto& refs = facts.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto span = refs.range[r].bytes;
-        if (refs.context[r] != extract::RefContext::write) {
-            continue;
-        }
-        const auto site = values.find(key(span));
-        if (site == values.end() || !classes.contains(types.nominal_name(site->second->type))) {
-            continue; // most writes: the comments are a walk of the whole tree
-        }
-        const auto after = next_token(comments, source, span.end, "?!");
-        if (after != source.size() && source[after] == '[') {
-            refs.context[r] = extract::RefContext::read;
-        }
-    }
-}
 
 /// The types declared in a class, a function or a namespace.
 class LocalTypes {
@@ -345,8 +153,8 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
             continue;
         }
         const auto hint = hint_of(types, locals, each.type, each.name.begin, method->second);
-        if (hint.empty() || hint == extract::kUndecided) {
-            continue;
+        if (hint.empty() || hint == extract::kUndecided || hint.starts_with(extract::kInPlace)) {
+            continue; // one written in place: its members are no type's, to be implemented
         }
         facts.defs.receiver.resize(facts.defs.size());
         facts.defs.receiver[method->second] = add(hint);
@@ -391,12 +199,17 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         return on.empty() ? std::move(hint) : std::string(extract::kHeld) + on + ";" + hint;
     };
     // `row grade()` of another file, `local:run.Row grade()` of a base of the `Row` in `run`.
-    const auto elsewhere = [&](TermId type) {
-        return types.foreign_path(type, false, locals.hint(types, types.foreign_base(type)));
+    const auto elsewhere = [&](TermId type, bool itself = false) {
+        return types.foreign_path(type, itself, locals.hint(types, types.foreign_base(type)));
     };
     // `Color.RED.label()`: read as the path of a type by its capital, and maybe a value's. Where
     // the type does not decide, the path does.
     const bool jvm = types.rules().style == Style::java || types.rules().style == Style::kotlin;
+    const auto itself = [&](std::uint32_t r) { // extract::name_itself
+        const auto on = facts.str(refs.receiver[r]);
+        return types.rules().style == Style::typescript &&
+               (on == extract::kObjectOfKey || on == "window");
+    };
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length == 0 || (refs.receiver_is_path[r] != 0 && !jvm) ||
             (refs.context[r] == extract::RefContext::inherit &&
@@ -419,7 +232,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             if (as_path && hint == extract::kUndecided) {
                 return;
             }
-            refs.receiver_type[r] = add(held(*it->second, hint));
+            refs.receiver_type[r] = add(held(*it->second, counted_from(facts, in, hint)));
             refs.receiver_via[r] = via;
         };
         const auto type = it->second->type;
@@ -434,7 +247,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
-        } else if (auto path = elsewhere(type); !path.empty()) {
+        } else if (auto path = elsewhere(type, itself(r)); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         } else if (types.beside_import(facts.str(refs.receiver[r]), facts.str(refs.name[r]))) {
             say(std::string(extract::kUndecided), extract::TypeVia::type);
@@ -443,6 +256,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     auto& d = facts.defs;
     const bool c = facts.language == "c";
     const bool python = types.rules().style == Style::python;
+    const bool script = types.rules().style == Style::typescript;
+    const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;
     for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
         if (extract::provides(facts.tests.kind[t])) {
@@ -450,10 +265,24 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         }
     }
     std::ranges::sort(providers);
+    // Copies: `add` moves the text. What a function gives that the file neither imports nor has,
+    // `parseInt(x)`, no other file can say, and all of them would hold its name
+    // (reduce_to_surface).
+    std::vector<std::string> functions;
+    for (std::size_t n = 0; typescript && n < facts.imports.bound_names.size(); ++n) {
+        functions.emplace_back(facts.str(facts.imports.bound_names[n]));
+    }
+    for (std::uint32_t i = 0; typescript && i < d.size(); ++i) {
+        if (extract::callable(d.kind[i])) { // `ReturnType<typeof create>`
+            functions.emplace_back(facts.str(d.name[i]));
+        }
+    }
+    std::ranges::sort(functions);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
-        if (it == defs.end() || types.null_answers(it->second->type)) {
-            continue; // what is called on it may be nil's
+        if (it == defs.end() || types.null_answers(it->second->type) ||
+            (script && types.self_or_other(it->second->origin))) {
+            continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.
         const bool once =
@@ -461,38 +290,44 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         // C's column says a typedef's struct as it is spelled.
         const auto seen = [&](std::string hint) {
-            return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint));
+            return c ? hint
+                     : counted_from(
+                           facts, i,
+                           locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
         };
         const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
             if (hint != extract::kUndecided) {
                 d.type[row] = add(held(site, std::move(hint)));
             }
         };
-        // Python: `box.held`, where a Repo wrote `box.held = self`, is of no Box.
+        // `box.held`, where a Repo wrote `box.held = self`, is of no Box.
         const auto self = types.self_of(type);
-        const auto around = d.parent[i];
-        if (!self.empty() && !once &&
-            (!python || (around != extract::kNone && facts.str(d.name[around]) == self))) {
-            d.type[i] = add(extract::kSelfType);
-        } else if (auto name = types.hint(type); !name.empty()) {
+        const auto around =
+            d.parent[i] == extract::kNone ? std::string_view{} : facts.str(d.name[d.parent[i]]);
+        if (!self.empty() && (script || !once) && (!(python || script) || around == self)) {
+            say(i, *it->second, std::string(extract::kSelfType));
+        } else if (auto name = types.hint(type, around); !name.empty()) {
             say(i, *it->second, seen(std::move(name)));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
-                   !callee.empty() && (python || std::ranges::binary_search(providers, i))) {
-            // `store = Store()` with an imported class; `return Store()` of what nobody calls.
+                   !callee.empty() && (python || std::ranges::binary_search(functions, callee) ||
+                                       std::ranges::binary_search(providers, i))) {
+            // `store = Store()` with an imported class, `store = make()` with an imported function;
+            // `return Store()` of what nobody calls.
             d.type[i] = add(held(*it->second, std::string(callee) + "()"));
+        } else if (const auto of = types.self_of(types.foreign_base(type));
+                   (python || script) && !of.empty() && of == around) {
+            // `this.me()`, where a base in another file has `me`: of whom this one is read of.
+            say(i, *it->second, types.foreign_path(type, false, std::string(extract::kSelfType)));
         } else if (auto path = elsewhere(type); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));
         }
     }
     implemented(types, locals, facts, add);
-    const auto shadowed = shadowed_values(types.rules(), facts);
-    Comments comments(root);
-    mutations(types, facts, comments, source, shadowed);
-    reference_subscripts(types, facts, comments, source, shadowed);
+    value_writes(types, facts, root, source);
 }
 
 } // namespace ulsp::analysis::types

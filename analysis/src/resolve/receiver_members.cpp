@@ -67,13 +67,22 @@ std::string_view java_lang_type(std::string_view name) {
 }
 
 /// TypeScript, JavaScript: `member` has the qualified name of one of class `owner`, and is of
-/// another class: two callbacks of a file each have a `Fake`.
-bool of_another_block(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
+/// another thing: two callbacks of a file each have a `Fake`, and what `const Till = make({ open()
+/// {} })` is made of is nothing of the `interface Till` beside it.
+bool of_a_namesake(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
     const auto& facts = record.surface();
-    const auto cls = facts.defs.parent[member];
-    return record.unseen_names == extract::UnseenNames::es_module && cls != owner &&
-           cls != extract::kNone &&
-           (!facts.block_of(owner).empty() || !facts.block_of(cls).empty());
+    const auto of = facts.defs.parent[member];
+    if (record.unseen_names != extract::UnseenNames::es_module || of == owner ||
+        of == extract::kNone) {
+        return false;
+    }
+    const auto beside = [&](std::uint32_t type, std::uint32_t value) {
+        const auto kind = facts.defs.kind[value];
+        return facts.defs.kind[type] == DefKind::interface &&
+               (kind == DefKind::constant || kind == DefKind::variable);
+    };
+    return !facts.block_of(owner).empty() || !facts.block_of(of).empty() || beside(owner, of) ||
+           beside(of, owner);
 }
 
 std::string_view take_parameter(std::string_view& parameters) {
@@ -283,7 +292,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
-        if (e.ref.file == owner.file && of_another_block(o, owner.def, e.ref.def)) {
+        if (e.ref.file == owner.file && of_a_namesake(o, owner.def, e.ref.def)) {
             continue;
         }
         if (o.members_only) {
@@ -338,19 +347,6 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     auto found =
         find_member(owner, name, context, depth, static_only).value_or(std::vector<SymRef>{});
     keep_viable(found);
-    return found;
-}
-
-std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
-    auto found = member_of(owner, name, context, 0);
-    if (found.empty() && context == RefContext::call && self_.callable_fields) {
-        // `Api.load()` of `class Api { static load = () => 1; }`
-        found = member_of(owner, name, RefContext::read, 0);
-        std::erase_if(found, [&](SymRef t) {
-            return t.def == extract::kNone ||
-                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
-        });
-    }
     return found;
 }
 

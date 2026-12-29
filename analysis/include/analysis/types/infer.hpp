@@ -126,6 +126,11 @@ public:
     /// The class whose `self` `type` is, an instance of whatever the method is called on; empty
     /// for any other type.
     std::string_view self_of(TermId type) const;
+
+    /// What was solved as `origin` is an object of a class, or `self`: which, of one of a class
+    /// below, nobody can say.
+    bool self_or_other(TermId origin) const { return solver_.either(origin); }
+
     /// Python: `path` begins with `api` of `try: from lib import api`, `except ImportError:
     /// api = make()`, and what `make` gives may have what is read of it: `name`, if nothing before.
     bool beside_import(std::string_view path, std::string_view name) const;
@@ -138,8 +143,9 @@ public:
     /// extensions of one (Kotlin: `String` of `"a"`); empty for any other.
     std::string_view built_in(TermId type) const;
     /// nominal_name() with what a library type hands on (extract::wrapped): `Option<Row>`, and
-    /// `[]<Row>` for an array, which has no name of its own.
-    std::string hint(TermId type, int depth = 0) const;
+    /// `[]<Row>` for an array, which has no name of its own. TypeScript's `Promise<this>` as a
+    /// member of the class `within` says it: `Promise<self>`.
+    std::string hint(TermId type, std::string_view within = {}, int depth = 0) const;
     /// Where the name of a type stands that nominal_name() has no answer for, being
     /// declared in a function or a block; kNoId for any other type.
     std::uint32_t declared_at(TermId type) const;

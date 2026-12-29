@@ -64,23 +64,7 @@ TermId Solver::instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth
         for (auto& a : args) {
             a = instantiate_at(a, fresh, depth + 1);
         }
-        if (term.kind == TermKind::nominal) {
-            return store_.nominal(term.name, args);
-        }
-        if (term.kind == TermKind::foreign) {
-            return store_.foreign(term.name, args.front());
-        }
-        if (term.kind == TermKind::function) {
-            const auto result = args.back();
-            args.pop_back();
-            return store_.function(args, result, term.name);
-        }
-        if (term.kind == TermKind::record) {
-            const auto labels = store_.labels(t);
-            const std::vector<Sym> ls(labels.begin(), labels.end());
-            return store_.record(ls, args);
-        }
-        return store_.union_of(args);
+        return store_.with_args(t, args);
     }
     case TermKind::unknown:
     case TermKind::prim:
@@ -218,7 +202,7 @@ std::vector<std::uint32_t> Solver::explain(TermId t, std::size_t limit) const {
 }
 
 VarId Solver::copy_of(std::uint32_t reason) const {
-    if (!builtins_.python_mro || reason == kNoId) {
+    if (!builtins_.copies || reason == kNoId) {
         return kNoId;
     }
     const auto& c = log_[reason];

@@ -455,7 +455,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
-    if (const auto whose = rules_.style == Style::python ? object : on; whose != kNoId) {
+    if (const auto whose = rules_.style == Style::python || script() ? object : on;
+        whose != kNoId) {
         solver_.called_on(made, whose);
     }
     return through == kNoId ? out : read_through(n, r, through, out);

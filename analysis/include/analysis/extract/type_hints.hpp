@@ -3,9 +3,11 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 
 namespace ulsp::analysis::extract {
@@ -49,6 +51,17 @@ constexpr Taken taken(std::string_view step) noexcept {
 
 /// The step of a member path that is the class itself, not an instance.
 inline constexpr std::string_view kClassItself = ".";
+
+/// `api` of the path `api .`: the object of a TypeScript or JavaScript member is that name, which
+/// the file binds nowhere but maybe by an import. Said of a key, `const { load } = api`, and of
+/// `window`; empty for any other path.
+constexpr std::string_view name_itself(std::string_view path) noexcept {
+    const auto end = path.find(' ');
+    return end != std::string_view::npos && path.substr(end + 1) == kClassItself
+               ? path.substr(0, end)
+               : std::string_view{};
+}
+
 /// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
 /// a member of some enum, or a constant in view.
 inline constexpr std::string_view kCaseLabel = "?case";
@@ -94,7 +107,8 @@ inline constexpr std::string_view kSeveral = "[]";
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";
-/// The `Defs::type` of a method that returns the object it is called on.
+/// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
+/// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";
 /// In front of a C type named by its tag: `struct:node` is `struct node`, or the union or
 /// the enum of that tag, the three being one name space. `node` alone is the typedef.
@@ -206,7 +220,8 @@ constexpr Wrapped wrapped(std::string_view hint) noexcept {
 }
 
 /// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
-/// pattern's name `'Some`, the parameter `'|map` of a function given to `map` (PassedTo).
+/// pattern's name `'Some`, the parameter `'|map` of a function given to `map` (PassedTo), what a
+/// function is called with `'(0)` (calls_with).
 inline constexpr char kSyntaxStep = '\'';
 inline constexpr std::string_view kAwaitStep = "'await";
 inline constexpr std::string_view kIndexStep = "'[]";
@@ -227,6 +242,55 @@ constexpr PassedTo passed_to(std::string_view spelled) noexcept {
     }
     return {.method = spelled.substr(0, colon),
             .place = static_cast<std::uint32_t>(spelled.back() - '0')};
+}
+
+/// How a type that names no class is spelled among those a function takes (Defs::parameters of
+/// TypeScript, `Wrapped`): `()<Ctx,Next>` is a function that is called with those, and
+/// `|<Handler,Auth>` one of several. kNoFunction is one that nobody calls, a `string`.
+inline constexpr std::string_view kFunctionType = "()";
+inline constexpr std::string_view kOneOf = "|";
+inline constexpr std::string_view kNoFunction = "-";
+/// In front of the last of them, where any number more may follow: `...Array<Rule>`.
+inline constexpr std::string_view kRestOf = "...";
+/// In the place of the list, `(:Handler<=>)`: called as a value of that type is.
+inline constexpr std::string_view kCalledAs = "(:";
+
+/// The step `'(0)`: what the function, which the type is, is called with first.
+constexpr bool calls_with(std::string_view step) noexcept {
+    return step.starts_with("'(");
+}
+
+/// A type that is written in place, `{ scene: Scene }`, and that no name says: where it begins and
+/// how long it is, `{}:+9:16`, `{}:-300:16`. It is counted from the name of the definition around
+/// the hint, which is the one that says it, or the one a reference is in; from the start of the
+/// file where there is none. So a hint is the same after a save that only moves the text.
+inline constexpr std::string_view kInPlace = "{}:";
+
+inline std::string spelled_in_place(std::int64_t from, std::uint32_t length) {
+    return std::string(kInPlace) + (from < 0 ? "" : "+") + std::to_string(from) + ":" +
+           std::to_string(length);
+}
+
+struct InPlace {
+    std::int64_t from = 0;
+    std::uint32_t length = 0;
+};
+
+/// Of a type that starts with kInPlace.
+constexpr InPlace in_place(std::string_view type) noexcept {
+    type.remove_prefix(kInPlace.size());
+    const bool before = type.starts_with('-');
+    const auto number = [](std::string_view digits) {
+        std::int64_t out = 0;
+        for (const char c : digits.substr(0, 12)) {
+            out = c < '0' || c > '9' ? out : out * 10 + (c - '0');
+        }
+        return out;
+    };
+    const auto colon = std::min(type.find(':'), type.size());
+    const auto from = number(type.substr(0, colon));
+    return {.from = before ? -from : from,
+            .length = static_cast<std::uint32_t>(number(type.substr(colon)))};
 }
 
 /// The name in a hint, whatever stands in front of it.

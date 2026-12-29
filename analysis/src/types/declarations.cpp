@@ -123,6 +123,9 @@ void Generator::return_value(TermId value, TSNode n) {
         write(fn.result, value, n, "return");
     } else if (fn.annotated) {
         flows(value, fn.result, n, "return");
+    } else if (script()) {
+        fn.returned_at = fn.returned.empty() ? n : fn.returned_at;
+        fn.returned.push_back(value);
     } else {
         equal(fn.result, value, n, "return");
     }
@@ -182,7 +185,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const auto [list, own] = parameter_list(n, r);
     parameters_of_ = n;
     auto passed = passed_; // to a parameter outside the list, where it has none
-    if (passed == kNoId && script()) {
+    if (passed == kNoId && script() && ts_node_is_null(list)) {
         passed = expected_.handed_to(n, 0, depth); // `{ run: ctx => ctx.db }`
     }
     const auto arity = parameters(list, params, depth, own);
@@ -287,7 +290,12 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     if (statements && slot_index_.contains(ret) && bare_return_null() && runs_off(body)) {
         return_value(nil(), body); // PHP: what runs off the end returns null
     }
-    if (rules_.style == Style::python && !annotated && !fns_.back().gives) {
+    if (const auto& all = fns_.back().returned; all.size() == 1) {
+        equal(ret, all.front(), fns_.back().returned_at, "return");
+    } else if (!all.empty()) { // `if (!x) return null; return this.rows;`
+        solver_.agree(all, ret, why(fns_.back().returned_at, "return"), true);
+    }
+    if (!annotated && !fns_.back().gives) {
         solver_.open_parameter(ret); // `raise NotImplementedError`: one below may give anything
     }
     fns_.pop_back();
@@ -351,6 +359,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
             }
         } else if (rules_.style == Style::rust) {
             alias_type(n, r, depth);
+        } else if (script()) {
+            unnamed_.of_alias(n, r, depth);
         }
         return;
     }
@@ -382,10 +392,14 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
     }
     auto& info = solver_.klass(sym);
-    // Python's `self` is an object of the class or of one below it: what gives it gives that.
-    const auto own = rules_.style == Style::python ? solver_.self_type(sym) : sym;
+    // `self`, `this`: an object of the class or of one below it. What gives it gives that.
+    const bool below = rules_.style == Style::python || script();
+    const auto own = below ? solver_.self_type(sym) : sym;
     const auto self = rules_.self_name.empty() ? store_.nominal(own, info.params)
                                                : declare_self(r.mixin ? kNoId : sym);
+    if (script()) { // `me(): this`
+        scopes_.back().type_params.insert_or_assign("this", self);
+    }
     if (!rules_.self_type.empty()) {
         // `Self`: the type in an annotation, the class in `Self::new()`. In a class that another
         // may extend it is maybe that one (Swift, but for a `struct` or an `enum`), and what a
@@ -418,7 +432,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
-    const auto members = own_members_of(body, sym, depth);
+    const auto members = unnamed_.own_members_of(body, sym, depth);
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);

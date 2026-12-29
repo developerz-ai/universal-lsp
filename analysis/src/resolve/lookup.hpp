@@ -265,9 +265,8 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
-    std::optional<TypeIn> type_of(SymRef target);
-    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// What `target` gives, a callee's type or a class's instance; `object`: `self` in it.
+    std::optional<TypeIn> type_of(SymRef target, const TypeIn* object = nullptr);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
     Outcome callee_of(std::string_view name, std::uint32_t enclosing);
     /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
@@ -318,7 +317,6 @@ private:
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
-
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
     // module_names.cpp
@@ -339,9 +337,10 @@ private:
                                   std::optional<FileId>* submodule = nullptr) const;
     /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
     std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
-    /// `name` of the module this file's import binds to `module`.
+    /// `name` of the module this file's import binds to `module`, or to the start of it.
     Outcome module_member(std::string_view module, std::string_view name,
                           extract::RefContext context, std::uint32_t enclosing);
+    std::vector<FileId> modules_at(std::string_view path, std::uint32_t enclosing); // `z.iso`
     /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);
@@ -369,9 +368,8 @@ private:
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
                                     bool& doubt);
     bool cpp_using_other(SymRef cls, std::string_view name, std::span<const SymRef> found);
-    /// The members `name` of `cls` or of every base that has some; nullopt when
-    /// two bases have other ones, or one out of sight may have some. `bare`: as in
-    /// base_may_have().
+    /// The members `name` of `cls` or of every base that has some; nullopt when two bases have
+    /// other ones, or one out of sight may have some. `bare`: as in base_may_have().
     std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
                                                     extract::RefContext context, bool bare = false);
     /// What cpp_supplied() gives, one per class a lookup: null when it is nullopt.
@@ -459,6 +457,8 @@ private:
     friend class PythonUses;
     friend class Overrides;
     friend class Constructors;
+    friend class FunctionTypes;
+    friend class GlobalTypes;
     friend class InheritedTypes;
     friend class Overloads;
     friend class PackagePaths;

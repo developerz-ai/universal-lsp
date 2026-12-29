@@ -90,6 +90,7 @@ add_library(ulsp_analysis
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
+    src/extract/typescript_signatures.cpp
     src/extract/vocabulary.cpp
     src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
@@ -161,6 +162,7 @@ add_library(ulsp_analysis
     src/resolve/facts_source.cpp
     src/resolve/definition_readers.cpp
     src/resolve/file_set.cpp
+    src/resolve/function_types.cpp
     src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/go_modules.cpp
@@ -169,6 +171,8 @@ add_library(ulsp_analysis
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
     src/resolve/imports.cpp
+    src/resolve/global_types.cpp
+    src/resolve/in_place.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/variable_receivers.cpp
@@ -289,6 +293,7 @@ add_library(ulsp_analysis
     src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hints.cpp
     src/types/hoist.cpp
     src/types/infer.cpp
     src/types/intersections.cpp
@@ -312,6 +317,8 @@ add_library(ulsp_analysis
     src/types/solver.cpp
     src/types/switches.cpp
     src/types/term.cpp
+    src/types/unnamed_types.cpp
+    src/types/value_writes.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)

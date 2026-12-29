@@ -2,6 +2,7 @@
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "global_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
@@ -77,6 +78,18 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
         o.demote();
         return o;
+    }
+    if (const auto object = extract::name_itself(hint.text);
+        !object.empty() && self_.unseen_names == extract::UnseenNames::es_module) {
+        if (GlobalTypes(*this).window(object, enclosing)) {
+            if (auto o = typed(hint, name, context, enclosing); o.found()) {
+                ws_.typed_receivers += o.certain() ? 1U : 0U;
+                return o;
+            }
+        }
+        // `const { load } = api` is what `api.load` is, and no guess where that is one.
+        auto o = member(object, path, name, context, enclosing, {});
+        return o.certain() || receiver != extract::kObjectOfKey ? o : Outcome::park();
     }
     const bool run = receiver.starts_with(extract::kRun);
     if (hint.via != extract::TypeVia::none && self_.language == "cpp") {

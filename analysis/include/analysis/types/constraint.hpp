@@ -85,6 +85,7 @@ struct Constraint {
     ConstraintKind kind = ConstraintKind::equal;
     TermId a = 0;
     TermId b = 0;
+    /// agree: 1 of what a function returns (Solver::agree).
     Sym member = 0;
     /// call: argument types in the solver's argument pool.
     std::uint32_t first = 0;

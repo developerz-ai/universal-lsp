@@ -209,7 +209,10 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     }
     // One name for two things: what another file has under it, and says is a class.
     const auto& elsewhere = alike(ws_.strings.intern(facts.str(defs.qualified_name[parent])));
-    if (!local || !elsewhere.empty()) {
+    // A body hides what it declares, and not the members of a type that is written there or in
+    // front of it: `make().scene` is one (holder_in_place).
+    const bool member = kind == extract::DefKind::field || kind == extract::DefKind::method;
+    if (!local || member || !elsewhere.empty()) {
         add_common(asked(name), asked(owner), dirty);
     }
     add_common(asked(name), elsewhere, dirty);

@@ -16,9 +16,12 @@ TermId Solver::subject(TermId t) {
     }
     TermId kept = kNoId;
     for (const auto m : store_.args(t)) {
-        const auto s = store_.shallow(m);
+        auto s = store_.shallow(m);
         if (std::ranges::find(builtins_.nullish, s) != builtins_.nullish.end()) {
             continue;
+        }
+        if (store_.term(s).kind == TermKind::union_) {
+            s = subject(s); // a member bound to one since it was made
         }
         if (kept != kNoId) {
             return store_.unknown(); // a real union: no single receiver type
@@ -129,19 +132,20 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::nominal: {
         if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
-            read_elsewhere(obj, c, index);
-            return true;
+            return read_parameter(obj, c, index);
         }
         bool local = false;
         Sym owner = kNoId;
         const auto klass = real(term.name);
         wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
+        // `this.me()`, where a base in another file has `me`: it stays the object's (seen_on).
+        const auto whole = builtins_.own_self && is_self(term.name) ? obj : store_.nominal(klass);
         if (found != kNoId && owner == kNoId) { // Python: a base of another file comes first
             if (!final_) {
                 return false; // this file may still give the class one of its own
             }
-            read_elsewhere(store_.nominal(klass), c, index);
+            read_elsewhere(whole, c, index);
             return true;
         }
         if (found == kNoId && !local) {
@@ -155,7 +159,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
                 return false; // a class of this file may still gain the member
             }
             if (!searched_whole()) { // a base's of another file comes first
-                read_elsewhere(store_.nominal(klass), c, index);
+                read_elsewhere(whole, c, index);
             } else if (const auto extension = seen_extension(c); extension != kNoId) {
                 unify(c.b, extension, index);
             } else {
@@ -169,10 +173,21 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {
             return true; // its own `apply`, or the standard one: the arguments decide
         }
+        // `new B().far`, a getter of the class above that gives `this.near`: whose, once it is
+        // known. For `this` in its own class it is the same.
+        if (builtins_.own_self && !builtins_.python_mro) {
+            if (is_self(term.name) && klass == owner) {
+                if (below(obj)) {
+                    own_members_.insert(c.b);
+                }
+            } else if ((!generic_reads_ && open(found)) || late_self(obj, found, index)) {
+                return false;
+            }
+        }
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
         }
-        const auto seen = builtins_.python_mro ? seen_on(obj, found) : found;
+        const auto seen = builtins_.own_self ? seen_on(obj, found) : found;
         unify(c.b, seen, index);
         if (seen != found) {
             doubts_.told[index] = found;
@@ -245,6 +260,15 @@ TermId Solver::foreign_class(Sym name) {
 }
 
 TermId Solver::foreign(TermId receiver, Sym member) {
+    if (const auto step = store_.name(member); extract::calls_with(step)) {
+        const Term held = store_.term(receiver);
+        const auto name = held.kind == TermKind::foreign ? store_.name(held.name) : step;
+        if (name != kClassItself && name.find_first_of("'()~") == std::string_view::npos) {
+            // `Deps run '(0)`: what `run` holds may have no name, and `run(0)` says it all.
+            const auto taken = std::string(name) + std::string(step.substr(1));
+            return foreign(store_.args(receiver)[0], store_.intern(taken));
+        }
+    }
     // A path longer than this is unknown: each hop is a lookup in the resolver, all but the
     // one that says the base is the class itself. What a library type hands on by syntax
     // (`'await`, `'?`) is read off its name: more of those fit.
@@ -312,15 +336,52 @@ bool Solver::owner_args(Sym klass, std::span<const TermId> args, Sym owner, int 
     return false;
 }
 
+bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index) {
+    // `x.run = (at) => ..`, with a `run(at: Place)` in this file: a path would be another type
+    // beside the one that the assignment gives `at`. What has no type here, `(row: Row) => void`
+    // or one of two, and all of `...rows: Row[]` the resolver reads as they are written.
+    const auto [method, place] = extract::taken(store_.name(c.member));
+    const auto name = method.empty() ? kNoId : store_.intern(std::string(method));
+    bool local = false;
+    Sym owner = kNoId;
+    const auto found =
+        name == kNoId ? kNoId : find_member(real(store_.term(obj).name), name, 0, local, owner);
+    if (found != kNoId && owner != kNoId && classes_[owner].params.empty() &&
+        !classes_[owner].uncounted.contains(name)) {
+        const Term function = store_.term(store_.shallow(found));
+        if (function.kind == TermKind::var && !final_) {
+            return false;
+        }
+        if (function.kind == TermKind::function && function.name == 0 &&
+            place + 1 < function.count) {
+            const auto type = store_.shallow(store_.args(store_.shallow(found))[place]);
+            const auto one = parts(type).rest; // but for what is null
+            const auto kind = one.size() == 1 ? store_.term(one.front()).kind : TermKind::unknown;
+            if (kind != TermKind::function && kind != TermKind::unknown &&
+                store_.term(type).kind != TermKind::var) {
+                unify(c.b, seen_on(obj, type), index);
+                return true;
+            }
+        }
+    }
+    read_elsewhere(obj, c, index);
+    return true;
+}
+
 bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
                           std::uint32_t index) {
     const auto& params = classes_[owner].params;
     const auto args = store_.args(obj);
     const auto klass = real(store_.term(obj).name);
     const bool own = klass == owner;
-    if (own && std::ranges::equal(args, params)) {
-        unify(c.b, found, index); // `this.value` inside `Box<T>`: T itself
+    // The copy, or whose it is, says nothing of what the member rests on.
+    const auto copied = [&](TermId copy) {
+        unify(c.b, builtins_.own_self ? seen_on(obj, copy) : copy, index);
+        doubts_.told[index] = found;
         return true;
+    };
+    if (own && std::ranges::equal(args, params)) {
+        return copied(found); // `this.value` inside `Box<T>`: T itself
     }
     if (!generic_reads_) {
         return false; // the member's type is copied once it is complete
@@ -336,9 +397,7 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
         store_.term(f).kind == TermKind::var && !replace.contains(store_.term(f).name)) {
         return true; // a member nothing typed: unknown, never a shared variable
     }
-    unify(c.b, instantiate_at(found, replace, 0), index);
-    doubts_.told[index] = found; // the copy says nothing of what the member rests on
-    return true;
+    return copied(instantiate_at(found, replace, 0));
 }
 
 bool Solver::write_member(const Constraint& c, std::uint32_t index) {
@@ -346,6 +405,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     const Term term = store_.term(obj);
     const auto written = [&](TermId to) {
         doubts_.told[index] = to;
+        doubts_.bare.erase(store_.term(to).name);
         doubts_.open_member(to, term.kind == TermKind::table ? kNoId : real(term.name), c.member);
         if (c.first != 0) {
             declare_member(to); // Python `self.count: int = 0`
@@ -357,10 +417,13 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     auto slot = [&](FlatMap<Sym, TermId>& slots, bool declared) {
         if (const auto s = slots.find(c.member); s != slots.end()) {
             written(s->second);
-            const bool none = builtins_.python_mro && null_like(store_.shallow(s->second)) &&
-                              !doubts_.declared.contains(store_.term(s->second).name);
+            const bool typed =
+                !doubts_.dynamic || doubts_.declared.contains(store_.term(s->second).name);
+            const bool none =
+                builtins_.python_mro && !typed && null_like(store_.shallow(s->second));
             if (declared && !none) {
-                flows(c.b, s->second, index);
+                flows(c.b, s->second, index, typed);
+                doubts_.told[index] = s->second; // not a copy of it
             } else {
                 unify(s->second, c.b, index);
             }

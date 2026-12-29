@@ -129,6 +129,12 @@ const std::vector<test::Save> kReached{
             {"src/all.ts", "export * as api from './item';\n"},
             {"src/use.ts", "import { api } from './all';\napi.run();\n"}}),
      {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAModuleHandedOnByAnother",
+     among({{"src/item.ts", kItems},
+            {"src/all.ts", "export * as api from './item';\n"},
+            {"src/index.ts", "export * from './all';\n"},
+            {"src/use.ts", "import * as all from './index';\nall.api.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
     {"ThroughAValueThatIsAModule",
      among({{"src/item.ts", kItems},
             {"src/held.ts", "export const api = await import('./item');\n"},
@@ -151,6 +157,16 @@ const std::vector<test::Save> kReached{
             {"src/use.ts", "import { boot } from './deps';\nboot('', { held: 1, run() {} });\n"}}),
      {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
                       "export function boot(name: string, deps: Deps) {}\n"}}},
+    // A hint says the place of such a type, and not whose it is.
+    {"AsAMemberOfATypeWrittenInPlace",
+     among({{"src/item.ts", kItems + "export class Also {\n  run() {}\n}\n"},
+            {"src/give.ts", "import { Also, Item } from './item';\n"
+                            "function make(): { id: number; held: Item } {\n  throw 0;\n}\n"
+                            "export const kept = make();\n"},
+            {"src/use.ts", "import { kept } from './give';\nkept.held.run();\n"}}),
+     {{"src/give.ts", "import { Also, Item } from './item';\n"
+                      "function make(): { id: number; held: Also } {\n  throw 0;\n}\n"
+                      "export const kept = make();\n"}}},
     // Which of two a name means is one of these alone while no other `Item` may have it too.
     {"AsASecondPlaceOfTheClassAround",
      among({{"src/item.ts", "function run(n: number): void;\nfunction run(s: string): void;\n"
@@ -233,6 +249,13 @@ test::Project project() {
                            "  go() {\n    this.held.run();\n    this.held.held.id;\n  }\n}\n"
                            "function g(b: any) {\n  b.name = 1;\n  b.id = 2;\n}\n"},
         {"src/writes.ts", "function h(b: any) {\n  b.id = 3;\n  b.name = 2;\n  b.get = 1;\n}\n"},
+        {"src/placed.ts",
+         "import { Item } from './item';\nexport function make(): { held: Item; id: "
+         "number } {\n  throw 0;\n}\nexport const kept = make();\n"
+         "export type Held = { store: { held: Item } };\n"},
+        {"src/takes.ts", "import { kept, make, type Held } from './placed';\n"
+                         "const { held } = kept;\nheld.run();\nmake().held.run();\n"
+                         "export function give(by: Held) {\n  by.store.held.get();\n}\n"},
         {"src/twin.ts", "export namespace store {\n  export function run() {}\n  run();\n}\n"
                         "store.run();\n"},
         {"src/script.ts", "const state = 1;\nfunction run() {}\nrun();\nstate;\n"},
@@ -252,6 +275,8 @@ test::Project project_of_whole_modules() {
                          "  run: (item: Item) => void;\n}\n"
                          "export function deps(): Deps {\n  throw 0;\n}\n"},
         {"src/wholly.ts", "import { api, loaded, each, deps, type Deps } from './whole';\n"
+                          "import * as all from './whole';\nall.api.run();\n"
+                          "new all.api.Item().get();\n"
                           "api.run();\nnew api.Item().get();\nloaded.run();\n"
                           "loaded.state.get();\nnew loaded.Item().run().id;\n"
                           "each((item) => item.run());\nconst { get, held } = deps();\n"

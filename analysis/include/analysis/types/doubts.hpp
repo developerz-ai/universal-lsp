@@ -34,6 +34,8 @@ struct Doubts {
     std::vector<TermId> told;
     /// Parameters a call may give anything, whatever the calls of this file give.
     std::vector<VarId> open;
+    /// TypeScript's `held;`, that nothing in the file writes: anything too.
+    FlatSet<VarId> bare;
     /// Members with a type of their own: a value written there does not change it.
     FlatSet<VarId> declared;
     /// The language writes the type of a function (TypeScript), which says what its
@@ -51,6 +53,8 @@ struct Doubts {
     static constexpr std::uint8_t kRead = 2; // the walk that marks them has asked for it
     /// By VarId, once Solver::find_doubts() ran: empty before, no doubt is known.
     std::vector<std::uint8_t> found;
+    /// The roots of what is `self` or another object of its class (Solver::wider), as of then.
+    FlatSet<VarId> widened;
 
     /// `members` is kept: such a language, but for TypeScript, which checks what is written;
     /// and Ruby, whose `@api` the class opened again in another file writes too.

@@ -84,6 +84,35 @@ INSTANTIATE_TEST_SUITE_P(
                       here("not of a type about it", "type Both = Box<Named>;", "b.name()",
                            "named.ts:Named.name", "candidate")));
 
+/// `Both` with a constant of its name, made of a literal that has a `load` as well.
+EdgeCase beside(const char* what, const std::string& type, const std::string& parameter) {
+    return {what,
+            {{"both.ts", "function make(name: string, all: any): any { return all; }\n" + type +
+                             "export const Both = make('Both', { load() {}, other() {} });\n"},
+             {"use.ts", "import type { Both, Low } from './both';\n"
+                        "export function run(b: " +
+                            parameter + ") { b.load(); }\n"}},
+            "use.ts:run",
+            "both.ts:Both.load",
+            "certain"};
+}
+
+const std::string kBoth = "export interface Both { load(): void }\n"
+                          "export interface Low extends Both { low(): void }\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideAConstant, AliasMembers,
+    ::testing::Values(beside("an interface has its own alone", kBoth, "Both"),
+                      beside("and hands on no more", kBoth, "Low"),
+                      EdgeCase{"a type that is the constant's has the constant's",
+                               {{"both.ts", "export const Both = { load() {} };\n"
+                                            "export type Both = typeof Both;\n"},
+                                {"use.ts", "import type { Both } from './both';\n"
+                                           "export function run(b: Both) { b.load(); }\n"}},
+                               "use.ts:run",
+                               "both.ts:Both.load",
+                               "certain"}));
+
 // Each of them, however deep the grammar nests the first: `((A & B) & C) & D`.
 TEST(AliasOfMany, InheritsFromEach) {
     for (const std::string_view language : {"typescript", "tsx"}) {

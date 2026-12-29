@@ -18,6 +18,7 @@
 #include "checks.hpp"
 #include "expected.hpp"
 #include "generator_scopes.hpp"
+#include "unnamed_types.hpp"
 #include "walk_limits.hpp"
 
 #include <cstdint>
@@ -40,6 +41,7 @@ public:
 private:
     friend class Expected;
     friend class MacroTokens;
+    friend class UnnamedTypes;
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -93,14 +95,12 @@ private:
     Sym declare_nominal(std::string_view spelling, std::uint32_t at, bool generic = false);
     /// C: `node` of `struct node`, apart from a typedef of that name (extract::kTag).
     std::string tag_name(TSNode name) const;
-    /// `inherited`: the annotation a declaration gives each of its
-    /// declarators (Java `Store a, b;`), or kNoId.
-    /// The value of the whole expression, with `agreeing_writes`; else unknown.
+    /// The value of the whole expression, with `agreeing_writes`; else unknown. `inherited`: the
+    /// annotation a declaration gives each of its declarators (Java `Store a, b;`), or kNoId.
     TermId binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
 
-    /// More named children than one name and the `others` beside it (the
-    /// annotation, the value) account for: the `name` field may hold several
-    /// names. Counted, never walked: the usual node costs nothing.
+    /// More named children than one name and the `others` beside it (the annotation, the value)
+    /// account for: the `name` field may hold several. Counted, never walked: it costs nothing.
     bool holds_several(TSNode n, const NodeRule& r, std::uint32_t others) const {
         return !r.name.empty() && ts_node_named_child_count(n) > 1U + others;
     }
@@ -178,8 +178,6 @@ private:
     /// TypeScript's `interface A {}` and `type A = {}` in a function: a type, and no value.
     bool type_alone(TSNode n) const;
     bool type_hides(std::string_view name) const; // one is nearer than any value of the name
-    /// intersections.cpp: what stands in a body; the parts `A & B` names become bases of `sym`.
-    std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
     /// Rust: the type of the alias itself, for whoever reads a value of it.
     void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
@@ -486,6 +484,7 @@ private:
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
     Expected expected_{*this};
+    UnnamedTypes unnamed_{*this};
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;
     /// What the switches around take apart, innermost last.

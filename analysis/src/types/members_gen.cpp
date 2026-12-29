@@ -162,6 +162,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
         }
+        if (!last_arity_.known && script()) {
+            solver_.klass(klass).uncounted.insert(member);
+        }
     }
     for (const auto c :
          index_.property_parameters() ? named(field(m, r->parameters)) : std::vector<TSNode>{}) {
@@ -221,6 +224,8 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
     // `store = new Store()` declares a `Store` where a class lists its members.
     if (annotated || (rules_.closed_classes && !ts_node_is_null(value))) {
         solver_.declare_member(slot);
+    } else if (rules_.closed_classes) {
+        solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);

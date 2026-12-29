@@ -86,20 +86,7 @@ TermId Solver::flatten(TermId t, std::uint32_t level, std::uint32_t reason) {
             changed = true;
         }
     }
-    if (!changed) {
-        return t;
-    }
-    if (term.kind == TermKind::nominal) {
-        return store_.nominal(term.name, args);
-    }
-    if (term.kind == TermKind::function) {
-        const auto result = args.back();
-        args.pop_back();
-        return store_.function(args, result, term.name);
-    }
-    const auto labels = store_.labels(t);
-    const std::vector<Sym> ls(labels.begin(), labels.end());
-    return store_.record(ls, args);
+    return changed ? store_.with_args(t, args) : t;
 }
 
 TermId Solver::flat_binding(VarId root) {

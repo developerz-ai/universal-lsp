@@ -249,7 +249,10 @@ brackets are those of three folders of VS Code, unless another project is named.
   runner. A `function`, `class` or `type` of a callback is not taken so.
 - **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
   in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
-  (`include`, `files`) is not read.
+  (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One
+  that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
+  followed. A `declare const window: Desk` is no definition here, so `window` stays an object of
+  `Window` beside it. Pinned: `GlobalTypes`.
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
 - **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
@@ -330,12 +333,14 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
 `affected` follows them. `impact` looks for them in test files alone, and says so.
 
-- **TypeScript: a callback without written types takes nothing from the function it is given to**:
-  `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
-  their like does (`types.wrappers`), and in an object literal too: `ctx` of
-  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. `get` of hono has some
-  twenty signatures, and which of them a call means depends on the types of all it is given: that is
-  a type checker's work. Pinned: `Handed`.
+- **TypeScript: a callback's parameter that only the call decides.** `c` of
+  `app.get("/", (c) => c.req.header("x"))` is what `get` says it calls the function with. Of several
+  signatures each has a say, for which of them a call means depends on the types of all it is given:
+  where two of those that have the place say two things, or one says nothing that a name says, `c`
+  has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
+  that of a function given behind a spread argument, one whose type is a member's in the list itself
+  (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
+  In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
 - **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
   is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
   Pinned: `LspImportDefinition`.
@@ -619,7 +624,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   library's value type is proven.** `self.lines.append(l)` writes `lines` when
   Tier 3 proves the receiver an `Array` (`[T]`), `Set`, `Dictionary` (`[K: V]`
   too) or `String` and the plugin's `types.mutating` lists the method
-  (`types/annotate.cpp`). A workspace struct's `mutating func` is not told from
+  (`types/value_writes.cpp`). A workspace struct's `mutating func` is not told from
   another (no modifier says it), and a bare `lines.append(l)` has no reference
   to mark: the first is a read, the second no edge. An extension that gives one
   of those types a non-mutating method of a listed name (`func append(to:)`)
@@ -629,7 +634,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   class this file declares.** `self.lines[0] = l` writes `lines` (arrays and
   dictionaries are values: `queries/facts.scm`). Where Tier 3 proves the
   property of a class declared in the same file, the subscript's setter runs on
-  the object and the property is read (`types/annotate.cpp`,
+  the object and the property is read (`types/value_writes.cpp`,
   `ASubscriptOfAProvenClassIsARead`). A class of another file, or of a library
   (`NSMutableDictionary`), is no type extraction can tell from a struct, since
   each file is extracted alone: that subscript set stays a write. Pinned:
@@ -646,7 +651,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
 
 ## In an editor
 
-What a request about one place leaves out. Each answers less, never something wrong.
+What a request about one place leaves out. Each answers less and nothing wrong, but where it says so.
 
 - **Completion behind `x.` lists what `x`'s type declares in its own file**, in the
   package's files where the language has packages or namespaces (Go, Java, Kotlin,
@@ -654,7 +659,12 @@ What a request about one place leaves out. Each answers less, never something wr
   where another file reopens it, a Rust `impl` or a Swift extension in another
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
+  Nor behind a name that the file imports and, as it is saved, does not use yet (`new Shop().`
+  typed first, in TypeScript): what a name means is asked of the index.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
+  Behind a call of a method that gives what a type of another file gives, `make() { return
+  this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and
+  not of what `find` returns. That one is wrong, and definition and references of it are right.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
@@ -709,6 +719,23 @@ Then:
   `kind = Store` with an imported `Store`.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
+- **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
+  `() => this`) is the object it is read of in the same file, and a guess in another. A
+  `static make() { return new this(); }` gives no type.
+- **TypeScript, JavaScript: what an imported value gives.** After `import { repo } from "./repo"`,
+  where `export const repo = new Repo()`, `repo.find()` is certain and `repo.find().run()` a guess,
+  as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
+  file that imports the name does not know that it holds an object. Of an imported function
+  (`make().run()`) and an imported class it does.
+- **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
+  inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
+  itself is certain, and so are the members of an `extends z.Day`.
+- **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
+  signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
+  many arguments the call passes, which is what chooses between them.
+- **TypeScript, JavaScript: a condition with an empty list, and a variable that is null later.** The
+  element of `x ? [] : this.rows` is of no known type, nor is `row` after `let row = new Row();` and
+  `row = null`. What a function returns in two places is told (`if (x) return []; return this.rows;`).
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a
@@ -853,10 +880,12 @@ the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explai
   75.4% and 85.8%). Of all 21 656 it is 94.5%, in zod 94.9% and in excalidraw 92.8%. What is missing
   needs the type of an expression that Tier 3 does not infer, or a definition that is not listed:
   - a member of a callback's parameter, `c` of `app.get("/", (c) => c.json())`: 804 of hono's
-    1 188, answered by guesses ("What has no edge", above);
+    1 188. It has a type since (`Callbacks`), and these numbers are from before;
   - an entry of an object literal, at its key and where it is read (`KEYS.ENTER` of
     `export const KEYS = { ENTER: "Enter" } as const`): some 3 800 of excalidraw's 8 642;
-  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807.
+  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807: both have a type
+    since, as has what is written in place (`InPlace`), but not `Row["name"]` through an alias of
+    another file (`export type Name = Row["name"]`) nor a member of `A & { b: B }` in an annotation.
 
   `import "./till.scss"` goes to that file, where the compiler goes to `declare module "*.scss"`.
   **Definitions** 50.9% found. Of the 2 369 not listed, 1 568 are members of object and type literals

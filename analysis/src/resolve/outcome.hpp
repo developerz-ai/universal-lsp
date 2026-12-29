@@ -51,6 +51,10 @@ struct TypeIn {
     /// The other places of the file it is written in (extract::Written), in each of which it has to
     /// mean the same.
     std::string_view also{};
+    /// What extract::kGivenArgument stands for in it, and where that is read: `Row` in what
+    /// `Listen<Row>` calls its listener with. Empty: not told.
+    std::string_view given{};
+    std::optional<Place> given_in{};
 };
 
 struct Outcome {

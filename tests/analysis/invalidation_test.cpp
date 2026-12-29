@@ -26,6 +26,11 @@ TEST_P(Invalidation, LeavesWhatAFreshGraphSaysOnceRestored) {
     test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
 }
 
+const std::string kDeep = "export function hit() {}\nexport class Item {\n  run() {}\n}\n"
+                          "export function make(): Item {\n  return new Item();\n}\n";
+const std::string kOfDeep = "import * as all from './mid';\nall.deep.hit();\n"
+                            "all.deep.make().run();\nnew all.deep.Item().run();\n";
+
 const std::vector<Save> kSaves{
     // Which of two is `local`: the second one of a name is known by its place.
     {"LuaTwoOfOneNameTradePlaces",
@@ -294,6 +299,44 @@ const std::vector<Save> kSaves{
       {"mid.ts", "export function make(): Item {\n  return undefined;\n}\n"}},
      {{"mid.ts", "import { Item } from './x';\nexport function make(): Item {\n  return "
                  "undefined;\n}\n"}}},
+    // What a module names goes before its `export *`, which are read once it names it no more.
+    {"TypeScriptAModuleNamesItNoMore",
+     {{"a.ts", "export function hit() {}\n"},
+      {"b.ts", "export function hit() {}\n"},
+      {"low.ts", "import { hit } from './mid';\nhit();\n"},
+      {"mid.ts", "export { hit } from './a';\nexport * from './b';\n"}},
+     {{"mid.ts", "export * from './b';\n"}}},
+    {"TypeScriptTheFileOfWhatAModuleNamesComes",
+     {{"b.ts", "export function hit() {}\n"},
+      {"low.ts", "import { hit } from './mid';\nhit();\n"},
+      {"mid.ts", "export { hit } from './a';\nexport * from './b';\n"}},
+     {{"a.ts", "export function hit() {}\n"}}},
+    // `all.deep.hit()`: the file of `deep` is two away, and low.ts names neither.
+    {"TypeScriptTheFileOfAModuleOfAModuleIsRenamed",
+     {{"x.ts", kDeep},
+      {"top.ts", "export * as deep from './x';\n"},
+      {"mid.ts", "export * from './top';\n"},
+      {"low.ts", kOfDeep}},
+     {{"x.ts", ""}, {"y.ts", kDeep}, {"top.ts", "export * as deep from './y';\n"}}},
+    {"TypeScriptTheFileOfAModuleOfAModuleIsRenamedAlone",
+     {{"x.ts", kDeep},
+      {"top.ts", "import * as deep from './x';\nexport { deep };\n"},
+      {"mid.ts", "export * from './top';\n"},
+      {"low.ts", kOfDeep}},
+     {{"x.ts", ""}, {"y.ts", kDeep}}},
+    {"TypeScriptTheFileOfAModuleOfAModuleComes",
+     {{"y.ts", kDeep},
+      {"top.ts", "export * as deep from './x';\n"},
+      {"mid.ts", "export * from './top';\n"},
+      {"low.ts", kOfDeep}},
+     {{"x.ts", kDeep}}},
+    {"TypeScriptAModuleOfAModuleIsAnother",
+     {{"x.ts", kDeep},
+      {"y.ts", kDeep},
+      {"top.ts", "export * as deep from './x';\n"},
+      {"mid.ts", "export * from './top';\n"},
+      {"low.ts", kOfDeep}},
+     {{"top.ts", "export * as deep from './y';\n"}}},
     // A method written out of its class, in a file that includes nothing.
     {"CppASourceIncludesTheBaseNoMore",
      {{"x.hpp", "struct Base { void hit(); };\n"},

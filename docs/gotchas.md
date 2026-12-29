@@ -207,3 +207,17 @@ another (-25 %), and neither was the change.
 command is in `tests/engine/mcp/replay_bench.cpp`. The inclusive cost of a function that parses nothing can
 be compared all the same.
 _(2026-12)_
+
+---
+
+### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
+
+**Cause:** Tree-sitter reads through a null node: `ts_node_named_child`, `ts_node_child_by_field_name`,
+`ts_node_type` and most others take the tree out of it unasked. A field is null where the grammar
+says it is optional and the code has none: the type of `...args` in `(...args) => {}`.
+**Fix:** Put the question into the helper that every reader of the file goes through (`field`,
+`first_child` in `extract/typescript_signatures.cpp`; `field`, `rule`, `text`, `type_of` in Tier 3),
+not at each caller. `parse::named_children` and `parse::node_text` ask already. A new form that is
+read for TypeScript goes into the sample of `half_typed_script_test.cpp`, which is extracted cut off
+at every byte and without each of its words.
+_(2026-12)_

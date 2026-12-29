@@ -280,7 +280,8 @@ count as changed.
   most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
-  re-exports) and through a clause with no source (`export { f as run }`, of the module's own
+  re-exports, and what an ES module names what its `export * from` have, also where that is of no
+  file here) and through a clause with no source (`export { f as run }`, of the module's own
   `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
@@ -350,6 +351,39 @@ count as changed.
   import names where the value's type is not told, or another, as a `String` is a `CharSequence`.
   One seen in another way is a candidate there. `fun Url.Companion.of()` is called on the class,
   `Url.of()`.
+- **What a TypeScript callback is called with** (`types/expected.cpp`, `resolve/function_types.cpp`):
+  `c` of `app.get("/", (c) => c.text("x"))` has the path `App get(1) '(0)`: what the function, which
+  `get` takes second, is called with first. So have a function that is written for a variable, a
+  field, a result or a member of a declared type, and one in an object literal. `Defs::parameters`
+  has the lists (`extract/typescript_signatures.cpp`): `(,()<Ctx,Next>)` of a function that takes a
+  string and one called with those two, `(:|<Handler,Auth>)` of a type that is one of two,
+  `(()<=>)` of `interface Listen<T> { (cb: (e: T) => void): void }`, where `=` is what the type is
+  given. An interface with several call signatures takes in each place what any of them does, and
+  the resolver asks each: they have to say one type, or there is none. The body behind the
+  signatures of an overloaded function has no say (`(:-)`), for no call sees it.
+- **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
+  that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
+  are the definitions it has anyway (`create.scene`). Its hint says where it is, `{}:+30:16`: from the
+  name of the definition around the hint on, and how long, so that a save that moves the text changes
+  none. `App["scene"]` is the member's type, `ReturnType<typeof make>` what a call of `make` gives,
+  `InstanceType<typeof App>` an `App`. A member whose type is a type parameter of the function around
+  has none, for each call makes another of it.
+- **What a function gives that returns in several places** (`Solver::agree`; TypeScript, JavaScript):
+  the one type that all of them have. `if (x) return null; return this.row;` gives a row or null,
+  `[]` beside `this.rows` a list of rows (`Solver::merged`), a Store beside another class nothing,
+  and none of it says anything of `this.row`. Two functions that give what the other gives are asked
+  last, when nothing else can tell.
+- **What a value is handed to** (`Solver::meet`): `const all: Low[] = rows()`, `log(this.rows)` with
+  `log(x: any[])`. A type that is known in all its parts neither learns there nor loses anything,
+  so `this.rows` stays a list of rows in every other method, and `all` one of `Low`. What a value
+  taught a parameter without a type, another value may contradict: then it has none.
+- **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
+  `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
+  script there. A member is looked for in every part, and is certain where one has it and says
+  `declare global`; what a script alone declares may be of another program, and stays a guess.
+  `window` is an object of the global `Window` where the file neither binds nor imports the name and
+  no file declares it. Tier 3 knows the first and writes the path `window .`, the resolver the rest.
+  `const { load } = api` has the same path, `api .`, and its key is what `api.load` is.
 - **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
   `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
   whole, a constant's or a field's, the member is that type's, but one of a body of its own comes
@@ -413,7 +447,9 @@ count as changed.
 - **What an imported module gives** (`resolve/module_names.cpp`): `store.Finder` after Go's
   `import "shop/store"`, `conf.Color.RED` after Python's `import conf`, `new api.Repo()` after
   `import * as api`. Each step is the module's own export, then a member of what that is, and all
-  must be certain; a parameter or a local that has the module's name hides it (`?name`). A call may
+  must be certain; a parameter or a local that has the module's name hides it (`?name`). An ES
+  module's export may be another module (`export * as iso from "./iso"`, `import * as iso` and
+  `export { iso }`): `z.iso.date()`, at any depth, and what such a call gives. A call may
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.
@@ -436,11 +472,18 @@ count as changed.
   value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
   (`PythonUses::or_assigned`); a member that the class of the other, written in this file, does not
   have is the import's (`Solver::lacks`).
-- **What a Python function gives is a copy** (`Solver::give`), and so is what a parameter is handed:
-  `row = self.find()` and then `row = Other()` says nothing of `find()`, `self.show(row)` and
-  `self.show(other)` nothing of `row`. A function that returns nothing gives no type, whatever a
-  variable that holds its result is given later. `self` beside another object of its class is one
-  of the class (`Solver::beside_self`).
+- **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
+  one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
+  object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.
+  To other files such a member says `self`, `Promise<self>`, or `self me()` where a base in another
+  file has the `me` it calls (Python's too), and the resolver puts there what it was read of
+  (`Lookup::type_of`). A method that gives `this` or another object of its class says nothing to
+  them, and asked of one of a class below it is a guess.
+- **What a function gives is a copy** (`Solver::give`: Python, TypeScript, JavaScript, Lua), and so
+  is what a parameter is handed: `row = self.find()` and then `row = Other()` says nothing of
+  `find()`, `self.show(row)` and `self.show(other)` nothing of `row`. A function that returns
+  nothing gives no type, whatever a variable that holds its result is given later. `self` beside
+  another object of its class is one of the class (`Solver::beside_self`).
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is
@@ -844,8 +887,10 @@ count as changed.
   asked for a class with such a base or member re-resolves
   (`dependents_of_open_imports`). In ECMAScript a name with more definitions than a
   lookup looks through (128) concerns fewer than all who asked for it: those that got to
-  the class or the object it is in, or import the file (`resolve/definition_readers.hpp`);
-  what an import binds concerns those that look through the file's types and bases
+  the class or the object it is in, or import the file (`resolve/definition_readers.hpp`).
+  A member of a type written in place concerns those that asked for the function or the value it
+  is written in: a hint that says only the place has them ask for that one (`holder_in_place`).
+  What an import binds concerns those that look through the file's types and bases
   (`resolve/import_readers.cpp`). Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save

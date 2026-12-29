@@ -1,5 +1,7 @@
 #include "lsp/imported.hpp"
 
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/query_runner.hpp"
 #include "lsp/imported_python.hpp"
 #include "lsp/module_exports.hpp"
 
@@ -12,17 +14,11 @@
 namespace ulsp::lsp::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+using analysis::parse::field;
+using analysis::parse::type_of;
 
 std::string_view text_of(const DocView& view, TSNode node) {
-    const auto begin = ts_node_start_byte(node);
-    return std::string_view(view.text()).substr(begin, ts_node_end_byte(node) - begin);
-}
-
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
+    return analysis::parse::node_text(node, view.text());
 }
 
 TSNode around(TSNode root, std::uint32_t begin, std::uint32_t end) {

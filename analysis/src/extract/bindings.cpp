@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "engine/core/error.hpp"
 #include "lexical_hints.hpp"
@@ -77,7 +78,7 @@ bool element_of(TSNode type) {
     while (!ts_node_is_null(parent) && wraps(ts_node_type(parent))) {
         parent = parse::parent_of(parent);
     }
-    const std::string_view around = ts_node_is_null(parent) ? "" : ts_node_type(parent);
+    const std::string_view around = parse::type_of(parent);
     return around == "array_type" || around == "lookup_type" || around == "dictionary_type";
 }
 
@@ -104,7 +105,7 @@ bool spread_of(TSNode type) {
         }
         if (kind == "typed_parameter") {
             const auto first = ts_node_named_child(at, 0);
-            const std::string_view spelled = ts_node_is_null(first) ? "" : ts_node_type(first);
+            const std::string_view spelled = parse::type_of(first);
             return spelled == "list_splat_pattern" || spelled == "dictionary_splat_pattern";
         }
     }
@@ -120,7 +121,7 @@ bool starts_value(TSNode type) {
 // `node` in C's `struct node *n`, which no typedef of that name is.
 bool names_tag(TSNode type) {
     const auto parent = parse::parent_of(type);
-    const std::string_view kind = ts_node_is_null(parent) ? "" : ts_node_type(parent);
+    const std::string_view kind = parse::type_of(parent);
     return kind == "struct_specifier" || kind == "union_specifier" || kind == "enum_specifier";
 }
 

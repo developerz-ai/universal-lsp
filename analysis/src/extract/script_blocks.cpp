@@ -1,5 +1,6 @@
 #include "script_blocks.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector_nodes.hpp"
 #include "import_scopes.hpp"
@@ -13,9 +14,7 @@ namespace {
 
 using Text = std::string_view;
 
-Text type_of(TSNode node) {
-    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
-}
+using parse::type_of;
 
 /// What declares its name where it stands. Not `load = () => 1`, whose name is a variable's of
 /// further out, nor the function of an object's key, which has no bare name.

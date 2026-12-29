@@ -1,6 +1,7 @@
 #include "cpp_type_defaults.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
 #include "cpp_types.hpp"
@@ -52,7 +53,7 @@ void cpp_type_defaults(TSNode declaration, std::string_view source, Span scope, 
         if (ts_node_is_extra(one)) {
             continue; // a comment
         }
-        const auto type = ts_node_child_by_field_name(one, "default_type", 12);
+        const auto type = parse::field(one, "default_type");
         if (!ts_node_is_null(type)) {
             const auto text = without(cpp_type_text(parse::node_text(type, source)), parameters);
             if (std::ranges::find(associate_nothing, text) == associate_nothing.end()) {

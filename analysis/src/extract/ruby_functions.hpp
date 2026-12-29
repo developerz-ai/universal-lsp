@@ -5,6 +5,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUBY_FUNCTIONS_HPP
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -22,10 +23,7 @@ namespace ulsp::analysis::extract::detail {
 /// next bare visibility word.
 inline void ruby_module_functions(TSNode module, std::string_view source,
                                   std::pmr::unordered_set<std::uint32_t>& exposed) {
-    const auto field = [](TSNode node, std::string_view name) {
-        return ts_node_child_by_field_name(node, name.data(),
-                                           static_cast<std::uint32_t>(name.size()));
-    };
+    using parse::field;
     const auto body = field(module, "body");
     if (ts_node_is_null(body)) {
         return;

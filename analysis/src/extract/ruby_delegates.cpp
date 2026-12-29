@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -11,13 +12,8 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
-
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
+using parse::type_of;
 
 /// What a symbol, a string or the key of a hash spells: `cart` of `:cart`, `"cart"`, `cart:`.
 std::string_view spelled(TSNode node, std::string_view source) {

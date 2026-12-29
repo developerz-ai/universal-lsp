@@ -1,6 +1,7 @@
 #include "lsp/module_exports.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "lsp/type_imports.hpp"
@@ -14,9 +15,7 @@ namespace {
 using analysis::resolve::FileId;
 using analysis::resolve::ProjectConfig;
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using analysis::parse::field;
 
 TSNode named_child(TSNode node, std::string_view kind) {
     for (const TSNode child : analysis::parse::named_children(node)) {

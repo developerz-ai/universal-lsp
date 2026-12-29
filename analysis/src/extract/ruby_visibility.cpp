@@ -1,6 +1,7 @@
 #include "ruby_visibility.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "ruby_functions.hpp"
 #include "ruby_rebinds.hpp"
@@ -11,13 +12,8 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : ts_node_type(node);
-}
+using parse::field;
+using parse::type_of;
 
 /// The access of what stands behind `word`, or of what it is given; nothing for another word.
 std::optional<Visibility> access_of(std::string_view word) {

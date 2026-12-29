@@ -3,6 +3,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -77,7 +78,7 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
         std::string_view(ts_node_type(function)) != "function_definition") {
         return {};
     }
-    const auto parameters = ts_node_child_by_field_name(function, "parameters", 10);
+    const auto parameters = parse::field(function, "parameters");
     if (ts_node_is_null(parameters)) {
         return {};
     }
@@ -85,7 +86,7 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
     for (TSNode param : parse::named_children(parameters)) {
         const std::string_view kind = ts_node_type(param);
         if (kind == "default_parameter" || kind == "typed_default_parameter") {
-            param = ts_node_child_by_field_name(param, "name", 4);
+            param = parse::field(param, "name");
         } else if (kind == "typed_parameter") {
             param = ts_node_named_child(param, 0);
         }
@@ -117,15 +118,15 @@ record_keyword_owner(Refs& refs, TSNode name, std::string_view source,
     }
     const auto parent = parse::parent_of(name);
     if (ts_node_is_null(parent) || std::string_view(ts_node_type(parent)) != "keyword_argument" ||
-        !ts_node_eq(name, ts_node_child_by_field_name(parent, "name", 4))) {
+        !ts_node_eq(name, parse::field(parent, "name"))) {
         return;
     }
     auto owner = kNone;
     const auto call = parse::parent_of(parse::parent_of(parent));
     if (!ts_node_is_null(call) && std::string_view(ts_node_type(call)) == "call") {
-        auto callee = ts_node_child_by_field_name(call, "function", 8);
+        auto callee = parse::field(call, "function");
         if (!ts_node_is_null(callee) && std::string_view(ts_node_type(callee)) == "attribute") {
-            callee = ts_node_child_by_field_name(callee, "attribute", 9);
+            callee = parse::field(callee, "attribute");
         }
         if (!ts_node_is_null(callee)) {
             const auto key =

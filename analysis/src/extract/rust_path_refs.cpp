@@ -1,5 +1,6 @@
 #include "rust_path_refs.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -28,8 +29,8 @@ void rust_path_refs(TSNode path, std::string_view source,
             use(RefContext::type, name);
         }
     };
-    const auto name = ts_node_child_by_field_name(path, "name", 4);
-    const auto before = ts_node_child_by_field_name(path, "path", 4);
+    const auto name = parse::field(path, "name");
+    const auto before = parse::field(path, "path");
     if (!ts_node_is_null(before) && Text(ts_node_type(before)) == "identifier") {
         type(before);
     }

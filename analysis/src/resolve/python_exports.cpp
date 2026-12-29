@@ -108,6 +108,24 @@ void take(const PythonBound& bound, Workspace::ExportWalk& out) {
     }
 }
 
+/// `store` and `tills` of `from app.store import tills`: what an import may be another one for.
+FlatSet<std::string_view> named_behind_a_dot(const extract::FileFacts& facts) {
+    FlatSet<std::string_view> out;
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        auto rest = facts.str(im.spec[i]);
+        for (auto dot = rest.find('.'); dot != std::string_view::npos; dot = rest.find('.')) {
+            rest.remove_prefix(dot + 1);
+            out.insert(rest.substr(0, rest.find('.')));
+        }
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            out.insert(facts.str(im.exported_names[k]));
+        }
+    }
+    out.erase(std::string_view{});
+    return out;
+}
+
 void once(Workspace::ExportWalk& out) {
     std::ranges::sort(out.names);
     const auto again = std::ranges::unique(out.names);
@@ -187,8 +205,15 @@ std::vector<std::string> bound_lines(const extract::FileFacts& facts) {
         out.push_back(std::string(name) + '\x1f' + how);
     }
     const auto& im = facts.imports;
+    const auto longer = named_behind_a_dot(facts);
     for (std::uint32_t i = 0; i < im.size(); ++i) {
+        const auto spec = facts.str(im.spec[i]);
+        const bool another = longer.contains(spec.substr(0, spec.find('.')));
         for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            if (another) { // the module is not the one of this folder (called_by_folder)
+                out.push_back(std::string(extract::bound_name(facts, k)) + "\x1f"
+                                                                           "by its folder");
+            }
             if (im.exported_names[k].length == 0 && facts.str(im.bound_names[k]) != "*" &&
                 extract::bound_at_top(facts, k)) {
                 out.push_back(as_module(extract::bound_name(facts, k)) + '\x1f' +

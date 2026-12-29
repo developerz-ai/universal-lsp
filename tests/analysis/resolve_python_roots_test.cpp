@@ -88,6 +88,29 @@ INSTANTIATE_TEST_SUITE_P(
                  "far/json.py:loads",
                  "certain"}));
 
+/// `store.Row().run()` of app/main.py, which has `imports`, beside an app/store.py.
+EdgeCase beside(const char* what, const std::string& imports, const std::string& expected) {
+    return {what,
+            {{"app/store.py", kRow},
+             {"app/main.py", imports + "\n\ndef go():\n    store.Row().run()\n"}},
+            "app/main.py:go",
+            "app/store.py:Row.run",
+            expected};
+}
+
+// `import store` finds that file where main.py is run as a script. Then nothing finds `app`, so of
+// a file that says `app.store` too the shorter name is a library's.
+INSTANTIATE_TEST_SUITE_P(
+    BesideTheFile, PythonRoots,
+    ::testing::Values(
+        beside("by its name alone", "import store\n", "certain"),
+        beside("and by its folder", "import store\nfrom app import store as ours\n", "none"),
+        beside("and what it has, by its folder", "import store\nfrom app.store import Row\n",
+               "none"),
+        beside("and what it has, from beside it", "import store\nfrom .store import Row\n", "none"),
+        beside("and another file by the folder", "import store\nfrom app.stores import Row\n",
+               "certain")));
+
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.
 EdgeCase twins(const char* what, const std::string& from, const std::string& of,

@@ -158,12 +158,16 @@ ImportResolution resolve_python(const ImportRequest& r, const ModuleFileLookup& 
         const auto first = spec.substr(0, spec.find('.'));
         // Its own directory is one when it is run as a script. `from html import escape` in a
         // package that has an html.py is the library's.
-        const bool shadows = of_the_library(first) && !own.empty() && holds(files, own, first);
+        const bool beside = !own.empty() && holds(files, own, first);
+        const bool shadows = beside && of_the_library(first);
         if (shadows && r.named_stems != nullptr) {
             r.named_stems->emplace_back("__init__"); // one that comes or goes changes this
         }
+        const bool another =
+            (shadows && is_package(files, own)) ||
+            (beside && r.facts != nullptr && called_by_folder(*r.facts, r.importer, first));
         for (const std::string_view root : {own, std::string_view{}, std::string_view{"src"}}) {
-            if (shadows && root == own && is_package(files, own)) {
+            if (another && root == own) {
                 continue;
             }
             if (auto b = paths::join(root, dotted_to_path(spec))) {
@@ -360,11 +364,15 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     return resolve_with_rules(request, files, *language);
 }
 
-std::vector<FileId> python_modules(std::string_view importer, std::string_view spec,
-                                   std::span<const std::string_view> members,
+std::vector<FileId> python_modules(std::string_view importer, const extract::FileFacts& facts,
+                                   std::string_view spec, std::span<const std::string_view> members,
                                    const ModuleFileLookup& lookup) {
-    return resolve_python(
-               {.language = "python", .importer = importer, .spec = spec, .bound = members}, lookup)
+    return resolve_python({.language = "python",
+                           .importer = importer,
+                           .spec = spec,
+                           .bound = members,
+                           .facts = &facts},
+                          lookup)
         .targets;
 }
 
@@ -382,6 +390,7 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
                            .spec = facts.str(facts.imports.spec[i]),
                            .bound = bound,
                            .angled = std::ranges::binary_search(facts.cpp->angled, i),
+                           .facts = &facts,
                            .named_stems = named_stems},
                           ws);
 }

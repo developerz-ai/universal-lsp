@@ -24,7 +24,39 @@ void add_once(std::vector<FileId>& out, FileId file) {
     }
 }
 
+/// Whether `whole`, `backend.app.store`, is what `said`, `app.store`, names.
+bool names_it(std::string_view whole, std::string_view said) {
+    return whole.ends_with(said) &&
+           (whole.size() == said.size() || whole[whole.size() - said.size() - 1] == '.');
+}
+
 } // namespace
+
+bool called_by_folder(const extract::FileFacts& facts, std::string_view importer,
+                      std::string_view first) {
+    std::string own(paths::dirname(importer));
+    std::ranges::replace(own, '/', '.');
+    const auto whole = own + "." + std::string(first);
+    const auto behind = "." + std::string(first);
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        const auto spec = facts.str(im.spec[i]);
+        // `from .store import Till`, `from app.store import Till`, `import app.store.tills`.
+        const auto cut = spec.find(behind);
+        const auto end = cut + behind.size();
+        const bool ends = cut != std::string_view::npos && (end == spec.size() || spec[end] == '.');
+        if (ends && (cut == 0 || names_it(whole, spec.substr(0, end)))) {
+            return true;
+        }
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            if (facts.str(im.exported_names[k]) == first && // `from . import store`
+                (spec == "." || names_it(own, spec))) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 const extract::TopNames* PythonModules::names_of(FileId file) {
     const auto* its = facts(file);
@@ -32,8 +64,12 @@ const extract::TopNames* PythonModules::names_of(FileId file) {
 }
 
 std::vector<FileId> PythonModules::called(FileId file, std::string_view spec) {
-    auto out =
-        python_modules(path(file), spec, {}, [this](std::string_view each) { return at(each); });
+    const auto* its = facts(file);
+    if (its == nullptr) {
+        return {};
+    }
+    auto out = python_modules(path(file), *its, spec, {},
+                              [this](std::string_view each) { return at(each); });
     if (out.size() > 1) { // `run.py` beside `run/__init__.py`: Python takes the package
         out.erase(out.begin(), std::prev(out.end()));
     }
@@ -91,7 +127,7 @@ std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
             taken.push_back(its->str(im.exported_names[k]));
         }
     }
-    auto out = python_modules(path(file), its->str(im.spec[row]), taken,
+    auto out = python_modules(path(file), *its, its->str(im.spec[row]), taken,
                               [this](std::string_view each) { return at(each); });
     const auto modules = star ? named(file, row) : std::vector<FileId>{};
     for (const auto each : modules) { // and the files that its `__all__` names

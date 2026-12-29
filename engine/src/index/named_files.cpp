@@ -129,7 +129,8 @@ std::vector<std::uint32_t> NamedFiles::of(std::string_view spec,
         return file ? std::vector{*file} : std::vector<std::uint32_t>{};
     }
     if (importer.language() == "python") {
-        return analysis::resolve::python_modules(importer.path, spec, members, lookup);
+        return analysis::resolve::python_modules(importer.path, importer.extracted->surface(), spec,
+                                                 members, lookup);
     }
     std::vector<std::uint32_t> out;
     add_called(spec, out);

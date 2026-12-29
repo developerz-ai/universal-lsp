@@ -300,6 +300,8 @@ These captures say what a shape alone does not:
   one child, a list, put `@import` on each source: Make's `include a.mk b.mk`, Julia's `using A, B`;
   or `@import.part`, if one alone is to be an import that is the whole statement: SCSS's
   `@import "a", "b"`.
+- `@import.name` with a `@name` in its match: what the module calls it, where the import gives it
+  another name, `Till` of Solidity's `import {Till as Box}`.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.

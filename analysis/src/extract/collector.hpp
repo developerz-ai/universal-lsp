@@ -343,6 +343,7 @@ private:
         bool project = false;  // @import.project: holds in every file of the project
         TSNode of{};           // the source its match, or its part, has; may be null
         TSNode part{};         // what its row is about: @import.part, else as part_imports() says
+        std::string_view exported{}; // what the module calls `name`: the @name beside it, if any
     };
 
     /// A name in an `@import.part`.

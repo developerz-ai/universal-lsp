@@ -220,7 +220,8 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                 beside = beside || ts_node_start_byte(p.name) < ts_node_start_byte(p.part);
                 f.imports.bound_names.push_back(
                     intern(parse::node_text(p.name, source_, p.name_cut)));
-                f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
+                f.imports.exported_names.push_back(
+                    intern(p.exported.empty() ? exported_name(p.name, source_) : p.exported));
             }
         }
         const auto statement = imports_[i - 1].statement;

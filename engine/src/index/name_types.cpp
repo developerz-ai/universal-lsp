@@ -300,6 +300,16 @@ bool FileNames::related(std::string_view type, const NameSubject& subject) const
     return reaches(type, subject.owner) || reaches(subject.owner, type);
 }
 
+bool FileNames::beside_its_own(std::string_view type, const NameSubject& subject) const {
+    constexpr std::array<std::string_view, 5> overloading{"java", "kotlin", "csharp", "swift",
+                                                          "cpp"};
+    return subject.member &&
+           std::ranges::find(overloading, subject.language) != overloading.end() &&
+           analysis::graph::callable(
+               snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row]) &&
+           related(type, subject);
+}
+
 bool FileNames::companion(std::string_view name) const {
     return language_->id() == "kotlin" &&
            (name == "Companion" || any_place(text_, name, [&](std::string_view, std::size_t at) {
@@ -423,7 +433,7 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (type == subject.owner) {
         return NameVerdict::open;
     }
-    if (subject.namesake_in(type)) {
+    if (subject.namesake_in(type) && !beside_its_own(type, subject)) {
         return NameVerdict::explained;
     }
     if (subject.owner.empty() || related(type, subject)) {

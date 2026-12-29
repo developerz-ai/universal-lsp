@@ -116,7 +116,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                                         : resolve_reference(ref);
     add_miscounted(o, miscounted_);
     quoted.hide(ref, o);
-    Overloads(*this).settle(o);
+    const Overloads overloads(*this);
+    overloads.settle(o);
+    overloads.or_passed_over(o, ref);
     call_ = nullptr;
     reading_ = Reading::either;
     if (o.found() &&

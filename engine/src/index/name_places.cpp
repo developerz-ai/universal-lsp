@@ -312,7 +312,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
                        : NameVerdict::explained;
         }
         const bool own_name = std::ranges::any_of(subject.namesakes(), [&](const auto& n) {
-            return !n.second.empty() && std::ranges::find(types, n.second) != types.end();
+            return !n.second.empty() && std::ranges::find(types, n.second) != types.end() &&
+                   !beside_its_own(n.second, subject);
         });
         return own_name ? NameVerdict::explained : NameVerdict::open;
     }

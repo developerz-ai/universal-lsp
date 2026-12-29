@@ -35,6 +35,8 @@ struct Call {
 /// Whether definition `def` is a component of a Java record, whose accessor a call of it runs:
 /// `p.x()` of `record Point(int x)`.
 bool makes_accessor(const FileRecord& there, std::uint32_t def);
+/// `int x()`: written with nothing between its parentheses.
+bool takes_no_arguments(const FileRecord& there, std::uint32_t def);
 
 /// The methods the call of `lookup`, which outlives this, may mean. Says yes to any when it is
 /// resolving none.
@@ -69,12 +71,36 @@ public:
 
     /// `o` without what the call cannot mean. In doubt when nothing of it takes the call.
     void settle(Outcome& o) const;
+    /// `o` with what a rule passed over that has the name too, in the languages whose overloads
+    /// are told apart by types, which nobody compares: what a class inherits beside its own
+    /// method, `open(String)` beside `open(int)`, what other parts of it have, and the functions
+    /// outside it that Kotlin goes on to. Reference `ref` may mean any of them, and an edge to one
+    /// is no proof that it means no other.
+    void or_passed_over(Outcome& o, std::uint32_t ref) const;
 
 private:
     /// `target` is not private, or stands where the call may name it.
     bool in_sight(SymRef target) const;
     /// `o`, or where it is nothing the methods that the call has outgrown, as guesses.
     void or_outgrown(Outcome& o) const;
+    /// The class whose member `target` is; none for what stands in no class.
+    std::optional<SymRef> class_of(SymRef target) const;
+
+    /// A class, and the definition the reference to a member of it stands in.
+    struct Asked {
+        SymRef cls;
+        std::uint32_t enclosing = extract::kNone;
+    };
+
+    /// Whether class `of.cls` has `member`, declared in it or a base of it, and the reference
+    /// may name it.
+    bool inherits(const Asked& of, SymRef member) const;
+    /// Whether `member` may be meant beside all of `found`: it takes the reference, and none of
+    /// them overrides or hides it.
+    bool stands_beside(SymRef member, const std::vector<SymRef>& found) const;
+    void add_inherited(const Asked& of, std::string_view name, extract::RefContext context,
+                       std::vector<SymRef>& found) const;
+    void add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const;
 
     Lookup& in_;
 };

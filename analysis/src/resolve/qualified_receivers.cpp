@@ -4,6 +4,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "package_paths.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
@@ -112,12 +113,16 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         }
         q += name;
         const auto reading = self_.language == "php" ? Reading::either : reading_;
+        // Java's `Point::x` of `record Point(int x)`, which that field stands for.
+        const auto takes = [&](const NameEntry& e) {
+            return accepts(context, e.kind, reading) ||
+                   (reading == Reading::method && makes_accessor(rec(e.ref.file), e.ref.def));
+        };
         std::vector<SymRef> found;
         if (const auto qsid = ws_.strings.find(q)) {
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind, reading) &&
+                if (e.family == self_.family && e.global && reachable(e) && takes(e) &&
                     !constructor_unmeant(rec(e.ref.file), e.ref.def, context) &&
                     !PythonUses(*this).of_instances(e.ref)) {
                     found.push_back(e.ref);
@@ -125,6 +130,17 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             }
             if (self_.language == "ruby") {
                 ruby().keep_asked(found);
+            }
+            if (reading == Reading::method) { // `x()` that the record writes is the one
+                std::erase_if(found, [&](SymRef field) {
+                    return makes_accessor(rec(field.file), field.def) &&
+                           std::ranges::any_of(found, [&](SymRef m) {
+                               return m.file == field.file &&
+                                      takes_no_arguments(rec(m.file), m.def) &&
+                                      rec(m.file).surface().defs.parent[m.def] ==
+                                          rec(m.file).surface().defs.parent[field.def];
+                           });
+                });
             }
             prefer_file(found, file_);
             // `Mapper.from()` of the one `Mapper` this file imports, whoever else has one.

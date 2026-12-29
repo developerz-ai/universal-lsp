@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <utility>
 #include <variant>
 
@@ -354,19 +355,6 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
         found = find_member(owner, name, context, depth, static_only, again);
         reading_ = Reading::value;
     }
-    // `p.x()` and `Point::x` of `record Point(int x)`, where no type it is built on declares an
-    // `x()`.
-    if ((context == RefContext::call || reading_ == Reading::method) &&
-        rec(owner.file).language == "java" && (!found || found->empty())) {
-        const auto reading = std::exchange(reading_, Reading::value);
-        auto made = direct_members(owner, name, RefContext::read, static_only);
-        reading_ = reading;
-        std::erase_if(made, [&](SymRef member) {
-            return !makes_accessor(rec(member.file), member.def) ||
-                   Overloads(*this).takes(member) != Tri::yes;
-        });
-        return made.empty() ? found : std::optional(std::move(made));
-    }
     return found;
 }
 
@@ -392,6 +380,19 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     const Overloads overloads(*this);
     const bool calls = call_ != nullptr && context == RefContext::call;
     auto refused = calls ? overloads.set_aside(found) : std::vector<SymRef>{};
+    // `p.x()` and `Point::x` of `record Point(int x)`, which has that method where it writes none:
+    // before an interface that asks for an `x()`.
+    if (o.language == "java" && (context == RefContext::call || reading_ == Reading::method) &&
+        std::ranges::none_of(found,
+                             [&](SymRef m) { return takes_no_arguments(rec(m.file), m.def); })) {
+        const auto reading = std::exchange(reading_, Reading::value);
+        const auto made = direct_members(owner, name, RefContext::read, static_only);
+        reading_ = reading;
+        std::ranges::copy_if(made, std::back_inserter(found), [&](SymRef member) {
+            return makes_accessor(rec(member.file), member.def) &&
+                   overloads.takes(member) == Tri::yes;
+        });
+    }
     // Kotlin: the extensions written on exactly this class are of its table too, beside
     // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;

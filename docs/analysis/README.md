@@ -637,7 +637,11 @@ count as changed.
   Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
   syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
   method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a
-  function of one tuple. Types are not compared.
+  function of one tuple. Types are not compared: `open(String)` that a base has beside the class's
+  own `open(int)` takes the call as well, and so may one in another part of a C# `partial class` or
+  in a Swift extension, or a function outside the class, to which Kotlin goes on. The call is a
+  candidate of each then, and `till::open` is too. An override leaves nothing beside it, nor does a
+  name in C++ that hides what no `using` shows.
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined

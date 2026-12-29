@@ -3,7 +3,7 @@ summary: repo map: top 17 of 17 symbols by PageRank around the focus
 index: epoch 1 · pending 0 files
 
 pkg/service.py:
-  4  def serve():  #8491ac
+  4  def serve(store=None):  #8491ac
 pkg/store.py:
   1  class Store:  #c23a49
   2  def get(self, key):  #d4ad72

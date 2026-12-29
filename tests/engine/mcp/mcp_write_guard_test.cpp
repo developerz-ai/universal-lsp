@@ -56,7 +56,7 @@ TEST_F(EngineMcpWriteGuard, APreviewShowsTheDiffAndWhatApplyWouldRefuse) {
     const std::string before = service();
     const auto r = call("rename", R"({"handle":"open_store","new_name":"make_store"})");
     EXPECT_TRUE(r.text.starts_with("status: preview\n")) << r.text;
-    EXPECT_TRUE(has(r, "+    store = make_store() or None")) << r.text;
+    EXPECT_TRUE(has(r, "+    store = store or make_store()")) << r.text;
     EXPECT_TRUE(has(r, "- pkg/late.py:2  return plugin.open_store()\n")) << r.text;
     EXPECT_FALSE(has(r, "+    return plugin.make_store()")) << r.text;
     EXPECT_TRUE(has(r, "apply is refused")) << r.text;
@@ -69,7 +69,7 @@ TEST_F(EngineMcpWriteGuard, AStringThatSpellsTheNameIsShownAndDoesNotRefuse) {
         R"({"handle":"open_store","new_name":"make_store","keep":["pkg/late.py:2"],"apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_TRUE(has(r, "- pkg/names.py:1  FACTORY = \"pkg.store.open_store\"\n")) << r.text;
-    EXPECT_NE(service().find("store = make_store()"), std::string::npos) << service();
+    EXPECT_NE(service().find("store or make_store()"), std::string::npos) << service();
     EXPECT_NE(late().find("plugin.open_store()"), std::string::npos) << "kept as it is";
 }
 
@@ -114,7 +114,8 @@ TEST_F(EngineMcpWriteGuard, ADeleteRefusesWhileTheNameIsUsed) {
     const auto preview = call("edit_symbol", R"({"handle":"open_store","op":"delete"})");
     EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
     EXPECT_TRUE(has(preview, "-def open_store():")) << preview.text;
-    EXPECT_TRUE(has(preview, "- pkg/service.py:5  store = open_store() or None\n")) << preview.text;
+    EXPECT_TRUE(has(preview, "- pkg/service.py:5  store = store or open_store()\n"))
+        << preview.text;
     EXPECT_TRUE(has(preview, "apply is refused")) << preview.text;
     const auto r = call("edit_symbol", R"({"handle":"open_store","op":"delete","apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;

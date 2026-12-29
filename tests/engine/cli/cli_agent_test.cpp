@@ -424,7 +424,7 @@ TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {
     ASSERT_EQ(store.exit, Exit::ok) << store.err;
     const auto service = run({"ingest-blame", "pkg/service.py"},
                              "2222222222222222222222222222222222222222 4 4 1\nauthor Bob\n"
-                             "author-time 1765152001\n\tdef serve():\n");
+                             "author-time 1765152001\n\tdef serve(store=None):\n");
     ASSERT_EQ(service.exit, Exit::ok) << service.err;
     bool changed = false;
     for (const auto& entry : fs::directory_iterator(cache_dir() / "history/blame")) {

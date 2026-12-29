@@ -76,8 +76,8 @@ TEST(TypesPaths, ABareReturnGivesNull) {
                  "class Repo: pass\ndef make(b):\n    if b:\n        return\n    return Repo()\n"
                  "x = make(1)\n",
                  "x ="),
-              "<none>")
-        << "None and Repo: a Python result is one type, or unknown";
+              "Repo")
+        << "None has no members: whatever is read of the result is a Repo's";
     EXPECT_EQ(at("typescript",
                  "class Repo {}\nfunction make(b: boolean) { if (b) return; return new Repo(); }\n"
                  "const x = make(true);\n",

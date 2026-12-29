@@ -222,7 +222,10 @@ public:
     ProvenImports(const IndexSnapshot& snap, std::uint32_t node, std::string_view name)
         : snap_(snap), name_(name), own_(snap.graph().entity(node)) {
         const auto& t = snap.symbols();
-        const auto group = speech(t.language(snap.graph().ref(node).row));
+        const auto subject = snap.graph().ref(node).row;
+        const auto group = speech(t.language(subject));
+        member_ = t.kind[subject] == analysis::graph::NodeKind::method ||
+                  t.kind[subject] == analysis::graph::NodeKind::field;
         namesakes_ = std::ranges::any_of(snap.exact(name), [&](analysis::index::Row row) {
             return t.name(row) == name && speech(t.language(row)) == group && !own(row);
         });
@@ -246,11 +249,19 @@ private:
         return std::ranges::find(own_, snap_.row_node(row)) != own_.end();
     }
 
+    /// `alias Shop.Till` below `alias My.Shop`: of My.Shop.
+    static bool aliased(const analysis::extract::FileFacts& facts, std::string_view spec) {
+        const auto first = spec.substr(0, spec.find('.'));
+        return std::ranges::any_of(facts.imports.bound_names, [&](auto name) {
+            return first != spec && facts.str(name) == first;
+        });
+    }
+
     std::optional<Span> by_whole_name(const analysis::extract::FileFacts& facts,
                                       std::string_view language) {
         for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
             const auto spec = facts.str(facts.imports.spec[i]);
-            if (!spec.ends_with(name_)) {
+            if (!spec.ends_with(name_) || (language == "elixir" && aliased(facts, spec))) {
                 continue;
             }
             const auto [known, fresh] = whole_.try_emplace(std::string(spec));
@@ -270,11 +281,11 @@ private:
     /// mean the symbol.
     std::optional<Span> by_a_use(const analysis::extract::FileFacts& facts,
                                  std::span<const ReferenceSite> here, const Written& ways) const {
-        const auto& defs = facts.defs;
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if (defs.parent[d] == analysis::extract::kNone && facts.str(defs.name[d]) == name_) {
-                return std::nullopt; // the bare name is that one
-            }
+        // A bare name may be what the file declares, or a member has from its object.
+        if (member_ || std::ranges::any_of(facts.defs.name, [&](analysis::extract::StrRef name) {
+                return facts.str(name) == name_;
+            })) {
+            return std::nullopt;
         }
         const auto& imports = facts.imports;
         std::optional<Span> statement;
@@ -305,6 +316,7 @@ private:
     std::string_view name_;
     std::vector<std::uint32_t> own_;
     bool namesakes_ = false;
+    bool member_ = false;
     std::map<std::string, bool, std::less<>> whole_; // by what imports say
 };
 

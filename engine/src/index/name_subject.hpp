@@ -236,6 +236,10 @@ std::string_view last_part(std::string_view chain);
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.
 std::string_view owner_part(std::string_view qualified);
+/// What function `def` of a script is a member of, by an assignment: `Box` of
+/// `Box.prototype.run = function () {}`, `api` of `api.run = () => {}`; "" for none. Of facts with
+/// their references.
+std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
 /// Languages in which a file is a module: what an import takes is another file's.
@@ -243,6 +247,8 @@ bool files_are_modules(std::string_view language);
 /// Languages whose imports say a definition by its whole name (`com.shop.Till`, `App\Till`),
 /// whatever file that is in.
 bool says_whole_names(std::string_view language);
+/// Languages whose imports are followed to the definition that they take.
+bool links_exactly(std::string_view language);
 /// The definitions called `name` that `spec` of such an import says: overloads are several.
 std::vector<analysis::index::Row> named_whole(const IndexSnapshot& snap, std::string_view name,
                                               std::string_view language, std::string_view spec);

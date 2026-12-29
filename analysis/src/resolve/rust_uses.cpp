@@ -20,11 +20,14 @@ bool name_char(char c) {
 /// Reads a use tree token by token; white space and comments are between tokens.
 class UseReader {
 public:
-    UseReader(std::string_view text, std::vector<RustUse>& out) : text_(text), out_(out) {
+    using Places = std::vector<std::uint32_t>;
+
+    UseReader(std::string_view text, std::vector<RustUse>& out, std::vector<Places>* places)
+        : text_(text), out_(out), places_(places) {
         advance();
     }
 
-    void tree(std::vector<std::string> path, int depth) {
+    void tree(std::vector<std::string> path, Places at, int depth) {
         constexpr int max_depth = 32; // nobody nests braces like this
         if (depth > max_depth) {
             token_ = {}; // the rest binds nothing
@@ -33,6 +36,7 @@ public:
         const bool nested = !path.empty();
         if (token_ == "::" && !nested) {
             path.emplace_back(); // `::a`: from the crates, or the root of this one
+            stands(at);
         }
         take("::");
         bool itself = false;
@@ -40,21 +44,23 @@ public:
             itself = token_ == "self" && nested;
             if (!itself) {
                 path.emplace_back(token_);
+                stands(at);
             }
             advance();
             if (!take("::")) {
-                named(std::move(path));
+                named(std::move(path), std::move(at));
                 return;
             }
         }
         if (take("*")) {
             out_.push_back({.path = std::move(path), .bound = {}, .glob = true, .space = {}});
+            tell(std::move(at));
             return;
         }
         if (take("{")) {
             while (!token_.empty() && token_ != "}") {
                 const auto* const before = token_.data();
-                tree(path, depth + 1);
+                tree(path, at, depth + 1);
                 take(",");
                 if (token_.data() == before) {
                     token_ = {}; // text that is no use tree
@@ -65,7 +71,19 @@ public:
     }
 
 private:
-    void named(std::vector<std::string> path) {
+    void stands(Places& at) const {
+        if (places_ != nullptr) {
+            at.push_back(static_cast<std::uint32_t>(at_ - token_.size()));
+        }
+    }
+
+    void tell(Places at) {
+        if (places_ != nullptr) {
+            places_->push_back(std::move(at));
+        }
+    }
+
+    void named(std::vector<std::string> path, Places at) {
         auto bound = path.empty() ? std::string{} : path.back();
         if (take("as")) {
             bound = token_ == "_" ? std::string_view{} : token_;
@@ -74,6 +92,7 @@ private:
         if (!path.empty()) {
             out_.push_back(
                 {.path = std::move(path), .bound = std::move(bound), .glob = false, .space = {}});
+            tell(std::move(at));
         }
     }
 
@@ -120,15 +139,17 @@ private:
 
     std::string_view text_;
     std::vector<RustUse>& out_;
+    std::vector<Places>* places_;
     std::size_t at_ = 0;
     std::string_view token_;
 };
 
 } // namespace
 
-std::vector<RustUse> read_rust_use(std::string_view tree) {
+std::vector<RustUse> read_rust_use(std::string_view tree,
+                                   std::vector<std::vector<std::uint32_t>>* places) {
     std::vector<RustUse> out;
-    UseReader(tree, out).tree({}, 0);
+    UseReader(tree, out, places).tree({}, {}, 0);
     return out;
 }
 

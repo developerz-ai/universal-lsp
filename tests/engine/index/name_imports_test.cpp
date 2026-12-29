@@ -172,9 +172,8 @@ TEST_F(NameImports, AFileOfAnotherLanguageMayToo) {
                       "    ra::Coin\n}\n\npub fn other() -> Coin {\n    Coin\n}\n"}});
     EXPECT_EQ(sites("src/a.ts:Purse"), Lines{"src/use.ts:4"});
     EXPECT_EQ(sites("src/b.ts:Purse"), (Lines{"src/use.ts:2", "src/use.ts:7"}));
-    // A path may name a module that is no file, so it is not proven to be another's.
-    EXPECT_TRUE(sites("ra.rs:Coin").contains("ruse.rs:2?"));
-    EXPECT_TRUE(sites("rb.rs:Coin").contains("ruse.rs:2"));
+    EXPECT_EQ(sites("ra.rs:Coin"), (Lines{"ruse.rs:4", "ruse.rs:5"}));
+    EXPECT_EQ(sites("rb.rs:Coin"), (Lines{"ruse.rs:2", "ruse.rs:8", "ruse.rs:9"}));
 }
 
 // By its last name alone each `mod` was both, and a rename of the one `f` wrote the import of the
@@ -222,7 +221,7 @@ TEST_F(NameImports, OfTwoModulesOfOneNameToo) {
     EXPECT_EQ(sites("p/a/mod.py:f"), (Lines{"far.py:6", "p/near.py:6"}));
     EXPECT_EQ(sites("p/b/mod.py:f"),
               (Lines{"far.py:2", "far.py:10", "p/near.py:2", "p/near.py:10"}));
-    EXPECT_EQ(sites("a/shop.rs:f"), (Lines{"user.rs:2?", "user.rs:5"}));
+    EXPECT_EQ(sites("a/shop.rs:f"), Lines{"user.rs:5"});
     EXPECT_EQ(sites("b/shop.rs:f"), (Lines{"user.rs:2", "user.rs:9"}));
 }
 

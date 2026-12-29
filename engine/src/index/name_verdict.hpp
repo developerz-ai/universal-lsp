@@ -278,10 +278,6 @@ private:
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
     bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
-    /// Whether the one import that binds `name` at `begin` takes what a file of the subject calls
-    /// `there`; "": that file.
-    bool from_its_file(const NameSubject& subject, std::string_view name, std::string_view there,
-                       std::uint32_t begin);
     /// name_handed_on.cpp. Python: what `name` means at `begin` may be of no file of the subject,
     /// by what else the top of this module or of another binds it to.
     bool bound_elsewhere(const NameSubject& subject, std::string_view name, std::uint32_t begin);
@@ -306,24 +302,51 @@ private:
     /// subject: by whatever way, so the statement may still take another of the name. `listed`
     /// where that is proven to be the subject, not where nobody knows of another.
     SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
-    /// What the script's import `import` binds to `imports.bound_names[at]` (ScriptExports).
-    const std::set<Exported>& exported(std::uint32_t import, std::uint32_t at);
+    /// Whether the scope of import `import` has another way to the name: which runs is not told.
+    bool either_of(const NameSubject& subject, std::uint32_t import);
+    /// Whether the subject is declared in the scope that `import` stands in.
+    bool declared_beside(const NameSubject& subject, std::uint32_t import);
+    /// Whether code at `begin` finds the subject, declared around it, before any import.
+    bool nearer(const NameSubject& subject, std::uint32_t begin);
+    /// The definitions of the file that are the subject's.
+    const std::vector<std::uint32_t>& own_defs(const NameSubject& subject);
+    // name_linked.cpp
+    class Tally;
+    /// What import `import` binds to `imports.bound_names[at]`, in a language that
+    /// links_exactly(); nothing found where that is not said.
+    const Exports& exported(std::uint32_t import, std::uint32_t at);
+    /// Whether the one import that binds `name` at `begin` takes what a file of the subject calls
+    /// `there`; "": that file.
+    bool from_its_file(const NameSubject& subject, std::string_view name, std::string_view there,
+                       std::uint32_t begin);
+    bool augments(Row row, const Exports& exports);
+    bool holds(const Exported& each, const NameSubject& subject) const;
+    /// The whole name that import `import` says; "" where that is not told.
+    std::string whole_spec(std::uint32_t import) const;
     std::optional<Has> linked_as(const NameSubject& subject, std::uint32_t import,
                                  std::uint32_t at);
-    /// What import `import` takes in a language that says_whole_names().
+    /// What import `import` takes in a language that says_whole_names(), and in Rust.
     Has said_whole(const NameSubject& subject, std::uint32_t import);
+    /// `begin`: by the name that stands there.
+    Has taken_by_path(const NameSubject& subject, std::uint32_t import,
+                      std::optional<std::uint32_t> begin);
     /// What import statement `import` takes by the subject's name, or binds to it, where the
-    /// language says which definition that is; of a script nothing where it does neither, or takes
-    /// a value that has no name there.
+    /// language says which definition that is (links_exactly); of a script nothing where it does
+    /// neither, or takes a value that has no name there.
     std::optional<Has> linked(const NameSubject& subject, std::uint32_t import);
     /// What the place at bytes [begin, end), of an import statement or `__all__`, takes.
     Has takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
               std::uint32_t end);
+    /// Whether the name at bytes [begin, end) of a Rust `use`, also on the way of a path, is the
+    /// subject; nothing for any other place, and where nobody says.
+    std::optional<bool> by_use(const NameSubject& subject, const Place& place, std::uint32_t begin,
+                               std::uint32_t end);
     /// Whether what `import` binds the subject's name to may be the subject.
     bool may_bind(const NameSubject& subject, std::uint32_t import);
     /// Whether code that writes the bare name, which `import` alone binds there, is proven to mean
-    /// the subject: then the statement takes it, by whatever way.
-    bool used_through(const NameSubject& subject, std::uint32_t import);
+    /// the subject: then the statement takes it, by whatever way. `either`: it is known to take
+    /// another too, which no code may use then.
+    bool used_through(const NameSubject& subject, std::uint32_t import, bool either);
     /// The same where the language says it by its files (name_handed_on.cpp).
     Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
                std::uint32_t end);
@@ -351,9 +374,12 @@ private:
     std::optional<SiteMeaning> by_namespace(const NameSubject& subject, std::uint32_t ref);
 
     // name_elixir.cpp
-    /// The whole name of the module `written` at reference `ref`; "" where the file does not
-    /// say it one way.
-    std::string module_named(std::string_view written, std::uint32_t ref) const;
+    /// The whole name of the module `written` at byte `at`; "" where the file does not say it one
+    /// way.
+    std::string module_named(std::string_view written, std::uint32_t at) const;
+    /// The statement that takes the function whose name is at [begin, end), or all but that one:
+    /// `import Shop.Till, only: [open: 1]`.
+    std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
@@ -403,7 +429,8 @@ private:
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     NamedFiles files_;
-    std::map<std::uint32_t, std::set<Exported>> exported_; // by the name that is bound
+    std::map<std::uint32_t, Exports> exported_; // by the name that is bound
+    std::map<const NameSubject*, std::vector<std::uint32_t>> own_defs_;
     std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;      // of the definitions

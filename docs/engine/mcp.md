@@ -415,7 +415,10 @@ languages too, a "none" names those that were read, and says nothing of the othe
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
-`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
+`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`,
+`use super::Open` in a `mod tests` of the file itself, `import Shop.Till, only: [open: 1]`. It goes
+by the definition, not by the file: of a `make` beside a `Button.make`, `import { make }` takes the
+first alone.
 What a file hands on whole counts too (`export * from './a'`, `from .a import *`, but for a
 `_name`, which Python hands on for an `__all__` alone). An import that may take it from somewhere
 else is listed as unexplained, also where its module, or one behind a file that hands on, is a file

@@ -727,6 +727,9 @@ Then:
   as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
   file that imports the name does not know that it holds an object. Of an imported function
   (`make().run()`) and an imported class it does.
+- **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
+  inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
+  itself is certain, and so are the members of an `extends z.Day`.
 - **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
   signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
   many arguments the call passes, which is what chooses between them.

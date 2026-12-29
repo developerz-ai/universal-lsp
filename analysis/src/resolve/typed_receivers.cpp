@@ -281,6 +281,15 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
             o = Outcome::of({*read}, p);
         }
     }
+    if (o.kind == Outcome::Kind::none && in.itself && !called && taker.empty()) {
+        // `z . iso day()`: the module that z's hands on as `iso`.
+        const auto whole = std::string(in.type) + "." + std::string(name);
+        if (!there.modules_at(whole, in.enclosing).empty()) {
+            auto module = in;
+            module.type = ws_.strings.str(ws_.strings.intern(whole));
+            return module;
+        }
+    }
     if (!o.found() && called && !in.itself && self_.language == "ruby" && in.file == file_) {
         if (auto held = ruby().associated_type(in, name)) {
             return held; // `belongs_to :cart` makes the method

@@ -317,7 +317,6 @@ private:
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
-
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
     // module_names.cpp
@@ -338,9 +337,10 @@ private:
                                   std::optional<FileId>* submodule = nullptr) const;
     /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
     std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
-    /// `name` of the module this file's import binds to `module`.
+    /// `name` of the module this file's import binds to `module`, or to the start of it.
     Outcome module_member(std::string_view module, std::string_view name,
                           extract::RefContext context, std::uint32_t enclosing);
+    std::vector<FileId> modules_at(std::string_view path, std::uint32_t enclosing); // `z.iso`
     /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);

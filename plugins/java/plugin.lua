@@ -231,7 +231,17 @@ return {
         type_parameters = "type_parameters",
       },
       { node = "enum_declaration", role = "class", name = "name", body = "body" },
-      { node = "record_declaration", role = "class", name = "name", body = "body" },
+      -- `record Line(Point start)`: `start()` gives a Point, which other files ask the definition
+      -- for. `names`: what no component has, so none is a member here, where one of the name is
+      -- the field or the method and not both.
+      {
+        node = "record_declaration",
+        role = "class",
+        name = "name",
+        parameters = "parameters",
+        names = "compact_constructor_declaration",
+        body = "body",
+      },
       { node = "this", role = "self" },
       { node = "field_access", role = "member", object = "object", property = "field" },
       -- `a.b(x)` is one node: `object` the receiver, `property` the method.

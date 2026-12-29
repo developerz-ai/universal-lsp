@@ -6,6 +6,7 @@
 #include "../workspace/rescan_watcher.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "repo_fixture.hpp"
 
@@ -171,24 +172,46 @@ TEST_F(QuietHostTest, ADirectoryThatIsGoneIsNoNewsAtEachTick) {
 
 TEST_F(QuietHostTest, ASaveThatAChangeOvertookIsMadeUpFor) {
     test::Hold writing;
+    std::atomic<int> saves = 0;
+    int made_up = 0;
     session::RegistryOptions held = options();
-    held.host.checkpoint_fault = [&writing](std::string_view step) {
+    held.host.checkpoint_fault = [&](std::string_view step) {
         if (step == "write") {
             writing.pass();
+        } else if (step == "cleanup") { // its last
+            ++saves;
         }
     };
-    session::WorkspaceRegistry registry(held);
+    {
+        session::WorkspaceRegistry registry(held);
+        const session::Lease lease = registry.acquire(repo());
+        const std::uint64_t there = tick_at_rest(lease);
+        writing.close();
+        test::write_file(repo() / "new.ts", "export function once(): void {}\n");
+        EXPECT_EQ(tick_at_rest(lease), there) << "while it is written";
+        ASSERT_TRUE(writing.holds());
+        test::write_file(repo() / "new.ts", "export function twice(): void {}\n");
+        looks_.fetch_add(1);
+        EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);
+        made_up = saves + 2; // the one that is held, and one with `twice`
+        writing.open();
+        EXPECT_TRUE(test::wait_until([&] {
+            static_cast<void>(ticks_.cost()); // time goes on
+            return saves == made_up;
+        }));
+        EXPECT_EQ(ticks_.cost(), there);
+    }
+    EXPECT_EQ(saves, made_up) << "closing it had nothing left to save";
+
+    std::atomic<int> read = 0;
+    session::RegistryOptions again = options();
+    again.host.extract_fault = [&read](const std::string&) { ++read; };
+    session::WorkspaceRegistry registry(again);
     const session::Lease lease = registry.acquire(repo());
-    const std::uint64_t there = tick_at_rest(lease);
-    writing.close();
-    test::write_file(repo() / "new.ts", "export function once(): void {}\n");
-    EXPECT_EQ(tick_at_rest(lease), there) << "while it is written";
-    ASSERT_TRUE(writing.holds());
-    test::write_file(repo() / "new.ts", "export function twice(): void {}\n");
-    looks_.fetch_add(1);
-    EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);
-    writing.open();
-    EXPECT_EQ(ticks_.cost(), there);
+    const auto answer = lease.host().settle({}, deadline);
+    ASSERT_TRUE(answer.snapshot);
+    EXPECT_FALSE(indexer::resolve_symbol(*answer.snapshot, "twice").empty());
+    EXPECT_EQ(read, 0) << "files read again: the save did not have them";
 }
 
 #if !defined(_WIN32)

@@ -12,18 +12,24 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 namespace {
 
-/// The scopes of a file, definitions or its top level, that write `name` in more than one
-/// way (`load`, `json.load`): their edge does not say which of them it is for.
-std::set<std::uint32_t> written_apart(const analysis::extract::FileFacts& facts,
-                                      std::string_view name, bool crowded) {
+/// The scopes of a file, definitions or its top level, by how they write a name.
+struct Written {
+    /// In more than one way (`load`, `json.load`): their edge does not say which of them it is for.
+    std::set<std::uint32_t> apart;
+    std::set<std::uint32_t> bare; // `load`
+};
+
+Written written(const analysis::extract::FileFacts& facts, std::string_view name, bool crowded) {
     const auto& refs = facts.refs;
     std::map<std::uint32_t, WrittenWay> first; // by scope
-    std::set<std::uint32_t> apart;
+    Written out;
     for (std::uint32_t i = 0; i < refs.size(); ++i) {
         if (refs.keyword_owner(i) != nullptr ||
             refs.context[i] == analysis::extract::RefContext::import ||
@@ -32,10 +38,13 @@ std::set<std::uint32_t> written_apart(const analysis::extract::FileFacts& facts,
         }
         const auto way = written_way(facts, i, crowded);
         if (first.try_emplace(refs.enclosing[i], way).first->second != way) {
-            apart.insert(refs.enclosing[i]);
+            out.apart.insert(refs.enclosing[i]);
+        }
+        if (refs.receiver[i].length == 0) {
+            out.bare.insert(refs.enclosing[i]);
         }
     }
-    return apart;
+    return out;
 }
 
 /// One file's text, and its names once a place needs them.
@@ -197,36 +206,106 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
 
 namespace {
 
-/// Whether something else than `node` is called `name` in its languages.
-bool has_namesakes(const IndexSnapshot& snap, std::uint32_t node, std::string_view name) {
-    const auto& t = snap.symbols();
-    const auto own = snap.graph().entity(node);
-    const auto group = speech(t.language(snap.graph().ref(node).row));
-    return std::ranges::any_of(snap.exact(name), [&](analysis::index::Row row) {
-        return t.name(row) == name && speech(t.language(row)) == group &&
-               std::ranges::find(own, snap.row_node(row)) == own.end();
-    });
+/// The scope that a site's edge is of.
+std::uint32_t scope_of(const IndexSnapshot& snap, const ReferenceSite& site) {
+    const NodeRef& source = snap.graph().ref(site.source);
+    return source.row == kNoIndex ? analysis::extract::kNone : snap.row_def(source.row);
 }
 
-/// Whether the import statement at `begin` may take another than what `declaring` has by the name;
-/// `namesakes`: there is another.
-bool may_take_another(NamedFiles& named, const analysis::extract::FileFacts& facts,
-                      std::uint32_t begin, std::uint32_t declaring, bool namesakes) {
-    const auto& imports = facts.imports;
-    bool unseen = false;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto range = imports.range[i].bytes;
-        if (begin < range.begin || begin >= range.end) {
-            continue;
-        }
-        const auto spec = facts.str(imports.spec[i]);
-        if (namesakes && named.of(spec) == std::vector{declaring}) {
-            return false;
-        }
-        unseen = unseen || (!namesakes && named.unseen(spec));
+/// Which import statement of a file takes a symbol for certain, as far as the index says it: what
+/// any other of its name takes is read in the text (FileNames::listed_import).
+class ProvenImports {
+public:
+    using Span = analysis::extract::Span;
+
+    ProvenImports(const IndexSnapshot& snap, std::uint32_t node, std::string_view name)
+        : snap_(snap), name_(name), own_(snap.graph().entity(node)) {
+        const auto& t = snap.symbols();
+        const auto group = speech(t.language(snap.graph().ref(node).row));
+        namesakes_ = std::ranges::any_of(snap.exact(name), [&](analysis::index::Row row) {
+            return t.name(row) == name && speech(t.language(row)) == group && !own(row);
+        });
     }
-    return namesakes || unseen;
-}
+
+    /// `here`: the sites of the file; `ways`: how it writes the name.
+    std::optional<Span> in(std::uint32_t file, std::span<const ReferenceSite> here,
+                           const Written& ways) {
+        const auto& facts = snap_.files()[file]->extracted->facts();
+        const auto language = snap_.files()[file]->language();
+        if (says_whole_names(language)) {
+            return by_whole_name(facts, language);
+        }
+        // Elsewhere a statement may bring two of a name, a type and a function.
+        return namesakes_ && !files_are_modules(language) ? std::nullopt
+                                                          : by_a_use(facts, here, ways);
+    }
+
+private:
+    bool own(analysis::index::Row row) const {
+        return std::ranges::find(own_, snap_.row_node(row)) != own_.end();
+    }
+
+    std::optional<Span> by_whole_name(const analysis::extract::FileFacts& facts,
+                                      std::string_view language) {
+        for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+            const auto spec = facts.str(facts.imports.spec[i]);
+            if (!spec.ends_with(name_)) {
+                continue;
+            }
+            const auto [known, fresh] = whole_.try_emplace(std::string(spec));
+            if (fresh) {
+                const auto rows = named_whole(snap_, name_, language, spec);
+                known->second =
+                    !rows.empty() && std::ranges::all_of(rows, [&](auto row) { return own(row); });
+            }
+            if (known->second) {
+                return facts.imports.range[i].bytes;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// The one statement that binds the name, where code that writes the bare name is proven to
+    /// mean the symbol.
+    std::optional<Span> by_a_use(const analysis::extract::FileFacts& facts,
+                                 std::span<const ReferenceSite> here, const Written& ways) const {
+        const auto& defs = facts.defs;
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (defs.parent[d] == analysis::extract::kNone && facts.str(defs.name[d]) == name_) {
+                return std::nullopt; // the bare name is that one
+            }
+        }
+        const auto& imports = facts.imports;
+        std::optional<Span> statement;
+        Span visible;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            for (std::uint32_t k = 0; imports.reexport[i] == 0 && k < imports.bound_count[i]; ++k) {
+                const auto at = imports.first_bound[i] + k;
+                if (facts.str(imports.bound_names[at]) != name_) {
+                    continue;
+                }
+                if (statement) {
+                    return std::nullopt; // `try: from fast import run`, `except ImportError: ...`
+                }
+                statement = imports.range[i].bytes;
+                visible = imports.bound_visible[at];
+            }
+        }
+        const bool proven = std::ranges::any_of(here, [&](const ReferenceSite& site) {
+            const auto scope = scope_of(snap_, site);
+            return !site.import && site.certain && !site.shared && ways.bare.contains(scope) &&
+                   !ways.apart.contains(scope) &&
+                   (visible.empty() || (visible.begin <= site.begin && site.begin < visible.end));
+        });
+        return proven ? statement : std::nullopt;
+    }
+
+    const IndexSnapshot& snap_;
+    std::string_view name_;
+    std::vector<std::uint32_t> own_;
+    bool namesakes_ = false;
+    std::map<std::string, bool, std::less<>> whole_; // by what imports say
+};
 
 /// The sites of a symbol whose edge does not say what they mean.
 struct InDoubt {
@@ -243,29 +322,27 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
     }
     const std::string name(snap.symbols().name(row));
     const bool crowded = crowded_name(snap, name);
-    const bool namesakes = has_namesakes(snap, node, name);
+    ProvenImports imports(snap, node, name);
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
         std::optional<FileText> text; // read for the first site in doubt
         const bool shadowed = brought_from_outside(snap, file, name, words);
         const auto& facts = snap.files()[file]->extracted->facts();
-        const auto apart = written_apart(facts, name, crowded);
-        NamedFiles named(snap, file, scan.root);
+        const auto ways = written(facts, name, crowded);
+        const auto here = std::ranges::equal_range(sites, file, {}, &ReferenceSite::file);
+        const auto brought = imports.in(file, here, ways);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
             // The file uses the symbol, and may take another of its name all the same: `import a`
             // and `from b import Till`.
-            const bool taken = site.import && may_take_another(named, facts, site.begin,
-                                                               snap.row_file(row), namesakes);
+            const bool taken = site.import && !(brought && brought->begin <= site.begin &&
+                                                site.begin < brought->end);
             if ((site.import && !shadowed && !taken) ||
                 (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
-            const NodeRef& source = snap.graph().ref(site.source);
-            const auto scope =
-                source.row == kNoIndex ? analysis::extract::kNone : snap.row_def(source.row);
-            if (site.certain && !apart.contains(scope) && !shadowed && !taken) {
+            if (site.certain && !ways.apart.contains(scope_of(snap, site)) && !shadowed && !taken) {
                 continue;
             }
             if (!text) {

@@ -77,9 +77,27 @@ describe('bin/qa callers', () => {
     ['parameters over lines', '(n = (1), {\n  m,\n}: Many): n is Limit => n', true],
     ['type parameters', 'async <T,>(n: T) => n', true],
     ['the word', 'async function () {}', true],
+    ['a string with a parenthesis', '(s = ")") => s', true],
+    ['a string with an address', '(url = "https://a.b") => url', true],
+    ['a function in brackets', '((n) => n) as Walk', true],
+    ['a type that is a function', '(<(n: number) => number>walk)', false],
   ])('asks about a const by what it holds: %s', (_, held, is) => {
     const first = `function run() {}\nconst walk = 1;\nconst limit = ${held};`;
     expect(made(first, '', []).some(({ name }) => name === 'limit')).toBe(is);
+  });
+
+  it.each([
+    ['a type argument that is a function', 'run<(n: number) => void>()', true],
+    ['one that may be missing', 'x.run?.()', true],
+    ['one that is there, it says', 'x.run!()', true],
+    ['made with new', 'new run()', true],
+    ['its own argument', 'it(run)', false],
+    ['compared', 'run < (1)', false],
+    ['in a string before', '"//"; run()', true],
+    ['the method of an object', 'const o = { run() {} }', false],
+  ])('tells a call by the syntax: %s', (_, second, is) => {
+    const [asked] = made(FIRST, second, [['p a.ts/run().', 'run']]);
+    expect(asked?.calls.has('b.ts')).toBe(is);
   });
 
   it('counts what a method overrides, or is overridden by, as a use and as no call', () => {

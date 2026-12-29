@@ -77,7 +77,11 @@ TEST(RubyFactories, OneMakesTheClassOfItsNameOrOfItsOptions) {
         {"till", "factory :till, class: 'Shop::Door', &block", door, kDoorClose},
         {"big_till", "Fabricator(:big_till, from: 'Shop::Door', **options)", "", kEither},
         {"big_till", "Fabricator(:big_till, class_name: 'Shop::Door', from: 'Till')", door,
-         kDoorClose}};
+         kDoorClose},
+        // Of a key given twice Ruby keeps the last, and one alone is what is called so.
+        {"till", "factory :till, class: 'Till', class: 'Shop::Door'", door, kDoorClose},
+        {"big_till", "Fabricator(:big_till, from: 'Till', from: 'Shop::Door')", door, kDoorClose},
+        {"till", "Fabricator(:till, class_name:)", "", kEither}};
     for (const auto& [name, line, cls, close] : all) {
         const std::string factories = "  " + line + "\n";
         EXPECT_EQ(test::edges_from(shop(factories), name, "type_of"), cls) << line;
@@ -101,7 +105,7 @@ TEST(RubyFactories, OneBuiltOnAnotherMakesWhatThatMakes) {
     EXPECT_EQ(of_test("create(:door).close", nested), kDoorClose + " spec/factories.rb:door");
     for (const std::string line :
          {"factory :kid, parent: :till", "factory :kid, :parent => :till do\n  end",
-          "Fabricator(:kid, from: :till)"}) {
+          "Fabricator(:kid, from: :till)", "Fabricator(:kid, from: 'Shop::Door', from: :till)"}) {
         const auto files = shop(kTill, {{"spec/kids.rb", line + "\n"}});
         EXPECT_EQ(test::edges_from(files, "kid"), kFactory) << line;
         EXPECT_EQ(test::edges_from(files, "kid", "type_of"), "") << line;
@@ -117,6 +121,12 @@ TEST(RubyFactories, OneBuiltOnAnotherMakesWhatThatMakes) {
     const std::string sure = "  factory :kid, **options, parent: :till, aliases: [:box]\n";
     EXPECT_EQ(test::edges_from(shop(kTill + sure), "kid"), kFactory);
     EXPECT_EQ(of_test("create(:box)", kTill + sure), "spec/factories.rb:kid");
+    // Of a key given twice Ruby keeps the last.
+    const std::string twice = "  factory :kid, parent: :door, parent: :till, aliases: [:box], "
+                              "aliases: [:drawer]\n";
+    EXPECT_EQ(test::edges_from(shop(kTill + kDoor + twice), "kid"), kFactory);
+    EXPECT_EQ(of_test("create(:box).close", kTill + twice), kEither);
+    EXPECT_EQ(of_test("create(:drawer)", kTill + twice), "spec/factories.rb:kid");
     const std::string round = "  factory :a, parent: :b\n  factory :b, parent: :a\n";
     EXPECT_EQ(of_test("create(:a).close", round), "spec/factories.rb:a " + kEither);
 }
@@ -163,6 +173,7 @@ TEST(RubyFactories, OneThatIsMadeForAnotherIsNamedByIt) {
                               "{ 1 } }\n    open\n    association :till, factory: :box\n"
                               "    association :till, factory: kind\n"
                               "    association :till, factory: [kind, :till]\n"
+                              "    association :drawer, factory: :till, factory: kind\n"
                               // What `**options` gives instead, nobody knows.
                               "    association :drawer, factory: :till, **options\n"
                               "    association :drawer, factory: [:till, :open], **options\n"

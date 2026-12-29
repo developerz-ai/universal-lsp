@@ -4,10 +4,12 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/operator_names.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/resolve/whole_names.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::indexer {
 
@@ -56,6 +58,30 @@ bool holds_anything(std::string_view language) {
 
 bool files_are_modules(std::string_view language) {
     return language == "python" || speech(language) == speech("typescript");
+}
+
+bool says_whole_names(std::string_view language) {
+    constexpr std::array<std::string_view, 6> those{"java", "kotlin", "scala",
+                                                    "php",  "csharp", "elixir"};
+    return std::ranges::find(those, language) != those.end();
+}
+
+std::vector<Row> named_whole(const IndexSnapshot& snap, std::string_view name,
+                             std::string_view language, std::string_view spec) {
+    const auto& t = snap.symbols();
+    std::vector<Row> out;
+    for (const Row row : snap.exact(name)) {
+        const Row up = t.parent[row];
+        if (t.name(row) == name && speech(t.language(row)) == speech(language) &&
+            // Most methods are of a type that it does not say: their files are not looked at.
+            (up == analysis::index::SymbolTable::kNoRow ||
+             spec.find(t.name(up)) != std::string_view::npos) &&
+            analysis::resolve::declares_import(
+                snap.files()[snap.row_file(row)]->extracted->surface(), snap.row_def(row), spec)) {
+            out.push_back(row);
+        }
+    }
+    return out;
 }
 
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {

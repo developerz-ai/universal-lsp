@@ -124,7 +124,9 @@ What runs today:
   generated workspace of 160 files and in one of 1,600, and counts: files parsed, resolved
   again and written anew, rows the next search indexes, bytes allocated. The first four must
   be equal; the bytes may grow by what a version copies per file. A step that starts to
-  visit every file fails there. What a host adds around the index — going live, checkpoints,
+  visit every file fails there. A Python project of 800 modules that all use one package, whose own
+  modules import each other, has a row for each edit of that package that is news to nobody: an
+  import, a function in the middle, a file that comes. What a host adds around the index — going live, checkpoints,
   the search — is `engine_save_bench <root> <body file> <export file> <exported name>`, by
   hand: it drives the `WorkspaceHost` a client talks to and prints CPU and wall per phase.
 - **Deterministic counters**: `engine_memory_test` pins heap bytes per warm-start phase and

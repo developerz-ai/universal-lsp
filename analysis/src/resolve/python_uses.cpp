@@ -1,6 +1,7 @@
 #include "python_uses.hpp"
 
 #include "lookup.hpp"
+#include "paths.hpp"
 #include "python_exports.hpp"
 #include "python_super.hpp"
 #include "quoted_programs.hpp"
@@ -63,74 +64,23 @@ Outcome PythonUses::value(std::uint32_t ref) {
                : Outcome{};
 }
 
-Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::string_view name,
-                                RefContext context, std::uint32_t enclosing) {
-    const auto first = receiver.substr(0, receiver.find('.'));
-    const auto bound = in_.consult(first);
-    std::vector<std::uint32_t> held;
-    const auto rows = in_.imports_in_view(bound, enclosing, held);
-    if (!rows.empty() && of_module(bound, rows.front()) &&
-        !in_.held_in_function(first, enclosing)) {
-        // `class Till` below the import: the statements at the top say which of the two it is.
-        const auto* has = this->bound(bound, context, enclosing);
-        if (has == nullptr || has->one()) {
-            return o;
-        }
-    }
-    o.demote();
-    if (rows.empty()) {
-        return o;
-    }
-    const auto& facts = in_.facts_;
-    auto certain = graph::Provenance::resolved;
-    const auto made =
-        facts.binding_at(in_.bindings_around(bound, enclosing), enclosing, in_.at_).row;
-    const auto cls = made && first == receiver
-                         ? in_.type_named(facts.str(facts.bindings.type[*made]), enclosing, certain)
-                         : std::optional<SymRef>{};
-    if (!cls && o.kind == Outcome::Kind::external) {
-        return o; // `json = other()`: whichever `loads` the workspace has says nothing of it
-    }
-    auto both = cls ? in_.member_of(*cls, name, context, 0)
-                    : in_.global(in_.consult(name), context, true, false, enclosing).targets;
-    both.insert(both.end(), o.targets.begin(), o.targets.end());
-    auto either = Outcome::of(std::move(both), graph::Provenance::heuristic);
-    either.demote();
-    return either.found() ? either : o; // more than are listed: the import's alone
-}
-
-bool PythonUses::typed_here(std::string_view receiver, RefContext context,
-                            std::uint32_t enclosing) {
-    const auto first = receiver.substr(0, receiver.find('.'));
-    if (first.empty() || first.front() == '?' || in_.held_in_function(first, enclosing)) {
-        return true;
-    }
-    const auto sid = in_.consult(first);
-    if (in_.self_.exports.find(sid).empty() && !given_a_value(in_.self_, sid)) {
-        return true; // the type is of another scope, or of an `isinstance`
-    }
-    const auto* has = bound(sid, context, enclosing);
-    if (has == nullptr || (has->given && has->empty() && has->folders == 0)) {
-        return true;
-    }
-    return has->one() && has->modules.empty() &&
-           std::ranges::all_of(has->defs, [&](SymRef def) { return def.file == in_.file_; });
-}
-
-Outcome PythonUses::or_typed(Outcome typed, const Outcome& named) {
-    auto all = std::move(typed.targets);
-    std::ranges::copy_if(named.targets, std::back_inserter(all),
-                         [&](SymRef t) { return std::ranges::find(all, t) == all.end(); });
-    auto either = Outcome::of(std::move(all), graph::Provenance::heuristic);
-    either.demote();
-    return either.found() ? either : named;
-}
-
 bool PythonUses::of_module(Sid name, std::uint32_t row) const {
     const auto& facts = in_.self_.surface();
     return std::ranges::any_of(in_.self_.bound.find(name), [&](std::uint32_t k) {
         return import_of(facts.imports, k) == row && extract::bound_at_top(facts, k);
     });
+}
+
+void PythonUses::watch(FileId module, Sid name) {
+    const auto path = in_.ws_.files.path(module);
+    if (paths::basename(path) == "__init__.py") {
+        in_.consult(binding_of(in_.ws_.strings.str(name), path));
+    }
+}
+
+bool PythonUses::defines(FileId module, Sid name) {
+    watch(module, name);
+    return only_defined(in_.ws_, module, name);
 }
 
 bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
@@ -148,11 +98,16 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
     const auto from = in_.exporters(row);
     const auto sid = in_.consult(item);
     if (!star) {
-        return from.size() == 1 && !bound_again(in_.ws_, from.front(), sid);
+        if (from.size() != 1) {
+            return false;
+        }
+        watch(from.front(), sid);
+        return !bound_again(in_.ws_, from.front(), sid);
     }
-    const auto list = in_.consult("__all__");
+    const auto list = in_.ws_.strings.intern("__all__");
     return !from.empty() && !item.starts_with('_') && std::ranges::all_of(from, [&](FileId file) {
-        return in_.rec(file).language == "python" && only_defined(in_.ws_, file, sid) &&
+        in_.consult(binding_of("__all__", in_.ws_.files.path(file)));
+        return in_.rec(file).language == "python" && defines(file, sid) &&
                in_.rec(file).exports.find(list).empty();
     });
 }
@@ -291,159 +246,6 @@ Outcome PythonUses::as_type(Outcome o, std::string_view name, std::uint32_t encl
         return o;
     }
     if (in_.by_name(name, RefContext::inherit, enclosing).targets != o.targets) {
-        o.demote();
-    }
-    return o;
-}
-
-const Workspace::ExportWalk& PythonUses::attribute(FileId module, Sid name, std::uint32_t at) {
-    // Of another module it is the same wherever at the top this one asks.
-    const auto own = module == in_.file_ ? between(name, at) : at == extract::kNone ? at : 0;
-    const auto key = std::tuple{std::vector{module, in_.file_}, name, own};
-    auto known = in_.ws_.export_walks.find(key);
-    if (known == in_.ws_.export_walks.end()) {
-        auto walk = python_attribute(in_.ws_, in_.file_, module, name, own);
-        known = in_.ws_.export_walks.emplace(key, std::move(walk)).first;
-    }
-    return in_.asked(known->second);
-}
-
-Outcome PythonUses::read(FileId module, std::string_view name, RefContext context,
-                         std::uint32_t at) {
-    const auto sid = in_.consult(name);
-    const bool plain = at == extract::kNone || only_defined(in_.ws_, module, sid);
-    auto o = plain ? in_.in_exports(std::span(&module, 1), name, context)
-                   : in_.of_walk(attribute(module, sid, at), context);
-    if (context == RefContext::call && !o.certain()) { // `run = wrap(..)`
-        const auto& has = plain ? in_.exported(std::array{module}, sid, extract::kNone)
-                                : attribute(module, sid, at);
-        if (auto value = in_.of_walk(has, RefContext::read, true); value.found()) {
-            return value;
-        }
-    }
-    return o;
-}
-
-PythonUses::Reached PythonUses::reached(const Workspace::ExportWalk& first, bool lacks,
-                                        std::string_view path, std::uint32_t at) {
-    Reached out{.defs = first.defs,
-                .modules = first.modules,
-                .sure = first.one(lacks),
-                .outside = first.outside()};
-    const auto add = [](auto& all, const auto& more) {
-        std::ranges::copy_if(more, std::back_inserter(all), [&](const auto& each) {
-            return std::ranges::find(all, each) == all.end();
-        });
-    };
-    bool folder = first.folders != 0 && first.modules.empty();
-    for (auto dot = path.find('.'); dot != std::string_view::npos;) {
-        const auto next = path.find('.', dot + 1);
-        Reached step;
-        step.sure = out.sure && out.defs.empty();
-        step.outside = out.defs.empty();
-        if (folder) { // which has no name of its own
-            step.modules = python_module(in_.ws_, in_.file_, path.substr(0, next));
-            folder = step.modules.empty();
-        } else if (out.modules.empty()) { // an attribute of a class, or a library's
-            step.outside = out.outside;
-            return step;
-        }
-        const auto name =
-            path.substr(dot + 1, next == std::string_view::npos ? next : next - dot - 1);
-        for (const auto module : out.modules) {
-            const auto& its = attribute(module, in_.consult(name), at);
-            add(step.defs, its.defs);
-            add(step.modules, its.modules);
-            step.sure = step.sure && its.one();
-            step.outside = step.outside && its.outside();
-        }
-        out = std::move(step);
-        dot = next;
-    }
-    out.outside = out.outside && out.defs.empty() && out.modules.empty() && !folder;
-    return out;
-}
-
-Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_view name,
-                           RefContext context, std::uint32_t enclosing, bool lacks) {
-    const auto dot = receiver.find('.');
-    const auto first = receiver.substr(0, dot);
-    if (in_.held_in_function(first, enclosing)) { // `def f(till: Till): till.open()`
-        return o;
-    }
-    const auto sid = in_.consult(first);
-    const auto* has = bound(sid, context, enclosing);
-    if (has == nullptr) { // of a module that has more to say of it, or that has the next of a path
-        const auto module = module_called(sid, enclosing);
-        const bool found = o.found() || context != RefContext::call; // else one of two variables
-        if (!module || (dot == std::string_view::npos && found &&
-                        only_defined(in_.ws_, *module, in_.consult(name)))) {
-            return o;
-        }
-        has = &statements(sid, context, enclosing);
-    }
-    const auto at = context == RefContext::type
-                        ? extract::kNone
-                        : extract::runs_at(in_.self_.surface(), in_.at_, enclosing);
-    const auto on = reached(*has, lacks, receiver, at);
-    std::vector<SymRef> all;
-    bool sure = on.sure;
-    const auto take = [&](const Outcome& its) {
-        std::ranges::copy_if(its.targets, std::back_inserter(all),
-                             [&](SymRef t) { return std::ranges::find(all, t) == all.end(); });
-        sure = sure && its.certain();
-    };
-    for (const auto def : on.defs) {
-        if (extract::names_type(in_.rec(def.file).surface().defs.kind[def.def])) {
-            take(Outcome::of(in_.called_on(def, name, context), graph::Provenance::resolved));
-        } else {
-            const auto value = Outcome::of({def}, graph::Provenance::resolved);
-            take(in_.held_member(value, name, context));
-        }
-    }
-    for (const auto module : on.modules) {
-        take(read(module, name, context, at));
-    }
-    if (all.empty()) {
-        if (on.outside) { // whichever has the name here
-            o = {};
-            o.kind = Outcome::Kind::external;
-        } else if (o.found()) {
-            o.demote();
-        }
-        return o;
-    }
-    auto out = Outcome::of(std::move(all), graph::Provenance::resolved);
-    if (!sure) {
-        out.demote();
-    }
-    return out;
-}
-
-Outcome PythonUses::held(Outcome o, std::string_view receiver, RefContext context,
-                         std::uint32_t enclosing, bool whole) {
-    if (!o.found()) {
-        return o;
-    }
-    const auto sid = in_.consult(receiver);
-    const auto* has = bound(sid, context, enclosing);
-    if (has == nullptr) {
-        if (!whole ||
-            std::ranges::all_of(o.targets, [&](SymRef t) { return t.file == in_.file_; })) {
-            return o;
-        }
-        has = &statements(sid, context, enclosing);
-    }
-    if (whole && has->outside()) { // the library's, whichever class is called so here
-        o = {};
-        o.kind = Outcome::Kind::external;
-        return o;
-    }
-    const auto there = [&](SymRef t) {
-        return std::ranges::find(has->modules, t.file) != has->modules.end() ||
-               std::ranges::find(has->defs, t.file, &SymRef::file) != has->defs.end();
-    };
-    if (!has->one() || !std::ranges::all_of(o.targets, there)) {
         o.demote();
     }
     return o;

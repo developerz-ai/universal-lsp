@@ -93,56 +93,19 @@ bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::st
     return at != std::string_view::npos && type.substr(at).find(spec) != std::string_view::npos;
 }
 
-std::vector<std::string> python_places(const extract::FileFacts& facts, std::string_view path) {
-    std::vector<std::string> out;
-    if (facts.language != "python") {
-        return out;
-    }
-    const auto& im = facts.imports;
-    const auto& said = facts.literals;
-    std::uint32_t d = 0;
-    std::uint32_t k = 0;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        const auto begin = im.range[i].bytes.begin;
-        std::string line;
-        for (; d < facts.defs.size() && facts.defs.range[d].bytes.begin < begin; ++d) {
-            if (facts.defs.parent[d] == extract::kNone) {
-                line += std::string(facts.str(facts.defs.name[d])) + ' ';
-            }
-        }
-        for (; k < said.size() && said.range[k].bytes.begin < begin; ++k) {
-            if (facts.str(said.label[k]) == extract::kGivenValue) {
-                line += std::string(facts.str(said.value[k])) + "= ";
-            }
-        }
-        line += im.range[i].start_col == 0 ? "import " : "may import ";
-        line += extract::runs_with_module(facts, i) ? "" : "later ";
-        line += facts.str(im.spec[i]);
-        for (auto name = im.first_bound[i]; name < im.first_bound[i] + im.bound_count[i]; ++name) {
-            line += ' ';
-            line += facts.str(im.exported_names[name]);
-        }
-        out.push_back(std::move(line));
-    }
-    for (std::uint32_t row = 0; paths::stem(path) == "__init__" && row < said.size(); ++row) {
-        if (const auto value = facts.str(said.value[row]);
-            facts.str(said.label[row]) == extract::kListedName || value == "__all__") {
-            out.emplace_back(value); // a star runs the file of that name
-        }
-    }
-    return out;
-}
-
 void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                             const extract::FileFacts& after,
-                            const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty) {
+                            const std::vector<ImportBinding>& bindings, bool handed_on,
+                            FlatSet<FileId>& dirty) {
     const auto readers = [&](std::string_view name, FlatSet<FileId>& out) {
         if (const auto sid = ws.strings.find(name)) {
             ws.reverse.dependents_of_name(*sid, out);
         }
     };
-    if (!DefinitionReaders::of(ws, after.language) ||
-        (before != nullptr && !DefinitionReaders::of(ws, before->language))) {
+    const auto told = [&](const extract::FileFacts& facts) {
+        return facts.language == "python" || DefinitionReaders::of(ws, facts.language);
+    };
+    if (handed_on || !told(after) || (before != nullptr && !told(*before))) {
         // Others show an import to more than that: C++ to whoever includes the file.
         for (const auto& binding : bindings) {
             readers(std::get<0>(binding), dirty);
@@ -164,6 +127,20 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                 at->second.push_back(facts->str(facts->defs.name[def]));
             }
         });
+        // Which classes are built on `Till`, wherever they are, is asked by that name
+        // (PythonSuper::selves). Of a new file that is told by the names of its bases.
+        const auto& refs = facts->refs;
+        const bool built = facts->language == "python" && before != nullptr;
+        for (std::uint32_t r = 0; built && r < refs.size(); ++r) {
+            const auto on = facts->str(refs.receiver[r]);
+            if (refs.context[r] == extract::RefContext::inherit) {
+                each_word(on.empty() ? facts->str(refs.name[r]) : on, [&](std::string_view word) {
+                    if (mentions.contains(word)) {
+                        readers(word, dirty);
+                    }
+                });
+            }
+        }
     }
     for (const auto& [name, by] : mentions) {
         if (by.empty()) {

@@ -3,6 +3,7 @@
 #include "invalidation.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_exports.hpp"
 #include "records.hpp"
 #include "shifted_facts.hpp"
 #include "synthesize.hpp"
@@ -158,6 +159,11 @@ void Resolver::remove(std::string_view path) {
             ws.reverse.dependents_of_name(name, dirty);
         }
     }
+    if (rec.language == "python") {
+        if (const auto name = ws.strings.find(runs_of(path))) {
+            ws.reverse.dependents_of_name(*name, dirty);
+        }
+    }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);
     ws.names.remove(*id, rec);
@@ -232,6 +238,10 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     ws_->clear_answers();
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
+    if (files_resolved_ != 0 || ws_->saved != nullptr) { // else nobody asked yet
+        dependents_of_circles(*ws_, dirty);
+    }
+    ws_->python_ran.clear();
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
     if (std::exchange(autoload_moved_, false)) {
         mark_autoloading_dirty();

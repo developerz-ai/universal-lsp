@@ -31,16 +31,12 @@ public:
         FlatMap<std::uint64_t, std::vector<FileId>> named;
         FlatMap<std::uint64_t, std::vector<FileId>> run;
 
-        /// The files that an import may run, but for the one it stands in, sorted; `more`: these
-        /// and others.
-        struct Reached {
-            std::vector<FileId> files;
-            bool more = false;
-        };
-
-        std::map<std::uint64_t, Reached> reached;
-        /// All that the imports of a file may run, and itself.
-        std::map<FileId, std::vector<FileId>> around;
+        /// The modules that import each other, however far around, have one number; `circles`: by
+        /// that number.
+        FlatMap<FileId, std::uint32_t> circle;
+        std::vector<std::vector<FileId>> circles;
+        /// What an import may run of the circle of the file it stands in, but for that file.
+        std::map<std::uint64_t, FlatSet<FileId>> within;
 
         void clear() { *this = {}; }
     };
@@ -86,21 +82,35 @@ public:
     /// The files that import `row` of `file` runs, had none run before: the packages on the way,
     /// the module, and what it takes of a package that is a file.
     std::vector<FileId> run_by(FileId file, std::uint32_t row);
+    /// The files that reading `file` runs by an import of its own, and the packages it is in, which
+    /// run before it.
+    std::vector<FileId> run_with(FileId file);
+    /// The modules that import each other and `file`, itself among them.
+    const std::vector<FileId>& circle_of(FileId file);
     /// Two modules may import each other. The first to be read is then taken from before it is read
-    /// to its end: the places of `module` where `reader` may do so, each the import that led there.
-    std::vector<std::uint32_t> halts(FileId module, FileId reader);
+    /// to its end: the places of `module` where `reader`, which imports it, may do so for `name`,
+    /// each the import that led there.
+    std::vector<std::uint32_t> halts(FileId module, FileId reader, std::string_view name);
 
 protected:
-    /// An answer depends on what each of `files` runs, and where. Said each time anew, whatever is
-    /// Known.
-    virtual void imports_asked(const std::vector<FileId>& files) { static_cast<void>(files); }
+    /// What an answer depends on, beside the names that were asked for and where the imports lead
+    /// that were followed (PythonBound::open). It is another once
+    enum class On : std::uint8_t {
+        runs,   // reading `file` does not run a file any more that it ran
+        circle, // something new runs in a circle with `file` in it
+        order,  // the statements of `file` bind `name` otherwise, or in another order
+    };
+
+    /// Said each time anew, whatever is Known.
+    virtual void depends(On what, FileId file, std::string_view name) {
+        static_cast<void>(what);
+        static_cast<void>(file);
+        static_cast<void>(name);
+    }
 
 private:
-    const Known::Reached& reached(FileId file, std::uint32_t row);
-    const std::vector<FileId>& around(FileId file);
-    /// Whether import `row` of `file` may run `to`, itself or by what it runs.
-    bool leads(FileId file, std::uint32_t row, FileId to);
-    std::vector<FileId> files_beside(FileId file, std::string_view name);
+    std::uint32_t circle(FileId file);
+    const FlatSet<FileId>& within(FileId file, std::uint32_t row);
     const extract::TopNames* names_of(FileId file);
 
     std::unique_ptr<Known> own_;

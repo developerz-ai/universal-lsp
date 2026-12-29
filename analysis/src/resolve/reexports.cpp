@@ -5,6 +5,7 @@
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
+#include "python_uses.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
 
@@ -155,7 +156,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (!r.live) {
             continue;
         }
-        if (r.language == "python" ? !only_defined(ws_, f, sid)
+        if (r.language == "python" ? !PythonUses(*this).defines(f, sid)
                                    : !r.exported_as.find(sid).empty()) {
             barrel = true; // `export { f as run }`: no `run` of its own is meant
         } else if (const auto rows = r.exports.find(sid); !rows.empty()) {
@@ -378,6 +379,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 out.insert(ws.strings.intern(facts.str(names[a])));
             }
         }
+    }
+    if (language == "python") {
+        return; // who asks for what an import there binds says of which module (binding_of)
     }
     const auto own = but.empty() ? std::vector<std::string>{} : reexport_lines(facts);
     std::vector<FileId> visited;

@@ -955,7 +955,11 @@ count as changed.
   A member of a type written in place concerns those that asked for the function or the value it
   is written in: a hint that says only the place has them ask for that one (`holder_in_place`).
   What an import binds concerns those that look through the file's types and bases
-  (`resolve/import_readers.cpp`). Where that is not certain it is all who asked, and so it is
+  (`resolve/import_readers.cpp`). Who asks a Python module says which one (`binding_of`,
+  `resolve/python_readers.cpp`): how its statements bind a name, where its imports lead, and, where a
+  name may be taken from a module that is read to its half, which modules import each other
+  (`PythonModules::halts`). A save tells those by the text before and after: an import of a library,
+  a function more, a file that nobody imports are news to no other file. Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save
   that only shifts text (a comment, a blank line) re-resolves nothing, not even

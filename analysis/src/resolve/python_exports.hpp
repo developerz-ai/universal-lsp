@@ -29,6 +29,14 @@ bool bound_again(Workspace& ws, FileId file, Sid sid);
 /// The file of the package that `file` is the `__init__.py` of that is called `name`.
 bool names_a_file(Workspace& ws, FileId file, Sid sid);
 
+/// What who asks the Python module at `path` consults, beside the name (PythonModules::On), and a
+/// change of that says: where its imports lead, which files it runs, what runs in a circle with it,
+/// and how its statements bind `name`; "*": what they star, for any name.
+std::string imports_of(std::string_view path);
+std::string runs_of(std::string_view path);
+std::string circle_with(std::string_view path);
+std::string binding_of(std::string_view name, std::string_view path);
+
 /// What two versions of a module differ in where others may find another by a name of it
 /// (reexports_of): a line for each such name, which it starts with and a \x1f ends.
 std::vector<std::string> bound_lines(const extract::FileFacts& facts);

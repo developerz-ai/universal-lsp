@@ -2,7 +2,6 @@
 
 #include "analysis/resolve/python_bound.hpp"
 #include "paths.hpp"
-#include "provided_as.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -17,12 +16,6 @@ using extract::Listed;
 using extract::TopBinding;
 
 constexpr std::string_view kList = "__all__";
-
-/// What who takes `name` from a module where it may be one asks for, beside the name: `import json`
-/// comes and goes in a file, and thousands use the `json` of their own.
-std::string as_module(std::string_view name) {
-    return "import " + std::string(name);
-}
 
 /// The modules as the files of a workspace are now. What the answers depend on goes into a walk.
 class LiveModules final : public PythonModules {
@@ -43,27 +36,30 @@ public:
         const auto sid = consult(name);
         auto out = top_bindings(ws_.records[file], sid);
         ws_.candidates_examined.step();
-        // One that comes below a statement that runs for sure has a line for the name.
-        const auto& facts = ws_.records[file].surface();
-        const bool sure = std::ranges::any_of(
-            out, [](const TopBinding& b) { return b.sure && b.by != TopBinding::By::star; });
-        if (!sure || !ws_.records[file].star_exports.empty()) {
-            consult("*");
+        // One that comes below a definition has a line for the name (bound_lines), whoever asks for
+        // it; an import comes and goes, and thousands use the `json` of their own.
+        const auto star = [](const TopBinding& b) { return b.by == TopBinding::By::star; };
+        const auto last = std::ranges::find_if(
+            out.rbegin(), out.rend(), [&](const TopBinding& b) { return b.sure && !star(b); });
+        const bool sure = last != out.rend();
+        if (!sure || std::any_of(out.rbegin(), last, star)) {
+            depends(On::order, file, "*");
         }
-        if (!sure || std::ranges::any_of(out, [&](const TopBinding& b) {
-                return b.name != extract::kNone && b.by != TopBinding::By::star &&
-                       facts.imports.exported_names[b.name].length == 0;
+        if (!sure || is_package(file) || std::ranges::any_of(out, [](const TopBinding& b) {
+                return b.by == TopBinding::By::import || b.by == TopBinding::By::package ||
+                       b.by == TopBinding::By::value;
             })) {
-            consult(as_module(name));
+            depends(On::order, file, name);
         }
         return out;
     }
 
     Listed lists(FileId file, std::string_view name) override {
         const auto& r = ws_.records[file];
-        const auto own = consult(kList);
-        const auto sid = consult(name);
-        const auto all = top_bindings(r, own);
+        depends(On::order, file, kList);
+        depends(On::order, file, name);
+        const auto sid = ws_.strings.intern(name);
+        const auto all = top_bindings(r, ws_.strings.intern(kList));
         if (!extract::plainly_listed(all)) {
             return all.size() == r.star_exports.size() ? Listed::nothing : Listed::untold;
         }
@@ -76,13 +72,17 @@ public:
     }
 
 protected:
-    void imports_asked(const std::vector<FileId>& files) override {
-        for (const auto file : files) {
-            const auto [known, fresh] = ws_.brought_by.try_emplace(file);
-            if (fresh) {
-                known->second = ws_.strings.intern(brought_by(path(file)));
-            }
-            walk_.names.push_back(known->second);
+    void depends(On what, FileId file, std::string_view name) override {
+        switch (what) {
+        case On::runs:
+            consult(runs_of(path(file)));
+            break;
+        case On::circle:
+            consult(circle_with(path(file)));
+            break;
+        case On::order:
+            consult(binding_of(name, path(file)));
+            break;
         }
     }
 
@@ -97,7 +97,7 @@ private:
     Workspace::ExportWalk& walk_;
 };
 
-void take(const PythonBound& bound, Workspace::ExportWalk& out) {
+void take(Workspace& ws, const PythonBound& bound, Workspace::ExportWalk& out) {
     out.defs.insert(out.defs.end(), bound.defs.begin(), bound.defs.end());
     out.modules.insert(out.modules.end(), bound.modules.begin(), bound.modules.end());
     out.guessed = out.guessed || bound.other();
@@ -106,7 +106,7 @@ void take(const PythonBound& bound, Workspace::ExportWalk& out) {
     out.folders += bound.folders;
     out.sure = out.sure || bound.sure;
     for (const auto& [file, import] : bound.open) {
-        out.missing.push_back((std::uint64_t{file} << 32U) | import);
+        out.names.push_back(ws.strings.intern(imports_of(ws.files.path(file))));
     }
 }
 
@@ -135,6 +135,22 @@ void once(Workspace::ExportWalk& out) {
 }
 
 } // namespace
+
+std::string imports_of(std::string_view path) {
+    return "?imports of " + std::string(path);
+}
+
+std::string runs_of(std::string_view path) {
+    return "?run by " + std::string(path);
+}
+
+std::string circle_with(std::string_view path) {
+    return "?in a circle with " + std::string(path);
+}
+
+std::string binding_of(std::string_view name, std::string_view path) {
+    return "?" + std::string(name) + " of " + std::string(path);
+}
 
 std::vector<TopBinding> top_bindings(const FileRecord& r, Sid sid) {
     const auto& facts = r.surface();
@@ -169,7 +185,9 @@ bool names_a_file(Workspace& ws, FileId file, Sid sid) {
     if (paths::basename(path) != "__init__.py") {
         return false;
     }
-    const auto name = std::string(paths::dirname(path)) + "/" + std::string(ws.strings.str(sid));
+    const auto folder = paths::dirname(path);
+    const auto name =
+        (folder.empty() ? "" : std::string(folder) + "/") + std::string(ws.strings.str(sid));
     return ws.files.find(name + ".py") || ws.files.find(name + "/__init__.py");
 }
 
@@ -216,21 +234,6 @@ std::vector<std::string> bound_lines(const extract::FileFacts& facts) {
                 out.push_back(std::string(extract::bound_name(facts, k)) + "\x1f"
                                                                            "by its folder");
             }
-            if (im.exported_names[k].length == 0 && facts.str(im.bound_names[k]) != "*" &&
-                extract::bound_at_top(facts, k)) {
-                out.push_back(as_module(extract::bound_name(facts, k)) + '\x1f' +
-                              std::string(facts.str(im.spec[i])));
-            }
-        }
-    }
-    const auto listed = names.lists({});
-    if (listed != Listed::nothing) {
-        out.push_back(std::string(kList) + '\x1f' + (listed == Listed::untold ? "?" : ""));
-    }
-    for (std::uint32_t k = 0; k < facts.literals.size(); ++k) {
-        if (facts.str(facts.literals.label[k]) == extract::kListedName) {
-            out.push_back(std::string(facts.str(facts.literals.value[k])) + '\x1f' +
-                          std::string(kList));
         }
     }
     return out;
@@ -241,7 +244,7 @@ Workspace::ExportWalk python_exports(Workspace& ws, std::span<const FileId> file
     Workspace::ExportWalk out;
     LiveModules modules(ws, out);
     const auto bound = python_bound(modules, files, ws.strings.str(sid), at);
-    take(bound, out);
+    take(ws, bound, out);
     out.several = bound.things > 1;
     once(out);
     return out;
@@ -252,7 +255,7 @@ Workspace::ExportWalk python_imported(Workspace& ws, FileId file,
     Workspace::ExportWalk out;
     LiveModules modules(ws, out);
     for (const auto row : rows) {
-        take(python_taken(modules, file, row, exported_name(ws.records[file], row, sid)), out);
+        take(ws, python_taken(modules, file, row, exported_name(ws.records[file], row, sid)), out);
     }
     std::ranges::sort(out.defs, {}, [](SymRef d) { return std::pair(d.file, d.def); });
     const auto twice = std::ranges::unique(out.defs);
@@ -271,7 +274,7 @@ Workspace::ExportWalk python_attribute(Workspace& ws, FileId file, FileId module
     Workspace::ExportWalk out;
     LiveModules modules(ws, out);
     const auto bound = python_read(modules, file, module, ws.strings.str(sid), at);
-    take(bound, out);
+    take(ws, bound, out);
     out.several = bound.things > 1;
     once(out);
     return out;

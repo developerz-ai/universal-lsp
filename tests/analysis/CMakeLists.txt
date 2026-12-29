@@ -132,7 +132,7 @@ ulsp_add_test(analysis_crowded_names_test
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
-            resolve_python_saves_test.cpp
+            resolve_python_saves_test.cpp resolve_python_circles_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test

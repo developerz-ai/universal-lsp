@@ -151,8 +151,8 @@ private:
                 break;
             case By::file:
                 add(own);
-                binds = run_above(file, own.front(), std::span(all).first(i)) ? Binds::maybe
-                                                                              : Binds::surely;
+                binds = run_above(file, own.front(), name, std::span(all).first(i)) ? Binds::maybe
+                                                                                    : Binds::surely;
                 break;
             case By::import:
                 take(file, facts, by.row, facts.str(facts.imports.exported_names[by.name]));
@@ -199,14 +199,15 @@ private:
 
     /// Whether an import no further down than the last of `above`, that is no By::file, may have
     /// run `own` before that bound the name.
-    bool run_above(FileId file, FileId own, std::span<const TopBinding> above) {
+    bool run_above(FileId file, FileId own, std::string_view name,
+                   std::span<const TopBinding> above) {
         const auto reversed = above | std::views::reverse;
         const auto bound =
             std::ranges::find_if(reversed, [](const TopBinding& b) { return b.by != By::file; });
         if (bound == reversed.end()) {
             return false;
         }
-        const auto before = modules_.halts(file, own);
+        const auto before = modules_.halts(file, own, name);
         return !before.empty() && before.front() <= bound->end;
     }
 
@@ -297,7 +298,7 @@ private:
     /// Whether `file` may take `name` from `other` before that is read to its end, and what it
     /// has of it then.
     bool half_way(FileId file, FileId other, std::string_view name, How how, bool more) {
-        const auto halts = modules_.halts(other, file);
+        const auto halts = modules_.halts(other, file, name);
         if (halts.empty()) {
             return false;
         }

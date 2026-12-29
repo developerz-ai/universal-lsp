@@ -410,16 +410,15 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     }
     // A name it imports now comes from elsewhere: a lookup made through this
     // file's scope (a Tier 3 member path, a callee's declared type) named it.
-    dependents_of_bindings(ws, before.source ? &before.source->surface() : nullptr, facts,
-                           changed(before.imports, after.imports), dirty);
-    // And who is handed what this file imports (Providers::to_all), or may take from it before it
-    // is read to its end (PythonModules::halts), asked for it by the file.
+    const auto& shared = rules_of(ws, record.language).provider_files;
+    dependents_of_bindings(ws, facts_of(before), facts, changed(before.imports, after.imports),
+                           std::ranges::find(shared, paths::basename(path)) != shared.end(), dirty);
+    // And who is handed what this file imports (Providers::to_all) asked for it by the file.
     if (before.imports != after.imports ||
-        (before.source &&
-         (import_specs(before.source->surface()) != import_specs(facts) ||
-          python_places(before.source->surface(), path) != python_places(facts, path)))) {
+        (before.source && import_specs(before.source->surface()) != import_specs(facts))) {
         askers.add(std::string_view(brought_by(path)));
     }
+    dependents_of_statements(ws, id, facts_of(before), facts, dirty);
     // A C# `global using` puts a namespace in scope in every file: whoever asked
     // whether that namespace is (csharp_in_scope) resolves again.
     for (const auto spec : changed(before.project_usings, after.project_usings)) {

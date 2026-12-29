@@ -54,15 +54,22 @@ void dependents_of_definitions(Workspace& ws, FileId id, FlatSet<FileId>& dirty)
 void dependents_of_paths(Workspace& ws, std::span<const std::string> paths, FlatSet<FileId>& dirty);
 
 /// Those that looked one of `bindings` up in the scope of a file, when its text went from
-/// `before`, null for a new file, to `after` and its imports bind them otherwise.
+/// `before`, null for a new file, to `after` and its imports bind them otherwise. `handed_on`: what
+/// it imports others have that do not say so, as of a `conftest.py`.
 void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                             const extract::FileFacts& after,
-                            const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty);
+                            const std::vector<ImportBinding>& bindings, bool handed_on,
+                            FlatSet<FileId>& dirty);
 
-/// Python: what the module at `path` runs, and what it has by then: each import with the names that
-/// are bound between the last one and it, and the files a star of a package runs. Empty for another
-/// language.
-std::vector<std::string> python_places(const extract::FileFacts& facts, std::string_view path);
+/// Python: those that asked how the module `id` binds a name, or whether two modules import each
+/// other by it, and find another answer now that its text went from `before`, null for a new file,
+/// to `after`. What a circle came to that it closes is told by dependents_of_circles().
+void dependents_of_statements(Workspace& ws, FileId id, const extract::FileFacts* before,
+                              const extract::FileFacts& after, FlatSet<FileId>& dirty);
+
+/// Those that asked whether modules import each other, of those that do now by an import that
+/// Workspace::python_ran does not have, once all files of a batch are what they are.
+void dependents_of_circles(Workspace& ws, FlatSet<FileId>& dirty);
 
 /// By place in `names`, which the imports of `facts` bind: whether a lookup made for another file
 /// may ask for it, which a definition here has in its type or among its bases.

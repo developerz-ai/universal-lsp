@@ -75,7 +75,13 @@ public:
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.
     std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
 
+    /// only_defined(), for a file that asks again when a file comes beside the package `module`.
+    bool defines(FileId module, Sid name);
+
 private:
+    /// Asks again when the statements of the package `module` bind the name otherwise, or a file
+    /// comes beside it that is called so.
+    void watch(FileId module, Sid name);
     /// `self.x = 1` in a method of its class makes `member`.
     bool assigned(SymRef member) const;
     /// What the statements give that may be the last to bind `name` for code of `context` here.

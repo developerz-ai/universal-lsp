@@ -11,9 +11,6 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-/// Further than that nobody looks: a module that reads as many may read any.
-constexpr std::size_t kMostRead = 500;
-
 std::uint64_t key(FileId file, std::uint32_t row) {
     return (std::uint64_t{file} << 32U) | row;
 }
@@ -93,20 +90,12 @@ bool PythonModules::is_package(FileId file) {
     return paths::basename(path(file)) == "__init__.py";
 }
 
-std::vector<FileId> PythonModules::files_beside(FileId file, std::string_view name) {
+std::vector<FileId> PythonModules::beside(FileId file, std::string_view name) {
     if (!is_package(file)) {
         return {};
     }
     auto out = called(file, "." + std::string(name));
     std::erase(out, file);
-    return out;
-}
-
-std::vector<FileId> PythonModules::beside(FileId file, std::string_view name) {
-    auto out = files_beside(file, name);
-    if (!out.empty()) {
-        imports_asked({file}); // which of them runs it, and where
-    }
     return out;
 }
 
@@ -136,7 +125,7 @@ std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
             continue;
         }
         for (const auto listed : names->listed()) {
-            for (const auto one : files_beside(each, listed)) {
+            for (const auto one : beside(each, listed)) {
                 add_once(out, one);
             }
         }
@@ -153,67 +142,135 @@ std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
     return out;
 }
 
-const PythonModules::Known::Reached& PythonModules::reached(FileId file, std::uint32_t row) {
-    const auto [known, fresh] = known_.reached.try_emplace(key(file, row));
+std::vector<FileId> PythonModules::run_with(FileId file) {
+    std::vector<FileId> out;
+    const auto* its = facts(file);
+    for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {
+        if (extract::runs_with_module(*its, i)) {
+            const auto run = run_by(file, i);
+            out.insert(out.end(), run.begin(), run.end());
+        }
+    }
+    for (auto folder = paths::dirname(path(file)); !folder.empty();
+         folder = paths::dirname(folder)) {
+        if (const auto package = at(std::string(folder) + "/__init__.py")) {
+            out.push_back(*package);
+        }
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
+    return out;
+}
+
+/// Tarjan's: each file that `file` runs, however far away, is gone through once a batch.
+std::uint32_t PythonModules::circle(FileId file) {
+    struct Open {
+        FileId file = 0;
+        std::uint32_t lowest = 0; // the first of those on the way that it leads back to
+        std::vector<FileId> runs;
+        std::size_t next = 0;
+    };
+
+    auto& circle = known_.circle;
+    if (const auto its = circle.find(file); its != circle.end()) {
+        return its->second;
+    }
+    FlatMap<FileId, std::uint32_t> places;
+    std::vector<FileId> met; // and in no circle yet
+    std::vector<Open> way;
+    const auto enter = [&](FileId each) {
+        const auto place = static_cast<std::uint32_t>(places.size());
+        places.emplace(each, place);
+        met.push_back(each);
+        way.push_back({.file = each, .lowest = place, .runs = run_with(each)});
+    };
+    enter(file);
+    while (!way.empty()) {
+        auto& last = way.back();
+        if (last.next < last.runs.size()) {
+            const auto to = last.runs[last.next++];
+            if (circle.contains(to)) {
+                continue; // which does not lead back here
+            }
+            if (const auto place = places.find(to); place != places.end()) {
+                last.lowest = std::min(last.lowest, place->second);
+            } else {
+                enter(to);
+            }
+            continue;
+        }
+        const auto [each, lowest] = std::pair(last.file, last.lowest);
+        way.pop_back();
+        if (!way.empty()) {
+            way.back().lowest = std::min(way.back().lowest, lowest);
+        }
+        if (lowest == places.at(each)) {
+            const auto number = static_cast<std::uint32_t>(known_.circles.size());
+            auto& files = known_.circles.emplace_back();
+            do {
+                files.push_back(met.back());
+                circle.emplace(met.back(), number);
+                met.pop_back();
+            } while (files.back() != each);
+        }
+    }
+    return circle.at(file);
+}
+
+const std::vector<FileId>& PythonModules::circle_of(FileId file) {
+    return known_.circles[circle(file)];
+}
+
+const FlatSet<FileId>& PythonModules::within(FileId file, std::uint32_t row) {
+    const auto [known, fresh] = known_.within.try_emplace(key(file, row));
     auto& out = known->second;
     if (!fresh) {
         return out;
     }
-    FlatSet<FileId> seen{file}; // which runs already, and is not run again
-    const auto run = [&](const std::vector<FileId>& files) {
-        for (const auto each : files) {
-            if (seen.insert(each).second) {
-                out.files.push_back(each);
+    const auto own = circle(file);
+    std::vector<FileId> found;
+    const auto run = [&](FileId from, std::uint32_t by) {
+        for (const auto each : run_by(from, by)) {
+            if (each != file && circle(each) == own && out.insert(each).second) {
+                found.push_back(each);
             }
         }
-        out.more = out.files.size() > kMostRead;
     };
-    run(run_by(file, row));
-    for (std::size_t next = 0; next < out.files.size() && !out.more; ++next) {
-        const auto from = out.files[next];
+    run(file, row);
+    for (std::size_t next = 0; next < found.size(); ++next) {
+        const auto from = found[next];
         const auto* its = facts(from);
         for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {
             if (extract::runs_with_module(*its, i)) {
-                run(run_by(from, i));
+                run(from, i);
             }
         }
     }
-    std::ranges::sort(out.files);
     return out;
 }
 
-const std::vector<FileId>& PythonModules::around(FileId file) {
-    const auto [known, fresh] = known_.around.try_emplace(file);
-    if (fresh) {
-        FlatSet<FileId> all{file};
-        const auto* its = facts(file);
-        for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {
-            if (extract::runs_with_module(*its, i)) {
-                const auto& run = reached(file, i).files;
-                all.insert(run.begin(), run.end());
-            }
-        }
-        known->second.assign(all.begin(), all.end());
-    }
-    return known->second;
-}
-
-bool PythonModules::leads(FileId file, std::uint32_t row, FileId to) {
-    const auto& all = reached(file, row);
-    return all.more || std::ranges::binary_search(all.files, to);
-}
-
-std::vector<std::uint32_t> PythonModules::halts(FileId module, FileId reader) {
+std::vector<std::uint32_t> PythonModules::halts(FileId module, FileId reader,
+                                                std::string_view name) {
     // A package is read before any file in it, and so is not read by one of those first.
     if (module != reader && is_package(reader) &&
         paths::within(path(module), paths::dirname(path(reader)))) {
         return {};
     }
-    imports_asked(around(module));
+    depends(On::circle, reader, {});
     std::vector<std::uint32_t> out;
+    const auto own = circle(module);
+    const auto its_own = known_.circle.find(reader);
+    if (its_own == known_.circle.end() || its_own->second != own) {
+        return out;
+    }
+    depends(On::order, module, name);
+    for (const auto each : known_.circles[own]) {
+        depends(On::runs, each, {});
+    }
     const auto* its = facts(module);
     for (std::uint32_t i = 0; its != nullptr && i < its->imports.size(); ++i) {
-        if (extract::runs_with_module(*its, i) && leads(module, i, reader)) {
+        if (extract::runs_with_module(*its, i) && within(module, i).contains(reader)) {
             out.push_back(its->imports.range[i].bytes.begin);
         }
     }

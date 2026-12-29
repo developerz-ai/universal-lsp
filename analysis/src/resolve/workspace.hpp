@@ -179,9 +179,11 @@ struct Workspace {
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
     /// batch. Of a name that a function imports the place is where the first such statement begins.
     std::map<std::tuple<std::vector<FileId>, Sid, std::uint32_t>, ExportWalk> export_walks;
-    /// Where Python imports lead, for the same batch, and what asks for those of a file.
+    /// Where Python imports lead, for the same batch.
     PythonModules::Known python;
-    FlatMap<FileId, Sid> brought_by;
+    /// The Python modules that may run more files than before, until the next batch, each with
+    /// those that it ran (dependents_of_circles).
+    std::vector<std::pair<FileId, std::vector<FileId>>> python_ran;
     /// Where Rust paths lead, for the state of the files since the last change.
     RustPaths rust;
     /// Root file -> its C/C++ translation unit, for the same batch.
@@ -260,7 +262,6 @@ struct Workspace {
         reexport_targets.clear();
         export_walks.clear();
         python.clear();
-        brought_by.clear();
         rust.clear();
         cpp_units.clear();
         cpp_functions.clear();

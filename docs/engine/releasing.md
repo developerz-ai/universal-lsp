@@ -509,9 +509,10 @@ archives): the packager refuses a tarball missing any row's notice.
 
 ## Install and verify
 
-What users get is checked on all five systems at the end of each release, and by hand at any time with
+What users get is checked on all five systems at the end of each stable release of ulsp, and by hand with
 `gh workflow run published.yml -f version=X.Y.Z`, or here with `bun run scripts/release/published.ts X.Y.Z`:
-the install script, `ulsp update` out of 0.6.0, `npx` and `bunx`, and the image. What it does by hand:
+the install script, `ulsp update` out of 0.6.0, `npx` and `bunx`, and the image. All of them give the latest
+release, so of an older one it says that and checks nothing. What it does by hand:
 
 ```bash
 version=vX.Y.Z target=linux-x64        # or linux-arm64, darwin-arm64, darwin-x64

@@ -9,6 +9,7 @@
  * release, which nothing before the publication can try. Each has to give `<version>`, and what
  * the script installed has to answer a question. install-smoke.ts did the same with the files
  * before they were signed: what fails here and not there is wrong with how they are published.
+ * It is about the latest release alone; of an older one it says so and ends.
  */
 import { cpSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +24,7 @@ import {
   FIXTURE,
   INSTALL_SCRIPT,
   must,
+  NOT_TRIED,
   PUBLISHED,
   runInstaller,
   SmokeError,
@@ -58,6 +60,29 @@ async function expectPrinted(argv: string[], version: string, env = {}): Promise
     throw new SmokeError(`\`${argv.join(' ')}\` printed ${JSON.stringify(said)}, not ${version}`);
 }
 
+/** Whether `latest` is a newer release than `version`: every place that serves the latest has that. */
+export const superseded = (version: string, latest: string) =>
+  Bun.semver.order(latest, version) > 0;
+
+/** The release that GitHub calls the latest, as its page leads there: that asks no API of limits. */
+async function latestRelease(): Promise<string> {
+  const response = await fetch(`${RELEASES}/latest`, { redirect: 'manual' });
+  const [, version] = /\/tag\/v(\d+\.\d+\.\d+)$/.exec(response.headers.get('location') ?? '') ?? [];
+  if (version === undefined)
+    throw new SmokeError(`${RELEASES}/latest answered ${response.status}, and names no release`);
+  return version;
+}
+
+/** `ulsp update` in `binary`, again while GitHub refuses it: a check that did not run is no pass. */
+export async function updated(attempt: () => Promise<string>, patience = PATIENCE) {
+  let said = '';
+  await eventually(async () => {
+    said = await attempt();
+    if (said.startsWith(NOT_TRIED)) throw new SmokeError(`ulsp update ${said}`);
+  }, patience);
+  return said;
+}
+
 /** The install script as it is published, not the one in this tree. */
 async function publishedInstaller(dir: string): Promise<string> {
   const url = `${RELEASES}/latest/download/${INSTALL_SCRIPT}`;
@@ -86,7 +111,8 @@ async function check(version: string, dir: string): Promise<void> {
   const pinned = [windows ? '-Version' : '--version', `v${PUBLISHED}`];
   const old = await runInstaller(script, join(dir, 'old'), pinned);
   await expectVersion(old, PUBLISHED);
-  ok(`ulsp update in ${PUBLISHED}: ${await updateItself(old, join(dir, 'state'), version)}`);
+  const said = await updated(() => updateItself(old, join(dir, 'state'), version));
+  ok(`ulsp update in ${PUBLISHED}: ${said}`);
 
   // npx is a .cmd there, which only a shell starts.
   const npx = [...(windows ? ['cmd', '/c'] : []), 'npx', '-y', PACKAGE, '--version'];
@@ -116,6 +142,14 @@ if (import.meta.main) {
   });
   const version = (args[0] as string).replace(/^v/, '');
   try {
+    const latest = await latestRelease();
+    if (superseded(version, latest)) {
+      // A job of an old release that is run again. One that is not the latest yet goes on, and fails.
+      ok(
+        `ulsp ${latest} is the latest: nobody is given ${version} any more, so nothing is checked`,
+      );
+      process.exit(0);
+    }
     using scratch = scratchDir('ulsp-published-');
     await check(version, scratch.dir);
   } catch (error) {

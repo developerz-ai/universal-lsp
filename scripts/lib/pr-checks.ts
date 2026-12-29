@@ -169,9 +169,11 @@ async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): P
   if (unreviewed !== undefined) deps.out(unreviewed);
   if (conflicts(last))
     deps.out(`#${pr} conflicts with ${last.base}: no CI runs until that is solved`);
+  const clean = red.length + open.length === 0 && unreviewed === undefined && !conflicts(last);
+  const missing = clean ? noVerdict(last.checks) : undefined;
+  if (missing !== undefined) deps.out(missing);
   deps.out(`MERGE STATE ${last.mergeState} ${last.head}`);
-  const ready = red.length + open.length === 0 && unreviewed === undefined && !conflicts(last);
-  return ready ? EXIT.ok : EXIT.refused;
+  return clean && missing === undefined ? EXIT.ok : EXIT.refused;
 }
 
 /**
@@ -234,6 +236,19 @@ async function squash(deps: Deps, repo: Repo, pr: number, head: string): Promise
   return EXIT.ok;
 }
 
+/** Which of the two that have to succeed has not. Skipped or neutral is green, and no verdict. */
+function noVerdict(checks: Check[]): string | undefined {
+  const aggregate = named(checks, AGGREGATE_CHECK);
+  if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
+  if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
+    return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
+  const review = named(checks, REVIEW_CHECK);
+  if (review?.completed !== true) return `${REVIEW_CHECK} has not completed`;
+  return review.conclusion === 'SUCCESS'
+    ? undefined
+    : `${REVIEW_CHECK} is ${review.conclusion}, not SUCCESS`;
+}
+
 /**
  * Why a PR with no open thread and no failed check cannot merge yet; undefined when it
  * can. CLEAN alone is not enough: an empty rollup or a review that has not spoken can
@@ -241,15 +256,8 @@ async function squash(deps: Deps, repo: Repo, pr: number, head: string): Promise
  */
 function notReady(state: PrState): string | undefined {
   if (state.checks.length === 0) return 'no check has reported on this head';
-  const aggregate = named(state.checks, AGGREGATE_CHECK);
-  if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
-  if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
-    return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
-  // Skipped or neutral is no verdict: only a review that passed lets a PR merge.
-  const review = named(state.checks, REVIEW_CHECK);
-  if (review?.completed !== true) return `${REVIEW_CHECK} has not completed`;
-  if (review.conclusion !== 'SUCCESS')
-    return `${REVIEW_CHECK} is ${review.conclusion}, not SUCCESS`;
+  const missing = noVerdict(state.checks);
+  if (missing !== undefined) return missing;
   const running = state.checks.filter((check) => !check.completed).length;
   if (running > 0) return `${running} check(s) still running`;
   if (state.mergeState !== 'CLEAN') return `merge state is ${state.mergeState}, not CLEAN`;

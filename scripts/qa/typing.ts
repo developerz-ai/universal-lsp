@@ -15,7 +15,7 @@
  *
  * Each text that ends the process is kept in `tmp/qa/<date>/typing/`, and the command exits 1.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
@@ -24,7 +24,7 @@ import { runPool } from '../lib/pool.ts';
 import { intFlag, type Parsed, parseArgs } from './lib/args.ts';
 import { REPO_ROOT, reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
-import { fnv1a } from './lib/stats.ts';
+import { fnv1a, QaError } from './lib/stats.ts';
 import { listFiles } from './lib/workspace.ts';
 import { LspClient, ServerEnded } from './lsp/client.ts';
 
@@ -103,6 +103,12 @@ interface Group {
   files: Source[];
 }
 
+function inGroup<T>(groups: Map<string, T[]>, name: string): T[] {
+  const group = groups.get(name) ?? [];
+  groups.set(name, group);
+  return group;
+}
+
 /** The official samples by their language. */
 async function samples(): Promise<Group[]> {
   const root = join(REPO_ROOT, 'tests/plugins');
@@ -112,7 +118,7 @@ async function samples(): Promise<Group[]> {
     const language = dirname(path);
     if (language === 'kinds' || /\.(golden|txt)$/.test(path)) continue;
     const text = readFileSync(join(root, path), 'utf8');
-    groups.set(language, [...(groups.get(language) ?? []), { name: basename(path), text }]);
+    inGroup(groups, language).push({ name: basename(path), text });
   }
   return [...groups].map(([name, files]) => ({ name, files }));
 }
@@ -122,7 +128,7 @@ async function drawn(root: string, most: number, seed: string): Promise<Group[]>
   const groups = new Map<string, string[]>();
   for (const path of await listFiles(root)) {
     const kind = extname(path).slice(1);
-    if (/^\w+$/.test(kind)) groups.set(kind, [...(groups.get(kind) ?? []), path]);
+    if (/^\w+$/.test(kind)) inGroup(groups, kind).push(path);
   }
   return [...groups].map(([name, paths]) => ({
     name,
@@ -136,7 +142,7 @@ async function drawn(root: string, most: number, seed: string): Promise<Group[]>
   }));
 }
 
-class Run {
+export class Run {
   asked = 0;
   indexed = 0;
   readonly ended: string[] = [];
@@ -164,10 +170,14 @@ class Run {
     return { XDG_CACHE_HOME: cache, ULSP_NO_UPDATE_CHECK: '1' };
   }
 
+  /** Whether the process got to its end. One that refuses to index says nothing about the text. */
   private async indexes(group: string, root: string): Promise<boolean> {
     const argv = [this.bin, 'init', '--no-marker', root];
     const run = await timed(argv, { scratch: this.scratch.dir, env: this.env(group) });
-    return run.signal === null && run.code < 128;
+    if (run.signal !== null || run.code >= 128) return false;
+    if (run.code !== 0)
+      throw new QaError(`\`${argv.join(' ')}\` exited ${run.code}: ${run.stderr.trim()}`);
+    return true;
   }
 
   /** `ulsp init` over all of them at once, and over each alone where that ended. */
@@ -190,6 +200,12 @@ class Run {
         found += 1;
       }
     }
+    if (found > 0) return;
+    // None of them does it alone: what several did together is all there is to look at.
+    const kept = join(this.out, `${this.ended.length + 1}-${name}`);
+    cpSync(root, kept, { recursive: true });
+    this.ended.push(`${name}: ulsp init ends over ${all.length} files together, with ${kept}`);
+    fail(this.ended.at(-1) as string);
   }
 
   private async open(group: string, root: string): Promise<LspClient> {

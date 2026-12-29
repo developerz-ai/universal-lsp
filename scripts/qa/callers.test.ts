@@ -59,6 +59,29 @@ describe('bin/qa callers', () => {
     ]);
   });
 
+  it('sees a call behind a comment and over several lines', () => {
+    const second = 'run /* now */ ();\nwalk<\n  number, // of them\n>(1);\nrun\n';
+    const uses: [string, string][] = [
+      ['p a.ts/run().', 'run'],
+      ['p a.ts/walk.', 'walk'],
+    ];
+    expect(made(FIRST, second, uses).map(({ calls }) => [...calls])).toEqual([['b.ts'], ['b.ts']]);
+    const last = made(FIRST, second, [['p a.ts/run().', 'run', 1]]);
+    expect(last.map(({ calls }) => [...calls])).toEqual([[], []]);
+  });
+
+  it.each([
+    ['(1 + 2)', false],
+    ['(1 + 2) * walk(3)', false],
+    ['<Limit>(1 + 2)', false],
+    ['(n = (1), {\n  m,\n}: Many): n is Limit => n', true],
+    ['async <T,>(n: T) => n', true],
+    ['async function () {}', true],
+  ])('takes a const that holds %s for a function: %p', (held, is) => {
+    const first = `function run() {}\nconst walk = 1;\nconst limit = ${held};`;
+    expect(made(first, '', []).some(({ name }) => name === 'limit')).toBe(is);
+  });
+
   it('counts what a method overrides, or is overridden by, as a use and as no call', () => {
     const symbol = 'p a.ts/run().';
     const index: ScipIndex = {

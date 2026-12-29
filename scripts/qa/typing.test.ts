@@ -1,6 +1,39 @@
 import { describe, expect, it } from 'bun:test';
+import { readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
-import { halfTyped, placeOf } from './typing.ts';
+import { Scratch } from './lib/paths.ts';
+import { halfTyped, placeOf, Run } from './typing.ts';
+
+describe('what indexes half-typed files', () => {
+  const group = {
+    name: 'java',
+    files: [{ name: 'A.java', text: 'record Square(double side) {}\n' }],
+  };
+  /** A run of a `ulsp init` that does `body`, given the folder as `$3`. */
+  async function indexedBy(scratch: Scratch, body: string) {
+    const bin = join(scratch.dir, 'ulsp');
+    writeFileSync(bin, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const run = new Run(bin, scratch, join(scratch.dir, 'out'), 4, 'a');
+    await run.index(group);
+    return run;
+  }
+
+  it('is no success where it refuses to index', async () => {
+    using scratch = new Scratch('typing-test');
+    const refused = indexedBy(scratch, 'echo no room >&2; exit 2');
+    await expect(refused).rejects.toThrow(/init --no-marker .* exited 2: no room/);
+  });
+
+  it('is caught where it ends over several files, and over none alone', async () => {
+    using scratch = new Scratch('typing-test');
+    const several = '[ $(find "$3" -type f | wc -l) -gt 1 ] && kill -9 $$; exit 0';
+    const { ended } = await indexedBy(scratch, several);
+    expect(ended).toHaveLength(1);
+    expect(ended[0]).toContain('java: ulsp init ends over 4 files together');
+    expect(readdirSync(join(scratch.dir, 'out', '1-java'))).toHaveLength(4);
+  });
+});
 
 describe('halfTyped', () => {
   const text = 'record Square(double side) {}\n';

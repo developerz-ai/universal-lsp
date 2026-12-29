@@ -212,6 +212,13 @@ describe('bin/pr wait', () => {
     ]);
   });
 
+  it.each(['skipped', 'neutral'])('takes no %s CI for a green one, as merge does', async (how) => {
+    const checks = [run('Aggregate CI', how), run('developerz.ai review')];
+    const fake = fakeGh(github({ checks }));
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3_600_000 })).toBe(EXIT.refused);
+    expect(fake.out).toContain(`Aggregate CI is ${how.toUpperCase()}, not SUCCESS`);
+  });
+
   it('times out with its own code', async () => {
     const fake = fakeGh(github({ checks: [run('Build', null, 'queued')] }));
     expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3 * POLL_MS })).toBe(EXIT.timedOut);

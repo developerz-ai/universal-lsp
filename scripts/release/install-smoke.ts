@@ -121,6 +121,9 @@ export async function expectVersion(binary: string, version: string): Promise<vo
     throw new SmokeError(`${binary} --version printed ${JSON.stringify(said)}, not ${version}`);
 }
 
+/** How the answer of updateItself() begins where GitHub refused it. */
+export const NOT_TRIED = 'not tried: ';
+
 /** Has `binary` replace itself: with PUBLISHED, or with the newest release, which has to be `newest`. */
 export async function updateItself(
   binary: string,
@@ -130,7 +133,7 @@ export async function updateItself(
   const argv = [binary, 'update', ...(newest === undefined ? ['--version', PUBLISHED] : [])];
   const res = await run(argv, REPO_ROOT, { ...process.env, XDG_STATE_HOME: state });
   if (res.code !== 0 && res.stderr.includes(RATE_LIMITED)) {
-    const why = `not tried: ${RATE_LIMITED} was hit from this runner's address`;
+    const why = `${NOT_TRIED}${RATE_LIMITED} was hit from this runner's address`;
     if (process.env.GITHUB_ACTIONS) console.log(`::warning::ulsp update ${why}`);
     return why;
   }

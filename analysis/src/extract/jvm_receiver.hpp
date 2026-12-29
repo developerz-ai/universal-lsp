@@ -16,8 +16,9 @@ bool bare_reference(TSNode name);
 /// Whether `name` stands behind `::`: `this::size`, `Till::size`, Kotlin's `::size`.
 bool behind_colons(std::string_view source, TSNode name);
 
-/// receiver_before(): `@p1.Mark` is of the package `p1`, and Kotlin's `x::grow` a member of the
-/// value `x`, where `Store::grow` is of the class.
+/// receiver_before(): `@p1.Mark` is of the package `p1`, and `x::grow` a member of the value `x`,
+/// as Java's `make()::grow` and `System.out::println` are of one, where `Store::grow` is of the
+/// class.
 Receiver jvm_receiver_before(std::string_view source, TSNode of, MemberSyntax syntax, bool kotlin);
 
 } // namespace ulsp::analysis::extract::detail

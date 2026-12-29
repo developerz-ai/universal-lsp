@@ -126,7 +126,7 @@ ref read Point @83:18-83:23 in=Canvas.draw
 ref call paint @83:46-83:51 in=Canvas.draw
 ref read shapes @86:9-86:15 in=Canvas.draw
 ref call forEach @86:16-86:23 in=Canvas.draw recv=shapes rtype=List<in:0/3/18/23:Shape>
-ref read paintOne @86:30-86:38 in=Canvas.draw recv=this
+ref read paintOne @86:30-86:38 in=Canvas.draw recv=this rtype=Canvas
 ref read shapes @87:9-87:15 in=Canvas.draw
 ref call stream @87:16-87:22 in=Canvas.draw recv=shapes rtype=List<in:0/3/18/23:Shape>
 ref call map @87:25-87:28 in=Canvas.draw recv=? rpath=List<in:0/3/18/23:Shape> stream()

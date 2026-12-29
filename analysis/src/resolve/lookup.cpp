@@ -225,8 +225,15 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         }
         const auto [members, type] = extract::held(facts_.str(refs.receiver_type[ref]));
         const bool told = !written_elsewhere(ws_, file_, members, consulted_);
-        auto o = member(receiver, refs.receiver_is_path[ref] != 0, called,
-                        setter ? RefContext::call : context, enclosing,
+        // Java's `MAIN::open` of a constant, which is spelled as a type may be.
+        const auto held = [&] {
+            const auto around = bindings_around(consult(receiver), enclosing);
+            return facts_.binding_at(around, enclosing, at_).row ||
+                   variable_named(receiver, enclosing);
+        };
+        const bool path =
+            refs.receiver_is_path[ref] != 0 && !(reading_ == Reading::method && held());
+        auto o = member(receiver, path, called, setter ? RefContext::call : context, enclosing,
                         {.via = refs.receiver_via[ref], .text = told ? type : extract::kUndecided});
         if (self_.language == "ruby") {
             ruby().class_call(ref, receiver, o);

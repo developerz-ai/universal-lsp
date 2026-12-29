@@ -108,7 +108,51 @@ INSTANTIATE_TEST_SUITE_P(
         java("on the class, no field", "(Function<Low, Integer>) Low::undock", kField, "none"),
         java("read, the field", "this.undock", kField, "certain"),
         java("read, no method", "this.undock", kMethod, "none"),
+        java("on super", "(Runnable) super::undock", kMethod, "certain"),
         java("a record's accessor", "(Function<Point, Integer>) Point::undock",
              "a/Point.java:Point.undock", "certain")));
+
+/// `body` in a method with a parameter `t`, of a class that inherits `held` and `HELD`.
+EdgeCase java_value(const char* what, const std::string& body, const std::string& expected) {
+    return {what,
+            {{"a/Till.java", "package a;\nclass Till {\n  int undock() { return 1; }\n"
+                             "  static Till make() { return new Till(); }\n"
+                             "  Till self() { return this; }\n}\n"},
+             {"a/Far.java", "package a;\nclass Far { int undock() { return 2; } }\n"},
+             {"a/Conf.java", "package a;\nclass Conf { static final Till MAIN = new Till(); }\n"},
+             {"a/Base.java", "package a;\nclass Base {\n  static final Till HELD = new Till();\n"
+                             "  Till held = new Till();\n}\n"},
+             {"a/Use.java", "package a;\nimport java.util.List;\nclass Use extends Base {\n"
+                            "  static final Till MAIN = new Till();\n  Till till = new Till();\n"
+                            "  Far far = new Far();\n  Till mine() { return till; }\n"
+                            "  void all(Till t, List<Till> list, lib.Box box) { " +
+                                body + " }\n  void run(Runnable r) {}\n}\n"}},
+            "a/Use.java:Use.all",
+            "a/Till.java:Till.undock",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    JavaValues, CallableReferences,
+    ::testing::Values(
+        java_value("a field", "run(till::undock);", "certain"),
+        java_value("a field of this", "run(this.till::undock);", "certain"),
+        java_value("a parameter", "run(t::undock);", "certain"),
+        java_value("a local", "Till z = new Till(); run(z::undock);", "certain"),
+        java_value("a local of no written type", "var z = new Till(); run(z::undock);", "certain"),
+        java_value("a lambda's parameter", "list.forEach(x -> run(x::undock));", "certain"),
+        java_value("a constant", "run(MAIN::undock);", "certain"),
+        java_value("another class's constant", "run(Conf.MAIN::undock);", "certain"),
+        java_value("a new one", "run(new Till()::undock);", "certain"),
+        java_value("what a method gives", "run(mine()::undock);", "certain"),
+        java_value("what a static method gives", "run(Till.make()::undock);", "certain"),
+        java_value("at the end of a chain", "run(t.self()::undock);", "certain"),
+        java_value("the class", "run(Till::undock);", "certain"),
+        java_value("an inherited field", "run(held::undock);", "candidate"),
+        java_value("an inherited constant", "run(HELD::undock);", "candidate"),
+        java_value("what nobody knows", "run(pick()::undock);", "candidate"),
+        java_value("of another class", "run(far::undock);", "none"),
+        java_value("of a library's class", "run(box::undock);", "none"),
+        java_value("a class that is not here", "run(Math::undock);", "none")));
 
 } // namespace

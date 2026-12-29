@@ -148,6 +148,52 @@ class Low extends Till {
   }
 }
 )"}}},
+        {"MethodReferencesJava",
+         {{"a/Till.java", R"(package a;
+public class Till {
+  public int <!undock!>() {
+    return 1;
+  }
+  Till self() {
+    return this;
+  }
+}
+)"},
+          {"a/Far.java", R"(package a;
+class Far {
+  public int undock() {
+    return 2;
+  }
+}
+)"},
+          {"a/Low.java", R"(package a;
+class Low extends Till {
+  Runnable up() {
+    return super::<<undock>>;
+  }
+}
+)"},
+          {"a/Use.java", R"(package a;
+class Use {
+  static final Till MAIN = new Till();
+  Till till = new Till();
+  Far far = new Far();
+  void all(Till t, Far f) {
+    run(till::<<undock>>);
+    run(this.till::<<undock>>);
+    run(t::<<undock>>);
+    run(t.self()::<<undock>>);
+    run(new Till()::<<undock>>);
+    run(MAIN::<<undock>>);
+    run(Till::<<undock>>);
+    run(far::undock);
+    run(f::undock);
+    run(Far::undock);
+    run(pick()::<~undock~>);
+  }
+  void run(Runnable r) {}
+}
+)"}}},
         {"FieldAndMethodPhp", {{"a.php", R"(<?php
 namespace A;
 class Till {

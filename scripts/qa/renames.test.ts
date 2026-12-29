@@ -136,8 +136,8 @@ describe('bin/qa renames', () => {
   });
 
   it('says nothing of an import that the index could not follow', () => {
-    const text = "import { open } from '~/a';\nopen();\nconst shut = 1;";
-    const [first, second, third] = text.split('\n') as [string, string, string];
+    const text = "import { open } from '~/a';\nopen();\nconst shut = 1;\nz.open();";
+    const [first, second, third, last] = text.split('\n') as [string, string, string, string];
     const shut = { line: 2, character: third.indexOf('shut'), end: third.indexOf('shut') + 4 };
     const documents = [
       {
@@ -147,6 +147,7 @@ describe('bin/qa renames', () => {
           occurrence(0, first, 'local 1', 1),
           occurrence(1, second, 'local 1'),
           { ...shut, symbol: 'local 2', roles: 1 },
+          occurrence(3, last, 'local 3'),
         ],
       },
     ];

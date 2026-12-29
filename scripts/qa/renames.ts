@@ -42,8 +42,9 @@ export interface Subject {
 }
 
 /**
- * Whose names stand where: `path:line` to name to symbols. Not what an import binds that the index
- * could not follow, an alias of an example's own config: it has a symbol of that file alone.
+ * Whose names stand where: `path:line` to name to symbols. Not what the index could not follow: an
+ * import by an alias of an example's own config, `z.NEVER` through two modules that hand it on. It
+ * has a symbol of that file alone there, which nothing defines.
  */
 export type Lines = Map<string, Map<string, Set<string>>>;
 
@@ -54,14 +55,15 @@ export function linesOf(idx: ScipIndex, source: ReadonlyMap<string, string>): Li
     const lines = text.split('\n');
     const starts = lineStarts(text);
     const { imported } = path.endsWith('.py') ? { imported: new Set() } : tsNames(path, text);
-    const lost = new Set(
+    const known = new Set(
       occurrences
-        .filter(({ line, end }) => imported.has((starts[line] ?? Number.NaN) + (end ?? Number.NaN)))
-        .map(({ symbol }) => symbol)
-        .filter((symbol) => symbol.startsWith('local ')),
+        .filter(({ roles }) => roles & DEFINITION)
+        .filter(({ line, end }) => !imported.has((starts[line] ?? 0) + (end ?? Number.NaN)))
+        .map(({ symbol }) => symbol),
     );
     for (const { line, character, end, symbol } of occurrences) {
-      if (lines[line] === undefined || end === null || lost.has(symbol)) continue;
+      if (lines[line] === undefined || end === null) continue;
+      if (symbol.startsWith('local ') && !known.has(symbol)) continue;
       const key = `${path}:${line + 1}`;
       const names = out.get(key) ?? new Map<string, Set<string>>();
       const name = (lines[line] as string).slice(character, end);

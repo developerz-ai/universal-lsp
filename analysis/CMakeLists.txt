@@ -91,6 +91,7 @@ add_library(ulsp_analysis
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
     src/extract/typescript_signatures.cpp
+    src/extract/parameter_list.cpp
     src/extract/vocabulary.cpp
     src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp

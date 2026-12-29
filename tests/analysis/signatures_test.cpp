@@ -119,6 +119,25 @@ TEST(Signatures, TypeScriptTakesARestParameterWithoutAType) {
     }
 }
 
+TEST(Signatures, TypeScriptTakesATupleForSoManyParameters) {
+    const std::vector<Case> cases{
+        {"function f(...args: [Auth, /* or */ Handler]) {}", "(Auth,Handler);"},
+        {"function f(...args: [Auth, ...Handler[]]) {}", "(Auth,...Array<Handler>);"},
+        {"function f(a: Row, ...args: [b: Auth, ...all: Handler[]]) {}",
+         "(Row,Auth,...Array<Handler>);"},
+        {"function f(...args: [Auth, ...Handlers]) {}", "(Auth,...Handlers);"},
+        {"function f(...args: [Auth, ...string[]]) {}", "(Auth,...);"},
+        // Which place the last has, the call says.
+        {"function f(...args: [...Handler[], Auth]) {}", "(...Array<|<Handler,Auth>>);"},
+        {"function f(...args: [Auth, ...Handler[], Handler]) {}", "(Auth,...Array<Handler>);"},
+        {"function f(...args: [Auth, ...Handlers, Handler]) {}", "(Auth,...);"},
+        {"interface f { (h: A): void; (...h: [B, ...A[]]): void }", "(|<A,B>,...Array<A>);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
 TEST(Signatures, TypeScriptSaysHowAValueOfATypeIsCalled) {
     const std::vector<Case> cases{
         {"type f = (c: Ctx, next: Next) => void;", "(Ctx,Next);"},

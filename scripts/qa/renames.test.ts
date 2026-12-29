@@ -100,6 +100,7 @@ describe('bin/qa renames', () => {
     });
     expect(judged(['a.ts:1'])?.silent).toEqual(['use.ts:1', 'use.ts:2']);
     expect(judged(['a.ts:1'], [], true)?.silent).toEqual([]);
+    expect(judged([])?.silent).toEqual([]); // it knows no such symbol, and says so
   });
 
   it('knows a class by its constructor, and those that override the same by each other', () => {

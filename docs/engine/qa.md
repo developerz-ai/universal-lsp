@@ -258,8 +258,8 @@ before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes 
 - **Open without need** is listed and the symbol's all the same. One such line and the rename is refused until
   somebody has read it, so this number is what a stricter rule costs.
 - **Not judged**: a line where the index has nothing of the name, and what a long answer cut off.
-- **Known to be told wrongly**: a class that implements a type written in place (`type Escaped = { on: true }`,
-  `class Node implements Escaped`): the index does not say that their members are one.
+- **Told wrongly**: members that the index does not say are one. A class that implements a type written in place
+  (`type Escaped = { on: true }`, `class Node implements Escaped`), and most of what overrides a method in Python.
 
 ## Ground truth (`bin/qa scip`)
 

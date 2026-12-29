@@ -109,7 +109,7 @@ export interface Preview {
   open: Set<string>;
   /** Whether it can be applied as it is. */
   applies: boolean;
-  /** Not all of the lines are in the answer. */
+  /** Not all of the lines are in the answer. Where none is written, it plans nothing and says why. */
   cut: boolean;
   summary: string;
 }
@@ -202,7 +202,10 @@ export function judge(
   const known = (key: string) => preview.written.has(key) || preview.open.has(key);
   return {
     wrong: [...preview.written].filter((key) => its(key) === false),
-    silent: preview.cut ? [] : [...subject.own].filter((key) => !known(key)),
+    silent:
+      preview.cut || preview.written.size === 0
+        ? []
+        : [...subject.own].filter((key) => !known(key)),
     needless: [...preview.open].filter((key) => subject.own.has(key)),
   };
 }
@@ -279,10 +282,14 @@ export async function renamesMain(argv: string[]): Promise<number> {
   console.log(
     `\n**${name}**: ${drawn.length} symbols, seed ${seed}\n\n` +
       markdownTable(
-        ['', 'can be applied', 'writes a wrong line', 'says nothing of one', 'open without need'],
+        [
+          ...['', 'can be applied', 'plans nothing'],
+          ...['writes a wrong line', 'says nothing of one', 'open without need'],
+        ],
         answers.map((asked, i) => [
           `ulsp ${versions[i]}${i === 0 ? '' : ', against'}`,
           asked.filter(({ preview }) => preview.applies).length,
+          asked.filter(({ preview }) => preview.written.size === 0).length,
           ...(['wrong', 'silent', 'needless'] as const).map((kind) => some(asked, kind)),
         ]),
       ),

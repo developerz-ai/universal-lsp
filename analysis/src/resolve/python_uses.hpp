@@ -72,6 +72,9 @@ public:
     Outcome held(Outcome o, std::string_view receiver, extract::RefContext context,
                  std::uint32_t enclosing, bool whole = false);
 
+    /// What `name` means as a type in `enclosing`, in code at Lookup::at_.
+    Outcome type_called(std::string_view name, std::uint32_t enclosing);
+
     /// `o`, the class that a type is spelled as. An annotation means what the module has in the
     /// end, and `Till()` what it has there; which of them `name` was read from is not told, so at
     /// the top of a module both have to be the one.

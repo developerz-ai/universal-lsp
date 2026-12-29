@@ -8,12 +8,15 @@
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
 
+struct Outcome;
 struct Workspace;
 
 struct PythonName {
@@ -46,6 +49,9 @@ struct PythonName {
         std::uint64_t turn = 0;                      // Workspace::turn
         std::optional<bool> told;                    // PythonUses::told_by_name()
         std::optional<std::optional<FileId>> called; // PythonUses::module_called()
+        /// PythonUses::type_called(), for code of that definition alone: each asks for few types,
+        /// and again for each value of one.
+        std::pair<std::uint32_t, std::shared_ptr<const Outcome>> type;
     };
 
     Found found;

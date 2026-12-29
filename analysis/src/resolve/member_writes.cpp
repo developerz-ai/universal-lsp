@@ -473,4 +473,21 @@ bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
     return false;
 }
 
+bool written_by_others(Workspace& ws, FileId home, std::uint32_t offset, std::string_view members,
+                       FlatSet<Sid>& consulted) {
+    if (members.empty()) {
+        return false;
+    }
+    if (home != ws.asking) { // an offset says nothing of another file's strings
+        return written_elsewhere(ws, home, members, consulted);
+    }
+    const auto known = ws.written_here.find(offset);
+    if (known != ws.written_here.end()) {
+        return known->second; // and all that it depends on is among the file's by then
+    }
+    const bool out = written_elsewhere(ws, home, members, consulted);
+    ws.written_here.emplace(offset, out);
+    return out;
+}
+
 } // namespace ulsp::analysis::resolve

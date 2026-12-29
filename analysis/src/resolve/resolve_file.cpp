@@ -185,6 +185,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
+    ws.written_here.clear();
     if (constexpr std::size_t most = 1U << 16U; ws.python_names.size() > most) {
         ws.python_names.clear(); // most were the names of files that are done
     }

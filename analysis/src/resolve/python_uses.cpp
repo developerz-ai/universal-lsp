@@ -318,6 +318,21 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
     return o;
 }
 
+Outcome PythonUses::type_called(std::string_view name, std::uint32_t enclosing) {
+    auto& its = python_name(in_.ws_, in_.file_, in_.ws_.strings.intern(name));
+    // An import of a function is seen from there on alone, and a program in a string has names of
+    // its own. Else a type means the same in all of `enclosing`: nothing here asks where in it.
+    if (its.inside || in_.facts_.quoted_at(in_.at_) != extract::kNone) {
+        return as_type(in_.by_name(name, RefContext::type, enclosing), name, enclosing);
+    }
+    if (const auto& [in, known] = found(its).type; known != nullptr && in == enclosing) {
+        return as_type(*known, name, enclosing);
+    }
+    auto o = in_.by_name(name, RefContext::type, enclosing);
+    found(its).type = {enclosing, std::make_shared<const Outcome>(o)};
+    return as_type(std::move(o), name, enclosing);
+}
+
 Outcome PythonUses::as_type(Outcome o, std::string_view name, std::uint32_t enclosing) {
     if (!o.certain() ||
         extract::runs_at(in_.self_.surface(), in_.at_, enclosing) == extract::kNone) {

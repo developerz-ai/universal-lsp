@@ -258,6 +258,8 @@ struct Workspace {
 
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
+    /// written_by_others() of `asking`, by the string's offset.
+    FlatMap<std::uint32_t, bool> written_here;
 
     /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
     std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,
@@ -273,6 +275,7 @@ struct Workspace {
     void clear_answers() {
         edited.clear();
         written_answers.clear();
+        written_here.clear();
         reexport_targets.clear();
         export_walks.clear();
         python_names.clear();

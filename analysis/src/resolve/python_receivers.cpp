@@ -10,6 +10,7 @@
 #include <array>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -129,38 +130,18 @@ Outcome PythonUses::of_guessed_bases(SymRef cls, bool above, std::string_view na
     constexpr std::size_t most = 32; // classes; more are no list of candidates
     std::vector<SymRef> classes{cls};
     std::vector<SymRef> found;
-    const auto add = [](std::vector<SymRef>& all, SymRef each) {
-        if (std::ranges::find(all, each) == all.end()) {
-            all.push_back(each);
-        }
+    const auto add = [](std::vector<SymRef>& all, std::span<const SymRef> more) {
+        std::ranges::copy_if(more, std::back_inserter(all), [&](SymRef each) {
+            return std::ranges::find(all, each) == all.end();
+        });
     };
     for (std::size_t next = 0; next < classes.size() && next < most; ++next) {
         const auto each = classes[next];
         const auto own = above && next == 0 ? std::vector<SymRef>{}
                                             : in_.direct_members(each, name, context, false);
-        std::ranges::for_each(own, [&](SymRef member) { add(found, member); });
-        if (!own.empty()) {
-            continue; // which hides those above
-        }
-        const auto& r = in_.rec(each.file);
-        const auto& defs = r.surface().defs;
-        Lookup there(in_.ws_, each.file, r.surface(), in_.consulted_, in_.stems_);
-        for (const auto row : r.bases.find(each.def)) {
-            const auto ref = r.base(row);
-            there.at_ = ref.begin;
-            const auto base =
-                ref.receiver.empty()
-                    ? there.by_name(ref.name, RefContext::inherit, ref.enclosing)
-                    : there.member(ref.receiver, false, ref.name, RefContext::inherit,
-                                   ref.enclosing == extract::kNone ? ref.enclosing
-                                                                   : defs.parent[ref.enclosing],
-                                   {});
-            for (const auto target : base.targets) {
-                if (target.def != extract::kNone &&
-                    extract::names_type(in_.rec(target.file).surface().defs.kind[target.def])) {
-                    add(classes, target);
-                }
-            }
+        add(found, own);
+        if (own.empty()) { // else it hides those above
+            add(classes, in_.python_super().named_bases(each));
         }
     }
     auto either = Outcome::of(std::move(found), graph::Provenance::heuristic);

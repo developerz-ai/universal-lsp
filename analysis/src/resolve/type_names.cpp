@@ -138,10 +138,8 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
         const auto parent = global ? name.substr(0, 2) : cpp_parent(name);
         if (parent.empty()) {
-            auto found = by_name(name, RefContext::type, enclosing);
-            return self_.language == "python"
-                       ? PythonUses(*this).as_type(std::move(found), name, enclosing)
-                       : found;
+            return self_.language == "python" ? PythonUses(*this).type_called(name, enclosing)
+                                              : by_name(name, RefContext::type, enclosing);
         }
         if (self_.language == "cpp") {
             return cpp().outcome(cpp().qualified(parent, cpp_last(name), RefContext::type,

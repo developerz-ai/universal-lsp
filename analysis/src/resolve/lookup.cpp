@@ -230,7 +230,8 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             }
         }
         const auto [members, type] = extract::held(facts_.str(refs.receiver_type[ref]));
-        const bool told = !written_elsewhere(ws_, file_, members, consulted_);
+        const bool told =
+            !written_by_others(ws_, file_, refs.receiver_type[ref].offset, members, consulted_);
         // Java's `MAIN::open` of a constant, which is spelled as a type may be.
         const auto held = [&] {
             const auto around = bindings_around(consult(receiver), enclosing);

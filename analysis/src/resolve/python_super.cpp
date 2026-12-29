@@ -113,6 +113,35 @@ PythonSuper::Order PythonSuper::linearized(SymRef cls) {
     return out;
 }
 
+const std::vector<SymRef>& PythonSuper::named_bases(SymRef cls) {
+    const auto [at, fresh] = named_bases_.try_emplace({cls.file, cls.def});
+    auto& out = at->second;
+    if (!fresh) {
+        return out;
+    }
+    const auto& record = lookup_.rec(cls.file);
+    const auto& facts = record.surface();
+    Lookup there(ws_, cls.file, facts, lookup_.consulted_, lookup_.stems_);
+    for (const auto row : record.bases.find(cls.def)) {
+        const auto ref = record.base(row);
+        const auto around =
+            ref.enclosing == kNone ? ref.enclosing : facts.defs.parent[ref.enclosing];
+        there.at_ = ref.begin;
+        const auto base =
+            ref.receiver.empty()
+                ? there.by_name(ref.name, RefContext::inherit, ref.enclosing)
+                : there.member(ref.receiver, false, ref.name, RefContext::inherit, around, {});
+        for (const auto target : base.targets) {
+            if (here(target) &&
+                extract::names_type(lookup_.rec(target.file).surface().defs.kind[target.def]) &&
+                std::ranges::find(out, target) == out.end()) {
+                out.push_back(target);
+            }
+        }
+    }
+    return out;
+}
+
 const std::vector<std::uint32_t>& PythonSuper::methods(SymRef cls) {
     const auto [at, fresh] = methods_.try_emplace({cls.file, cls.def});
     if (fresh) {

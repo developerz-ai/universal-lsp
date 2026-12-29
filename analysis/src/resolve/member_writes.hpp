@@ -111,6 +111,11 @@ using WrittenAnswers = std::map<std::pair<FileId, std::string>, WrittenAnswer, s
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
                        FlatSet<Sid>& consulted);
 
+/// The same, where the string of `home` at `offset` is what has the members: each value of a type
+/// asks again.
+bool written_by_others(Workspace& ws, FileId home, std::uint32_t offset, std::string_view members,
+                       FlatSet<Sid>& consulted);
+
 /// Two files but `except` give a member `name` to what may be anything (MemberWrite::any): then
 /// written_elsewhere() says so of it in every file.
 bool written_by_two(Workspace& ws, Sid name, FileId except);

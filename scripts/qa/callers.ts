@@ -28,6 +28,7 @@ import { fromCodegraph, fromUlsp, parseCodegraph } from './compare.ts';
 import { resolveTarget } from './corpus.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
+import { trackAll } from './lib/checkout.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
@@ -207,6 +208,7 @@ export async function callersMain(argv: string[]): Promise<number> {
   const judge = join(scratch.dir, 'judge');
   copyFiles(ours.root, ours.files, theirs);
   copyFiles(ours.root, ours.files, judge);
+  for (const root of [ours.root, theirs, judge]) await trackAll(root);
 
   await linkPackages(judge, ours.files);
   const { scope: _, ...pinned } = row.scip;

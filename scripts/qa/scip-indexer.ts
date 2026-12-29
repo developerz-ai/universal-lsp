@@ -14,11 +14,11 @@
  *   {compdb}   a compile database of the row's `compileFlags` over those sources
  */
 import { chmodSync, cpSync, mkdirSync } from 'node:fs';
-import { devNull } from 'node:os';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import type { ScipDownload, ScipSpec } from './corpus-manifest.ts';
+import { scipGitOverrides } from './lib/checkout.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
@@ -27,22 +27,6 @@ import { decodeScip, rebase, type ScipIndex } from './scip-decode.ts';
 
 export const NPM_LOCK_DIR = 'tests/corpus/scip/npm';
 const TIMEOUT_MS = 20 * 60_000;
-
-/** Git inherited from a hook can refer to the caller's checkout. */
-export function scipGitOverrides(env: Record<string, string | undefined>) {
-  return {
-    ...Object.fromEntries(
-      Object.keys(env)
-        .filter((key) => key.toUpperCase().startsWith('GIT_'))
-        .map((key) => [key, undefined]),
-    ),
-    GIT_CONFIG_GLOBAL: devNull,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'core.excludesFile',
-    GIT_CONFIG_VALUE_0: devNull,
-  };
-}
 
 export async function prepareScipRepository(root: string, env = process.env) {
   for (const argv of [

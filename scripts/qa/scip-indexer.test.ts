@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { run } from '../lib/cmd.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { loadManifest } from './corpus-manifest.ts';
+import { scipGitOverrides } from './lib/checkout.ts';
 import { REPO_ROOT, Scratch } from './lib/paths.ts';
 import {
   compileDatabase,
@@ -12,7 +13,6 @@ import {
   installDownload,
   NPM_LOCK_DIR,
   prepareScipRepository,
-  scipGitOverrides,
   scopedSources,
 } from './scip-indexer.ts';
 

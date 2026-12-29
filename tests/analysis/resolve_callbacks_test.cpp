@@ -70,7 +70,9 @@ const std::string kApp =
     "export function each<T>(all: T[], f: (x: T) => void) {}\n"
     "export function bound<T extends Ctx>(one: T, f: (x: T) => void) {}\n"
     "export function wrap(h: H): H { return h; }\n"
-    "export function boot(tool: Tool): void {}\n";
+    "export function boot(tool: Tool): void {}\n"
+    "export function guard(...all: [string, ...Handler[]]): void {}\n"
+    "export function mix(...all: [...Another[], Handler]): void {}\n";
 
 /// How sure the one use in `use.ts` of `to` is: "certain", "candidate" or "none".
 std::string used(const Files& files, const std::string& to) {
@@ -122,10 +124,11 @@ TEST_P(Callbacks, TakeWhatTheyAreCalledWith) {
         {"ctx.ts", kCtx},
         {"types.ts", kTypes},
         {"app.ts", kApp},
-        {"use.ts", "import { App, bound, boot, each, serve, stream, wrap } from './app';\n"
-                   "import type { Ctx, Other } from './ctx';\n"
-                   "import type { Another, H, Handler, Middleware, Tool } from './types';\n" +
-                       c.text}};
+        {"use.ts",
+         "import { App, bound, boot, each, guard, mix, serve, stream, wrap } from './app';\n"
+         "import type { Ctx, Other } from './ctx';\n"
+         "import type { Another, H, Handler, Middleware, Tool } from './types';\n" +
+             c.text}};
     EXPECT_EQ(used(files, c.to), c.expected) << c.what << "\n" << test::edges_of(files);
 }
 
@@ -133,6 +136,8 @@ INSTANTIATE_TEST_SUITE_P(
     GivenToAFunction, Callbacks,
     ::testing::Values(
         given("the second argument", "stream(ctx, async (s) => { await s.text('x'); });"),
+        given("one of a tuple's rest", "guard('x', (c) => c.text('x'));"),
+        given("another of them", "guard('x', () => '', (c) => c.text('x'));"),
         given("the second parameter of the third", "stream(ctx, null!, (e, s) => s.text('x'));"),
         given("to a constant", "serve((c) => c.text('x'));"),
         given("without parentheses", "serve(c => c.text('x'));"),
@@ -219,6 +224,8 @@ INSTANTIATE_TEST_SUITE_P(
         given("a type that may be another", "app.either((c) => c.text('x'));", "candidate"),
         given("what the call decides", "each([ctx], (x) => x.text('x'));", "candidate"),
         given("what it decides within a bound", "bound(ctx, (x) => x.text('x'));", "candidate"),
+        given("one that a tuple's last may be", "mix(() => {}, (c) => c.text('x'), () => '');",
+              "candidate"),
         given("an event of no type", "app.raw((c) => c.text('x'));", "candidate"),
         given("behind a spread", "stream(...[], (s) => s.text('x'));", "candidate"),
         given("all of them, a list", "serve((...all) => all.text('x'));", "candidate"),

@@ -453,7 +453,8 @@ count as changed.
   `import * as api`. Each step is the module's own export, then a member of what that is, and all
   must be certain; a parameter or a local that has the module's name hides it (`?name`). An ES
   module's export may be another module (`export * as iso from "./iso"`, `import * as iso` and
-  `export { iso }`): `z.iso.date()`, at any depth, and what such a call gives. A call may
+  `export { iso }`): `z.iso.date()`, at any depth, and what such a call gives; where two
+  `export *` each have another `iso` it is neither, whichever has the `date`. A call may
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.

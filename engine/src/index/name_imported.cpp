@@ -153,15 +153,21 @@ std::optional<SiteMeaning> FileNames::by_namespace(const NameSubject& subject, s
 
 SiteMeaning FileNames::listed_import(const NameSubject& subject, std::uint32_t begin) {
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
-    const bool another = handed(subject, {}, begin, end) == NameVerdict::explained;
+    const auto has = handed(subject, {}, begin, end);
+    const bool another = has == Has::another;
     if (!files_are_modules(language_->id())) {
         return !imported(subject, begin).value_or(true) ? SiteMeaning::other
-               : another                                ? SiteMeaning::open
+               : another || has == Has::either          ? SiteMeaning::open
                                                         : SiteMeaning::listed;
     }
     const auto import = import_at(begin, end);
-    if (!import || (!another && by_import(subject, *import) != NameVerdict::explained)) {
+    if (!import) {
         return SiteMeaning::listed;
+    }
+    if (!another && by_import(subject, *import) != NameVerdict::explained) {
+        const bool unseen = targets(*import, true).empty() &&
+                            files_.unseen(facts_->str(facts_->imports.spec[*import]));
+        return unseen || has == Has::either ? SiteMeaning::open : SiteMeaning::listed;
     }
     // `try: from other import run`, `except ImportError: def run()`: it is either.
     const bool defined = !subject.member && !subject.nested && subject.in_file(file_) &&

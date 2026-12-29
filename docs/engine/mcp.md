@@ -418,7 +418,8 @@ is no unexplained use and is told as `1 import or export of it`: `export { open 
 `from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
 What a file hands on whole counts too (`export * from './a'`, `from .a import *`, but for a
 `_name`, which Python hands on for an `__all__` alone). An import that may take it from somewhere
-else is listed as unexplained, one that takes another of the name is no use and not told of.
+else is listed as unexplained, also where its module is a file the index has not (`./gen/till`, which
+git ignores); one that takes another of the name is no use and not told of.
 `rename` and `edit_symbol` go by every import.
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged

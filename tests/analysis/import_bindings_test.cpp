@@ -153,6 +153,34 @@ TEST(ScriptImports, AModuleOfAModule) {
     expect_no(found, "[resolved]-> other.ts:date");
 }
 
+// `iso` of two `export *` is ambiguous where they mean two modules, whichever of them has a `date`,
+// or one a module and the other a value; and the same module by two ways is that one.
+TEST(ScriptImports, OfTwoModulesUnderOneNameNeitherIsProven) {
+    const auto found = edges(
+        {{"a/iso.ts", "export function date() {}\nexport class Day { run() {} }\n"},
+         {"b/iso.ts", "export function time() {}\n"},
+         {"a/index.ts", "export * as iso from './iso';\n"},
+         {"b/index.ts", "export * as iso from './iso';\n"},
+         {"c/index.ts", "export * as iso from '../a/iso';\n"},
+         {"v/index.ts", "export const iso = { time() {} };\n"},
+         {"two.ts", "export * from './a/index';\nexport * from './b/index';\n"},
+         {"value.ts", "export * from './a/index';\nexport * from './v/index';\n"},
+         {"same.ts", "export * from './a/index';\nexport * from './c/index';\n"},
+         {"u.ts", "import * as two from './two';\nimport { iso } from './two';\n"
+                  "import { iso as value } from './value';\nimport * as same from './same';\n"
+                  "import { iso as one } from './same';\n"
+                  "function a() { two.iso.date(); }\nfunction b() { iso.date(); }\n"
+                  "function c(d: two.iso.Day) { d.run(); }\nfunction d(d: iso.Day) { d.run(); }\n"
+                  "function e() { value.date(); }\n"
+                  "function f() { same.iso.date(); }\nfunction g() { one.date(); }\n"}});
+    for (const std::string by : {"a", "b", "c", "d", "e"}) {
+        expect_no(found, "u.ts:" + by + " -calls[resolved]");
+    }
+    for (const std::string by : {"f", "g"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> a/iso.ts:date");
+    }
+}
+
 // `export { f } from` goes before an `f` that an `export * from` of the module has, also where it
 // is of no file here.
 TEST(ScriptImports, WhatAModuleNamesGoesBeforeItsStars) {

@@ -22,7 +22,7 @@ using analysis::graph::NodeKind;
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
                      WorkspaceWords& words, std::stop_token stop)
     : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
-      stop_(std::move(stop)) {
+      stop_(std::move(stop)), files_(snap, file, words.root()) {
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -451,11 +451,12 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     }
     auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::open) {
-        verdict = handed(subject, place, begin, end);
+        const auto has = handed(subject, place, begin, end);
         // A path may name a module that is no file: `use shop::till::Open`.
-        if (verdict == NameVerdict::explained && !files_are_modules(language_->id())) {
-            verdict = NameVerdict::open;
-        }
+        verdict = has == Has::subject ? NameVerdict::taken
+                  : has == Has::another && files_are_modules(language_->id())
+                      ? NameVerdict::explained
+                      : NameVerdict::open;
     }
     return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
                    in_own_body(subject, begin)

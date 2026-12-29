@@ -7,9 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <deque>
-#include <iterator>
 #include <set>
-#include <span>
 
 namespace ulsp::indexer {
 
@@ -18,7 +16,6 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::extract::UnseenNames;
-using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -53,26 +50,6 @@ std::string_view first_part(std::string_view chain) {
 }
 
 } // namespace
-
-bool spec_names(std::string_view spec, std::string_view path) {
-    const auto ends_in = [&](std::string_view stem) {
-        const auto name = stem.substr(stem.rfind('/') + 1);
-        auto said = spec;
-        if (const auto dot = said.rfind('.');
-            dot != std::string_view::npos && dot != 0 && said.substr(0, dot).ends_with(name)) {
-            said = said.substr(0, dot); // `./load.js`
-        }
-        return !name.empty() && said.ends_with(name) &&
-               (said.size() == name.size() || !name_byte(said[said.size() - name.size() - 1]));
-    };
-    const auto stem = path.substr(0, path.rfind('.'));
-    for (const std::string_view index : {"/index", "/__init__", "/mod", "/init"}) {
-        if (stem.ends_with(index)) { // `./load`, and `./load/index`
-            return ends_in(stem.substr(0, stem.size() - index.size())) || ends_in(stem);
-        }
-    }
-    return ends_in(stem);
-}
 
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
                                               std::optional<std::uint32_t> at) const {
@@ -116,32 +93,25 @@ bool FileNames::outside(std::string_view spec) {
 }
 
 const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool sure) {
-    if (!imported_files_) { // among the edges of a file are those to all that it defines
-        imported_files_.emplace();
-        for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file_))) {
-            const NodeRef& to = snap_.graph().ref(e.node);
-            if (e.kind == EdgeKind::imports && to.row == kNoIndex) {
-                imported_files_->push_back(to.file);
-            }
-        }
-    }
     const auto [known, fresh] = named_files_.try_emplace(import);
     auto& named = known->second;
     if (fresh) {
         const auto& imports = facts_->imports;
-        const auto spec = facts_->str(imports.spec[import]);
-        const auto bound = std::span(imports.bound_names)
-                               .subspan(imports.first_bound[import], imports.bound_count[import]);
-        // `from app import io` names the file by what it binds.
-        std::ranges::copy_if(*imported_files_, std::back_inserter(named), [&](std::uint32_t file) {
-            const std::string_view path = snap_.files()[file]->path;
-            return spec_names(spec, path) || std::ranges::any_of(bound, [&](auto name) {
-                       return spec_names(std::string(spec) + "." + std::string(facts_->str(name)),
-                                         path);
-                   });
-        });
+        std::vector<std::string_view> members; // `from app import io` may name a file by one
+        for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
+            const auto at = imports.first_bound[import] + k;
+            const auto exported = at < imports.exported_names.size()
+                                      ? facts_->str(imports.exported_names[at])
+                                      : std::string_view{};
+            // `import app.io as x` takes none of `app.io`.
+            if (!exported.empty() || language_->id() != "python") {
+                members.push_back(exported.empty() ? facts_->str(imports.bound_names[at])
+                                                   : exported);
+            }
+        }
+        named = files_.of(facts_->str(imports.spec[import]), members);
     }
-    return named.empty() && !sure ? *imported_files_ : named;
+    return named.empty() && !sure ? files_.all() : named;
 }
 
 bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {

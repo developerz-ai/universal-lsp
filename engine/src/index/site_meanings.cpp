@@ -208,18 +208,24 @@ bool has_namesakes(const IndexSnapshot& snap, std::uint32_t node, std::string_vi
     });
 }
 
-/// Whether the import statement at `begin` names the file at `path`.
-bool imports_file(const analysis::extract::FileFacts& facts, std::uint32_t begin,
-                  std::string_view path) {
+/// Whether the import statement at `begin` may take another than what `declaring` has by the name;
+/// `namesakes`: there is another.
+bool may_take_another(NamedFiles& named, const analysis::extract::FileFacts& facts,
+                      std::uint32_t begin, std::uint32_t declaring, bool namesakes) {
     const auto& imports = facts.imports;
+    bool unseen = false;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         const auto range = imports.range[i].bytes;
-        if (range.begin <= begin && begin < range.end &&
-            spec_names(facts.str(imports.spec[i]), path)) {
-            return true;
+        if (begin < range.begin || begin >= range.end) {
+            continue;
         }
+        const auto spec = facts.str(imports.spec[i]);
+        if (namesakes && named.of(spec) == std::vector{declaring}) {
+            return false;
+        }
+        unseen = unseen || (!namesakes && named.unseen(spec));
     }
-    return false;
+    return namesakes || unseen;
 }
 
 /// The sites of a symbol whose edge does not say what they mean.
@@ -238,7 +244,6 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
     const std::string name(snap.symbols().name(row));
     const bool crowded = crowded_name(snap, name);
     const bool namesakes = has_namesakes(snap, node, name);
-    const std::string_view path = snap.files()[snap.row_file(row)]->path;
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
@@ -246,11 +251,13 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const bool shadowed = brought_from_outside(snap, file, name, words);
         const auto& facts = snap.files()[file]->extracted->facts();
         const auto apart = written_apart(facts, name, crowded);
+        NamedFiles named(snap, file, scan.root);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
             // The file uses the symbol, and may take another of its name all the same: `import a`
             // and `from b import Till`.
-            const bool taken = site.import && namesakes && !imports_file(facts, site.begin, path);
+            const bool taken = site.import && may_take_another(named, facts, site.begin,
+                                                               snap.row_file(row), namesakes);
             if ((site.import && !shadowed && !taken) ||
                 (!site.certain && !site.shared && !guesses)) {
                 continue;

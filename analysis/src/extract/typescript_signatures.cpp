@@ -6,6 +6,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
+#include "parameter_list.hpp"
 
 #include <algorithm>
 #include <array>
@@ -93,114 +94,6 @@ bool one_name(TSNode type) {
     return std::ranges::find(names, type_of(type)) != names.end();
 }
 
-/// One of `said`, each a type as Spelling::type() has it; not told where one of them is not.
-std::string one_of(std::span<const std::string> said) {
-    constexpr std::size_t kMost = 8;
-    std::vector<std::string_view> each;
-    const auto add = [&](std::string_view type) {
-        if (std::ranges::find(each, type) == each.end()) {
-            each.push_back(type);
-        }
-    };
-    for (const std::string_view type : said) {
-        if (type.empty()) {
-            return {};
-        }
-        const auto [name, parts] = wrapped(type);
-        if (name != kOneOf) {
-            add(type);
-            continue;
-        }
-        for (auto rest = parts; !rest.empty();) {
-            const auto end = first_step(rest);
-            add(rest.substr(0, end));
-            rest.remove_prefix(std::min(end + 1, rest.size()));
-        }
-    }
-    if (each.size() > 1) { // which of several is written in place, nobody asks
-        for (const auto type : std::exchange(each, {})) {
-            add(type.starts_with(kInPlace) ? kNoFunction : type);
-        }
-    }
-    if (each.size() < 2 || each.size() > kMost) {
-        return each.size() == 1 ? std::string(each.front()) : std::string{};
-    }
-    std::string out(kOneOf);
-    for (const auto type : each) {
-        out += out.size() == kOneOf.size() ? '<' : ',';
-        out += type;
-    }
-    return out + '>';
-}
-
-/// What a function takes.
-struct List {
-    std::vector<std::string> places;
-    /// It takes any number more, each an element of `rest`.
-    bool more = false;
-    std::string rest;
-
-    /// Place `at` as one_of() reads it; nullopt: there is none.
-    std::optional<std::string> place(std::size_t at) const {
-        if (at < places.size()) {
-            return places[at];
-        }
-        const auto [name, element] = wrapped(rest);
-        return !more             ? std::nullopt
-               : name == "Array" ? std::optional(std::string(element))
-                                 : std::optional(std::string{});
-    }
-
-    /// `Deps,,...Array<Rule>`; empty where nothing is told.
-    std::string text() const {
-        std::string out;
-        bool said = false;
-        for (std::size_t i = 0; i < places.size(); ++i) {
-            out += i == 0 ? "" : ",";
-            if (places[i] != kNoFunction) {
-                out += places[i];
-                said = said || !places[i].empty();
-            }
-        }
-        if (more) {
-            const bool told = !rest.empty() && rest != kNoFunction;
-            out += places.empty() ? "" : ",";
-            out += kRestOf;
-            out += told ? rest : std::string{};
-            said = said || told;
-        }
-        return said ? out : std::string{};
-    }
-};
-
-/// What several signatures take: in each place what any of them does.
-List merged(const std::vector<List>& all) {
-    List out;
-    std::size_t longest = 0;
-    for (const auto& each : all) {
-        longest = std::max(longest, each.places.size());
-        out.more = out.more || each.more;
-    }
-    for (std::size_t at = 0; at < longest + (out.more ? 1U : 0U); ++at) {
-        std::vector<std::string> said;
-        for (const auto& each : all) {
-            if (auto place = each.place(at)) {
-                said.push_back(*std::move(place));
-            }
-        }
-        out.places.push_back(one_of(said));
-    }
-    if (out.more) {
-        const auto rest = std::move(out.places.back());
-        out.places.pop_back();
-        while (!out.places.empty() && out.places.back() == rest) {
-            out.places.pop_back();
-        }
-        out.rest = rest.empty() ? rest : "Array<" + rest + ">";
-    }
-    return out;
-}
-
 /// Types as far as one name says whose members a value of one has.
 class Spelling {
 public:
@@ -267,44 +160,43 @@ public:
                                                            : std::string{};
     }
 
-    List list(TSNode parameters, bool handed, int depth = 0) const {
-        List out;
+    ParameterList list(TSNode parameters, bool handed, int depth = 0) const {
+        ParameterList out;
         for (const TSNode parameter : parse::named_children(parameters)) {
             const auto name = field(parameter, "pattern");
             if (!type_of(parameter).ends_with("_parameter") || type_of(name) == "this") {
                 continue; // `this: Till` is given by no call
             }
             const auto written = field(parameter, "type");
-            if (type_of(name) != "rest_pattern") {
-                out.places.push_back(type(written, handed, depth + 1));
+            const bool any = type_of(name) == "rest_pattern";
+            const auto tuple = first_child(written);
+            if (!any || type_of(tuple) != "tuple_type") {
+                out.add(type(written, handed, depth + 1), any);
                 continue;
             }
-            const auto rest = first_child(written);
-            if (type_of(rest) != "tuple_type") {
-                out.more = true;
-                out.rest = type(rest, handed, depth + 1);
-                continue;
-            }
-            for (const TSNode each : parse::named_children(rest)) { // `...both: [Auth, Handler]`
-                const auto noted = field(each, "type");
-                out.more = out.more || type_of(each) == "rest_type";
-                out.places.push_back(
-                    type(ts_node_is_null(noted) ? each : noted, handed, depth + 1));
+            for (const TSNode each : parse::named_children(tuple)) { // `[Auth, ...Handler[]]`
+                if (ts_node_is_extra(each)) {
+                    continue;
+                }
+                const bool rest = type_of(each) == "rest_type";
+                const auto noted = rest ? first_child(each) : field(each, "type");
+                out.add(type(ts_node_is_null(noted) ? each : noted, handed, depth + 1),
+                        rest || type_of(field(each, "name")) == "rest_pattern"); // `...all: A[]`
             }
         }
         return out;
     }
 
     /// What the call signatures among `members` take; nullopt where there is none.
-    std::optional<List> signatures(TSNode members, int depth = 0) const {
+    std::optional<ParameterList> signatures(TSNode members, int depth = 0) const {
         constexpr std::size_t kMost = 64;
-        std::vector<List> all;
+        std::vector<ParameterList> all;
         for (const TSNode member : parse::named_children(members)) {
             if (type_of(member) != "call_signature") {
                 continue;
             }
             if (all.size() == kMost) {
-                return List{};
+                return ParameterList{};
             }
             auto inside = *this;
             inside.see(member, false);

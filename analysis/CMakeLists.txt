@@ -267,6 +267,7 @@ add_library(ulsp_analysis
     src/resolve/typed_receivers.cpp
     src/resolve/type_names.cpp
     src/resolve/unseen_names.cpp
+    src/resolve/whole_names.cpp
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp

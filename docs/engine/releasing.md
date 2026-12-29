@@ -216,7 +216,7 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `release.yml`                             |
    | Scoop, winget    | the manifests, as release assets                                                          | `release.yml`                             |
    | Homebrew         | the formula, once the tap exists                                                          | `release.yml`, else skipped with a notice |
-   | the MCP registry | `server.json` is a release asset; publishing it is a person's                             | [the owner](#what-only-the-owner-can-do)  |
+   | the MCP registry | the release's `server.json`, once npm has the version                                     | `mcp-registry.yml`, from `release.yml`    |
 
 7. **Check what users get**, on a machine that never had it:
 
@@ -272,6 +272,23 @@ A suite that fails in step 2 has the old version written in it, or a golden that
 it read `ulsp::version_string()`. The `version-sync` guard, and so `bin/check`, is red while the
 version is set, since release-please's manifest still has the old one: that is the guard working.
 
+## The MCP registry
+
+`mcp-registry.yml` publishes a release's `server.json` asset to the
+[official registry](https://registry.modelcontextprotocol.io), logged in by GitHub OIDC: no token is
+stored. `release.yml` calls it after `npm`, for a stable engine release. A red job holds back no
+other channel; re-run it, or run it for any release that has the asset:
+
+```bash
+gh workflow run mcp-registry.yml -f tag=vX.Y.Z
+```
+
+A draft, or a release marked prerelease (a pulled one), is refused. A release pulled after it was
+listed stays listed: the registry keeps what was published.
+
+A version the registry already lists with the same entry succeeds. A published version cannot be
+changed: a different entry for it fails.
+
 ## What only the owner can do
 
 Accounts, tokens and settings. None of it blocks a release; each says what is missing until it is
@@ -291,21 +308,12 @@ done.
    `gh api -X PUT repos/developerz-ai/universal-lsp/immutable-releases`. It holds for releases
    published afterwards. `release.yml` attaches everything to the draft and publishes last, so it
    needs no change.
-3. **The MCP registry.** Until then clients that browse the registry do not list ulsp. After npm has
-   the version, as a member of the `developerz-ai` organisation whose membership is public:
-
-   ```bash
-   gh release download v1.0.0 --repo developerz-ai/universal-lsp --pattern server.json
-   mcp-publisher validate      # https://github.com/modelcontextprotocol/registry/releases
-   mcp-publisher login github
-   mcp-publisher publish       # once per version
-   ```
-4. **winget.** Until then `winget install DeveloperzAI.ulsp` finds nothing. A pull request to
+3. **winget.** Until then `winget install DeveloperzAI.ulsp` finds nothing. A pull request to
    `microsoft/winget-pkgs` with the release's three `DeveloperzAI.ulsp*.yaml` files under
    `manifests/d/DeveloperzAI/ulsp/1.0.0/`, or `wingetcreate submit <that directory>`. Once per
    version; its bot validates the installer.
-5. **`CLAUDE.md`**'s status line, which only a person edits.
-6. **The settings page** still matches: `bun run scripts/repo-settings.ts --check`.
+4. **`CLAUDE.md`**'s status line, which only a person edits.
+5. **The settings page** still matches: `bun run scripts/repo-settings.ts --check`.
 
 ## What a release run does
 
@@ -328,6 +336,7 @@ done.
 | `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                        | read                       |
 | `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                | `contents: write`          |
 | `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))            | `id-token` (`npm` only)    |
+| `mcp-registry`        | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                              | `id-token`                 |
 | `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                    | read                       |
 | `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                         | `packages: write`          |
 

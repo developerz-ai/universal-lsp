@@ -8,6 +8,9 @@
  * a source no build knows yet with those of its directory. A header is read through a source that
  * includes it, its own first: which ones do the text suggests, and that it was read the compiler says.
  *
+ * Where that compiler is not clang and clang is here, it reads each source too: what is released is
+ * built with it, and it refuses other things (a parameter that hides a field is no -Wshadow to gcc).
+ *
  * What only a build shows: a missing symbol, a warning of the optimizer, and the other sources
  * that include a changed header. Their number is printed.
  */
@@ -38,6 +41,9 @@ const USAGE = {
 /** Of one file's errors; the first ones are the cause. */
 const LINES = 60;
 const BASE = 'origin/main';
+
+/** Clang takes the flags of gcc, but for warnings that it has no word for. */
+const CLANG = ['clang++', '-Wno-unknown-warning-option', '-Wno-unused-command-line-argument'];
 
 const { args } = cli(USAGE);
 // bin/dev goes to the checkout's root; BIN_DEV_CWD is where it was typed.
@@ -97,6 +103,11 @@ const onMain = await filesAt(BASE, unknown);
 /** Another system's, a fuzzer, a language sample: on main, and not what this build is made of. */
 const neverBuilt = new Set(unknown.filter((file) => onMain(file) !== undefined));
 
+/** Whether clang is another compiler than that of the dev build, and here. */
+const clang =
+  Bun.which('clang++') !== null &&
+  !basename(flagsOf([...compiled.keys()][0] as string).flags[0] as string).startsWith('clang');
+
 using scratch = scratchDir('ulsp-parse-');
 const notRead: string[] = [];
 const failed: string[] = [];
@@ -107,7 +118,13 @@ async function parse(file: string, input = [`${REPO_ROOT}/${file}`]): Promise<Se
   const at = Date.now();
   const rule = `${scratch.dir}/${Bun.hash(file)}.d`;
   const argv = [...flags, '-fsyntax-only', '-MMD', '-MF', rule, ...input];
-  const { code, stderr } = await run(argv, directory);
+  let { code, stderr } = await run(argv, directory);
+  let by = '';
+  if (code === 0 && clang) {
+    const [, ...rest] = flags;
+    ({ code, stderr } = await run([...CLANG, ...rest, '-fsyntax-only', ...input], directory));
+    by = code === 0 ? '' : ', refused by clang, which builds the release';
+  }
   const secs = `${((Date.now() - at) / 1000).toFixed(1)}s`;
   const how = neverBuilt.has(file)
     ? ', which the dev build does not compile'
@@ -117,7 +134,7 @@ async function parse(file: string, input = [`${REPO_ROOT}/${file}`]): Promise<Se
   if (code === 0) ok(`${file} ${dim(secs + how)}`);
   else {
     failed.push(file);
-    fail(`${file} ${dim(secs + how)}`);
+    fail(`${file} ${dim(secs + how + by)}`);
   }
   const lines = stderr.replaceAll(`${REPO_ROOT}/`, '').trimEnd().split('\n');
   if (stderr.trim() !== '') console.error(lines.slice(0, LINES).join('\n'));

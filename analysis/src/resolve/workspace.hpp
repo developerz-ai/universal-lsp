@@ -164,9 +164,9 @@ struct Workspace {
         /// In Python, one definition or one module. `lacks`: the values that the file itself gives
         /// the name (`given`) are known not to be meant.
         bool one(bool lacks = false) const {
-            const auto files = modules.size() + folders;
+            const auto places = modules.size() + folders;
             return (!guessed || (lacks && given)) &&
-                   (defs.empty() ? files == 1 : !several && files == 0);
+                   (defs.empty() ? places == 1 : !several && places == 0);
         }
 
         /// In Python, what a module that is not here has, if anything.

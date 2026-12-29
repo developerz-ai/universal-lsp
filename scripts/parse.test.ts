@@ -99,6 +99,17 @@ describe.skipIf(Bun.which('c++') === null || process.platform === 'win32')('bin/
     expect(done.said).toMatch(/✖ {2}engine\/include\/engine\/b\.hpp through engine\/src\/b\.cpp/);
   });
 
+  it.skipIf(Bun.which('clang++') === null || process.platform === 'darwin')(
+    'has clang read it too, which builds what is released',
+    async () => {
+      await write('engine/src/c.cpp', '#ifdef __clang__\nint broken(\n#endif\nint c();\n');
+      const done = await parse();
+      expect(done).toMatchObject({ code: 1 });
+      expect(done.said).toMatch(/✖ {2}engine\/src\/c\.cpp .*refused by clang/);
+      expect(done.said).toContain('\nengine/src/c.cpp:2:');
+    },
+  );
+
   it('reads a new source with what its neighbours include and define', async () => {
     const text =
       '#include <dep.hpp>\n#include "engine/one.hpp"\nint c() { return dep(DEP) + two(); }\n';

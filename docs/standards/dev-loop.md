@@ -21,7 +21,8 @@ tests, and [ask for the others](large-work.md#who-builds-the-coordinator-in-a-qu
 - `bin/dev parse [files]` gives the changed C++ files to the dev build's compiler, with its flags and
   `-fsyntax-only`. A worktree that never built takes the flags of one that did, a new source those of its directory. A
   header goes through its own source, or one that includes it, and it says how many others do: those, a missing symbol and what
-  the optimizer warns of are a build's to find.
+  the optimizer warns of are a build's to find. Where that compiler is gcc and clang is installed, clang reads each file
+  too: the runners and the release build with it, and it refuses things that gcc takes.
 - `bin/check --changed` formats and lints what changed, committed, uncommitted and untracked, and runs the
   script tests that can tell something of it: all of them for a script, a workflow, a document or the
   build, and for C++ and plugin rules the few that read those (`READS_PRODUCT` in `scripts/lib/narrow.ts`). When

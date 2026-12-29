@@ -176,8 +176,7 @@ private:
     /// Of definitions in several modules, those of this file's own, else of
     /// the ones it imports; false when this file sees none of them.
     bool prefer_swift_module(std::vector<SymRef>& refs) const;
-    /// An import of this file shows `ref`.
-    bool swift_imports(SymRef ref) const;
+    bool swift_imports(SymRef ref) const; // an import of this file shows it
     /// Whether this file may name `ref`, by its access level.
     Reach swift_sees(SymRef ref) const;
     /// `o` without what this file may not name; a candidate where it is not sure.
@@ -203,12 +202,13 @@ private:
     /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
+    /// All that they have by it, whatever a use can mean of that; `at`: see python_exports().
+    const Workspace::ExportWalk& exported(std::span<const FileId> of, Sid name, std::uint32_t at);
+    Outcome of_walk(const Workspace::ExportWalk& walk, extract::RefContext context);
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
-    void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
-                      std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
-                      Workspace::ExportWalk& out);
-    /// This file's answer depends on the files statement (file << 32 | import) names.
-    void follow(std::uint64_t statement);
+    void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
+                      std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
+    void follow(std::uint64_t statement); // (file << 32 | import): the answer depends on its files
 
     CppKept cpp_kept_;
     int member_depth_ = 0; // kept across a base type's named static imports

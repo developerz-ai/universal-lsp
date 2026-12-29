@@ -342,8 +342,9 @@ TEST_F(LspPythonPackage, WhatItImportsIsNearerThanTheFileOfThatName) {
     EXPECT_EQ(definition("use.py", 5, 18), (std::vector<Loc>{{"bank/coins.py", 0, 0}}));
 }
 
-TEST_F(LspPythonPackage, OfTwoImportsOfOneNameNeitherIsTaken) {
-    EXPECT_EQ(definition("use.py", 4, 18), std::vector<Loc>{});
+TEST_F(LspPythonPackage, OfTwoImportsOfOneNameBothAreNamed) {
+    EXPECT_EQ(definition("use.py", 4, 18),
+              (std::vector<Loc>{{"bank/fast.py", 0, 4}, {"bank/slow.py", 0, 4}}));
 }
 
 TEST_F(LspPythonPackage, EachModuleOfAStatementIsItsOwn) {

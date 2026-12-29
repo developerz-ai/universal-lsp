@@ -180,4 +180,22 @@ INSTANTIATE_TEST_SUITE_P(
         outside("that no base has", "of_value", "Cube.deep", "certain"),
         outside("of who knows what: a guess", "of_value", "Box.high", "candidate")));
 
+const std::string kGiven =
+    "import lib\n\n\nclass Real:\n    def run(self):\n        return 1\n\n\n"
+    "class Other:\n    def run(self):\n        return 2\n\n\n"
+    "class Child(lib.Base):\n    def __init__(self):\n        self.api = Other()\n\n"
+    "    @classmethod\n    def make(cls):\n        cls.api.run()\n\n\n"
+    "def of_class():\n    Child.api.run()\n\n\n"
+    "def of_object():\n    Child().api.run()\n";
+
+EdgeCase given(const char* what, const std::string& from, const std::string& expected) {
+    return {what, {{"box.py", kGiven}}, "box.py:" + from, "box.py:Other.run", expected};
+}
+
+// What `__init__` gives an object is none of its class: the base may have another.
+INSTANTIATE_TEST_SUITE_P(OfAClassWithAnUnseenBase, PythonAttributes,
+                         ::testing::Values(given("read of the class", "of_class", "candidate"),
+                                           given("in a class method", "Child.make", "candidate"),
+                                           given("read of an object", "of_object", "certain")));
+
 } // namespace

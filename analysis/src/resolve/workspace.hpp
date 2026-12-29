@@ -31,6 +31,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -143,18 +144,23 @@ struct Workspace {
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
         std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, each once
-        /// Through a `default` taken for its name, or where an `import *` whose module nobody here
-        /// sees may bring another.
+        /// Through a `default` taken for its name, or where a Python module that is not here may
+        /// have it.
         bool guessed = false;
-        bool outside = false; // a statement on the way named no file
+        bool several = false; // Python: of one or the other, whatever a use can mean of them
+        bool sure = false;    // Python: PythonBound::sure
 
         /// The name is one module and nothing else. Of two `export *` that each have another by
         /// it, or a value, it is neither.
         bool one_module() const { return modules.size() == 1 && defs.empty() && !guessed; }
+
+        /// Nothing here is known to have it.
+        bool empty() const { return modules.empty() && defs.empty(); }
     };
 
-    /// (files, name) -> its walk, for the same batch.
-    std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
+    /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
+    /// batch.
+    std::map<std::tuple<std::vector<FileId>, Sid, std::uint32_t>, ExportWalk> export_walks;
     /// Where Rust paths lead, for the state of the files since the last change.
     RustPaths rust;
     /// Root file -> its C/C++ translation unit, for the same batch.

@@ -124,8 +124,7 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
         std::ranges::any_of(files, [&](std::uint32_t f) { return subject.in_file(f); })) {
         return true;
     }
-    // Every file it can mean has a name of its own like that, and no `import *` below binds it
-    // again.
+    // Every file it can mean has a name of its own like that, and no import of it binds the same.
     return !std::ranges::all_of(files, [&](std::uint32_t f) {
         const auto& record = *snap_.files()[f];
         return std::ranges::any_of(subject.namesakes(),
@@ -134,7 +133,11 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
                                               other.second.empty();
                                    }) &&
                (record.language() != "python" ||
-                analysis::extract::stars_over(record.extracted->surface(), subject.name).empty());
+                std::ranges::all_of(
+                    analysis::extract::top_bindings(record.extracted->surface(), subject.name),
+                    [](const auto& by) {
+                        return by.by == analysis::extract::TopBinding::By::definition;
+                    }));
     });
 }
 

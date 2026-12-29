@@ -66,13 +66,13 @@ TEST_F(NameImports, AStarDoesNotSayThatItHandsOnALowName) {
     EXPECT_EQ(unexplained("shop/tills.py:_low"), Lines{"use.py:3"});
 }
 
-TEST_F(NameImports, OfTwoStarsThatHaveItNeitherIsProven) {
+TEST_F(NameImports, OfTwoStarsThatHaveItTheLastIsMeant) {
     load({{"two/__init__.py", "from .a import *\nfrom .b import *\n"},
           {"two/a.py", "def both():\n    pass\n"},
           {"two/b.py", "def both():\n    pass\n"},
           {"use.py", "from two import both\n"}});
-    EXPECT_EQ(unexplained("two/a.py:both"), Lines{"use.py:1"});
-    EXPECT_EQ(unexplained("two/b.py:both"), Lines{"use.py:1"});
+    EXPECT_EQ(told("two/a.py:both"), Lines{});
+    EXPECT_EQ(taken("two/b.py:both"), Lines{"use.py:1"});
 }
 
 // `from pkg import run` was a proven use of the package's own, which its last statement hides.
@@ -84,13 +84,15 @@ TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
               {"pkg/other.py", run},
               {"pkg/bare.py", "LIMIT = 3\n"},
               {"pkg/thin.py", "from lib import *\n"},
+              {"pkg/given.py", "from lib import run\n"},
               {"use.py", "from pkg import run as start\n"}});
         return unexplained(spec).contains("use.py:1");
     };
     const std::string own = "pkg/__init__.py:run";
     const std::string impl = "pkg/impl.py:run";
-    EXPECT_TRUE(unproven(run + "from .impl import *\n", own));
-    EXPECT_TRUE(unproven(run + "from .impl import *\n", impl));
+    EXPECT_FALSE(unproven(run + "from .impl import *\n", impl));
+    EXPECT_TRUE(taken(impl).contains("use.py:1"));
+    EXPECT_FALSE(taken(own).contains("use.py:1"));
     EXPECT_TRUE(unproven(run + "from .thin import *\n", own));
     EXPECT_FALSE(unproven(run + "from .bare import *\n", own));
     EXPECT_FALSE(unproven("from .impl import *\n\n\n" + run, own));
@@ -101,8 +103,17 @@ TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
     EXPECT_FALSE(unproven("from lib import *\nfrom .impl import *\n", impl));
     EXPECT_FALSE(unproven("from lib import *\nfrom .impl import run\n", impl));
     // One by name, another by the star below it.
-    EXPECT_TRUE(unproven("from .other import run\nfrom .impl import *\n", impl));
-    EXPECT_TRUE(unproven("from .other import run\nfrom .impl import *\n", "pkg/other.py:run"));
+    EXPECT_FALSE(unproven("from .other import run\nfrom .impl import *\n", impl));
+    EXPECT_TRUE(taken(impl).contains("use.py:1"));
+    EXPECT_FALSE(taken("pkg/other.py:run").contains("use.py:1"));
+    // The star of a file that has the library's by name.
+    EXPECT_TRUE(unproven("from .impl import *\nfrom .given import *\n", impl));
+    EXPECT_FALSE(taken(impl).contains("use.py:1"));
+    EXPECT_FALSE(unproven("from .given import *\nfrom .impl import *\n", impl));
+    // And what the library is asked for by name, above and below it.
+    EXPECT_TRUE(unproven("from .impl import *\nfrom lib import run\n", impl));
+    EXPECT_FALSE(taken(impl).contains("use.py:1"));
+    EXPECT_FALSE(unproven("from lib import run\nfrom .impl import *\n", impl));
 }
 
 // Which of the two runs the file does not say, and what a function of it imports it has not.
@@ -233,9 +244,7 @@ TEST_F(NameImports, WhatAFileImportsIsNotAlwaysWhatItHandsOn) {
     for (const auto* purse : {"src/a.ts:Purse", "src/b.ts:Purse"}) {
         EXPECT_TRUE(unexplained(purse).contains("src/use.ts:1")) << purse;
     }
-    for (const auto* coin : {"pk/a.py:Coin", "pk/b.py:Coin"}) {
-        EXPECT_TRUE(unexplained(coin).contains("use.py:1")) << coin;
-    }
+    EXPECT_EQ(taken("pk/b.py:Coin"), Lines{"use.py:1"}) << "Python runs that statement last";
 }
 
 // `from fast import Drawer` fails, and what stands below it is defined for another reason.
@@ -245,7 +254,7 @@ TEST_F(NameImports, ANameThatIsImportedOrElseDefinedIsNotProven) {
           {"quick.py", "def wrap():\n    pass\n"},
           {"ours.py", "try:\n    from quick import wrap\nexcept ImportError:\n"
                       "    def wrap():\n        pass\n\n\nwrap()\n"}});
-    EXPECT_EQ(sites("above.py:pack"), (Lines{"above.py:2?", "above.py:8"}));
+    EXPECT_EQ(sites("above.py:pack"), (Lines{"above.py:2?", "above.py:8?"}));
     EXPECT_TRUE(sites("ours.py:wrap").contains("ours.py:2?"));
 }
 

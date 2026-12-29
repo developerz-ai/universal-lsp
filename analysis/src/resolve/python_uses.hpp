@@ -5,6 +5,7 @@
 
 #include "analysis/resolve/types.hpp"
 #include "outcome.hpp"
+#include "workspace.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -38,10 +39,14 @@ public:
     Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                         extract::RefContext context, std::uint32_t enclosing);
 
-    /// `o`, what `name` means here, where an `import *` below what binds it at the top of the file
-    /// may bind it again (extract::stars_over): what the module has by the name then.
-    Outcome or_starred(Outcome o, std::string_view name, extract::RefContext context,
-                       std::uint32_t enclosing);
+    /// `o`, what `name` means here, where several statements at the top of the file bind it: what
+    /// those give that can be the last at this place (python_bound.hpp).
+    Outcome as_bound(Outcome o, std::string_view name, extract::RefContext context,
+                     std::uint32_t enclosing);
+
+    /// `o`, a member of what the file calls `receiver`, found by an import or a class of that name
+    /// alone: no proof where another statement may bind it last.
+    Outcome held(Outcome o, std::string_view receiver, std::uint32_t enclosing);
 
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
@@ -51,6 +56,9 @@ public:
 private:
     /// `self.x = 1` in a method of its class makes `member`.
     bool assigned(SymRef member) const;
+    /// What the module has by `name` for code that runs at `at`; null where no more than one
+    /// statement binds it, or a function around the code does.
+    const Workspace::ExportWalk* bound_again(Sid name, std::uint32_t at, std::uint32_t enclosing);
 
     Lookup& in_;
 };

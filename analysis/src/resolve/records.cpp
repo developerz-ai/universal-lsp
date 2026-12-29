@@ -368,27 +368,6 @@ bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
            (facts.language == "python" && facts.str(im.bound_names[im.first_bound[i]]) == "*");
 }
 
-std::span<const std::uint32_t> stars_over(const FileRecord& r, Sid sid, std::string_view name) {
-    const std::span<const std::uint32_t> stars(r.star_exports);
-    if (stars.empty() || r.language != "python") {
-        return stars;
-    }
-    if (name.starts_with('_')) {
-        return {};
-    }
-    const auto& facts = r.surface();
-    std::vector<std::uint32_t> imports;
-    for (const auto k : r.bound.find(sid)) {
-        if (facts.imports.bound_visible[k].empty()) { // else a function's own
-            imports.push_back(import_of(facts.imports, k));
-        }
-    }
-    const auto last = extract::bound_for_good(facts, r.exports.find(sid), imports);
-    const auto from = std::ranges::lower_bound(
-        stars, last, {}, [&](std::uint32_t i) { return facts.imports.range[i].bytes.begin; });
-    return stars.subspan(static_cast<std::size_t>(from - stars.begin()));
-}
-
 std::string_view ruby_holder(const extract::FileFacts& facts, std::uint32_t row) {
     const auto& refs = facts.refs;
     auto def = refs.enclosing[row];

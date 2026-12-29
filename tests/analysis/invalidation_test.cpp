@@ -122,7 +122,7 @@ const std::vector<Save> kSaves{
      {{"shop/app/models.py", "def run():\n    return 1\n"},
       {"shop/tests/test_a.py", "from app.models import run\n\nrun()\n"}},
      {{"app/__init__.py", "LIMIT = 3\n"}}},
-    // The statement of a module that runs last gives the name (extract::stars_over).
+    // The statement of a module that runs last gives the name (python_bound.hpp).
     {"PythonAStarMovesBelowTheDefinition",
      {{"pkg/__init__.py", "from .impl import *\n\n\ndef run():\n    return 1\n"},
       {"pkg/impl.py", "def run():\n    return 2\n"},

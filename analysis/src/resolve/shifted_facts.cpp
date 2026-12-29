@@ -89,7 +89,7 @@ private:
         return a.size() == b.size();
     }
 
-    /// Python: an indented statement may not run (extract::bound_for_good).
+    /// Python: an indented statement may not run (extract::TopBinding::sure).
     static bool columns(const std::vector<Range>& a, const std::vector<Range>& b) {
         return std::ranges::equal(a, b, {}, &Range::start_col, &Range::start_col);
     }

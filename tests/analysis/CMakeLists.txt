@@ -127,6 +127,7 @@ ulsp_add_test(analysis_crowded_names_test
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
+            resolve_python_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -211,8 +212,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
             resolve_python_uses_test.cpp resolve_python_instances_test.cpp
+            resolve_python_bound_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
-            resolve_python_stars_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

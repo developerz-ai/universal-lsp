@@ -198,14 +198,15 @@ the index reads a member there and no construction.
 In Python it goes to the file from each name of `store.tills` in an import (`store` is the package's
 `__init__.py`) and from a name that an import binds to a module (`tills.open()`), and from
 `from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
-the imports of the packages between. It looks as Python does: at what the package defines, at what it
-imports itself (not in a function of it), at what its `from .tills import *` bring, and then at the
-file beside it that is called so. A renamed name of a library leads nowhere, whatever is called so
-here. Of two modules that an import may mean, and of a name that `try` and `except ImportError` both
-import, here or in a package between, none is taken; of a name that two `import *` bring, or one
-below its definition, both are named, and one that an `import *` of a library further down may bring
-again is not proven. Nowhere either leads `from ...tills`, where that is above the workspace. An
-`__all__` is not read: a `_name` that it hands on is not found through an `import *`.
+the imports of the packages between. It looks as Python does: at the last statement of the package
+that binds the name, a definition, an import (not in a function of it) or a `from .tills import *`,
+and then at the file beside it that is called so. Where several can be the last, as of a name that
+`try` and `except ImportError` both import, each is named and none is proven, and so is one that an
+`import *` of a library further down may bring again
+([the rule](../analysis/README.md)). A renamed name of a library leads nowhere, whatever is called
+so here. Of two modules that an import may mean none is taken, and `from ...tills` leads nowhere
+where that is above the workspace. What an `__all__` lists is not read: an `import *` of a module
+that has one may bring any name of it, a `_name` too.
 
 `hover`, `references`, `implementation`, `prepareCallHierarchy`, `ulsp/impact` and `rename` mean the
 same definition at a name in an import statement, and where only an alias has it, as `definition`

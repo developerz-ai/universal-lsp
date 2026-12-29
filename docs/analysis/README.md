@@ -477,11 +477,21 @@ count as changed.
   of Python's library. A folder that is a package itself is no start, so `import json` in
   `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
   `jobs/run.py`).
-- **`import *` binds a name again** (`extract/python_names.hpp`). A Python module has by a name what
-  the last statement gave it, so `from .impl import *` below `def run()` leaves both `run`
-  candidates, and `from lib import *`, whose names nobody here knows, a guess of the one. What
-  stands below the star and is not indented (`if`, `try`) is certain. The same rule holds in the file
-  itself, for what a package hands on, for the jump from an import and for a rename.
+- **The last statement of a Python module that binds a name says what it is**
+  (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
+  bind it again. So the ones that can be the last are gone through from the end up, each into the
+  module that it takes the name from, as far as one that runs whatever else does. An indented one
+  (`if`, `try`) may not run, and neither a star whose module has an `__all__` nor one whose module
+  is not here need have the name. If that leaves one thing the name is that, for certain. If it
+  leaves several, or what a module that is not here may have, those that are known are candidates:
+  of `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
+  - A function runs once the module is read, so all of the module's statements count for it, as for
+    another file. Code at the top, in the body of a class or in the head of a function finds what
+    stands above it.
+  - The definitions of one name in one file are one thing here: which of them is meant is told
+    elsewhere.
+  - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an
+    import each say where an import leads (`PythonModules`), and nothing else of it.
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
   decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`

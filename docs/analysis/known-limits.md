@@ -758,6 +758,15 @@ Then:
 - **TypeScript, JavaScript: a condition with an empty list, and a variable that is null later.** The
   element of `x ? [] : this.rows` is of no known type, nor is `row` after `let row = new Row();` and
   `row = null`. What a function returns in two places is told (`if (x) return []; return this.rows;`).
+- **Python: what binds a name of a module again and is no definition and no import** is not seen, and
+  the name stays certain: `run, walk = make()`, `for run in rows`, `with make() as run`, an assignment
+  in a function that says `global run`, `del run`. 66 names in ten projects (29,900 files) are bound
+  in both ways. A `lambda` at the top counts as code that runs where it stands, and so its name is
+  what was bound above it. A star may bring any name of a module with an `__all__`, listed or not: one
+  that is not and has a builtin's name (`open`) takes the builtin's place.
+- **Python: `try: from lib import run`, `except ImportError: def run()` leaves the definition a
+  guess**, also where the library is never there: 221 uses in the same projects.
+  Pinned: `PythonNames`.
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a

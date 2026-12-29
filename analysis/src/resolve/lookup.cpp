@@ -303,8 +303,8 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return Companions(ws_).meant(chain(text, context, enclosing), context);
     }
     if (self_.language == "python") {
-        return PythonUses(*this).or_starred(chain(text, context, enclosing), text, context,
-                                            enclosing);
+        return PythonUses(*this).as_bound(chain(text, context, enclosing), text, context,
+                                          enclosing);
     }
     return c_family(self_.language) ? cpp_bare(text, context, enclosing, extract::kNone)
                                     : chain(text, context, enclosing);

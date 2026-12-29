@@ -30,6 +30,46 @@ std::string dotted_to_path(std::string_view dotted) {
     return out;
 }
 
+/// The files that `from <base> import <r.bound>` may mean, `base` as a path.
+void add_python(const ImportRequest& r, const FileSet& files, const std::string& base,
+                std::vector<FileId>& out) {
+    add_if(files, base + ".py", out);
+    add_if(files, base + "/__init__.py", out);
+    for (const auto name : r.bound) {
+        const auto module = (base.empty() ? "" : base + "/") + std::string(name);
+        add_if(files, module + ".py", out);
+        add_if(files, module + "/__init__.py", out);
+    }
+}
+
+/// The folder that holds the importer's outermost package is on sys.path whenever the importer is
+/// a part of that package: `backend` for `backend/app/api/main.py`, by the `__init__.py` of each
+/// folder below it, or by an import that starts with the name of one, `app.models`. A folder that
+/// is a package is none: `import json` in `far/json/read.py` is the library's.
+void add_above_package(const ImportRequest& r, const FileSet& files, std::vector<FileId>& out) {
+    constexpr std::string_view init = "/__init__.py";
+    const auto module = dotted_to_path(r.spec);
+    const auto first = std::string_view(module).substr(0, module.find('/'));
+    auto below = paths::dirname(r.importer);
+    bool packages = true; // each folder from the importer's up to `below`
+    for (auto dir = paths::dirname(below); !dir.empty(); dir = paths::dirname(dir)) {
+        packages = packages && files.contains(std::string(below) + std::string(init));
+        std::vector<FileId> found;
+        add_python(r, files, std::string(dir) + "/" + module, found);
+        if (!found.empty()) {
+            if (r.named_stems != nullptr) {
+                r.named_stems->emplace_back("__init__"); // one that comes or goes changes this
+            }
+            if ((packages || paths::basename(below) == first) &&
+                !files.contains(std::string(dir) + std::string(init))) {
+                out = std::move(found);
+                return;
+            }
+        }
+        below = dir;
+    }
+}
+
 ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
     ImportResolution out;
     std::string_view spec = r.spec;
@@ -52,7 +92,8 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
             bases.push_back(std::move(*b));
         }
     } else {
-        // sys.path roots: the importer's own directory, the workspace root, src/.
+        // sys.path roots: the importer's own directory, the workspace root, src/. Where none has
+        // the module, the one above the importer's own package (add_above_package).
         for (const std::string_view root :
              {paths::dirname(r.importer), std::string_view{}, std::string_view{"src"}}) {
             if (auto b = paths::join(root, dotted_to_path(spec))) {
@@ -61,17 +102,13 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
         }
     }
     for (const auto& base : bases) {
-        const auto before = out.targets.size();
-        add_if(files, base + ".py", out.targets);
-        add_if(files, base + "/__init__.py", out.targets);
-        for (const auto name : r.bound) {
-            const auto module = (base.empty() ? "" : base + "/") + std::string(name);
-            add_if(files, module + ".py", out.targets);
-            add_if(files, module + "/__init__.py", out.targets);
-        }
-        if (out.targets.size() != before) {
+        add_python(r, files, base, out.targets);
+        if (!out.targets.empty()) {
             break; // first root that has the module wins, as on sys.path
         }
+    }
+    if (out.targets.empty() && !spec.starts_with('.')) {
+        add_above_package(r, files, out.targets);
     }
     out.external = out.targets.empty();
     return out;

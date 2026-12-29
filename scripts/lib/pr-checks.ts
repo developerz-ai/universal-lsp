@@ -70,6 +70,10 @@ const superseded = (item: Rollup, all: Rollup[]) =>
       (other.startedAt ?? '') > (item.startedAt ?? ''),
   );
 
+/** When it began; one that has not is the newest of its name. `gh` prints no time as year 1. */
+const begun = ({ startedAt = '' }: Rollup) =>
+  startedAt === '' || startedAt.startsWith('0001-') ? '9999' : startedAt;
+
 export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrState> {
   const fields = 'state,headRefOid,baseRefName,mergeStateStatus,statusCheckRollup';
   const raw = JSON.parse(
@@ -87,7 +91,10 @@ export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrSta
     head: raw.headRefOid,
     base: raw.baseRefName,
     mergeState: raw.mergeStateStatus,
-    checks: checks.filter((item) => !superseded(item, checks)).map(toCheck),
+    checks: checks
+      .filter((item) => !superseded(item, checks))
+      .sort((a, b) => begun(a).localeCompare(begun(b)))
+      .map(toCheck),
   };
 }
 
@@ -96,7 +103,7 @@ export const notGreen = (checks: Check[]) =>
 export const failedChecks = (checks: Check[]) =>
   checks.filter((check) => check.completed && !GREEN.has(check.conclusion));
 
-/** The newest check of that name: a re-run lists it again. */
+/** The newest check of that name: a re-run lists it again, and prState() has them by their start. */
 const named = (checks: Check[], name: string) => checks.findLast((check) => check.name === name);
 
 /**

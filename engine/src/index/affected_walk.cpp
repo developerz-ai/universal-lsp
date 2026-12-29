@@ -328,8 +328,10 @@ bool AffectedWalk::leaves(std::uint32_t file) const {
 }
 
 bool AffectedWalk::of_a_test(std::uint32_t node) const {
-    const auto file = g_.ref(node).file;
-    return tests_.by_path(file) && tests_.has(file);
+    const NodeRef ref = g_.ref(node);
+    const bool factory = ref.row != kNoIndex && t_.kind[ref.row] == NodeKind::section &&
+                         tests_.provides(ref.row); // no program says its name
+    return factory || (tests_.by_path(ref.file) && tests_.has(ref.file));
 }
 
 } // namespace ulsp::indexer

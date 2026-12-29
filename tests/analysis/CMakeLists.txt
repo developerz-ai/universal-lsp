@@ -166,7 +166,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_examples_test.cpp resolve_ruby_sides_test.cpp
             resolve_ruby_autoload_test.cpp resolve_ruby_rooted_test.cpp
             resolve_ruby_associations_test.cpp resolve_ruby_actions_test.cpp
-            resolve_ruby_delegates_test.cpp resolve_framework_runs_test.cpp
+            resolve_ruby_factories_test.cpp resolve_ruby_delegates_test.cpp
+            resolve_framework_runs_test.cpp
             resolve_test_names_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
@@ -207,7 +208,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
-            resolve_python_uses_test.cpp
+            resolve_python_uses_test.cpp resolve_python_instances_test.cpp
+            resolve_decorators_test.cpp resolve_python_roots_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

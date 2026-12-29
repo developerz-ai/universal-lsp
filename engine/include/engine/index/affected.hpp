@@ -103,7 +103,8 @@ struct AffectedTests {
     /// and not in `sure` for it.
     std::vector<std::uint32_t> holders;
     /// Programs beside the tests that the change may break, or any where `all`, and that are no
-    /// test file by their plugin: `tests/run.sh`. `files` does not have them. By path.
+    /// test file by their plugin: `tests/run.sh`, and no `conftest.py`, which its plugin gives to
+    /// tests. `files` does not have them. By path.
     std::vector<std::string> unlisted;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;

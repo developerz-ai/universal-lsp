@@ -11,6 +11,7 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
     TermId kept = kNoId;
     std::vector<TermId> nulls; // a path may give null: so may the value
     bool pending = false;
+    bool widened = false;
     for (std::uint32_t i = 0; i < c.count; ++i) {
         auto value = store_.shallow(call_args_[c.first + i]);
         if (value == result) {
@@ -36,11 +37,17 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         if (never(value)) {
             continue; // a path that never ends here
         }
-        if (value == store_.unknown() || (kept != kNoId && kept != value)) {
+        if (const auto both = kept == kNoId ? kNoId : wider(kept, value); both != kNoId) {
+            kept = both;
+            widened = true;
+            continue;
+        }
+        const bool same = kept != kNoId && same_class(kept, value);
+        if (value == store_.unknown() || (kept != kNoId && kept != value && !same)) {
             unify(c.b, store_.unknown(), index);
             return true;
         }
-        kept = value;
+        kept = same && t.kind == TermKind::nominal ? kept : value;
     }
     if (pending) {
         return false; // one never known leaves the result unknown
@@ -50,8 +57,45 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
     }
     if (!nulls.empty()) {
         unify(c.b, store_.union_of(nulls), index);
+        if (const Term& to = store_.term(c.b); widened && to.kind == TermKind::var) {
+            widened_.push_back(to.name);
+        }
     }
     return true;
+}
+
+bool Solver::same_class(TermId a, TermId b) const {
+    const Term& x = store_.term(a);
+    const Term& y = store_.term(b);
+    const bool one_made = (x.kind == TermKind::external && y.kind == TermKind::nominal) ||
+                          (x.kind == TermKind::nominal && y.kind == TermKind::external);
+    return builtins_.python_mro && one_made && x.name == y.name && x.count == y.count;
+}
+
+TermId Solver::wider(TermId a, TermId b) {
+    const Term x = store_.term(a);
+    const Term y = store_.term(b);
+    if (!builtins_.python_mro || x.kind != TermKind::nominal || y.kind != TermKind::nominal ||
+        x.name == y.name || real(x.name) != real(y.name) ||
+        !std::ranges::equal(store_.args(a), store_.args(b))) {
+        return kNoId;
+    }
+    const auto args = store_.args(a);
+    return store_.nominal(real(x.name), std::vector<TermId>(args.begin(), args.end()));
+}
+
+bool Solver::lacks(TermId value, std::string_view member) const {
+    if (value == kNoId || doubtful(value)) {
+        return false;
+    }
+    const Term& t = store_.term(store_.shallow_const(value));
+    const auto* info = t.kind == TermKind::nominal ? find_class(real(t.name)) : nullptr;
+    const auto is_it = [&](const auto& has) {
+        const auto name = store_.name(has.first);
+        return name == member || name == "__getattr__";
+    };
+    return info != nullptr && info->bases.empty() && std::ranges::none_of(info->members, is_it) &&
+           std::ranges::none_of(info->statics, is_it);
 }
 
 bool Solver::null_like(TermId t) const {

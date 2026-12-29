@@ -1,5 +1,6 @@
 // TypeScript's `type Both = Named & Timed & { at: Date }`: a type of its own, whose members are
 // those written in it and those of the types it names, which are its bases.
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 #include "unnamed_types.hpp"
 
@@ -7,9 +8,9 @@ namespace ulsp::analysis::types::detail {
 
 std::vector<TSNode> UnnamedTypes::own_members_of(TSNode body, Sym sym, int depth) {
     auto& walk = *walk_;
-    const auto intersection = [](TSNode n) { return type_of(n) == "intersection_type"; };
+    const auto intersection = [](TSNode n) { return parse::type_of(n) == "intersection_type"; };
     if (walk.rules_.style != Style::typescript || !intersection(body)) {
-        if (walk.script() && type_of(body) == "function_type") {
+        if (walk.script() && parse::type_of(body) == "function_type") {
             of_function(body, depth); // `type Run = (props: { scene: Scene }) => void`
         }
         return walk.named(body);
@@ -26,7 +27,7 @@ std::vector<TSNode> UnnamedTypes::own_members_of(TSNode body, Sym sym, int depth
             continue;
         }
         if (walk.annotation_rule(part) == nullptr) {
-            if (type_of(part) == "object_type") {
+            if (parse::type_of(part) == "object_type") {
                 const auto inner = walk.named(part);
                 out.insert(out.end(), inner.begin(), inner.end());
             } else {

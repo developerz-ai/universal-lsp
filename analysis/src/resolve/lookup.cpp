@@ -181,7 +181,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (extract::runs_constructor(receiver)) {
         return Constructors(*this).call(receiver, enclosing);
     }
-    if (receiver == extract::kProvided) {
+    if (receiver.starts_with(extract::kProvided)) {
         return Providers(*this).handed(text, refs.enclosing[ref]);
     }
     if (receiver == extract::kLeftOperand) {

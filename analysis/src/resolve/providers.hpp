@@ -21,10 +21,14 @@ public:
     Outcome handed(std::string_view name, std::uint32_t enclosing);
 
     /// What a framework hands to every test of the file, asked for by none (kEverywhere), and
-    /// the class that has one of its own, kNone for the file. Nothing where it runs no test.
+    /// the class that has one of its own, kNone for the file. Nothing where it runs no test. In
+    /// Ruby what each factory of the file is given by the one it is written in.
     std::vector<std::pair<std::uint32_t, Outcome>> to_all();
 
 private:
+    /// Ruby: the factory `name`, which every test has, wherever it stands.
+    Outcome factory(std::string_view name);
+    std::vector<std::pair<std::uint32_t, Outcome>> built_on() const;
     /// The files here whose providers this one is handed, the nearest first.
     std::vector<FileId> shared_files() const;
     /// Workspace::providers of the family of the file, which asks for them by this.

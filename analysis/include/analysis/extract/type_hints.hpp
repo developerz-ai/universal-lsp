@@ -80,7 +80,9 @@ inline constexpr std::string_view kBaseConstructor = "?super";
 inline constexpr std::string_view kOwnConstructor = "?this";
 
 /// The receiver of a name by which a framework hands a function's result: a parameter of a
-/// pytest test (`def test_total(store)`), `usefixtures("store")` (`@reference.provided`).
+/// pytest test (`def test_total(store)`), `usefixtures("store")`, the `:store` of FactoryBot's
+/// `create(:store)` (`@reference.provided`). With more behind it, `?provided[]`, the name alone is
+/// used: `create_list(:store, 3)` gives something else than that function does.
 inline constexpr std::string_view kProvided = "?provided";
 
 /// The receiver of an infix function: `has` of Kotlin's `flags has 4` is called on what stands

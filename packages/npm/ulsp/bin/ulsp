@@ -7,6 +7,7 @@
 'use strict';
 
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 
 const PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'win32-x64'];
@@ -37,11 +38,35 @@ if (!PLATFORMS.includes(platform)) {
   );
 }
 
+/**
+ * npm lists a version minutes before each of its servers has the files, and is silent about an
+ * optional package it did not get. npx runs the copy it has for as long as the version stands, so
+ * one from those minutes would never start: without this package it gets both at the next start.
+ * True when this was such a copy, and is gone.
+ */
+function leftNpxCache() {
+  const own = path.dirname(__dirname);
+  const command = path.resolve(own, '../../..'); // <cache>/_npx/<hash of the command>
+  if (path.basename(path.dirname(command)) !== '_npx') return false;
+  try {
+    fs.rmSync(own, { recursive: true });
+    return true;
+  } catch {
+    return false; // read-only, or another start did it: the other message says what helps
+  }
+}
+
 const pkg = `@developerz.ai/ulsp-${platform}`;
 let root;
 try {
   root = path.dirname(require.resolve(`${pkg}/package.json`));
 } catch {
+  if (leftNpxCache()) {
+    cannotStart(
+      `npx got it without its binary, ${pkg}`,
+      `start it again, npx then gets both; or ${INSTALL}`,
+    );
+  }
   // --omit=optional, or a lockfile made on another platform.
   cannotStart(`its binary, the optional package ${pkg}, was not installed`, INSTALL);
 }

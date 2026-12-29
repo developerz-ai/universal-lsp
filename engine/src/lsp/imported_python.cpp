@@ -1,6 +1,8 @@
 #include "lsp/imported_python.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/query_runner.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -13,19 +15,14 @@ namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::graph::EdgeKind;
-
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+using analysis::parse::type_of;
 
 std::string_view text_of(const DocView& view, TSNode node) {
-    const auto begin = ts_node_start_byte(node);
-    return std::string_view(view.text()).substr(begin, ts_node_end_byte(node) - begin);
+    return analysis::parse::node_text(node, view.text());
 }
 
 bool is_field(TSNode parent, std::string_view name, TSNode node) {
-    return ts_node_eq(node, ts_node_child_by_field_name(parent, name.data(),
-                                                        static_cast<std::uint32_t>(name.size())));
+    return ts_node_eq(node, analysis::parse::field(parent, name));
 }
 
 std::string_view directory(std::string_view path) {
@@ -290,8 +287,7 @@ TSNode statement_of(TSNode path) {
 /// `..parts` of `from ..parts import coins`.
 std::string module_of(const DocView& view, TSNode statement) {
     constexpr std::string_view name = "module_name";
-    const auto node = ts_node_child_by_field_name(statement, name.data(),
-                                                  static_cast<std::uint32_t>(name.size()));
+    const auto node = analysis::parse::field(statement, name);
     std::string out(ts_node_is_null(node) ? std::string_view{} : text_of(view, node));
     std::erase_if(out, [](char c) { return c == ' ' || c == '\t'; });
     return out;
@@ -309,8 +305,7 @@ std::optional<Taken> listed(const DocView& view, TSNode name) {
     auto path = ts_node_parent(name);
     if (type_of(path) == "aliased_import") { // `Base`: what stands before it
         constexpr std::string_view field = "name";
-        path = ts_node_child_by_field_name(path, field.data(),
-                                           static_cast<std::uint32_t>(field.size()));
+        path = analysis::parse::field(path, field);
     }
     const auto statement = type_of(path) == "dotted_name" ? statement_of(path) : TSNode{};
     if (ts_node_is_null(statement)) {

@@ -137,8 +137,11 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         const auto klass = real(term.name);
         wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
-        if (found != kNoId && owner == kNoId) {
-            unify(c.b, found, index);
+        if (found != kNoId && owner == kNoId) { // Python: a base of another file comes first
+            if (!final_) {
+                return false; // this file may still give the class one of its own
+            }
+            read_elsewhere(store_.nominal(klass), c, index);
             return true;
         }
         if (found == kNoId && !local) {
@@ -169,7 +172,11 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
         }
-        unify(c.b, found, index);
+        const auto seen = builtins_.python_mro ? seen_on(obj, found) : found;
+        unify(c.b, seen, index);
+        if (seen != found) {
+            doubts_.told[index] = found;
+        }
         return true;
     }
     case TermKind::statics: {
@@ -181,6 +188,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
                 unify(c.b, s->second, index);
                 return true;
             }
+        }
+        if (builtins_.python_mro) {
+            return read_class_attribute(klass, c, index);
         }
         if (builtins_.open_classes) {
             if (!final_) {
@@ -199,6 +209,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         read_elsewhere(obj, c, index);
         return true;
     case TermKind::prim:
+        if (builtins_.python_mro && null_like(obj)) {
+            return false; // `self.api = None`: what it is given may still be found (beside_none)
+        }
+        [[fallthrough]];
     case TermKind::function:
         if (alternative) {
             read_missing(obj, c, index);
@@ -207,6 +221,21 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     case TermKind::unknown:
     case TermKind::union_:
         return true;
+    }
+    return true;
+}
+
+bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index) {
+    if (!final_) {
+        return false; // a method further down may assign it
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    const auto found = find_member(klass, c.member, 0, local, owner);
+    if (found != kNoId && owner == kNoId) { // a base of another file may have it
+        unify(c.b, foreign(foreign_class(klass), c.member), index);
+    } else if (found != kNoId && store_.term(store_.shallow(found)).kind != TermKind::function) {
+        unify(c.b, found, index);
     }
     return true;
 }
@@ -296,7 +325,8 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
                           std::uint32_t index) {
     const auto& params = classes_[owner].params;
     const auto args = store_.args(obj);
-    const bool own = store_.term(obj).name == owner;
+    const auto klass = real(store_.term(obj).name);
+    const bool own = klass == owner;
     if (own && std::ranges::equal(args, params)) {
         unify(c.b, found, index); // `this.value` inside `Box<T>`: T itself
         return true;
@@ -307,7 +337,7 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
     // Each parameter replaced by the use's argument, through the bases when
     // the member is inherited (`Shelf<number>` reads Box<number[]>'s).
     std::vector<TermId> seen;
-    if (!owner_args(store_.term(obj).name, args, owner, 0, seen)) {
+    if (!owner_args(klass, args, owner, 0, seen)) {
         seen.clear();
     }
     auto replace = substitution(owner, seen);
@@ -336,7 +366,9 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     auto slot = [&](FlatMap<Sym, TermId>& slots, bool declared) {
         if (const auto s = slots.find(c.member); s != slots.end()) {
             written(s->second);
-            if (declared) {
+            const bool none = builtins_.python_mro && null_like(store_.shallow(s->second)) &&
+                              !doubts_.declared.contains(store_.term(s->second).name);
+            if (declared && !none) {
                 flows(c.b, s->second, index);
             } else {
                 unify(s->second, c.b, index);
@@ -345,7 +377,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         }
         const auto fresh = store_.fresh_var(0);
         slots.emplace(c.member, fresh);
-        member_added(term.name, c.member);
+        member_added(real(term.name), c.member);
         written(fresh);
         unify(fresh, c.b, index);
     };
@@ -367,7 +399,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal:
-        if (const auto it = classes_.find(term.name); it != classes_.end()) {
+        if (const auto it = classes_.find(real(term.name)); it != classes_.end()) {
             // A write through `Box<string>` must not decide what T is for
             // every Box: only the class's own `this` writes its slots.
             const bool own = std::ranges::equal(store_.args(obj), it->second.params);
@@ -377,8 +409,10 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         }
         return true;
     case TermKind::statics:
-        if (const auto it = classes_.find(term.name); it != classes_.end()) {
-            slot(it->second.statics, it->second.table == kNoId);
+        if (const auto it = classes_.find(real(term.name)); it != classes_.end()) {
+            // `cls.far = Store()`: an instance has it too, in Python.
+            slot(builtins_.python_mro ? it->second.members : it->second.statics,
+                 it->second.table == kNoId);
         }
         return true;
     case TermKind::unknown:

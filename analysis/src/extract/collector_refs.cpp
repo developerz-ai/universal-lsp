@@ -1,5 +1,6 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
 #include "associations.hpp"
@@ -96,9 +97,7 @@ namespace {
 /// for one of these.
 bool implicit_member(TSNode name, std::string_view source) {
     const auto at = ts_node_start_byte(name);
-    const auto type = [](TSNode n) {
-        return ts_node_is_null(n) ? std::string_view{} : std::string_view(ts_node_type(n));
-    };
+    const auto type = [](TSNode n) { return parse::type_of(n); };
     auto around = parse::parent_of(name);
     if (at == 0 || source[at - 1] != '.' || type(around) == "navigation_suffix") {
         return false;
@@ -169,6 +168,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
     const bool kotlin = f.language == "kotlin";
+    // ECMAScript: where a name an import binds is read. It is no local's there, which
+    // leaves no reference (facts.scm).
+    const bool script = ecmascript(f.language);
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -176,6 +178,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
+                              .decorator = python || script,
                               .global = f.language == "cpp" || f.language == "rust"
                                             ? GlobalPath::after_operator
                                         : ruby ? GlobalPath::after_space
@@ -195,9 +198,6 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
-    // ECMAScript: where a name an import binds is read. It is no local's there, which
-    // leaves no reference (facts.scm).
-    const bool script = ecmascript(f.language);
     // Whose facts say of each receiver that it may be a local.
     const bool marked = go || java || f.language == "scala";
     std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);
@@ -216,6 +216,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
         const auto def = rows.by_name_span.find(key);
         const bool defined = def != rows.by_name_span.end() && !r.delegate &&
+                             r.context != RefContext::association && // `factory :till`, of a Till
                              !(r.key && r.context == RefContext::read) &&
                              !named_by_a_type(rows.kept[def->second]->node);
         if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {

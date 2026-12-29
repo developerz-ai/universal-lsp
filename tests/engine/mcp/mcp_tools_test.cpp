@@ -239,7 +239,7 @@ TEST_F(EngineMcpTools, PathNamesTheShortestRouteInHopsWhenNoneFits) {
     write_file("pkg/kq.py", "class KqAlpha:\n    def kq_fetch(self):\n        return 1\n\n\n"
                             "class KqBeta:\n    def kq_fetch(self):\n        return 2\n\n\n"
                             "def kq_sure():\n    return kq_helper()\n\n\n"
-                            "def kq_helper():\n    return (KqAlpha() or None).kq_fetch()\n");
+                            "def kq_helper(x=None):\n    return (x or KqAlpha()).kq_fetch()\n");
     ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
     const std::string ends = R"("from":"kq_sure","to":"KqAlpha.kq_fetch","allow_heuristic":true)";
     for (const std::string k : {"1", "2"}) {

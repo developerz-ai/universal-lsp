@@ -90,11 +90,11 @@ async function check(version: string, dir: string): Promise<void> {
 
   // npx is a .cmd there, which only a shell starts.
   const npx = [...(windows ? ['cmd', '/c'] : []), 'npx', '-y', PACKAGE, '--version'];
+  // One cache for all tries, as a user has: npm may list a version whose binary it does not serve
+  // yet, and the copy that npx keeps of that has to get well by itself (packages/npm/ulsp/bin/ulsp).
+  const npmCache = { npm_config_cache: join(dir, 'npm') };
+  await eventually(() => expectPrinted(npx, version, npmCache));
   let tries = 0;
-  await eventually(() => {
-    const cache = join(dir, `npm-${tries++}`); // a new one: npm keeps what it was told before
-    return expectPrinted(npx, version, { npm_config_cache: cache });
-  });
   await eventually(() => {
     const cache = join(dir, `bun-${tries++}`);
     const bunx = [process.execPath, 'x', PACKAGE, '--version'];

@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
@@ -20,13 +21,9 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-// Tree-sitter reads through a null node, and any part is one where the code has none, or is half
-// typed: these two ask, and nothing else here reads a node's parts but parse::named_children.
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_is_null(node) ? node
-                                 : ts_node_child_by_field_name(
-                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+// Any part is null where the code has none, or is half typed: what is read of one here asks.
+using parse::field;
+using parse::type_of;
 
 TSNode first_child(TSNode node) {
     return ts_node_is_null(node) ? node : ts_node_named_child(node, 0);

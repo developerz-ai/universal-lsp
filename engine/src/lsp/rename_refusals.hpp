@@ -26,7 +26,7 @@ bool spelled(const Site& site, std::string_view name);
 /// (indexer::says_otherwise), which no edit writes.
 void refuse_unproven(const std::string& name, const std::vector<Site>& sites);
 
-/// While one of `places` names two methods by one word (indexer::names_two).
+/// While one of `places` names two things by one word (indexer::names_two).
 void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places);
 
 /// While the index cannot place a use of the name, or one of two definitions may be of one symbol.

@@ -2,6 +2,7 @@
 
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -13,15 +14,8 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_is_null(node) ? node
-                                 : ts_node_child_by_field_name(
-                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : ts_node_type(node);
-}
+using parse::field;
+using parse::type_of;
 
 struct Method {
     std::uint32_t start = 0;

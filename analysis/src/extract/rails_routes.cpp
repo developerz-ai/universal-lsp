@@ -2,6 +2,7 @@
 // `resources` make of each line, by Rails' own rules. A line it does not read
 // (`mount`, `devise_for`, `concern`, a path built at run time) gives no route.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "def_attributes.hpp"
@@ -435,12 +436,6 @@ private:
 } // namespace
 
 std::vector<RawRoute> rails_routes(TSNode block, std::string_view source, bool& cut) {
-    const auto field = [](TSNode node, std::string_view name) {
-        return ts_node_is_null(node)
-                   ? TSNode{}
-                   : ts_node_child_by_field_name(node, name.data(),
-                                                 static_cast<std::uint32_t>(name.size()));
-    };
     const auto text = [&](TSNode node) {
         return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source);
     };

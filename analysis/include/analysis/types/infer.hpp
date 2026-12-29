@@ -123,8 +123,12 @@ public:
     std::string render(TermId type) const;
     /// What `site`'s type is called means the same type where `site` is.
     bool readable(const Site& site) const;
-    /// `type` is `self`: an instance of whatever the method is called on.
-    bool is_self(TermId type) const;
+    /// The class whose `self` `type` is, an instance of whatever the method is called on; empty
+    /// for any other type.
+    std::string_view self_of(TermId type) const;
+    /// Python: `path` begins with `api` of `try: from lib import api`, `except ImportError:
+    /// api = make()`, and what `make` gives may have what is read of it: `name`, if nothing before.
+    bool beside_import(std::string_view path, std::string_view name) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
@@ -148,8 +152,11 @@ public:
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
     /// when called, space-separated: `Repo find()`. Empty for any other type, and
-    /// for a class itself (`Repo .`) unless `itself`.
-    std::string foreign_path(TermId type, bool itself = false) const;
+    /// for a class itself (`Repo .`) unless `itself`. `base_name` spells that type
+    /// where nominal_name() has no answer: a class in a function (declared_at).
+    std::string foreign_path(TermId type, bool itself = false, std::string base_name = {}) const;
+    /// What the path of a foreign type starts at; any other type itself.
+    TermId foreign_base(TermId type) const;
     /// The members with no declared type that `type` rests on, which code of another file
     /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
     std::string rests_on(TermId type) const;

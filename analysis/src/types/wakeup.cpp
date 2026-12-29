@@ -175,6 +175,10 @@ void Solver::park(std::uint32_t index) {
     wakeup_.state[index] = State::parked;
     const auto park = ++wakeup_.parks[index];
     const auto& c = log_[index];
+    if (const auto it = signatures_.find(index); it != signatures_.end()) {
+        watch_term(store_.args(it->second).back(), index); // the result alone decides it
+        return;
+    }
     if (c.kind == ConstraintKind::member_read || c.kind == ConstraintKind::member_write) {
         watch_term(c.a, index, true); // decided by subject(c.a) alone
     } else {
@@ -183,9 +187,6 @@ void Solver::park(std::uint32_t index) {
     }
     for (std::uint32_t k = 0; k < c.count; ++k) {
         watch_term(call_args_[c.first + k], index);
-    }
-    if (const auto it = signatures_.find(index); it != signatures_.end()) {
-        watch_term(it->second, index);
     }
     for (const auto t : wakeup_.touched_terms) {
         watch_term(t, index);

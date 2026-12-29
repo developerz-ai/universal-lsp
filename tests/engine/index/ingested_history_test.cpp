@@ -128,7 +128,8 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
         return;
     }
     const auto service = indexer::parse_blame(
-        sha256 + " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve():\n",
+        sha256 +
+            " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve(store=None):\n",
         *snap_, *service_file, slurp(repo() / "pkg/service.py"));
     ASSERT_EQ(service.size(), 1U) << "the line's final position, whatever file it came from";
     EXPECT_EQ(service[0].name, "serve");

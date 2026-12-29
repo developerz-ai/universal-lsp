@@ -1,5 +1,6 @@
 // Types by another name or in another place: `type A = B`, read where it is first used, and
 // Rust's `impl<T> Shelf<T>`, which adds to a type declared elsewhere.
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -10,7 +11,7 @@ namespace ulsp::analysis::types::detail {
 
 bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    const bool member = script() && type_of(body) == "lookup_type";
+    const bool member = script() && parse::type_of(body) == "lookup_type";
     if (!r.field.empty() || (annotation_rule(body) == nullptr && !member)) {
         return false; // an object type: members, read like a class body
     }
@@ -33,7 +34,7 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
 }
 
 bool Generator::type_alone(TSNode n) const {
-    const auto type = type_of(n);
+    const auto type = parse::type_of(n);
     return rules_.style == Style::typescript && scopes_.size() > 1 &&
            (type == "interface_declaration" || type == "type_alias_declaration");
 }

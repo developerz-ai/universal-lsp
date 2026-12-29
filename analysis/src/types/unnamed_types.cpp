@@ -1,6 +1,7 @@
 #include "unnamed_types.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -10,6 +11,8 @@
 
 namespace ulsp::analysis::types::detail {
 namespace {
+
+using parse::type_of;
 
 /// `scene` of `"scene"`: a member that a path can hold.
 std::string_view member_named(std::string_view literal) {

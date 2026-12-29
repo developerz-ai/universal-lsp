@@ -235,6 +235,9 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
             continue; // a method of its receiver's type, no name of this scope
         }
+        if (r->role == Role::function || r->role == Role::class_) {
+            given(text(name));
+        }
         const auto existing = scopes_.back().names.find(text(name));
         const bool known = existing != scopes_.back().names.end();
         if (r->role == Role::function && known) {

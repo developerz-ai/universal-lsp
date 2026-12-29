@@ -215,6 +215,9 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             continue;
         }
         if (!same_shape(x, y)) {
+            if (beside_none(x, y, owner, reason) || beside_self(x, y, owner, reason)) {
+                continue;
+            }
             errors_.push_back({.kind = ErrorKind::mismatch, .constraint = reason});
             if (owner != kNoId) {
                 poison(owner, reason);
@@ -275,7 +278,10 @@ void Solver::solve() {
         // Stuck: a value flowing into a still-unknown slot gives it its type.
         const auto forced = forced_flows();
         for (const auto i : forced) {
-            unify(log_[i].a, log_[i].b, i);
+            // Python: a copy, as Solver::give() has it. A variable handed to a parameter keeps its
+            // type, whatever else is handed there.
+            const auto value = log_[i].a;
+            unify(builtins_.python_mro ? store_.shallow(value) : value, log_[i].b, i);
         }
         if (forced.empty()) {
             break;

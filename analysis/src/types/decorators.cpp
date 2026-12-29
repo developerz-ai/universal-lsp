@@ -68,8 +68,8 @@ bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
         if (ts_node_is_null(name)) {
             continue;
         }
-        // A decorator may make it anything: its slot is unknown but for Python's own, and
-        // so is a method's first parameter (`cls()` makes what the subclass is).
+        // A decorator may make it anything: its slot is unknown but for Python's own. In it `self`
+        // is the object all the same, and `cls` the class, or one below it.
         const auto member = store_.intern(text(name));
         const auto& slots = solver_.klass(klass).members;
         const bool getter_seen = slots.find(member) != slots.end();
@@ -77,7 +77,11 @@ bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
         self_.push_back(self);
         if (r->role == Role::function) {
             if (r->method && as != Decorated::static_method) {
-                receiver_first_ = store_.unknown();
+                const auto parameters = named(field(c, r->parameters));
+                receiver_first_ =
+                    as == Decorated::class_method ? store_.statics(solver_.self_type(klass))
+                    : !parameters.empty() && text(parameters.front()) == "self" ? self
+                                                                                : store_.unknown();
             }
             TermId result = kNoId;
             const auto f = function(c, *r, kNoId, depth, &result);

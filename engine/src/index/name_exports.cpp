@@ -3,6 +3,7 @@
 // imports it then never writes `make`, so neither the resolver nor a search for the name
 // finds the use: what is left to see is the import (NameUses::aliases).
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "index/module_objects.hpp"
@@ -227,7 +228,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
         }
         const TSNode above = analysis::parse::parent_of(up);
         const TSNode statement = lua ? analysis::parse::parent_of(above) : above;
-        const std::string_view written = ts_node_is_null(statement) ? "" : ts_node_type(statement);
+        const std::string_view written = analysis::parse::type_of(statement);
         const bool given =
             lua ? written == "assignment_statement" &&
                       ts_node_eq(ts_node_named_child(statement, 0), above)
@@ -398,7 +399,7 @@ std::string_view NameSyntax::taken_out_of(const Tree& tree, std::uint32_t begin,
         return {};
     }
     const TSNode around = analysis::parse::parent_of(up);
-    const std::string_view kind = ts_node_is_null(around) ? "" : ts_node_type(around);
+    const std::string_view kind = analysis::parse::type_of(around);
     const TSNode value = kind == "variable_declarator"     ? field(around, "value")
                          : kind == "assignment_expression" ? field(around, "right")
                                                            : TSNode{};

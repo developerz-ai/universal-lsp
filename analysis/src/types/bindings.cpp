@@ -1,5 +1,6 @@
 // Declarations and assignments: names bound to values, annotations, or
 // nothing known (patterns, loop variables).
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
@@ -164,7 +165,7 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         return store_.unknown();
     }
     // `const { load } = api` reads `api.load`, whatever `api` is.
-    const bool members = script() && type_of(target) == "object_pattern";
+    const bool members = script() && parse::type_of(target) == "object_pattern";
     const auto held = members ? receiver(value, depth + 1) : expr(value, depth + 1);
     for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
         visit(field(n, otherwise), depth + 1);
@@ -242,6 +243,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
     }
     if (tr != nullptr && tr->role == Role::identifier) {
         const auto name = text(target);
+        if (value != kNoId && value != nil()) {
+            given(name, value);
+        }
         auto* existing = declare_it ? nullptr : lookup(name);
         if (existing != nullptr) {
             if (existing->arity != kNoId) {
@@ -302,6 +306,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         solver_.add_read(object, name, read, why(target, "member"));
         site(property, SiteKind::receiver, object);
         site(property, SiteKind::member, read);
+        if (rules_.style == Style::python) {
+            site(property, SiteKind::def_type, read); // `self.api = Api()` defines it
+        }
         return kNoId;
     }
     // `list[0] = 1`, Swift's `lines[0] = l` (a call node): an element of what is

@@ -1,6 +1,7 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "argument_counts.hpp"
@@ -197,7 +198,7 @@ static bool names_its_holder(TSNode node, DefKind outer_kind, TSNode outer) {
 /// it. `node` is that type, with a name of its own, and `holder` the declaration.
 static bool written_in(TSNode node, TSNode holder) {
     return std::string_view(ts_node_type(node)).ends_with("_specifier") &&
-           ts_node_eq(ts_node_child_by_field_name(holder, "type", 4), node);
+           ts_node_eq(parse::field(holder, "type"), node);
 }
 
 /// C: a `typedef` gives the struct, union or enum `node` defines the name it has here
@@ -233,6 +234,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     ScriptBlocks script_blocks(f.language);
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     DescribedClasses classes(groups);
+    const auto factories = f.language == "ruby" ? factory_names() : FactoryNames{};
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const DocContext context = doc_context(rows);
@@ -392,9 +394,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            const auto told = f.language == "ruby"
-                                  ? std::string(made_by_block(d.node, source_, classes))
-                                  : std::string(rust_aliased(d.node, source_));
+            const auto told = f.language != "ruby" ? std::string(rust_aliased(d.node, source_))
+                              : d.heading          ? factory_makes(d.node, source_)
+                                          : made_by_block(d.node, source_, classes, factories);
             defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
                 defs.modifiers.back() |= modifier::conditional;
@@ -436,8 +438,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             // Kotlin: any `fun R.m()`, its receiver spelled by @receiver where one
             // name says it (plugins/kotlin/queries/facts.scm).
             if (d.extension ||
-                (f.language == "kotlin" &&
-                 !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8)))) {
+                (f.language == "kotlin" && !ts_node_is_null(parse::field(d.node, "receiver")))) {
                 defs.modifiers.back() |= modifier::receiver;
             }
             if (f.language == "kotlin" && !ts_node_is_null(d.receiver) &&

@@ -64,6 +64,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./callers.ts')).callersMain(args),
   },
   {
+    usage: 'bin/qa typing [directory] [--changes N] [--files N] [--seed S]',
+    about: 'half-typed code of every language, indexed and asked about: does any end the process',
+    valued: ['--changes', '--files', '--seed'],
+    args: [0, 1],
+    run: async (args) => (await import('./typing.ts')).typingMain(args),
+  },
+  {
     usage: 'bin/qa recall <repo...> [--names N]',
     about: 'of the files that call a function by a text search, how many ulsp names and proves',
     valued: ['--names'],

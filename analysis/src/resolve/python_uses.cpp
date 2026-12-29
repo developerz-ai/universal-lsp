@@ -57,6 +57,31 @@ Outcome PythonUses::value(std::uint32_t ref) {
                : Outcome{};
 }
 
+Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::string_view name,
+                                RefContext context, std::uint32_t enclosing) {
+    const auto first = receiver.substr(0, receiver.find('.'));
+    const auto bound = in_.consult(first);
+    std::vector<std::uint32_t> held;
+    if (in_.imports_in_view(bound, enclosing, held).empty()) {
+        return o;
+    }
+    const auto& facts = in_.facts_;
+    auto certain = graph::Provenance::resolved;
+    const auto made =
+        facts.binding_at(in_.bindings_around(bound, enclosing), enclosing, in_.at_).row;
+    const auto cls = made && first == receiver
+                         ? in_.type_named(facts.str(facts.bindings.type[*made]), enclosing, certain)
+                         : std::optional<SymRef>{};
+    if (!cls && o.kind == Outcome::Kind::external) {
+        return o; // `json = other()`: whichever `loads` the workspace has says nothing of it
+    }
+    auto both = cls ? in_.member_of(*cls, name, context, 0)
+                    : in_.global(in_.consult(name), context, true, false, enclosing).targets;
+    both.insert(both.end(), o.targets.begin(), o.targets.end());
+    auto either = Outcome::of(std::move(both), graph::Provenance::heuristic);
+    return either.found() ? either : o; // more than are listed: the import's alone
+}
+
 std::optional<SymRef> PythonUses::constructor(SymRef cls, std::string_view keyword) {
     constexpr std::string_view init = "__init__";
     in_.consult(init);

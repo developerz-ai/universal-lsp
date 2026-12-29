@@ -1,6 +1,6 @@
 from pkg.store import open_store
 
 
-def serve():
-    store = open_store() or None
+def serve(store=None):
+    store = store or open_store()
     return store.get("k")

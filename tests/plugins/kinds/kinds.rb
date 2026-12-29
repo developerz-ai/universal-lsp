@@ -69,6 +69,7 @@ FactoryBot.define do
     factory :open_till, traits: [:open] # defs: section open_till
   end
 end
+Fabricator(:shelf) # defs: section shelf
 
 scope :admin, module: "admin" do
 end

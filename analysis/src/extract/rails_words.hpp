@@ -4,6 +4,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_RAILS_WORDS_HPP
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "def_attributes.hpp"
 
@@ -36,18 +37,15 @@ inline std::vector<TSNode> named_list(TSNode node) {
     return out;
 }
 
+using parse::field;
+
 /// The words of one routes file, read from its tree.
 class RailsWords {
 public:
     explicit RailsWords(std::string_view source) : source_(source) {}
 
 protected:
-    static std::string_view type(TSNode node) { return ts_node_type(node); }
-
-    static TSNode field(TSNode node, std::string_view name) {
-        return ts_node_child_by_field_name(node, name.data(),
-                                           static_cast<std::uint32_t>(name.size()));
-    }
+    static std::string_view type(TSNode node) { return parse::type_of(node); }
 
     std::string_view text(TSNode node) const {
         return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source_);

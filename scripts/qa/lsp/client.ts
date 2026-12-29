@@ -14,10 +14,20 @@ interface Message {
   error?: { code: number; message: string };
 }
 
+/** The server's process ended under a request, by a crash as a rule. */
+export class ServerEnded extends QaError {}
+
+interface Waiter {
+  done(m: Message): void;
+  ended(error: ServerEnded): void;
+}
+
 export class LspClient implements AsyncDisposable {
   readonly proc: Subprocess<'pipe', 'pipe', 'pipe'>;
   private nextId = 1;
-  private waiters = new Map<number, (m: Message) => void>();
+  private waiters = new Map<number, Waiter>();
+  /** Whether the last request got an answer, an error included, before its deadline. */
+  answered = true;
   private stderr = '';
 
   constructor(argv: string[], cwd: string, env: Record<string, string>) {
@@ -30,7 +40,7 @@ export class LspClient implements AsyncDisposable {
       detached: OWN_GROUP,
     });
     void track(this.proc, this.proc.exited);
-    void this.pump();
+    void this.pump().then(() => this.over());
     void new Response(this.proc.stderr).text().then((t) => {
       this.stderr = t;
     });
@@ -65,6 +75,14 @@ export class LspClient implements AsyncDisposable {
     }
   }
 
+  /** Nobody answers any more: who waits hears of it at once, and not at the deadline. */
+  private async over(): Promise<void> {
+    const code = await this.proc.exited;
+    const how = this.proc.signalCode ?? `exit ${code}`;
+    for (const waiter of this.waiters.values()) waiter.ended(new ServerEnded(`ended: ${how}`));
+    this.waiters.clear();
+  }
+
   private accept(m: Message): void {
     if (m.method !== undefined && m.id !== undefined) {
       this.send({ jsonrpc: '2.0', id: m.id, result: null }); // workDoneProgress/create etc.
@@ -74,7 +92,7 @@ export class LspClient implements AsyncDisposable {
     const w = this.waiters.get(m.id);
     if (w) {
       this.waiters.delete(m.id);
-      w(m);
+      w.done(m);
     }
   }
 
@@ -98,13 +116,22 @@ export class LspClient implements AsyncDisposable {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiters.delete(id);
+        this.answered = false;
         reject(new QaError(`LSP ${method} got no answer in ${timeoutMs} ms\n${this.stderr}`));
       }, timeoutMs);
-      this.waiters.set(id, (m) => {
-        clearTimeout(timer);
-        if (m.error) reject(new QaError(`LSP ${method}: ${m.error.code} ${m.error.message}`));
-        else resolve(m.result);
+      this.waiters.set(id, {
+        done: (m) => {
+          clearTimeout(timer);
+          this.answered = true;
+          if (m.error) reject(new QaError(`LSP ${method}: ${m.error.code} ${m.error.message}`));
+          else resolve(m.result);
+        },
+        ended: (error) => {
+          clearTimeout(timer);
+          reject(new ServerEnded(`LSP ${method}: the server ${error.message}`));
+        },
       });
+      if (this.proc.exitCode !== null || this.proc.signalCode !== null) return void this.over();
       this.send(
         params === undefined
           ? { jsonrpc: '2.0', id, method }

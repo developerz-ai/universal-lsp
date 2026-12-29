@@ -4,6 +4,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "def_attributes.hpp"
@@ -21,11 +22,7 @@ namespace {
 
 using plugin::RunRule;
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_is_null(node) ? TSNode{}
-                                 : ts_node_child_by_field_name(
-                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 bool is(TSNode node, std::string_view type) {
     return !ts_node_is_null(node) && std::string_view(ts_node_type(node)) == type;
@@ -220,10 +217,13 @@ private:
         if (receiver.empty() || refs.receiver_via[r] == TypeVia::none || type == kUndecided) {
             return RunOn{};
         }
-        // `Job .`, the class itself: what runs is of an instance.
+        // `Job .`, the class itself: what runs is of an instance. Python's `Job . __new__()~.` is
+        // one that it makes, where a base of it is in another file.
         const std::string itself = " " + std::string(kClassItself);
-        const bool on_class = type.ends_with(itself);
-        type.remove_suffix(on_class ? itself.size() : 0);
+        const std::string made = itself + " __new__()~" + std::string(kClassItself);
+        const bool instance = type.ends_with(made);
+        const bool on_class = instance || type.ends_with(itself);
+        type.remove_suffix(instance ? made.size() : on_class ? itself.size() : 0);
         const bool one = first_step(held(type).type) == held(type).type.size();
         return RunOn{std::string(type), on_class && one ? TypeVia::type : refs.receiver_via[r]};
     }

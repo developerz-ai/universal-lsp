@@ -2,6 +2,7 @@
 #include "import_scopes.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -19,13 +20,8 @@ namespace {
 
 using Text = std::string_view;
 
-Text type_of(TSNode node) {
-    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
-}
-
-TSNode field(TSNode node, Text name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
+using parse::type_of;
 
 /// The nodes of a language an import stays inside of, and from where in them.
 struct Blocks {

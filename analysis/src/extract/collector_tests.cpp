@@ -1,5 +1,6 @@
 // The tests of a file, and the definitions that they are by their titles
 // (docs/plugins/authoring.md: `@test`, `@test.title`, `@test.fixture`).
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/time_limit.hpp"
@@ -10,6 +11,7 @@
 #include "interner.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -24,7 +26,7 @@ namespace {
 TSNode body_around(TSNode node) {
     for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
         node = up;
-        if (!ts_node_is_null(ts_node_child_by_field_name(up, "body", 4))) {
+        if (!ts_node_is_null(parse::field(up, "body"))) {
             break;
         }
     }
@@ -114,7 +116,7 @@ void Collector::title_tests() {
 TSNode Collector::decorated_by(TSNode node) {
     for (auto up = node, below = TSNode{}; !ts_node_is_null(up);
          below = up, up = parse::parent_of(up)) {
-        const auto on = ts_node_child_by_field_name(up, "definition", 10);
+        const auto on = parse::field(up, "definition");
         if (!ts_node_is_null(on)) {
             return ts_node_eq(on, below) ? TSNode{} : on;
         }
@@ -192,7 +194,8 @@ void Collector::add_tests(FileFacts& f, Interner& intern, const Rows& rows) {
     }
     // What tests are handed, after them. Several patterns may say a part each of one.
     const auto place = [](const RawProvider& p) {
-        return std::tuple{span_key(p.node), ts_node_is_null(p.name), !p.everywhere};
+        const bool own = ts_node_is_null(p.name);
+        return std::tuple{span_key(p.node), own, own ? 0 : span_key(p.name)};
     };
     std::ranges::sort(providers_, {}, place);
     for (auto p = providers_.begin(); p != providers_.end();) {
@@ -202,13 +205,16 @@ void Collector::add_tests(FileFacts& f, Interner& intern, const Rows& rows) {
         const auto row = rows.by_node_span.find(span_key(p->node));
         // One whose name is too long to give is no definition: nothing can ask for it.
         const auto def = row == rows.by_node_span.end() ? kNone : rows.own[row->second];
-        if (def != kNone) {
-            const bool all =
-                std::any_of(p, next, [](const RawProvider& o) { return o.everywhere; });
+        const bool all = std::any_of(p, next, [](const RawProvider& o) { return o.everywhere; });
+        for (auto each = p; def != kNone && each != next; ++each) {
+            const bool own = ts_node_is_null(each->name);
+            if (each != p && (own || ts_node_eq(each->name, std::prev(each)->name))) {
+                continue; // its own name where it is given others, and what two patterns say
+            }
+            auto name = unquote(parse::node_text(each->name, source_));
+            name.remove_prefix(name.starts_with(':') ? 1 : 0); // Ruby's `aliases: [:box]`
             f.tests.kind.push_back(all ? TestKind::everywhere : TestKind::provider);
-            f.tests.name.push_back(ts_node_is_null(p->name)
-                                       ? f.defs.name[def]
-                                       : intern(unquote(parse::node_text(p->name, source_))));
+            f.tests.name.push_back(own ? f.defs.name[def] : intern(name));
             f.tests.range.push_back(range_of(p->node));
             f.tests.def.push_back(def);
         }

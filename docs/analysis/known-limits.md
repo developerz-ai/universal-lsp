@@ -198,7 +198,7 @@ the behaviour changes, so that change updates it and this page.
 - **Rails: an association `through:` another, a `polymorphic:` one and `delegated_type` have no
   edge to a class**; one in a concern is a guess, whoever includes it. English plurals are Active
   Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
-  not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
+  not read, and such an association has no edge most likely.
   **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
   `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one in a model
   with an `Admin::User` by its `class_name:`, for a `User` it may have too. Both say which classes have
@@ -218,7 +218,15 @@ the behaviour changes, so that change updates it and this page.
   name. A Rake `namespace` is no such group, as Ruby has it: its `def` is one of the whole file.
 - **Ruby: `described_class` is the constant of the nearest `describe` or `context` that has one**,
   and a `subject` that the file does not define an instance of it. A `let` or a `subject` has a type
-  where its block ends in `Till.new`; `create(:till)` and `build(:till)` give none.
+  where its block ends in `Till.new`, or in what one factory makes, `create(:till)`.
+- **Ruby: a factory of FactoryBot or Fabrication is what a symbol names.** `create(:till)` in a test
+  is a use of `factory :till`, whoever defines `create`, and gives a Till of the top level, or what
+  `class:`, `parent:` or the factory around it says. No factory is read out of a string or a variable
+  (`create("till")`, `create(kind)`), no class out of `class: :till`, no trait and no sequence. With
+  two factories of a name each is a candidate, and in a file that is no test's
+  (`db/seeds.rb`) every one. `create(:till)` in a file without a test has no type, nor has the
+  instance where the capitals are an initializer's (`HTTPRequest`). A rename of a factory whose name
+  says its class stops there, and one of a factory that is used by an alias. Pinned: `RubyFactories`.
 - **Ruby: `x.total` is no candidate for a private `total`**, where `private` is said in the body of
   its class. Not read: one said in a condition or a block (`included do`), `private(*NAMES)`, and
   `private_class_method`; nor a `public :total` in another file.
@@ -416,8 +424,8 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **What a framework hands to tests is tied to a directory or a suite, not to the tests that use
   it**, and only where the plugin says so (`tests.given`): pytest, RSpec, minitest, ExUnit, Go's
   `TestMain`, Pest. In any other language every test file is listed.
-  A pytest fixture is tied to the tests that take it; one that nobody here is seen to take, and a
-  factory that tests name by a symbol (`create(:till)`), are not.
+  A pytest fixture is tied to the tests that take it, and a factory to those that name it
+  (`create(:till)`); one that nobody here is seen to ask for is not.
 - **In a Rails application the list is every test file for nearly any change**, and to bound the
   routes would not shorten it: the uses that are proven and those that are guessed (`x.update` may
   be that of any class) tie each part to every other. Followed to their end, whatever starts from
@@ -689,6 +697,31 @@ Then:
 - **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
   `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
   `local api = make()` of another file counts as a write of the global `api`.
+- **Python: an object is taken for no module unless something says so.** A module's variable
+  (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
+  `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
+  parameter, an element or an attribute leaves the variable proven. Of 55,900 such writes in eight
+  projects (28,500 files, Home Assistant, Django, Spark and Wagtail among them) 24 were to a module,
+  which the code had out of a table (`module = cache["a.b"]`) or a loop over `sys.modules`. 23 gave it
+  a function, one an object for a variable of a library. Not seen either: a module that another one
+  hands on under a second name.
+- **Python: `query or Query()` is a guess where nobody says the class of the parameter `query`.** No
+  call in the workspace may give it another, and that proves nothing: a class below calls the
+  `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
+  seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
+  function yields, to a `for` or by `@contextmanager` to a `with`, and `self.kind()` of
+  `kind = Store` with an imported `Store`.
+- **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
+  returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
+- **Python: two values of one variable take the type of what it was read from.** After `row =
+  self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
+  `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a
+  function is handed are copies, and keep theirs.
+- **Python: a method that gives `self` or another object of its class** (`return self if ok else
+  Row()`) gives an object of the class. Asked of one of a class below it is either: a guess in the
+  same file, the class's own in another.
+- **Python: a class makes instances of itself where a base of it is not in the workspace**, whatever
+  the `__new__` of that base gives.
 - **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,
   `box.__dict__`, `mock.patch.object`, `Object.assign(box, all)`, `instance_variable_set`.
 - **A class whose base is a value** (`class Low(make_base())`, a base imported and then given another

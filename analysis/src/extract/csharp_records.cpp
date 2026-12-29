@@ -1,6 +1,7 @@
 #include "csharp_records.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -36,8 +37,7 @@ const CsharpRecords::Record& CsharpRecords::record(TSNode node, std::string_view
     }
     auto& out = at->second;
     const auto add = [&](TSNode named) {
-        if (const auto name = ts_node_child_by_field_name(named, "name", 4);
-            !ts_node_is_null(name)) {
+        if (const auto name = parse::field(named, "name"); !ts_node_is_null(name)) {
             out.declared.insert(parse::node_text(name, source));
         }
     };

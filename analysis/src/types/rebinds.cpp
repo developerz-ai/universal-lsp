@@ -137,6 +137,24 @@ void Generator::declare_unknown(TSNode pattern) {
     }
 }
 
+void Generator::given(std::string_view name, TermId value, bool by_import) {
+    if (rules_.style != Style::python) {
+        return;
+    }
+    auto& scope = scopes_.back().outer.contains(name) ? scopes_.front() : scopes_.back();
+    auto& values = scope.given[name];
+    if (by_import) {
+        scope.imported.insert(name);
+    } else {
+        values.push_back(value);
+    }
+    if (scope.imported.contains(name) && !values.empty()) {
+        auto& beside = solver_.doubts().beside_import[store_.intern(name)];
+        beside.insert(beside.end(), values.begin(), values.end());
+        values.clear();
+    }
+}
+
 void Generator::overwrite_name(TSNode n, std::string_view name) {
     auto* existing = lookup(name);
     if (rules_.agreeing_writes && existing != nullptr) {
@@ -165,6 +183,7 @@ void Generator::overwrite_with(TSNode target, TermId value, bool declares, int d
     const auto name = text(target);
     const auto& here = scopes_.back();
     const bool python = rules_.style == Style::python;
+    given(name);
     if (here.names.contains(name) || here.outer.contains(name) ||
         (!python && (declares ? writes_var(target) : lookup(name) != nullptr))) {
         (void)bind_target(target, value, kNoId, false, false, depth + 1);
@@ -184,6 +203,7 @@ void Generator::overwrite_unknown(TSNode pattern, int depth) {
     if (r != nullptr && r->role == Role::identifier) {
         if (!r->constant) { // `in String => name` matches String, and binds `name`
             overwrite_name(pattern, text(pattern));
+            given(text(pattern));
         }
         return;
     }
@@ -271,6 +291,7 @@ bool Generator::rebinds(TSNode n, RuleIndex::Binds binds, int depth) {
     if (binds != RuleIndex::Binds::imports) {
         for (const auto name : names) {
             overwrite_name(name, text(name));
+            given(text(name));
         }
         for (const auto c : named(n)) {
             const auto alone = sole_name(c);
@@ -285,6 +306,7 @@ bool Generator::rebinds(TSNode n, RuleIndex::Binds binds, int depth) {
     auto& here = scopes_.back();
     for (const auto bound : names) {
         const auto name = text(bound);
+        given(name, kNoId, true);
         if (std::string_view(ts_node_type(bound)) == "wildcard_import") {
             for (auto i = here.variables; i < variables_.size(); ++i) {
                 equal(variables_[i], untyped(), bound, "assignment"); // any may be one of its

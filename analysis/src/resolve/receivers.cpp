@@ -7,6 +7,7 @@
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
@@ -66,8 +67,15 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     rust_value_ = rust && !path;
     // `{ save }` may fill a method, which no write means.
     context = receiver == extract::kObjectOfKey ? RefContext::read : context;
+    // `@shelf.mark` calls what it names; an annotation of Java is a type.
+    if (context == RefContext::decorate && self_.language == "python") {
+        context = RefContext::call;
+    }
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
+        if (self_.language == "python") {
+            o = PythonUses(*this).or_assigned(std::move(o), receiver, name, context, enclosing);
+        }
         o.demote();
         return o;
     }

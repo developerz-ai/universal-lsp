@@ -1,6 +1,7 @@
 #include "expected.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
@@ -12,6 +13,8 @@ namespace {
 /// Nodes a type is looked for through, `({ ... } as const) satisfies Clock`, and literals one
 /// inside another whose types are not known yet.
 constexpr int kMostAround = 16;
+
+using parse::type_of;
 
 /// `run(0)`: what parameter 0 of `run` takes (extract::Taken).
 std::string takes(std::string_view function, std::ptrdiff_t parameter) {

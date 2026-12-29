@@ -28,10 +28,8 @@ inline std::string passed_step(std::string_view method, std::size_t place) {
     return place == 1 ? named : named + ":" + std::to_string(place);
 }
 
-/// What the grammar calls `node`; empty for a part that the code has not, or not yet.
-inline std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+/// The variable that is the type of `member` of `klass`.
+TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
 
 struct Binding {
     TermId type = 0;
@@ -48,6 +46,9 @@ struct Binding {
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
     bool hoisted = false;
+    /// Python's `self`: what a value of it is, where that is no longer this variable. Whatever
+    /// else a name is given that held it says nothing of `self`.
+    TermId copied = kNoId;
 
     /// A function by declaration, and no variable that may hold one.
     bool function() const noexcept { return arity != kNoId || overloaded || hoisted; }
@@ -72,6 +73,11 @@ struct Scope {
     FlatSet<std::string_view> elsewhere;
     /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
     FlatSet<std::string_view> outer;
+    /// Python: the names that an import binds here.
+    FlatSet<std::string_view> imported;
+    /// Python: what anything else gives a name, before an import does. None is no value: nothing
+    /// is read of it.
+    FlatMap<std::string_view, std::vector<TermId>> given;
     /// Where its own begin in Generator::variables_.
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.
@@ -92,6 +98,8 @@ struct Fn {
     bool annotated = false;
     bool adopt_promise = false;
     bool ignore_returns = false;
+    /// Something in it returns a value.
+    bool gives = false;
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
     /// A generator whose value a framework hands on (Generator::hands_on): the type of what it

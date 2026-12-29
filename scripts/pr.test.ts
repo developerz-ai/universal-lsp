@@ -10,6 +10,25 @@ import { HELD_ENV } from './lib/tree-lock.ts';
 import { main } from './pr.ts';
 
 describe('bin/pr wait', () => {
+  // GitHub does not promise an order: the old verdict of a re-run may be listed last.
+  it('goes by the review that began last, however they are listed', async () => {
+    const review = (minute: number, conclusion: string | null, status = 'completed') => ({
+      ...run('developerz.ai review', conclusion, status),
+      startedAt: minute === 0 ? '0001-01-01T00:00:00Z' : `2026-01-01T00:0${minute}:00Z`,
+    });
+    const ended = [run('Build'), run('Aggregate CI')];
+    const neutral = fakeGh(
+      github({ checks: [...ended, review(2, 'neutral'), review(1, 'success')] }),
+    );
+    expect(await merge(neutral.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(neutral.out.join('\n')).toContain('the review was skipped');
+    const queued = fakeGh(
+      github({ checks: [...ended, review(0, null, 'queued'), review(1, 'success')] }),
+    );
+    expect(await merge(queued.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+    expect(queued.out.join('\n')).toContain('developerz.ai review has not completed');
+  });
+
   it('exits with its own code when the head moves', async () => {
     const fake = fakeGh(github({ head: OTHER, checks: [run('Build', null, 'in_progress')] }));
     const code = await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 3_600_000 });

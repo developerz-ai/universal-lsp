@@ -95,8 +95,11 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             // A method's `self`: the instance, never an argument a call passes.
             equal(p, receiver, c, "self");
             if (!ts_node_is_null(name)) {
-                declare(text(name),
-                        {.type = p, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+                declare(text(name), {.type = p,
+                                     .annotated = true,
+                                     .scheme = std::nullopt,
+                                     .arity = kNoId,
+                                     .copied = receiver});
                 site(name, SiteKind::name, p);
             }
             continue;

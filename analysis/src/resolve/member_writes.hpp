@@ -28,9 +28,18 @@ struct Workspace;
 struct MemberWrite {
     /// The file does not tell what the object is.
     static constexpr Sid any = std::numeric_limits<Sid>::max();
+    /// Python: nor of what class it is, but it is no module, whose variables are its members.
+    static constexpr Sid object = any - 1;
+    static constexpr Sid kModule = Sid{1} << 31U;
 
     Sid member = 0;
     Sid on = any;
+
+    /// Python: the module called `name`, by its own name.
+    static constexpr Sid of_module(Sid name) { return name | kModule; }
+
+    /// `whose` is the name of a class.
+    static constexpr bool of_class(Sid whose) { return whose < kModule; }
 
     friend auto operator<=>(const MemberWrite&, const MemberWrite&) = default;
 };
@@ -102,7 +111,7 @@ using WrittenAnswers = std::map<std::pair<FileId, std::string>, WrittenAnswer, s
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
                        FlatSet<Sid>& consulted);
 
-/// Two files but `except` give a member `name` to objects they do not tell the class of: then
+/// Two files but `except` give a member `name` to what may be anything (MemberWrite::any): then
 /// written_elsewhere() says so of it in every file.
 bool written_by_two(Workspace& ws, Sid name, FileId except);
 

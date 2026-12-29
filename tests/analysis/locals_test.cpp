@@ -13,6 +13,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -207,6 +208,35 @@ TEST(PythonLocals, GlobalMeansTheModulesNameAndNoFunctionsBetween) {
     // The module binds no `conn`: the resolver's to answer, never the function's local.
     EXPECT_EQ(meaning("python", "def run():\n    global conn\n    $conn = 1\n    use(@conn)\n"),
               kAnother);
+}
+
+// Of the file already: it was followed to itself until the stack was full, and the editor's
+// session ended at the first question about any name. WordPress has it in many of its files.
+TEST(FileLocals, AGlobalOutsideEveryFunctionIsTheFilesOwn) {
+    const std::vector<std::pair<std::string_view, std::string>> programs{
+        {"python", "global conn\nconn = 1\nuse(conn)\n"},
+        {"python", "conn = 1\nif conn:\n    global conn\n    use(conn)\n"},
+        {"php", "<?php\nglobal $conn;\nuse($conn);\n"},
+        {"php", "<?php\n$conn = 1;\nglobal $conn;\nuse($conn);\n"},
+    };
+    for (const auto& [language, text] : programs) {
+        SCOPED_TRACE(text);
+        const auto& spec = test::language(language);
+        const auto tree = parse::parse({.language = spec.ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {})
+                              .value();
+        parse::RunResult run;
+        const auto query = spec.names_query();
+        const auto names =
+            parse::LocalNames::build(*query, ts_tree_root_node(tree.get()), text, {}, run);
+        const auto* use = names.at(static_cast<std::uint32_t>(text.rfind("conn")));
+        ASSERT_NE(use, nullptr);
+        ASSERT_NE(use->variable, parse::LocalNames::kNoVariable);
+        EXPECT_TRUE(names.variables()[use->variable].file_scope);
+    }
 }
 
 TEST(PythonLocals, AnEditorFollowsAGlobalThatTheModuleDoesNotBind) {

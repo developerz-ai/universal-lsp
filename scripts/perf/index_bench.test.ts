@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'bun:test';
 import { dirname } from 'node:path';
 
-import { commentFor, jsonLine, searchMetrics } from '../../bench/index_bench.ts';
+import { checkTakenIn, commentFor, jsonLine, run, searchMetrics } from '../../bench/index_bench.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 
 describe('index bench readers', () => {
@@ -31,6 +31,20 @@ describe('index bench readers', () => {
       search_fuzzy_p99_ms: 4.567,
     });
     expect(() => searchMetrics('symbols 1\n')).toThrow('exact lookup');
+  });
+
+  // Where nothing has the name, `ulsp impact` ends with 1 in 70% of the time (ripgrep).
+  it('times no command that failed or had no answer', () => {
+    expect(run(['sh', '-c', 'echo found'], {}).stdout).toBe('found\n');
+    expect(() => run(['sh', '-c', 'echo no symbol matches >&2; exit 1'], {})).toThrow(
+      /exited 1: no symbol matches/,
+    );
+  });
+
+  it('times no sync that missed the edit', () => {
+    checkTakenIn('changed 1 files\n');
+    expect(() => checkTakenIn('changed 0 files\n')).toThrow('changed 0 files');
+    expect(() => checkTakenIn('')).toThrow('took in the edit');
   });
 
   it('edits stay comments in the file language', () => {

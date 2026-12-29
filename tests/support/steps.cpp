@@ -1,9 +1,25 @@
 #include "steps.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
 #include <limits>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
+
+using Address = std::uintptr_t;
+using Places = std::unordered_map<Address, std::uint64_t>; // the steps at each
 
 constexpr std::uint64_t never = std::numeric_limits<std::uint64_t>::max();
 
@@ -11,11 +27,21 @@ constexpr std::uint64_t never = std::numeric_limits<std::uint64_t>::max();
 constinit thread_local std::uint64_t t_steps = 0;
 constinit thread_local std::uint64_t t_act_at = never;
 constinit thread_local const AtStep* t_act = nullptr;
+constinit thread_local Places* t_places = nullptr; // of tell_growth()
+constinit thread_local Places* t_heard = nullptr;  // the same while a Measured is there
 
 } // namespace
 
 std::uint64_t steps() noexcept {
     return t_steps;
+}
+
+Measured::Measured() noexcept {
+    t_heard = t_places;
+}
+
+Measured::~Measured() {
+    t_heard = nullptr;
 }
 
 AtStep::AtStep(std::uint64_t after, std::function<void()> act) : act_(std::move(act)) {
@@ -28,6 +54,80 @@ AtStep::~AtStep() {
     t_act = nullptr;
 }
 
+#ifdef __linux__
+namespace {
+
+/// The functions of this program by where they are in it, also those that only one file knows.
+std::map<Address, std::string> functions() {
+    std::map<Address, std::string> out;
+    const auto program = std::filesystem::read_symlink("/proc/self/exe").string();
+    const std::unique_ptr<FILE, int (*)(FILE*)> nm(
+        popen(("nm -C --defined-only '" + program + "'").c_str(), "r"), pclose);
+    std::array<char, 4096> line{}; // `00000000001a2b30 t ulsp::indexer::of(int)`
+    while (nm && std::fgets(line.data(), line.size(), nm.get()) != nullptr) {
+        char* rest = nullptr;
+        const auto at = std::strtoull(line.data(), &rest, 16);
+        const std::string_view said(rest);
+        if (rest - line.data() == 16 && said.size() > 4 &&
+            std::string_view("tTwW").find(said[1]) != std::string_view::npos) {
+            out.emplace(at, said.substr(3, said.find('\n') - 3));
+        }
+    }
+    return out;
+}
+
+std::map<std::string, std::uint64_t> by_function(const Places& places,
+                                                 const std::map<Address, std::string>& known) {
+    std::map<std::string, std::uint64_t> out;
+    // Where the program was loaded: one function of it is known from both sides.
+    const auto itself = std::ranges::find(known, "ulsp::test::steps()",
+                                          &std::pair<const Address, std::string>::second);
+    if (itself == known.end()) {
+        return out;
+    }
+    const auto loaded = reinterpret_cast<Address>(&steps) - itself->first;
+    for (const auto& [place, count] : places) {
+        const auto after = known.upper_bound(place - loaded);
+        out[after == known.begin() ? "?" : std::prev(after)->second] += count;
+    }
+    return out;
+}
+
+} // namespace
+
+void tell_growth(const std::function<void(int)>& cost, int n) {
+    const auto heard = [&](int size) {
+        Places places;
+        t_places = &places;
+        cost(size);
+        t_places = nullptr;
+        return places;
+    };
+    const auto few = heard(n);
+    const auto many = heard(8 * n);
+    const auto known = functions();
+    auto before = by_function(few, known);
+    std::vector<std::pair<std::uint64_t, std::string>> grown;
+    std::uint64_t all = 0;
+    for (const auto& [name, count] : by_function(many, known)) {
+        all += count;
+        if (static_cast<double>(count) > linear * static_cast<double>(before[name])) {
+            grown.emplace_back(count, name);
+        }
+    }
+    std::ranges::sort(grown, std::greater{});
+    std::cerr << "of " << all << " steps at " << 8 * n << ", those of functions that take over "
+              << linear << " times what they take at " << n << ":\n";
+    for (std::size_t i = 0; i < grown.size() && i < 12; ++i) {
+        const auto& [count, name] = grown[i];
+        std::cerr << "  " << count << ", " << before[name] << " before: " << name.substr(0, 300)
+                  << '\n';
+    }
+}
+#else
+void tell_growth(const std::function<void(int)>& /*cost*/, int /*n*/) {}
+#endif
+
 } // namespace ulsp::test
 
 // What the compiler calls at the start of each basic block of a counted source.
@@ -39,5 +139,11 @@ void __sanitizer_cov_trace_pc() {
     using namespace ulsp::test;
     if (++t_steps == t_act_at) {
         t_act->run();
+    }
+    if (t_heard != nullptr) [[unlikely]] {
+        // Not while it is written down: a counted source may have the map's code too.
+        auto* const heard = std::exchange(t_heard, nullptr);
+        ++(*heard)[reinterpret_cast<Address>(__builtin_return_address(0))];
+        t_heard = heard;
     }
 }

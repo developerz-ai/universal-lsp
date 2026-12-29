@@ -67,7 +67,7 @@ export function prereqs(
     { bin: 'mold', why: 'faster links (lld is the fallback)', apt: 'mold', required: false },
     {
       bin: 'valgrind',
-      why: 'the query-cost step of the full gate, and bin/dev profile',
+      why: 'the query-cost and answer-cost steps of the full gate, and bin/dev profile',
       apt: 'valgrind',
       required: platform === 'linux',
     },

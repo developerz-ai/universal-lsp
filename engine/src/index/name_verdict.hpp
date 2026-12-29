@@ -9,6 +9,7 @@
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/definitions_around.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
@@ -200,6 +201,8 @@ private:
     };
 
     const Spelled& references(const std::string& name);
+    /// Fills in first_ and next_.
+    void chain_references();
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
 
     // name_runs.cpp
@@ -351,18 +354,22 @@ private:
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
-    std::optional<analysis::extract::BlockScopes> blocks_; // out_of_group()'s, once asked
+    std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
+    std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
+    /// The first reference by each name, and by reference the next of its name, kNone for none: a
+    /// lockfile is asked of as many names as it has references, and is gone through once for all.
+    analysis::FlatMap<std::string_view, std::uint32_t> first_;
+    std::vector<std::uint32_t> next_;
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
-    mutable std::map<std::uint32_t, std::uint32_t> import_scopes_; // enclosing()
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     std::optional<std::vector<std::uint32_t>> imported_files_; // of all
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of

@@ -425,7 +425,8 @@ struct FileFacts {
     std::size_t memory_bytes() const noexcept;
 };
 
-/// The innermost definition around byte `at`, or kNone.
+/// The innermost definition around byte `at`, or kNone, by the parents: behind a member that stands
+/// in a method (`self.x = x`) it is the class. DefinitionsAround tells of any place.
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// The least and the most arguments a function takes.

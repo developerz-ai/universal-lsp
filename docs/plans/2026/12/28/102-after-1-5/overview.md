@@ -17,11 +17,12 @@ not all.
 
 ## Time
 
-| What                                          | Measured at 1.5                                                                                                                 | Where                                                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| A pull resolves files that did not have to be | django 2,034 for 105, laravel 2,393 for 379, okhttp 602 for 60                                                                  | [ADR 0035](../../../../../architecture/decisions/0035-a-definition-resolves-again-not-its-file.md) |
-| `explore`'s slowest answers                   | one in twenty over 37 ms; the parses run on one thread. Parsing ahead costs a third more processor time for a tenth of the time | [performance.md](../../../../../engine/performance.md), "Planned for 1.6"                          |
-| A query over a chain of thousands of calls    | 1.5 s for 4,000 calls in C#; a bounded cursor is written and not merged                                                         | performance.md                                                                                     |
+| What                                          | Measured at 1.5                                                | Where                                                                                              |
+| --------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A pull resolves files that did not have to be | django 2,034 for 105, laravel 2,393 for 379, okhttp 602 for 60 | [ADR 0035](../../../../../architecture/decisions/0035-a-definition-resolves-again-not-its-file.md) |
+
+Decided on 2026-12-28 and not to be done, each where [performance.md](../../../../../engine/performance.md) treats
+it: a cursor that is bounded in a long chain of calls, and to parse ahead in `explore`.
 
 ## More that is proven
 
@@ -38,6 +39,6 @@ not all.
 - A repository that is deleted and put back is found again on Linux; macOS and Windows were not tried (#519).
 - `affected` lists every test file of django for 114 of 120 functions, for guesses on names like `register` and
   `handle`; `--sure` lists about 30.
-- `bin/dev tsan` links with GCC and not with Clang: Clang's static ThreadSanitizer runtime has an `operator new` of its
-  own beside that of the suites that count allocations (`-shared-libsan` is the first thing to try). A runner's `dev`
-  tree is Clang's, so there: `CC=gcc CXX=g++ bin/dev tsan`.
+- `bin/dev tsan` over all tests is 32 minutes on a runner, with Clang 21. Four of 9,922 failed, and are marked since
+  ([testing.md](../../../../../standards/testing.md)). `graph_lite_op_sequence_alloc_test` is left out of it: Clang's
+  static runtime has an `operator new` of its own beside that suite's (`-shared-libsan` is the first thing to try).

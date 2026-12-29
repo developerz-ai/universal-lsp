@@ -16,7 +16,9 @@
 #include "index/name_syntax.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -50,9 +52,27 @@ bool accessor_name(const IndexSnapshot& snap, std::string_view language, std::st
            there->rules().receivers.elsewhere.accessors == property;
 }
 
+/// How many definitions a name has, looked up once: thousands of classes have a `getName`, and
+/// each asks.
+class Namesakes {
+public:
+    explicit Namesakes(const IndexSnapshot& snap) : snap_(snap) {}
+
+    std::size_t of(std::string_view name) {
+        const auto known = counted_.find(name);
+        return known != counted_.end()
+                   ? known->second
+                   : counted_.emplace(name, snap_.exact(name).size()).first->second;
+    }
+
+private:
+    const IndexSnapshot& snap_;
+    std::map<std::string, std::size_t, std::less<>> counted_;
+};
+
 /// The names of `row` that `file`, of another language of its family, may use it by and have
 /// no edge for it.
-std::vector<std::string> names_elsewhere(const IndexSnapshot& snap, Row row) {
+std::vector<std::string> names_elsewhere(const IndexSnapshot& snap, Row row, Namesakes& namesakes) {
     auto out = given_names(snap, row);
     const auto& t = snap.symbols();
     const auto own = t.name(row);
@@ -67,10 +87,9 @@ std::vector<std::string> names_elsewhere(const IndexSnapshot& snap, Row row) {
     } else if (analysis::graph::callable(t.kind[row])) {
         spelled = analysis::resolve::properties_of(own);
     }
-    const auto namesakes = snap.exact(own).size();
     std::ranges::copy_if(spelled, std::back_inserter(out), [&](const std::string& name) {
         return name != own &&
-               namesakes + snap.exact(name).size() > analysis::resolve::kCandidateCap;
+               namesakes.of(own) + namesakes.of(name) > analysis::resolve::kCandidateCap;
     });
     return out;
 }
@@ -140,12 +159,13 @@ bool has_accessors(const IndexSnapshot& snap, std::string_view language) {
 std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
                                             std::span<const std::uint32_t> nodes) {
     std::vector<NamedElsewhere> out;
+    Namesakes namesakes(snap);
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const auto row = snap.graph().ref(nodes[i]).row;
         if (row == kNoIndex) {
             continue;
         }
-        if (auto names = names_elsewhere(snap, row); !names.empty()) {
+        if (auto names = names_elsewhere(snap, row, namesakes); !names.empty()) {
             const auto language = snap.symbols().language(row);
             out.push_back({i, language, snap.languages().family(language),
                            has_accessors(snap, language), std::move(names),

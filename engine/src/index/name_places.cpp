@@ -81,11 +81,7 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         if (!at) {
             return true;
         }
-        const auto [known, fresh] = import_scopes_.try_emplace(import, kNone); // each call asks
-        if (fresh) {
-            known->second = enclosing(facts_->imports.range[import].bytes.begin);
-        }
-        const auto scope = known->second;
+        const auto scope = enclosing(facts_->imports.range[import].bytes.begin);
         if (scope == kNone) {
             return true;
         }

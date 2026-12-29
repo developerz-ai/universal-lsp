@@ -85,6 +85,10 @@ int main(int argc, char** argv) {
     const std::filesystem::path root = args[1];
     const std::filesystem::path file = root / args[2];
     const int iterations = args.size() > 3 ? std::stoi(args[3]) : 20;
+    if (iterations < 1) {
+        std::cerr << "iterations is " << iterations << ", not a whole number above 0\n";
+        return 2;
+    }
 
     ulsp::core::SystemClock clock;
     ulsp::core::BackgroundPool pool(ulsp::core::default_thread_count());
@@ -135,6 +139,7 @@ int main(int argc, char** argv) {
     std::ostringstream original;
     original << in.rdbuf();
     std::vector<double> samples;
+    int missed = 0;
     for (int i = 0; i < iterations; ++i) {
         std::ofstream(file, std::ios::binary | std::ios::trunc)
             << original.str() << "\n"
@@ -145,10 +150,15 @@ int main(int argc, char** argv) {
         if (report.changed != 1) {
             std::fprintf(stderr, "iteration %d integrated %zu files, expected 1\n", i,
                          report.changed);
+            ++missed;
         }
     }
     std::ofstream(file, std::ios::binary | std::ios::trunc) << original.str();
     index.settle();
+    if (missed != 0) { // the time of a settle that did not take in the save says nothing
+        std::fprintf(stderr, "%d of %d saves were not settled as one file\n", missed, iterations);
+        return 1;
+    }
     std::sort(samples.begin(), samples.end());
     const auto pct = [&](double p) {
         return samples[std::min(samples.size() - 1,

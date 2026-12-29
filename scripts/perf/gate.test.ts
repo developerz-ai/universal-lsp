@@ -68,6 +68,15 @@ describe('perf gate', () => {
     expect(failed(rows)).toBe(true);
   });
 
+  it('fails a time of 0: that is of a call nobody made', () => {
+    const rows = compare(
+      { corpus: 'ripgrep', metrics: { noop_sync_ms: 0, cache_mb: 0 } },
+      baseline,
+    );
+    expect(rows.map((r) => r.verdict)).toEqual(['missing', 'improved']); // sizes do reach 0
+    expect(failed(rows)).toBe(true);
+  });
+
   it('fails a metric past its spec target even within tolerance', () => {
     const b: Baseline = {
       ...baseline,
@@ -139,6 +148,9 @@ describe('perf gate', () => {
       ),
     ).toThrow('metric "a"');
     expect(() => parseBaseline({ corpus: 'x' }, 'b.json')).toThrow('needs "corpus"');
+    expect(() => parseBaseline({ corpus: 'x', box: 'y', metrics: {} }, 'b.json')).toThrow(
+      'pins nothing',
+    );
   });
 
   it('every committed baseline parses', async () => {

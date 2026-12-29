@@ -10,5 +10,9 @@ if(NOT ULSP_SANITIZE STREQUAL "OFF")
         -fno-omit-frame-pointer
         -fno-sanitize-recover=all)
     target_link_options(ulsp_sanitizers INTERFACE -fsanitize=${ULSP_SANITIZE})
+    if(ULSP_SANITIZE STREQUAL "thread")
+        # GCC says it, and Clang from 22 on; what a test leaves out there, it leaves out under both.
+        target_compile_definitions(ulsp_sanitizers INTERFACE __SANITIZE_THREAD__=1)
+    endif()
     message(STATUS "Sanitizers: ${ULSP_SANITIZE}")
 endif()

@@ -1,5 +1,6 @@
 // The scan for a name goes through the files that write it once, counted in steps (steps.hpp).
 // A module opened in every one of them is one symbol, not as many namesakes for each place.
+#include "../../analysis/held_clock.hpp"
 #include "../index/index_fixture.hpp"
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
@@ -24,6 +25,9 @@ namespace {
 
 class NameSteps : public IndexFixture {
 protected:
+    /// Steps are counted, and counting is slow: a file must not run out of time for that.
+    analysis::test::HeldClock held_;
+
     /// The steps of the scan for a Ruby `Shop` that each of `files` files opens. `from.Shop`
     /// is a value's member, which what else is called Shop decides.
     std::uint64_t steps_of_a_scan(int files) {
@@ -215,11 +219,11 @@ TEST_F(ManyUnused, NamesThatAreNoSingleWordAreFoundInOnePass) {
     EXPECT_LE(growth(cost, 30), linear);
 }
 
-// Hundreds of entities are made of one base and each has a `state`. Which of the others a
-// definition has to do with was looked for from the base down: too many, so every one was asked of
-// every other. Each has a few types above it.
-TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
-    const auto cost = [&](int classes) {
+/// A base and `classes` classes of it in one file, each with a `state`.
+class MembersOfOneBase : public NameSteps {
+protected:
+    /// The steps of asking about all of them at once.
+    std::uint64_t cost(int classes, bool unnamed) {
         fs::remove_all(repo());
         std::string code = "class Entity:\n    def state(self):\n        return 0\n";
         for (int i = 0; i < classes; ++i) {
@@ -237,10 +241,26 @@ TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
         std::vector<indexer::NameUses> uses;
         const auto taken =
             steps_of([&] { uses = indexer::unexplained_uses(*snap, asked, {.root = repo()}); });
-        EXPECT_TRUE(std::ranges::all_of(uses, [](const auto& each) { return each.unnamed(); }));
+        EXPECT_TRUE(
+            std::ranges::all_of(uses, [&](const auto& each) { return each.unnamed() == unnamed; }));
         return taken;
-    };
-    EXPECT_LE(growth(cost, 280), linear) << "past the 256 types that a walk goes";
+    }
+};
+
+// Hundreds of entities are made of one base and each has a `state`. Which of the others a
+// definition has to do with was looked for from the base down: too many, so every one was asked of
+// every other. Each has a few types above it.
+TEST_F(MembersOfOneBase, AreNotAskedAboutEachOther) {
+    EXPECT_LE(growth([&](int classes) { return cost(classes, true); }, 280), linear)
+        << "past the 256 types that a walk goes";
+}
+
+// Past its time nothing in a file is proven, so each place may be any of them, also those of which
+// as much was found as is looked for: 2,240 were gone through at 2,240 places.
+TEST_F(MembersOfOneBase, AreDoneWithOnceInAFileWhoseTimeIsUp) {
+    // It is up after some of the places: a file that has none at its first is not read at all.
+    const analysis::test::HeldClock late{std::chrono::milliseconds{100}};
+    EXPECT_LE(growth([&](int classes) { return cost(classes, false); }, 280), linear);
 }
 
 // Whether a script holds a template of another language was looked for in all of it, to be asked

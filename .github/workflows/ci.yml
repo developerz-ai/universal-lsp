@@ -596,6 +596,8 @@ jobs:
         run: bun run scripts/binary-smoke.ts
       - name: Query cost per indexed file
         run: bun run scripts/perf/query-growth.ts
+      - name: Cost of three answers on ripgrep
+        run: bun run scripts/perf/answer-cost.ts
       # graph-lite must configure and build with no knowledge of this repo. Phase
       # 14 (extract it into its own repository) is only cheap while this is
       # green. Its own job cost a runner slot for ~25 s of work; it rides here.

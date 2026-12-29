@@ -7,6 +7,7 @@
 #include "model_test_support.h"
 #include "persistence_image.h"
 #include "persistence_temp_file.h"
+#include "sanitizers.h"
 
 #include <gtest/gtest.h>
 #include <unistd.h>
@@ -72,7 +73,11 @@ TEST(GraphLitePersistenceBigFile, LoadsPastTheOldCapWithoutCopyingIntoMemory) {
     GraphPtr loaded(raw);
     const uint64_t growth = resident_growth(before, resident_bytes());
     EXPECT_EQ(offset, std::filesystem::file_size(file.path));
+#if defined(GRAPH_LITE_TEST_TSAN) // its record of every byte that is read is resident: 600 MiB here
+    (void)growth;
+#else
     EXPECT_LT(growth, 16ULL * 1024 * 1024) << "resident growth " << growth << " bytes";
+#endif
 
     TempFile again("again.bin");
     ASSERT_EQ(graph_lite_save(loaded.get(), again.path.c_str(), nullptr), GRAPH_LITE_OK);

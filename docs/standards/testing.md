@@ -95,6 +95,14 @@ The preset compiles our code at `-O1` with line tables, as the sanitizers' docum
 advises: the checks are put in before the optimiser runs, reports still name file and line,
 and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `-O0`.
 
+A test that cannot say anything under one sanitizer says so where it is, with the reason: `#if` around
+the test or its one assertion (`__SANITIZE_THREAD__`, which `cmake/Sanitizers.cmake` defines for the
+Clang that does not; in graph-lite's tests `tests/graph-lite/sanitizers.h`), and `if(NOT ULSP_SANITIZE
+STREQUAL "thread")` around a suite that does not link. Under ThreadSanitizer four of all 9,922 tests
+failed (2026-12-28, 32 minutes on a runner), and each is marked: two bound memory, which its record of
+each byte is over, one runs into the time a file may take, and one raises more Lua errors than clang's
+runtime holds. So `bin/dev tsan` without a name is a run that can be green.
+
 ## Rules
 
 - **Never `sleep()` in a test.** Inject the clock and drive it. A real wait tests
@@ -107,12 +115,14 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
 - **Count the work, do not time it.** A time says who else was using the machine: at a load of
   30 on 8 cores, processor-time ratios that are 8 alone read 23 and 29, and a p99 was 6 ms or 190. What a time stood for can be counted, and is then the same on every run:
   - _how it grows_: `growth()`, the steps the code takes for eight times the input, against
-    `linear` (`tests/support/steps.hpp`; the suite names the sources it counts to
-    `ulsp_count_steps()`, `tests/CMakeLists.txt`). The count is of one build: a small inline
-    function (`std::string_view::size`) is in it when the linker takes the copy of a counted
-    source, and link order decides that. So take a size whose growth is well away from the bound
+    `linear` (`tests/support/steps.hpp`; `ulsp_count_steps()` in `tests/CMakeLists.txt` counts
+    every source of the libraries the suite names, but the folders it leaves out by name). The
+    count is of one build: a small inline function (`std::string_view::size`) is in it when the
+    linker takes the copy of a counted source, and link order decides that. And what grows as it
+    should hides some of what does not. So take a size whose growth is well away from the bound
     both with the fault and without it. Members in nested `#if`s, asked for one by one, grew 11.6
-    or 12.6 at 250, by the build, against a bound of 12; at 500 they grew 14.4;
+    or 12.6 at 250, by the build, against a bound of 12; the test has 1,000. One that is over
+    the bound says on Linux which functions grew, the one with the most steps first;
   - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps
     after it are what still ran (`tests/analysis/stop_steps_test.cpp`);
   - _that a limit holds_: `HeldClock` (`tests/analysis/held_clock.hpp`) is what the time a file
@@ -170,6 +180,7 @@ Each layer has one home, cheapest first:
 | Unit, property, golden, sanitizers                                     | `bin/check` = CI (`ci.yml`)                                    | every PR, scoped by change                 |
 | Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
 | Query cost per indexed file (`scripts/perf/query-growth.ts`)           | `bin/check` = CI, release build                                | every PR that builds                       |
+| Cost of three answers on ripgrep (`scripts/perf/answer-cost.ts`)       | `bin/check` = CI, release build; CI's compiler alone compares  | every PR that builds                       |
 | clang-tidy, the checks that can fail a run                             | `bin/check` = CI                                               | every PR, on what it reaches               |
 | Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
 | Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |

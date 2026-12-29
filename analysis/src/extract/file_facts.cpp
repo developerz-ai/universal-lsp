@@ -261,6 +261,9 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     }
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
+        if (context.stop.stop_requested()) { // infer() asks every few thousand nodes
+            return core::fail(cancelled());
+        }
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget,
                                             .stop = context.stop,

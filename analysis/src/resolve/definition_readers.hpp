@@ -51,14 +51,16 @@ public:
 private:
     /// What other files have of a name.
     struct Others {
-        std::size_t definitions = 0;
-        std::size_t here = 0; // the most this file has, before or after
-        /// Something of the family is called so that is a type or holds a value.
-        bool type_or_value = false;
-        std::optional<bool> written; // written_anyway(), once asked
+        std::size_t definitions = 0;       // no further than to more than are looked through
+        std::size_t here = 0;              // the most this file has, before or after
+        std::optional<bool> type_or_value; // of that name, once asked
+        std::optional<bool> written;       // written_anyway(), once asked
     };
 
     Others& others(Sid name);
+    /// Whether something of the family is called so in another file that is a type or holds a
+    /// value.
+    bool type_or_value(Sid name);
     const FlatSet<FileId>& asked(Sid name);
     /// The other files where the qualified name `whole` is of something with members.
     const FlatSet<FileId>& alike(Sid whole);

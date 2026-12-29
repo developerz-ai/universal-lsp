@@ -70,7 +70,7 @@ describe('computeAffected', () => {
       'scripts/lint/agent-docs.ts',
       'scripts/qa/scip.ts',
       'scripts/release/npm.ts',
-      'scripts/perf/gate.ts',
+      'scripts/perf/trend.ts',
       'scripts/ci-parity.test.ts',
       'scripts/lib/worktrees.ts',
       'scripts/check.ts',
@@ -129,13 +129,17 @@ describe('computeAffected', () => {
     const named = new Set<string>();
     for (const file of [...BUILD_LANE_SCRIPTS, 'tests/graph-lite/bindings/run.sh']) {
       const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
-      for (const [, path = ''] of text.matchAll(/(?:'|\$repo\/)((?:bindings|docs)\/[\w./-]+)/g))
+      for (const [, path = ''] of text.matchAll(
+        /(?:'|\$repo\/)((?:bindings|docs|bench|tests\/corpus)\/[\w./-]+)/g,
+      ))
         named.add(path);
     }
     const isDir = (p: string) => !/\.\w+$/.test(p);
     const read = [...named].map((p) => (isDir(p) ? `${p}/x` : p)).sort();
     expect(read).toContain('bindings/ruby/x');
     expect(read).toContain('docs/engine/dz-cutover.md');
+    expect(read).toContain('bench/baselines/answers.json');
+    expect(read).toContain('tests/corpus/manifest.json');
     expect(read.filter((p) => !computeAffected([p]).buildNeeded)).toEqual([]);
   });
 

@@ -45,6 +45,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
         extract();
     }
     if (facts_) { // else the time was up
+        around_.emplace(facts_->defs);
         titles_ = analysis::extract::titled_tests(*facts_);
     }
 }
@@ -102,23 +103,31 @@ std::uint32_t FileNames::node_of(std::uint32_t def) const {
 }
 
 std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
-    std::uint32_t innermost = kNone;
-    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-        const auto span = facts_->defs.range[d].bytes;
-        if (span.begin <= offset && offset < span.end) {
-            innermost = d; // document order: the last container is the innermost
+    return around_->at(offset);
+}
+
+void FileNames::chain_references() {
+    const auto& refs = facts_->refs;
+    next_.assign(refs.size(), kNone);
+    for (auto i = static_cast<std::uint32_t>(refs.size()); i-- > 0;) {
+        const auto [at, fresh] = first_.try_emplace(facts_->str(refs.name[i]), i);
+        if (!fresh) {
+            next_[i] = std::exchange(at->second, i);
         }
     }
-    return innermost;
 }
 
 const FileNames::Spelled& FileNames::references(const std::string& name) {
     const auto [it, fresh] = references_.try_emplace(name);
+    if (!fresh) {
+        return it->second;
+    }
     const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; fresh && i < refs.size(); ++i) {
-        if (facts_->str(refs.name[i]) != name) {
-            continue;
-        }
+    if (next_.size() != refs.size()) {
+        chain_references();
+    }
+    const auto first = first_.find(name);
+    for (auto i = first == first_.end() ? kNone : first->second; i != kNone; i = next_[i]) {
         const auto span = refs.range[i].bytes;
         const auto begin = identifier_in(text_, span, name).begin;
         if (span.begin <= begin && begin < span.end) {

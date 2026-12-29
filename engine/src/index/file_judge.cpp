@@ -38,16 +38,27 @@ public:
         const auto proven = own_ ? names.in_time(std::optional<ProvenPlace>{},
                                                  [&] { return names.proven(name, begin); })
                                  : std::nullopt;
-        const auto few = proven ? name.concerned(*proven) : std::nullopt;
+        auto few = proven ? name.concerned(*proven) : std::nullopt;
+        // Whoever this file is done with stays so. Else each of the thousand places of a name would
+        // be held against all of its thousand symbols, where none of them is proven.
+        std::vector<std::size_t>& open = few ? *few : open_of(name);
+        std::erase_if(open, [&](std::size_t symbol) { return done_with(symbol); });
         std::optional<NameUse> use; // the same for each of them
-        for (const auto symbol : few ? std::span(*few) : std::span(name.symbols())) {
-            if (!done_with(symbol)) {
-                judge(names, symbol, name.text(), begin, proven.has_value(), use);
-            }
+        for (const auto symbol : open) {
+            judge(names, symbol, name.text(), begin, proven.has_value(), use);
         }
     }
 
 private:
+    /// The symbols that write themselves `name`, without those that place() saw this is done with.
+    std::vector<std::size_t>& open_of(const AskedName& name) {
+        const auto [known, fresh] = open_.try_emplace(&name);
+        if (fresh) {
+            known->second.assign(name.symbols().begin(), name.symbols().end());
+        }
+        return known->second;
+    }
+
     bool done_with(std::size_t symbol) const {
         if (j_.symbols_.uses[symbol].more || j_.ended_before(symbol, out_.file)) {
             return true;
@@ -129,6 +140,7 @@ private:
     bool own_; // a file of the languages asked about
     std::optional<FileNames> names_;
     analysis::FlatMap<std::size_t, std::size_t> counted_; // by symbol: those of FileJudge::counted
+    analysis::FlatMap<const AskedName*, std::vector<std::size_t>> open_;
 };
 
 FileJudge::FileJudge(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,

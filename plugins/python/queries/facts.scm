@@ -281,12 +281,14 @@
 (block (expression_statement (assignment
   left: (identifier) @literal.assigned right: (_) @_v
   (#not-eq? @_v "None"))))
+; Python 2 takes a parameter apart: `def total((shape, limit)):`.
 ([
-  (pattern_list (identifier) @literal.assigned)
-  (tuple_pattern (identifier) @literal.assigned)
-  (list_pattern (identifier) @literal.assigned)
+  (pattern_list [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
+  (tuple_pattern [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
+  (list_pattern [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
+] (#not-has-ancestor? @literal.assigned lambda for_in_clause parameters))
+([
   (for_statement left: (identifier) @literal.assigned)
-  (list_splat_pattern (identifier) @literal.assigned)
   (as_pattern_target (identifier) @literal.assigned)
   (as_pattern_target (tuple (identifier) @literal.assigned))
   (as_pattern_target (list (identifier) @literal.assigned))

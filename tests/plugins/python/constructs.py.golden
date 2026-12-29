@@ -228,6 +228,7 @@ literal exported "Square" @14:22-14:28
 literal exported "total" @14:32-14:37
 literal assigned "first" @18:1-18:6
 literal assigned "second" @18:8-18:14
+literal assigned.later "LIMIT" @108:13-108:18
 
 ## edges
 constructs.py -calls[resolved]-> constructs.py:Square.unit

@@ -93,6 +93,13 @@ INSTANTIATE_TEST_SUITE_P(
         Bound{"def go():\n    run, x = pair()\n    for run in x:\n        pass\n", ""},
         Bound{"class Till:\n    if FAST:\n        run = wrap()\n", ""},
         Bound{"go = [run for run in every()]\n", ""}, Bound{"go = lambda run: run\n", ""},
+        Bound{"go = lambda *run: run\n", ""}, Bound{"go = lambda x, *run, **y: run\n", ""},
+        Bound{"def go(run, x=1):\n    pass\n", ""}, Bound{"def go(*run):\n    pass\n", ""},
+        Bound{"def go(x, *run: object, **y):\n    pass\n", ""},
+        Bound{"def go((run, x)):\n    pass\n", ""},
+        // A default is read where the function stands.
+        Bound{"def go(x=(run := wrap())):\n    pass\n", "=?"}, Bound{"[go, *run] = pair()\n", "=?"},
+        Bound{"(go, *run) = pair()\n", "=?"}, Bound{"for go, *run in every():\n    pass\n", "=?"},
 
         Bound{"from kit import run\n", "import"}, Bound{"from kit import go as run\n", "import"},
         Bound{"import run\n", "import"}, Bound{"import kit.run as run\n", "import"},

@@ -202,9 +202,10 @@ the imports of the packages between. It looks as Python does: at what the packag
 imports itself (not in a function of it), at what its `from .tills import *` bring, and then at the
 file beside it that is called so. A renamed name of a library leads nowhere, whatever is called so
 here. Of two modules that an import may mean, and of a name that `try` and `except ImportError` both
-import, here or in a package between, none is taken; of a name that two `import *` bring, both are
-named. Nowhere either leads `from ...tills`, where that is above the workspace. An `__all__` is not
-read: a `_name` that it hands on is not found through an `import *`.
+import, here or in a package between, none is taken; of a name that two `import *` bring, or one
+below its definition, both are named, and one that an `import *` of a library further down may bring
+again is not proven. Nowhere either leads `from ...tills`, where that is above the workspace. An
+`__all__` is not read: a `_name` that it hands on is not found through an `import *`.
 
 `hover`, `references`, `implementation`, `prepareCallHierarchy`, `ulsp/impact` and `rename` mean the
 same definition at a name in an import statement, and where only an alias has it, as `definition`

@@ -1,5 +1,6 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
+#include "analysis/extract/python_names.hpp"
 #include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -11,23 +12,46 @@
 #include <array>
 #include <iterator>
 #include <ranges>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 using graph::Provenance;
 
-/// Import `i`, which its file re-exports, as reexports_of() has it.
-static std::string reexport_line(const extract::FileFacts& facts, std::uint32_t i) {
+/// The imports that a file re-exports, as reexports_of() has them; empty for any other.
+static std::vector<std::string> reexport_lines(const extract::FileFacts& facts) {
     const auto& im = facts.imports;
-    std::string line(facts.str(im.spec[i]));
-    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-        line += '\x1f';
-        line += facts.str(im.bound_names[im.first_bound[i] + k]);
-        line += '=';
-        line += facts.str(im.exported_names[im.first_bound[i] + k]);
+    std::vector<std::string> out(im.size());
+    std::uint32_t below = 0; // Python: the `import *` further down, which bind a name again
+    for (auto i = static_cast<std::uint32_t>(im.size()); i-- > 0;) {
+        if (!exports_import(facts, i)) {
+            continue;
+        }
+        auto& line = out[i];
+        line = facts.str(im.spec[i]);
+        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+            line += '\x1f';
+            line += facts.str(im.bound_names[im.first_bound[i] + k]);
+            line += '=';
+            line += facts.str(im.exported_names[im.first_bound[i] + k]);
+        }
+        if (facts.language == "python" && exports_all(facts, i)) {
+            line += '\x1f' + std::to_string(below++);
+            line += extract::runs_for_good(facts, i) ? "" : "?";
+        }
     }
-    return line;
+    return out;
+}
+
+/// Python: the names that an `import *` further down may bind again (names_under_stars), a line
+/// each.
+static std::vector<std::string> starred_lines(const extract::FileFacts& facts) {
+    std::vector<std::string> out;
+    for (const auto& [name, stars] : extract::names_under_stars(facts)) {
+        out.push_back(std::string(name) + '\x1f' + std::to_string(stars));
+    }
+    return out;
 }
 
 /// What its file exports under names of its own (`export { f as run }`), a line each.
@@ -117,14 +141,16 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
         }
         return out;
     }
+    auto lines = reexport_lines(facts);
     for (std::uint32_t i = 0; i < im.size(); ++i) {
         if (exports_import(facts, i)) {
-            out.push_back(reexport_line(facts, i));
+            out.push_back(std::move(lines[i]));
         }
     }
     if (c_family(facts.language)) {
         return out;
     }
+    std::ranges::move(starred_lines(facts), std::back_inserter(out));
     std::ranges::move(alias_lines(facts), std::back_inserter(out));
     return out;
 }
@@ -152,6 +178,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
                     found.push_back({f, d});
                 }
             }
+            barrel = barrel || (r.language == "python" && !stars_over(r, sid, name).empty());
         } else {
             barrel = barrel || r.reexports;
         }
@@ -245,6 +272,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             }
             if (it->second.empty()) {
                 out.missing.push_back(key);
+                out.outside = true;
             }
             // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
             // module does not say what its default is, most likely one called `run`, unproven.
@@ -293,11 +321,15 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             }
             continue;
         }
+        const bool python = r.language == "python";
+        const auto stars = stars_over(r, sid, name);
         if (const auto rows = r.exports.find(sid); !rows.empty()) {
             for (const auto d : rows) {
                 out.defs.push_back({f, d});
             }
-            continue; // its own definition shadows anything it re-exports
+            if (!python || stars.empty()) {
+                continue; // its own definition shadows anything it re-exports
+            }
         }
         if (depth == max_reexport_depth) {
             continue;
@@ -312,12 +344,24 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         if (named && r.unseen_names == extract::UnseenNames::es_module) {
             continue; // before any of its `export * from`, also where no file has it
         }
-        // `export * from`: every name; Python's `import *`: none with a leading `_`.
-        if (r.language != "python" || !name.starts_with('_')) {
-            for (const auto i : r.star_exports) {
-                pass_on(i, name, sid);
+        bool open = false; // an `import *` of a library may be what gives it
+        const bool before = std::exchange(out.outside, false);
+        for (const auto i : stars) {
+            const auto had = out.defs.size();
+            out.outside = false;
+            pass_on(i, name, sid);
+            // One below that has the name and runs whatever else does takes it from the library's.
+            const bool taken = out.defs.size() != had && extract::runs_for_good(r.surface(), i);
+            open = python && (out.outside || (open && !taken));
+            if (python) {
+                out.missing.push_back((std::uint64_t{f} << 32U) | i); // its file may go
             }
         }
+        if (python && !stars.empty()) {
+            out.names.push_back(ws_.strings.intern("*")); // each of those modules may get another
+        }
+        out.outside = before || open;
+        out.guessed = out.guessed || open;
     }
 }
 
@@ -341,6 +385,11 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
     constexpr std::uint32_t max_reexport_depth = 8;
     if (!c_family(language)) {
         const auto& names = facts.namespace_aliases->name;
+        for (const auto& line : starred_lines(facts)) {
+            if (!std::ranges::binary_search(but, line)) {
+                out.insert(ws.strings.intern(line.substr(0, line.find('\x1f'))));
+            }
+        }
         const auto lines = but.empty() ? std::vector<std::string>{} : alias_lines(facts);
         for (std::uint32_t a = 0; a < names.size(); ++a) {
             if (lines.empty() || !std::ranges::binary_search(but, lines[a])) {
@@ -348,13 +397,14 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
             }
         }
     }
+    const auto own = but.empty() ? std::vector<std::string>{} : reexport_lines(facts);
     std::vector<FileId> visited;
     const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
                           const extract::FileFacts& f, std::uint32_t depth) -> void {
         const auto& im = f.imports;
         for (std::uint32_t i = 0; i < im.size(); ++i) {
-            if (!exports_import(f, i) || (depth == 0 && !but.empty() &&
-                                          std::ranges::binary_search(but, reexport_line(f, i)))) {
+            if (!exports_import(f, i) ||
+                (depth == 0 && !but.empty() && std::ranges::binary_search(but, own[i]))) {
                 continue;
             }
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {

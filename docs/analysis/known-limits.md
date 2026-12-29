@@ -714,7 +714,8 @@ Then:
   projects (28,500 files, Home Assistant, Django, Spark and Wagtail among them) 24 were to a module,
   which the code had out of a table (`module = cache["a.b"]`) or a loop over `sys.modules`. 23 gave it
   a function, one an object for a variable of a library. Not seen either: a module that another one
-  hands on under a second name.
+  hands on under a second name, and `sys.modules` or `import_module` by another name
+  (`from sys import modules`, `import sys as system`): none of 28,500 files writes through one.
 - **Python: `query or Query()` is a guess where nobody says the class of the parameter `query`.** No
   call in the workspace may give it another, and that proves nothing: a class below calls the
   `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is

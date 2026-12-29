@@ -75,6 +75,32 @@ TEST_F(NameImports, OfTwoStarsThatHaveItNeitherIsProven) {
     EXPECT_EQ(unexplained("two/b.py:both"), Lines{"use.py:1"});
 }
 
+// `from pkg import run` was a proven use of the package's own, which its last statement hides.
+TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
+    const std::string run = "def run():\n    pass\n\n\n";
+    const auto unproven = [&](const std::string& init, const std::string& spec) {
+        load({{"pkg/__init__.py", init},
+              {"pkg/impl.py", run},
+              {"pkg/bare.py", "LIMIT = 3\n"},
+              {"pkg/thin.py", "from lib import *\n"},
+              {"use.py", "from pkg import run as start\n"}});
+        return unexplained(spec).contains("use.py:1");
+    };
+    const std::string own = "pkg/__init__.py:run";
+    const std::string impl = "pkg/impl.py:run";
+    EXPECT_TRUE(unproven(run + "from .impl import *\n", own));
+    EXPECT_TRUE(unproven(run + "from .impl import *\n", impl));
+    EXPECT_TRUE(unproven(run + "from .thin import *\n", own));
+    EXPECT_FALSE(unproven(run + "from .bare import *\n", own));
+    EXPECT_FALSE(unproven("from .impl import *\n\n\n" + run, own));
+    // A library's, below what is ours and above it.
+    EXPECT_TRUE(unproven(run + "from lib import *\n", own));
+    EXPECT_TRUE(unproven("from .impl import *\nfrom lib import *\n", impl));
+    EXPECT_TRUE(unproven("from .impl import run\nfrom lib import *\n", impl));
+    EXPECT_FALSE(unproven("from lib import *\nfrom .impl import *\n", impl));
+    EXPECT_FALSE(unproven("from lib import *\nfrom .impl import run\n", impl));
+}
+
 // Which of the two runs the file does not say, and what a function of it imports it has not.
 TEST_F(NameImports, OfTwoImportsOfOneNameNeitherIsProven) {
     load({{"bank/__init__.py", "try:\n    from .fast import run\nexcept ImportError:\n"

@@ -75,6 +75,8 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         if (const Term& to = store_.term(c.b); widened && to.kind == TermKind::var) {
             widened_.push_back(to.name);
         }
+    } else if (returned) {
+        doubts_.told[index] = c.b; // every value is what another function said already
     }
     // `a() { if (x) return this.b(); return new Row(); }`, whose `b` gives `this.a()`: each waits
     // for the other. What is not known by now is what the rest is, and doubted if nobody says so.

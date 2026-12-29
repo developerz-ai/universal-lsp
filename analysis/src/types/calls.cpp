@@ -41,18 +41,22 @@ TermId Solver::seen_on(TermId object, TermId result, int& left) {
         if (left-- <= 0) {
             return store_.unknown(); // it may hold one, and of whom is not told
         }
-        const auto args = store_.args(shape);
-        std::vector<TermId> members(args.begin(), args.end());
-        bool changed = false;
-        for (auto& m : members) {
+        std::vector<TermId> members; // a copy only where one changes: every read comes here
+        for (std::uint32_t i = 0; i < self.count; ++i) {
             if (!step()) {
                 return store_.unknown();
             }
-            const auto seen = seen_on(object, m, left);
-            changed = changed || seen != m;
-            m = seen;
+            const auto had = store_.args(shape);
+            const auto seen = seen_on(object, had[i], left);
+            if (members.empty() && seen != store_.args(shape)[i]) {
+                const auto all = store_.args(shape);
+                members.assign(all.begin(), all.end());
+            }
+            if (!members.empty()) {
+                members[i] = seen;
+            }
         }
-        return changed ? store_.with_args(shape, members) : result;
+        return members.empty() ? result : store_.with_args(shape, members);
     }
     const auto on = subject(object);
     const Term receiver = store_.term(on);
@@ -79,10 +83,10 @@ bool Solver::late_self(TermId object, TermId result, std::uint32_t index) {
     if (told_ || !builtins_.own_self || builtins_.python_mro || !below(object)) {
         return false;
     }
-    std::vector<TermId> parts{result};
-    for (int left = kMostSeen; !parts.empty() && left > 0; --left) {
-        const auto t = store_.shallow(parts.back());
-        parts.pop_back();
+    stack_.assign(1, result);
+    for (int left = kMostSeen; !stack_.empty() && left > 0; --left) {
+        const auto t = store_.shallow(stack_.back());
+        stack_.pop_back();
         const Term& term = store_.term(t);
         if (term.kind == TermKind::var) {
             late_.push_back(index);
@@ -90,9 +94,9 @@ bool Solver::late_self(TermId object, TermId result, std::uint32_t index) {
         }
         const auto args = store_.args(t);
         // What a function takes is nothing that it gives.
-        parts.insert(parts.end(),
-                     term.kind == TermKind::function ? std::prev(args.end()) : args.begin(),
-                     args.end());
+        stack_.insert(stack_.end(),
+                      term.kind == TermKind::function ? std::prev(args.end()) : args.begin(),
+                      args.end());
     }
     return false;
 }

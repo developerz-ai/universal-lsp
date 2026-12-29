@@ -65,7 +65,8 @@ describe('node-parts', () => {
           'TSNode G::field(TSNode n, const std::string& name) const {\n    return rule(n, name);\n}\n',
         'analysis/src/a.cpp':
           'using parse::field;\nconst auto body = field(node, "body");\n' +
-          'return type_of(node) == "call";\n// ts_node_child_by_field_name(n)\n',
+          'return type_of(node) == "call";\n// ts_node_child_by_field_name(n)\n' +
+          'return type_of(TSNode{});\nreturn field(TSNode(node), "body");\n',
         'tests/analysis/a_test.cpp': 'ts_node_child_by_field_name(node, "body", 4);\n',
       }),
     ).toEqual([]);

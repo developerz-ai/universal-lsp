@@ -24,7 +24,9 @@ const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
 const RAW = /\bts_node_child_by_field_name\s*\(/g;
 const WRITTEN_OUT =
   /\bts_node_is_null\((\w+)\)\s*\?\s*(?:""|(?:std::string_view|Text)\{\})\s*:\s*(?:[\w:]+\()?ts_node_type\(\1\)/g;
-const FUNCTION = /[\w:>]\s+(field|type_of)\(\s*(?:const\s+)?TSNode\b[^)]*\)(?!\s*const\b)/g;
+// `TSNode n` or `TSNode` alone is a parameter; `return type_of(TSNode{})` is a call.
+const FUNCTION =
+  /[\w:>]\s+(field|type_of)\(\s*(?:const\s+)?TSNode(?:\s+\w+)?\s*(?:,[^)]*)?\)(?!\s*const\b)/g;
 const LAMBDA = /\b(field|type_of)\s*=\s*\[[^\]]*\]\s*\(\s*(?:const\s+)?TSNode\b[^)]*\)/g;
 const HELPER = 'analysis/include/analysis/parse/node_parts.hpp';
 

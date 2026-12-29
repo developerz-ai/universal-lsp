@@ -1,5 +1,6 @@
 #include "routes.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
@@ -323,8 +324,7 @@ void Routes::serve(RawRoute& route, std::span<const std::uint32_t> around,
     std::string_view action;
     for (const auto handler : route.tokens ? std::span(route.handlers) : std::span<TSNode>{}) {
         constexpr std::string_view field = "name";
-        const auto name = ts_node_child_by_field_name(handler, field.data(),
-                                                      static_cast<std::uint32_t>(field.size()));
+        const auto name = parse::field(handler, field);
         if (!ts_node_is_null(name)) {
             action = text(name);
             break;
@@ -361,8 +361,7 @@ std::optional<std::string_view> Routes::controller_token(const RawRoute& route) 
                 continue;
             }
             constexpr std::string_view field = "name";
-            auto name = text(ts_node_child_by_field_name(at, field.data(),
-                                                         static_cast<std::uint32_t>(field.size())));
+            auto name = text(parse::field(at, field));
             if (constexpr std::string_view ending = "Controller"; name.ends_with(ending)) {
                 name.remove_suffix(ending.size());
             }

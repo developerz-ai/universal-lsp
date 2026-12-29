@@ -4,6 +4,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -18,9 +19,7 @@
 
 namespace ulsp::analysis::extract::detail {
 
-inline std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+using parse::type_of;
 
 /// The fields the C and C++ readers ask for, by the grammar's names below.
 enum class Field : std::uint8_t {

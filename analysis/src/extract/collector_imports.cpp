@@ -1,6 +1,7 @@
 // The import rows of a file: one for each module a statement names, its spec and bound names
 // gathered from every match on it.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "def_attributes.hpp"
@@ -24,8 +25,7 @@ namespace {
 std::string php_use_kind(TSNode clause) {
     const auto word = [](TSNode node) {
         constexpr std::string_view field = "type";
-        const auto type = ts_node_child_by_field_name(node, field.data(),
-                                                      static_cast<std::uint32_t>(field.size()));
+        const auto type = parse::field(node, field);
         return ts_node_is_null(type) ? std::string{} : std::string(ts_node_type(type)) + " ";
     };
     if (auto own = word(clause); !own.empty()) {
@@ -102,7 +102,7 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
 
 bool Collector::exports_own(TSNode statement) {
     return std::string_view(ts_node_type(statement)) == "export_statement" &&
-           ts_node_is_null(ts_node_child_by_field_name(statement, "source", 6));
+           ts_node_is_null(parse::field(statement, "source"));
 }
 
 /// `export { make, make as open };`: no import. What it bound from `first` on are names
@@ -132,9 +132,7 @@ static bool takes_default(TSNode statement) {
 
 /// Whether `source` is what an `import("bun")` is given.
 static bool loads(TSNode source) {
-    const auto type_of = [](TSNode node) {
-        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-    };
+    using parse::type_of;
     if (type_of(source) == "string_fragment") {
         source = parse::parent_of(source);
     }

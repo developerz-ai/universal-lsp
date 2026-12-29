@@ -1,6 +1,7 @@
 #include "scala_imports.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -12,9 +13,7 @@ namespace ulsp::analysis::extract::detail {
 namespace {
 
 std::string_view field_text(TSNode node, std::string_view name, std::string_view source) {
-    return parse::node_text(
-        ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size())),
-        source);
+    return parse::node_text(parse::field(node, name), source);
 }
 
 } // namespace
@@ -24,8 +23,8 @@ std::vector<TSNode> scala_package(TSNode last) {
     for (const TSNode clause : parse::named_children(parse::parent_of(parse::parent_of(last)))) {
         // One with a body is a package in the file's.
         if (std::string_view(ts_node_type(clause)) == "package_clause" &&
-            ts_node_is_null(ts_node_child_by_field_name(clause, "body", 4))) {
-            out.push_back(ts_node_child_by_field_name(clause, "name", 4));
+            ts_node_is_null(parse::field(clause, "body"))) {
+            out.push_back(parse::field(clause, "name"));
         }
     }
     return out;

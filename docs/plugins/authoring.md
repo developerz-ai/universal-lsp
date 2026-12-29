@@ -789,7 +789,9 @@ Tests and the strings that name something outside the code are captures in `fact
 A `@test` whose `@name` is no definition is one itself, a `function` called by its title: `search`
 finds `test "closes the till" do`, and what the test calls is called by it. No code uses a title,
 so a rename of one is refused. The files whose providers every file below them is handed are named
-in `extraction.provider_files` (`conftest.py`).
+in `extraction.provider_files` (`conftest.py`). In Ruby a provider is a factory, which every test of
+the project is given: `create(:till)` has the type of what `factory :till` makes. No capture says
+so: the engine reads the calls that are references already (`analysis/src/extract/ruby_factories.cpp`).
 
 ## Routes
 

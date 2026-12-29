@@ -4,6 +4,8 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_MODULE_OBJECTS_HPP
 #define ULSP_ENGINE_SRC_INDEX_MODULE_OBJECTS_HPP
 
+#include "analysis/parse/node_parts.hpp"
+
 #include <tree_sitter/api.h>
 
 #include <optional>
@@ -15,7 +17,8 @@ namespace ulsp::indexer::syntax {
 /// The module itself, and what an import takes that names nothing in it.
 inline constexpr std::string_view whole_module = "default";
 
-TSNode field(TSNode node, std::string_view name);
+using analysis::parse::field;
+
 bool has_token(TSNode node, std::string_view token);
 std::string_view unquoted(std::string_view text);
 

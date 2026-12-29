@@ -78,7 +78,7 @@ void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePl
         refuse(
             "rename of `" + symbol.name + "` refused: " + std::to_string(count) +
                 " place(s) name another method by the same word, as `delegate :total, to: "
-                ":cart` does (" +
+                ":cart` does, or a class, as `factory :till` does (" +
                 list + "); nothing was changed",
             "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
     }

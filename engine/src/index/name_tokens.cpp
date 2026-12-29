@@ -2,6 +2,7 @@
 // argument, and a string that the language reads names from.
 #include "analysis/extract/code_words.hpp"
 #include "analysis/parse/format_names.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "index/name_syntax.hpp"
 
@@ -25,7 +26,7 @@ bool listed_in_all(TSNode node, std::string_view text) {
     for (TSNode at = node; !ts_node_is_null(at); at = parent_of(at)) {
         const std::string_view type = ts_node_type(at);
         if (type == "assignment" || type == "augmented_assignment") {
-            const TSNode left = ts_node_child_by_field_name(at, "left", 4);
+            const TSNode left = analysis::parse::field(at, "left");
             return !ts_node_is_null(left) && node_text(left, text) == "__all__" &&
                    ts_node_end_byte(left) <= ts_node_start_byte(node);
         }

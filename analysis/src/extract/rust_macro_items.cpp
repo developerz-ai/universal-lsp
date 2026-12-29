@@ -2,6 +2,7 @@
 
 #include "analysis/extract/rust_macro_names.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "rust_attributes.hpp"
 
@@ -123,13 +124,13 @@ Text items_taken(TSNode pattern, Text source) {
     if (ts_node_is_null(taken) || Text(ts_node_type(taken)) != "token_binding_pattern") {
         return {};
     }
-    const auto kind = parse::node_text(ts_node_child_by_field_name(taken, "type", 4), source);
+    const auto kind = parse::node_text(parse::field(taken, "type"), source);
     const bool attributes = std::ranges::all_of(parts.begin(), parts.end() - 1, [](TSNode part) {
         const Text type = ts_node_type(part);
         return type == "#" || type == "!" || type == "token_tree_pattern";
     });
     return (kind == "item" && attributes) || (kind == "tt" && parts.size() == 1)
-               ? parse::node_text(ts_node_child_by_field_name(taken, "name", 4), source)
+               ? parse::node_text(parse::field(taken, "name"), source)
                : Text{};
 }
 
@@ -213,8 +214,8 @@ std::string_view rust_hands_on(TSNode definition, std::string_view source) {
         if (Text(ts_node_type(rule)) != "macro_rule") {
             continue;
         }
-        const auto left = ts_node_child_by_field_name(rule, "left", 4);
-        const auto right = ts_node_child_by_field_name(rule, "right", 5);
+        const auto left = parse::field(rule, "left");
+        const auto right = parse::field(rule, "right");
         if (ts_node_is_null(left) || ts_node_is_null(right)) {
             return {};
         }
@@ -239,7 +240,7 @@ bool rust_writes_no_item(TSNode definition, std::string_view source) {
         if (Text(ts_node_type(rule)) != "macro_rule") {
             continue;
         }
-        const auto right = ts_node_child_by_field_name(rule, "right", 5);
+        const auto right = parse::field(rule, "right");
         if (ts_node_is_null(right) || !writes_no_item(right, source, false, 0)) {
             return false;
         }

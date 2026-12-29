@@ -2,6 +2,7 @@
 # compiles against its grammar.
 # plugins_golden_test: per-language samples under tests/plugins/<lang>/, their
 # outline, FileFacts and resolved edges against a checked-in `.golden`.
+# plugins_half_typed_test: the same samples with a part missing, as an editor sends them.
 # plugins_kinds_test: the kind and qualified name of every construct of every deep
 # language, stated in the samples of kinds/ themselves.
 # plugins_language_table_test: the table the build makes of the plugins, and every
@@ -24,6 +25,13 @@ ulsp_add_test(plugins_golden_test
     LINK    ulsp::index ulsp::analysis)
 target_compile_definitions(plugins_golden_test PRIVATE
     ULSP_PLUGINS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
+
+ulsp_add_test(plugins_half_typed_test
+    LISTED_CASES
+    SOURCES half_typed_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(plugins_half_typed_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${CMAKE_CURRENT_SOURCE_DIR}")
 
 ulsp_add_test(plugins_kinds_test
     SOURCES kinds_test.cpp

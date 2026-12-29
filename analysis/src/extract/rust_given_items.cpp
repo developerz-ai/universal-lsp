@@ -1,6 +1,7 @@
 #include "rust_given_items.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "interner.hpp"
@@ -30,9 +31,7 @@ enum class Place : std::uint8_t {
     contract, // in a trait or an `extern` block
 };
 
-Text type_of(TSNode node) {
-    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
-}
+using parse::type_of;
 
 template <std::size_t N>
 bool one_of(Text type, const std::array<Text, N>& types) {
@@ -49,7 +48,7 @@ TSNode call_of(TSNode statement) {
 
 /// `fn f(&self)`: of a type or a trait.
 bool takes_self(TSNode function) {
-    const auto parameters = ts_node_child_by_field_name(function, "parameters", 10);
+    const auto parameters = parse::field(function, "parameters");
     return type_of(ts_node_named_child(parameters, 0)) == "self_parameter";
 }
 
@@ -159,7 +158,7 @@ public:
                     continue;
                 }
                 if (const auto held = holds(node)) {
-                    open.emplace_back(ts_node_child_by_field_name(node, "body", 4), *held);
+                    open.emplace_back(parse::field(node, "body"), *held);
                 } else if (const auto call = call_of(node); !ts_node_is_null(call)) {
                     if (!add(call, attributes, here, outer, depth)) {
                         return false;
@@ -209,7 +208,7 @@ private:
         const bool none = out_.items_.size() == items;
         const auto conditional = std::ranges::any_of(
             attributes, [&](TSNode attribute) { return rust_removes(attribute, source_); });
-        out_.calls_.push_back({.macro = ts_node_child_by_field_name(call, "macro", 5),
+        out_.calls_.push_back({.macro = parse::field(call, "macro"),
                                .text = {range->start_byte, range->end_byte},
                                .outer = outer,
                                .conditional = conditional});
@@ -233,8 +232,7 @@ private:
     void add_item(TSNode item, std::uint32_t call) {
         out_.items_.push_back({ts_node_start_byte(item), call});
         if (type_of(item) == "foreign_mod_item") {
-            for (const TSNode foreign :
-                 parse::named_children(ts_node_child_by_field_name(item, "body", 4))) {
+            for (const TSNode foreign : parse::named_children(parse::field(item, "body"))) {
                 out_.items_.push_back({ts_node_start_byte(foreign), call});
             }
         }
@@ -299,9 +297,8 @@ std::vector<TSNode> RustGivenItems::names() const {
     std::vector<TSNode> out;
     out.reserve(calls_.size());
     for (const auto& call : calls_) {
-        out.push_back(type_of(call.macro) == "scoped_identifier"
-                          ? ts_node_child_by_field_name(call.macro, "name", 4)
-                          : call.macro);
+        out.push_back(type_of(call.macro) == "scoped_identifier" ? parse::field(call.macro, "name")
+                                                                 : call.macro);
     }
     return out;
 }

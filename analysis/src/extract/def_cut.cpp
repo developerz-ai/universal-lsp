@@ -1,6 +1,7 @@
 #include "def_cut.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "doc_comments.hpp"
 
@@ -296,7 +297,7 @@ private:
         const auto rest = source_.substr(end, ts_node_end_byte(all) - end);
         const bool valued = rest.find_first_not_of(" \t\r\n;") != std::string_view::npos;
         // Go's `x, y int`: the type after the last name is that of all.
-        const TSNode of_all = ts_node_child_by_field_name(list, "type", 4);
+        const TSNode of_all = parse::field(list, "type");
         const bool ends = is_separator(beside.after.node) || ts_node_is_null(beside.after.node) ||
                           ts_node_eq(beside.after.node, of_all);
         // Go's `C, D` below `A, B = iota, 2`: by position too.
@@ -321,8 +322,7 @@ private:
         }
         const auto value = [](TSNode spec) {
             constexpr std::string_view field = "value";
-            return ts_node_child_by_field_name(spec, field.data(),
-                                               static_cast<std::uint32_t>(field.size()));
+            return parse::field(spec, field);
         };
         const auto counts = [&](TSNode expression) {
             return contains(parse::node_text(expression, source_), "iota");

@@ -112,14 +112,18 @@ std::optional<std::vector<SymRef>> RubyLookup::called(const std::string& whole,
 Outcome RubyLookup::associated(std::uint32_t ref) {
     const auto& facts = lookup_.facts_;
     const auto enclosing = facts.refs.enclosing[ref];
+    // `factory :till`, a titled part that makes something: a Till of the top level.
+    const bool factory = enclosing != extract::kNone &&
+                         facts.defs.kind[enclosing] == DefKind::section &&
+                         facts.defs.type[enclosing].length != 0;
     const auto owner = lookup_.owner_of(enclosing);
-    if (!owner) {
+    if (!owner && !factory) {
         return {};
     }
     // In a method, `self` is what that is called on.
-    const auto& there = rec(owner->file);
+    const auto& there = rec(factory ? lookup_.file_ : owner->file);
     const auto* language = ws_.languages.find("ruby");
-    const bool model = language != nullptr && owner->file == lookup_.file_ &&
+    const bool model = !factory && language != nullptr && owner->file == lookup_.file_ &&
                        owner->def == enclosing &&
                        there.surface().defs.kind[enclosing] == DefKind::class_ &&
                        built_on_one(*owner, language->spec().associations.models);
@@ -167,8 +171,9 @@ Outcome RubyLookup::associated(std::uint32_t ref) {
         if (!found.empty()) {
             prefer_home(whole, found);
             auto o = Outcome::of(std::move(found), Provenance::resolved);
-            if (!model || (around.empty() &&
-                           library_may_have(whole, absolute ? extract::kNone : enclosing))) {
+            if ((!model && !factory) ||
+                (around.empty() &&
+                 library_may_have(whole, absolute ? extract::kNone : enclosing))) {
                 o.demote();
             }
             return o;

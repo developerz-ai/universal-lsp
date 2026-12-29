@@ -46,7 +46,7 @@ bool FileNames::in_a_macros_body(std::uint32_t offset, bool told) const {
 std::optional<NameVerdict> FileNames::by_provided(const NameSubject& subject, std::uint32_t begin) {
     const auto ref = reference(subject.name, begin);
     const auto& refs = facts_->refs;
-    if (!ref || facts_->str(refs.receiver[*ref]) != analysis::extract::kProvided) {
+    if (!ref || !facts_->str(refs.receiver[*ref]).starts_with(analysis::extract::kProvided)) {
         return std::nullopt;
     }
     const Reach& scope = reach(subject, refs.enclosing[*ref]);

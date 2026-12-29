@@ -1,5 +1,6 @@
 #include "index/name_syntax.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 
 #include <algorithm>
@@ -175,9 +176,7 @@ bool declared_outer(std::string_view scope, std::string_view name) {
 /// Whether `string` is a program that has the name at `at`. What stands alone as a statement is a
 /// docstring: its examples are there to be read.
 bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size_t length) {
-    const auto type_of = [](TSNode node) {
-        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-    };
+    using analysis::parse::type_of;
     if (!is_string(type_of(string)) ||
         !in_a_program(text, {.begin = ts_node_start_byte(string), .end = ts_node_end_byte(string)},
                       at, length)) {
@@ -233,7 +232,7 @@ SyntaxNode NameSyntax::read_node(std::uint32_t begin, std::uint32_t end) {
     }
     const TSNode parent = analysis::parse::parent_of(node);
     return {.type = ts_node_type(node),
-            .above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent),
+            .above = analysis::parse::type_of(parent),
             .language = tree->language->id()};
 }
 
@@ -336,7 +335,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::text, {}, false};
         }
         const TSNode parent = analysis::parse::parent_of(node);
-        above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent);
+        above = analysis::parse::type_of(parent);
         if (names_a_label(above, tree.language->id())) {
             return {Kind::other_name, {}, false};
         }
@@ -350,7 +349,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         // Lua's `{ run = 1 }`; `{ [run] = 1 }` and `{ run }` read the variable.
         if (above == "field" && tree.language->id() == "lua" &&
             ts_node_start_byte(parent) == begin &&
-            ts_node_eq(ts_node_child_by_field_name(parent, "name", 4), node)) {
+            ts_node_eq(analysis::parse::field(parent, "name"), node)) {
             return {Kind::key, {}, false};
         }
         if (above == "variable_name" && begin > 0 &&

@@ -1,6 +1,7 @@
 #include "query_predicates.hpp"
 
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 
@@ -53,8 +54,7 @@ bool has_parent(TSNode node, const TextSet& types) {
 /// What `(node field: (_))` asks, once the node's other parts have matched.
 bool has_field(TSNode node, const TextSet& fields) {
     return std::ranges::any_of(fields, [&](const std::string& field) {
-        return !ts_node_is_null(ts_node_child_by_field_name(
-            node, field.data(), static_cast<std::uint32_t>(field.size())));
+        return !ts_node_is_null(parse::field(node, field));
     });
 }
 

@@ -5,6 +5,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "nested_spans.hpp"
+#include "ruby_factories.hpp"
 
 #include <cstdint>
 #include <string>
@@ -43,9 +44,11 @@ private:
     NestedSpans spans_;
 };
 
-/// The class of which `let(:till) { Till.new(1) }`, a call with a block, gives an instance; ""
-/// where its block says no such thing. Asked in document order.
-std::string_view made_by_block(TSNode call, std::string_view source, DescribedClasses& described);
+/// The class of which `let(:till) { Till.new(1) }`, a call with a block, gives an instance, or
+/// what one of `factories` makes (made_by_factory); "" where its block says no such thing. Asked in
+/// document order.
+std::string made_by_block(TSNode call, std::string_view source, DescribedClasses& described,
+                          const FactoryNames& factories);
 
 /// Makes each `described_class` of the references a use of the class it stands for, as if its
 /// name were written there.

@@ -1,6 +1,7 @@
 #include "ruby_examples.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "collector.hpp"
@@ -34,9 +35,7 @@ StrRef keep(FileFacts& facts, std::string_view text) {
     return ref;
 }
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 bool is(TSNode node, std::string_view type) {
     return !ts_node_is_null(node) && std::string_view(ts_node_type(node)) == type;
@@ -82,7 +81,8 @@ TSNode described_by(TSNode at, std::string_view source) {
     return {};
 }
 
-std::string_view made_by_block(TSNode call, std::string_view source, DescribedClasses& described) {
+std::string made_by_block(TSNode call, std::string_view source, DescribedClasses& described,
+                          const FactoryNames& factories) {
     const auto block = is(call, "call") ? field(call, "block") : TSNode{};
     const auto body = ts_node_is_null(block) ? TSNode{} : field(block, "body");
     TSNode last{};
@@ -93,14 +93,15 @@ std::string_view made_by_block(TSNode call, std::string_view source, DescribedCl
         last = ts_node_is_extra(child) ? last : child;
     }
     if (!is(last, "call") || parse::node_text(field(last, "method"), source) != "new") {
-        return {};
+        return made_by_factory(last, source, factories);
     }
     const auto type = field(last, "receiver");
     const auto text = parse::node_text(type, source);
     if (is(type, "identifier") && text == kDescribedClass) {
-        return described.at(ts_node_start_byte(call));
+        return std::string(described.at(ts_node_start_byte(call)));
     }
-    return is(type, "constant") || is(type, "scope_resolution") ? text : std::string_view{};
+    return std::string(is(type, "constant") || is(type, "scope_resolution") ? text
+                                                                            : std::string_view{});
 }
 
 void name_described(FileFacts& facts, const std::vector<Described>& groups) {

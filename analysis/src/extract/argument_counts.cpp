@@ -1,6 +1,7 @@
 #include "argument_counts.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 
 #include <algorithm>
@@ -10,9 +11,7 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
+using parse::type_of;
 
 bool has_token(TSNode node, std::string_view token) {
     return !ts_node_is_null(child_of_type(node, token));
@@ -99,7 +98,7 @@ std::optional<unsigned> passed_by(TSNode name) {
 
 /// The first list of parameters of a function; null when it has none.
 TSNode parameters_of(TSNode function) {
-    const auto list = ts_node_child_by_field_name(function, "parameters", 10);
+    const auto list = parse::field(function, "parameters");
     return ts_node_is_null(list) ? child_of_type(function, "function_value_parameters") : list;
 }
 

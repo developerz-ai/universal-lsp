@@ -1,5 +1,6 @@
 // Where an absolute import of Python starts: at the folder of the file, at the root of the
-// workspace and at `src`, and at the folder that holds the importer's own outermost package.
+// workspace and at `src`, at the folder that holds the importer's own outermost package, and at
+// each folder above the file, as when a project inside the workspace is run from its own.
 #include "edge_cases.hpp"
 
 #include <string>
@@ -44,9 +45,6 @@ INSTANTIATE_TEST_SUITE_P(
         asks("without an __init__", "backend/app/api/main.py", "backend/app/models.py", {}),
         asks("the package beside its own", "backend/tests/test_row.py", "backend/app/models.py",
              {"backend/app/__init__.py", "backend/tests/__init__.py"}),
-        // `backend` is on no path that the files tell of: whoever runs the test says it.
-        asks("one beside a folder that is no package", "backend/tests/test_row.py",
-             "backend/app/models.py", {"backend/app/__init__.py"}, "none"),
         // `import app` of `shop/app/main.py` is no `shop.app`, whose name is that in full.
         asks("a package in a package", "backend/shop/app/main.py", "backend/shop/app/models.py",
              {"backend/shop/__init__.py", "backend/shop/app/__init__.py"}, "none"),
@@ -75,6 +73,68 @@ INSTANTIATE_TEST_SUITE_P(
                   {"far/json/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
                  "far/json/read.py:go",
                  "far/json/__init__.py:loads",
+                 "none"}));
+
+/// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
+/// `of`.
+EdgeCase twins(const char* what, const std::string& from, const std::string& of,
+               const std::string& expected) {
+    return {what,
+            {{"examples/a/app/__init__.py", ""},
+             {"examples/a/app/models.py", kRow},
+             {"examples/b/app/__init__.py", ""},
+             {"examples/b/app/models.py", kRow},
+             {from, kGo}},
+            from + ":go",
+            "examples/" + of + "/app/models.py:Row.run",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ProjectInAProject, PythonRoots,
+    ::testing::Values(
+        asks("from its tests", "backend/tests/test_row.py", "backend/app/models.py",
+             {"backend/app/__init__.py"}),
+        asks("from a folder of its tests", "examples/shop/tests/unit/db/test_row.py",
+             "examples/shop/app/models.py", {"examples/shop/app/__init__.py"}),
+        asks("a package without an __init__", "backend/tests/test_row.py", "backend/app/models.py",
+             {}),
+        twins("one of two, from its own tests", "examples/a/tests/test_row.py", "a", "certain"),
+        twins("the other, from its own", "examples/b/tests/test_row.py", "b", "certain"),
+        twins("not the other's", "examples/a/tests/test_row.py", "b", "none"),
+        twins("neither, from above both", "examples/run.py", "a", "none"),
+        twins("neither, from beside both", "examples/c/run.py", "b", "none"),
+        // The first `app` that Python finds is the one, though it has no `models`.
+        asks("the root has another", "backend/tests/test_row.py", "backend/app/models.py",
+             {"backend/app/__init__.py", "app/__init__.py"}, "none"),
+        asks("`src` has another", "backend/tests/test_row.py", "backend/app/models.py",
+             {"backend/app/__init__.py", "src/app.py"}, "none"),
+        asks("the file has another beside it", "backend/tests/test_row.py", "backend/app/models.py",
+             {"backend/app/__init__.py", "backend/tests/app.py"}, "none"),
+        asks("a nearer folder has another", "backend/jobs/tests/test_row.py",
+             "backend/app/models.py", {"backend/app/__init__.py", "backend/jobs/app/__init__.py"},
+             "none"),
+        // What is in a package is `jobs.app`: Python goes by it.
+        asks("a nearer package has a part of that name", "backend/jobs/tests/test_row.py",
+             "backend/app/models.py",
+             {"backend/app/__init__.py", "backend/jobs/__init__.py",
+              "backend/jobs/app/__init__.py"}),
+        asks("the folder above is a package", "backend/tests/test_row.py", "backend/app/models.py",
+             {"backend/__init__.py", "backend/app/__init__.py"}, "none"),
+        EdgeCase{"the root's own comes first",
+                 {{"app/models.py", kRow},
+                  {"backend/app/__init__.py", ""},
+                  {"backend/app/models.py", kRow},
+                  {"backend/tests/test_row.py", kGo}},
+                 "backend/tests/test_row.py:go",
+                 "app/models.py:Row.run",
+                 "certain"},
+        // `python tools/jobs/send.py` gets the library's: no path has `tools`.
+        EdgeCase{"a folder with the name of a library",
+                 {{"tools/email/__init__.py", "def message():\n    return 1\n"},
+                  {"tools/jobs/send.py", "import email\n\n\ndef go():\n    email.message()\n"}},
+                 "tools/jobs/send.py:go",
+                 "tools/email/__init__.py:message",
                  "none"}));
 
 } // namespace

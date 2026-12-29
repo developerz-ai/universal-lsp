@@ -220,9 +220,16 @@ bool Solver::searched_whole() const {
 
 std::optional<bool> Solver::adds_member(Sym klass, Sym member, bool is_static) {
     const auto* info = find_class(klass);
-    if (!builtins_.closed_classes || info == nullptr ||
-        (is_static ? info->statics : info->members).contains(member)) {
+    if (!builtins_.closed_classes || info == nullptr) {
         return true;
+    }
+    const auto& own = is_static ? info->statics : info->members;
+    if (const auto s = own.find(member); s != own.end()) {
+        if (final_ || !doubts_.below.contains(store_.term(s->second).name)) {
+            return true;
+        }
+        wakeup_.touched_terms.push_back(s->second); // told when its type is read
+        return std::nullopt;
     }
     bool local = false;
     Sym owner = kNoId;

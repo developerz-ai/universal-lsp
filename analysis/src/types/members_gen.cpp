@@ -126,6 +126,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
         solver_.doubts().open_member(s, klass, member);
+        solver_.doubts().below.erase(store_.term(s).name);
         // TypeScript `title?: string`: an object may have none, read as undefined.
         member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
                      documented(m, "type", depth));
@@ -251,8 +252,12 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
             const auto name = r != nullptr && r->role == Role::field
                                   ? member_name(text(field(m, r->name)))
                                   : std::string_view{};
-            if (!name.empty()) {
-                (void)slot(solver_, klass, store_.intern(name), modified(m, r->modifier));
+            if (name.empty()) {
+                continue;
+            }
+            const auto s = slot(solver_, klass, store_.intern(name), modified(m, r->modifier));
+            if (!ts_node_is_null(field(m, r->annotation))) {
+                solver_.doubts().below.insert(store_.term(s).name);
             }
         }
     }

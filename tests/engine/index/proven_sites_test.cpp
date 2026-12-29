@@ -1,6 +1,7 @@
 // One edge stands for all that a function writes one name for, and says of none of them that it is
 // proven: `till().open()` beside `other().open()`. The resolver says it of each (resolve
 // ProvenRefs), the index keeps it, and every list of uses goes by it.
+#include "../workspace/fake_watcher.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -9,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -28,6 +30,20 @@ std::string gives(const std::string& type) {
 
 class ProvenSites : public NameUses {
 protected:
+    /// An index that hears of what save() writes: one without a watcher looks at the disk once.
+    std::unique_ptr<indexer::WorkspaceIndex> watching() {
+        auto o = options();
+        o.watcher = [this](const fs::path&) { return fake_watcher(kernel_); };
+        return open(std::move(o));
+    }
+
+    void load(const Files& files) {
+        NameUses::load(files);
+        index_.reset(); // it holds the cache
+        index_ = watching();
+        snap_ = index_->settle().snapshot;
+    }
+
     /// `use.ts:4 till.ts:Till.open`, `use.ts:5 ?`: what the index keeps of single references.
     static std::vector<std::string> kept(const indexer::IndexSnapshot& snap) {
         std::vector<std::string> out;
@@ -56,9 +72,17 @@ protected:
 
     void save(const std::string& path, const std::string& text) {
         spit(repo() / path, text);
+        kernel_.path(path);
         clock_.pass(std::chrono::hours{1});
-        snap_ = index_->settle().snapshot;
+        const auto report = index_->settle();
+        EXPECT_NE(report.changed, 0U) << path << " was not read again";
+        snap_ = report.snapshot;
     }
+
+    void TearDown() override { index_.reset(); } // it refers to kernel_
+
+private:
+    FakeKernel kernel_;
 };
 
 using Kept = std::vector<std::string>;
@@ -90,7 +114,7 @@ TEST_F(ProvenSites, AreInTheCache) {
     ASSERT_EQ(before.size(), 2U);
     ASSERT_TRUE(index_->checkpoint().has_value());
     index_.reset();
-    index_ = open();
+    index_ = watching();
     index_->load_answers();
     snap_ = index_->snapshot();
     EXPECT_EQ(kept(*snap_), before);
@@ -101,7 +125,7 @@ TEST_F(ProvenSites, AreInTheCache) {
     EXPECT_EQ(kept(*snap_), fresh());
     ASSERT_TRUE(index_->checkpoint().has_value());
     index_.reset();
-    index_ = open();
+    index_ = watching();
     index_->load_answers();
     EXPECT_EQ(kept(*index_->snapshot()), kept(*snap_));
 }

@@ -416,7 +416,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         Lookup there(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
         there.at_ = held->at;
         there.rust_value_ = rust_value_;
-        there.value_read_ = value_read_;
+        there.reading_ = reading_;
         there.call_ = call_;
         return or_extensions(there, *held);
     }
@@ -437,7 +437,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;
     there.rust_value_ = rust_value_;
-    there.value_read_ = value_read_;
+    there.reading_ = reading_;
     there.call_ = call_;
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(at->itself);

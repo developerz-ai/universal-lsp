@@ -7,16 +7,38 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
+
+namespace {
+
+/// While it lives a read is of anything: what stands before Java's `::` is no method.
+class OfAnything {
+public:
+    explicit OfAnything(Reading& reading)
+        : reading_(reading), was_(std::exchange(reading, Reading::either)) {}
+
+    ~OfAnything() { reading_ = was_; }
+
+    OfAnything(const OfAnything&) = delete;
+    OfAnything& operator=(const OfAnything&) = delete;
+
+private:
+    Reading& reading_;
+    Reading was_;
+};
+
+} // namespace
 
 bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     const bool java = self_.language == "java";
     if (!java && self_.language != "kotlin" && self_.language != "scala") {
         return false;
     }
+    const OfAnything reading(reading_);
     const auto name = consult(text);
     // This file's own local, parameter or field: its binding decides elsewhere.
     if (facts_.binding_at(bindings_around(name, enclosing), enclosing, at_).row) {

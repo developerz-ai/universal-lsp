@@ -121,8 +121,12 @@ bool PackagePaths::in_view(std::string_view root, RefContext context, std::uint3
     if (of_types(context)) {
         return seen(RefContext::type);
     }
-    return !read_here(root) || root == "it" || in_.variable_named(root, enclosing) ||
-           seen(RefContext::read);
+    // `conf.Till::open` reads a method, and what `conf` is does not hang on that.
+    const auto reading = std::exchange(in_.reading_, Reading::either);
+    const bool value = !read_here(root) || root == "it" || in_.variable_named(root, enclosing) ||
+                       seen(RefContext::read);
+    in_.reading_ = reading;
+    return value;
 }
 
 Outcome PackagePaths::member(std::string_view path, std::string_view name, RefContext context,

@@ -73,7 +73,7 @@ std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t 
     return Nearness{depth, block.begin};
 }
 
-bool accepts(RefContext context, DefKind kind, bool value) noexcept {
+bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     switch (context) {
     case RefContext::call:
         // An interface has nothing to call.
@@ -94,7 +94,8 @@ bool accepts(RefContext context, DefKind kind, bool value) noexcept {
         return extract::holds_value(kind) && kind != DefKind::enum_member;
     case RefContext::read:
         return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route &&
-               !(value && extract::callable(kind));
+               (reading == Reading::either ||
+                extract::callable(kind) == (reading == Reading::method));
     case RefContext::macro:
         return kind == DefKind::macro;
     case RefContext::import:

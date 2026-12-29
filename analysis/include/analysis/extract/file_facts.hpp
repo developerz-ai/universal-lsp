@@ -132,7 +132,8 @@ struct Refs {
     /// call names another module after it. A base of the singleton class of the class
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
-    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one.
+    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
+    /// behind_colons() does.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
@@ -145,6 +146,11 @@ struct Refs {
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
         const bool told = context[row] == RefContext::call && mixin[row] != 0;
         return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+    }
+
+    /// Whether read `row` of Java or Kotlin is the name in `this::size`, `Till::size` or `::size`.
+    bool behind_colons(std::uint32_t row) const {
+        return context[row] == RefContext::read && mixin[row] != 0;
     }
 
     std::size_t size() const noexcept { return context.size(); }

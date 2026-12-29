@@ -71,13 +71,13 @@ describe('bin/qa callers', () => {
   });
 
   it.each([
-    ['(1 + 2)', false],
-    ['(1 + 2) * walk(3)', false],
-    ['<Limit>(1 + 2)', false],
-    ['(n = (1), {\n  m,\n}: Many): n is Limit => n', true],
-    ['async <T,>(n: T) => n', true],
-    ['async function () {}', true],
-  ])('takes a const that holds %s for a function: %p', (held, is) => {
+    ['a number', '(1 + 2)', false],
+    ['a product', '(1 + 2) * walk(3)', false],
+    ['a cast', '<Limit>(1 + 2)', false],
+    ['parameters over lines', '(n = (1), {\n  m,\n}: Many): n is Limit => n', true],
+    ['type parameters', 'async <T,>(n: T) => n', true],
+    ['the word', 'async function () {}', true],
+  ])('asks about a const by what it holds: %s', (_, held, is) => {
     const first = `function run() {}\nconst walk = 1;\nconst limit = ${held};`;
     expect(made(first, '', []).some(({ name }) => name === 'limit')).toBe(is);
   });

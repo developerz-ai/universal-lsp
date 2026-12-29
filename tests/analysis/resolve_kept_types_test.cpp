@@ -153,6 +153,15 @@ INSTANTIATE_TEST_SUITE_P(
              "class Here extends Shop {\n  constructor() { super(); this.own = far(); }\n"
              "  go() { const f = () => this.own; f().run(); }\n  private own: Row;\n}",
              "Here.go"),
+        shop("whatever is written before it",
+             "class Here extends Shop {\n  constructor() { super(); this.own = new Desk(); }\n"
+             "  size() { const f = () => 1; }\n  go() { this.own.run(); }\n"
+             "  private own: Row;\n}",
+             "Here.go"),
+        shop("a static one too",
+             "class Here {\n  static set() { Here.own = far(); const f = () => 1; }\n"
+             "  go() { Here.own.run(); }\n  private static own: Row;\n}",
+             "Here.go"),
         shop("and what a class without a base does not list",
              "class Here {\n  constructor() { this.own = new Row(); }\n"
              "  go() { this.own.run(); }\n}",

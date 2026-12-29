@@ -110,6 +110,22 @@ INSTANTIATE_TEST_SUITE_P(
         stands_in("and one more value", kStand + "for db in every():\n    pass\n", "candidate"),
         stands_in("and a function that gives another",
                   kStand + "\n\ndef set():\n    global db\n    db = other()\n", "candidate"),
+        EdgeCase{"where a star may bring the module",
+                 {{"pkg/__init__.py", "from . import db\n"},
+                  {"pkg/db.py", kRun},
+                  {"use.py", "try:\n    from pkg import *\nexcept ImportError:\n"
+                             "\n    class _Db:\n        def run(self):\n            return 2\n\n"
+                             "    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "use.py:_Db.run",
+                 "candidate"},
+        EdgeCase{
+            "that is the only value there is",
+            {{"use.py", "if FAST:\n\n    class _Db:\n        def run(self):\n"
+                        "            return 2\n\n    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+            "use.py:go",
+            "use.py:_Db.run",
+            "certain"},
         EdgeCase{"a class of the name that stands below the import",
                  {{"a.py", kTill}, {"use.py", "from a import Till\n\n\n" + kTill + kMake}},
                  "use.py:go",

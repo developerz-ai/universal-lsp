@@ -99,6 +99,33 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
     return either.found() ? either : o; // more than are listed: the import's alone
 }
 
+bool PythonUses::typed_here(std::string_view receiver, RefContext context,
+                            std::uint32_t enclosing) {
+    const auto first = receiver.substr(0, receiver.find('.'));
+    if (first.empty() || first.front() == '?' || in_.held_in_function(first, enclosing)) {
+        return true;
+    }
+    const auto sid = in_.consult(first);
+    if (in_.self_.exports.find(sid).empty() && !given_a_value(in_.self_, sid)) {
+        return true; // the type is of another scope, or of an `isinstance`
+    }
+    const auto* has = bound(sid, context, enclosing);
+    if (has == nullptr || (has->given && has->empty() && has->folders == 0)) {
+        return true;
+    }
+    return has->one() && has->modules.empty() &&
+           std::ranges::all_of(has->defs, [&](SymRef def) { return def.file == in_.file_; });
+}
+
+Outcome PythonUses::or_typed(Outcome typed, const Outcome& named) {
+    auto all = std::move(typed.targets);
+    std::ranges::copy_if(named.targets, std::back_inserter(all),
+                         [&](SymRef t) { return std::ranges::find(all, t) == all.end(); });
+    auto either = Outcome::of(std::move(all), graph::Provenance::heuristic);
+    either.demote();
+    return either.found() ? either : named;
+}
+
 bool PythonUses::of_module(Sid name, std::uint32_t row) const {
     const auto& facts = in_.self_.surface();
     return std::ranges::any_of(in_.self_.bound.find(name), [&](std::uint32_t k) {

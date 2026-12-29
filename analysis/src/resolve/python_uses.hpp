@@ -41,6 +41,13 @@ public:
     Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                         extract::RefContext context, std::uint32_t enclosing);
 
+    /// Whether the type that Tier 3 has of the object `receiver` says all that it may be: it knows
+    /// the values that this file gives the name, and none that a star or a package gives it.
+    bool typed_here(std::string_view receiver, extract::RefContext context,
+                    std::uint32_t enclosing);
+    /// Else `typed`, a member by that type, is one of those: `named` is found without it.
+    static Outcome or_typed(Outcome typed, const Outcome& named);
+
     /// `o`, what `name` means here by what its file has of it, or, where more than one statement
     /// may bind it or the module it is taken from has more to say, what those give that can be the
     /// last at this place (python_bound.hpp).

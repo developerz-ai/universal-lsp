@@ -92,6 +92,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return o.certain() || receiver != extract::kObjectOfKey ? o : Outcome::park();
     }
     const bool run = receiver.starts_with(extract::kRun);
+    if (self_.language == "python" && hint.via != extract::TypeVia::none &&
+        !PythonUses(*this).typed_here(receiver, context, enclosing)) {
+        auto o = typed(hint, name, context, enclosing);
+        return PythonUses::or_typed(std::move(o),
+                                    member(receiver, path, name, context, enclosing, {}));
+    }
     if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
         if (auto o = cpp_typed(hint.text, name, context, enclosing);
             o.kind != Outcome::Kind::none) {

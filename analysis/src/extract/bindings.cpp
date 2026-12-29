@@ -5,6 +5,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "engine/core/error.hpp"
+#include "import_scopes.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
@@ -321,7 +322,8 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
                 !receiver.empty() && receiver != "?" && start >= q &&
                 source.substr(start - q, q) == std::string(receiver) + ".") {
                 start -= q;
-                if (f.language == "kotlin" || f.language == "java" || f.language == "csharp") {
+                if (f.language == "kotlin" || f.language == "java" || f.language == "csharp" ||
+                    holds_scripts(f.language)) {
                     type.assign(source.substr(start, range.end - start));
                 }
             }

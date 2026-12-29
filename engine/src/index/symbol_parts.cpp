@@ -1,5 +1,7 @@
 #include "engine/index/symbol_parts.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "engine/core/error.hpp"
@@ -94,6 +96,7 @@ struct SymbolParts::Traits {
         const auto modifiers = facts.defs.modifiers[def];
         language = t.language(row);
         group = speech(language);
+        given_to = analysis::extract::given_to(facts, def);
         role = indexer::role(t, row);
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;
@@ -114,7 +117,8 @@ struct SymbolParts::Traits {
     }
 
     std::string_view language;
-    std::string_view group; // speech()
+    std::string_view group;    // speech()
+    std::string_view given_to; // `kit` of `kit.open = () => 1`, which is no `open` of the file
     KindRole role = KindRole::type;
     bool kind_type = false;
     bool fixed = false; // `static`
@@ -183,6 +187,9 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     const auto& t = snap.symbols();
     if (a == b || t.qname_sid[a] != t.qname_sid[b] || of_a.group != of_b.group || !of_a.owned ||
         !of_b.owned || !compatible(of_a, of_b)) {
+        return Kin::none;
+    }
+    if (of_a.given_to != of_b.given_to || of_a.given_to == analysis::extract::kUndecided) {
         return Kin::none;
     }
     const bool here = snap.row_file(a) == snap.row_file(b);
@@ -330,13 +337,6 @@ bool SymbolParts::as_last(Row row) {
     return found != family_.parts->end() && found->row == row && found->proven &&
            traits(row) == traits(last_) &&
            (!traits(row).declarable() || bodiless(row) == bodiless(last_));
-}
-
-const analysis::extract::FileFacts& SymbolParts::facts(std::uint32_t file) {
-    if (facts_.second == nullptr || facts_.first != file) {
-        facts_ = {file, snap_.files()[file]->extracted->full()};
-    }
-    return *facts_.second;
 }
 
 const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& called) {

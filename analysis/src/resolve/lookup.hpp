@@ -304,10 +304,9 @@ private:
     /// The class a `self`/`this` inside `enclosing` means: a class-like ancestor, or the owner
     /// named by a qualified method (`impl Foo`, Go receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
-    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
-    /// class-like def of this file: only through the language's implicit
-    /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
-    /// class. TypeScript's `name` in a method is never its class's `name`.
+    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a class-like def of
+    /// this file: only through the language's implicit receiver (`receivers.implicit_self`), and in
+    /// Ruby only in the innermost class. TypeScript's `name` in a method is never its class's.
     bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
     /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do: in each class-like
     /// scope around `enclosing`, then at the top (`cache::f` in `ulsp::cli`: `ulsp::cache::f`).
@@ -488,6 +487,7 @@ private:
     FlatSet<Sid> rust_stems_;        // in stems_
     bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
     Reading reading_ = Reading::either;             // of the read that is resolved
+    MemberSide side_ = MemberSide::either;          // whose members direct_members() gives
     const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle

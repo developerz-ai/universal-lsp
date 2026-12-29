@@ -177,7 +177,7 @@ ulsp_add_test(analysis_resolve_test
             proven_refs_test.cpp
             resolve_framework_runs_test.cpp
             resolve_test_names_test.cpp
-            resolve_inherited_test.cpp
+            resolve_inherited_test.cpp resolve_member_sides_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp

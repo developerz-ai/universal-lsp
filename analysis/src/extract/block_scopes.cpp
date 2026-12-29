@@ -92,8 +92,16 @@ std::vector<std::uint32_t> confined(const FileFacts& facts) {
 bool of_a_block(const FileFacts& facts, std::uint32_t def) {
     const auto around = facts.defs.parent[def];
     const bool of_a_value = around != kNone && holds_value(facts.defs.kind[around]);
-    return !facts.block_of(def).empty() && !of_a_value && detail::holds_scripts(facts.language) &&
-           facts.language != "javascript";
+    const auto block = facts.block_of(def);
+    return !block.empty() && block.begin < facts.defs.range[def].bytes.begin && !of_a_value &&
+           detail::holds_scripts(facts.language) && facts.language != "javascript";
+}
+
+std::string_view given_to(const FileFacts& facts, std::uint32_t def) {
+    return facts.defs.kind[def] == DefKind::function && !facts.receiver_of(def).empty() &&
+                   detail::holds_scripts(facts.language)
+               ? facts.receiver_of(def)
+               : std::string_view{};
 }
 
 bool free_method(const FileFacts& facts, std::uint32_t def) {

@@ -1,5 +1,8 @@
 #include "script_blocks.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/code_words.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector_nodes.hpp"
@@ -16,16 +19,22 @@ using Text = std::string_view;
 
 using parse::type_of;
 
-/// What declares its name where it stands. Not `load = () => 1`, whose name is a variable's of
-/// further out, nor the function of an object's key, which has no bare name.
+/// What declares its name where it stands, `open = () => 1` of `const open = () => 1` too. Not
+/// `load = () => 1` alone, whose name is a variable's of further out, nor the function of an
+/// object's key, which has no bare name.
 bool declares(Text type) {
     static constexpr std::array declarations{
         Text{"function_declaration"},       Text{"generator_function_declaration"},
         Text{"function_signature"},         Text{"class_declaration"},
         Text{"abstract_class_declaration"}, Text{"interface_declaration"},
         Text{"type_alias_declaration"},     Text{"enum_declaration"},
-        Text{"lexical_declaration"},        Text{"variable_declaration"}};
+        Text{"variable_declarator"}};
     return std::ranges::find(declarations, type) != declarations.end();
+}
+
+/// `later(function open() {})`, `[class Till {}]`: a value, whose name is seen in it alone.
+bool names_itself(Text type) {
+    return type == "function_expression" || type == "generator_function" || type == "class";
 }
 
 bool is_function(Text type) {
@@ -36,8 +45,9 @@ bool is_function(Text type) {
     return std::ranges::find(functions, type) != functions.end();
 }
 
+/// `for (let open = () => 1;;) { }` has its own names, which its body sees.
 bool is_block(Text type) {
-    return type == "statement_block" || type == "switch_body";
+    return type == "statement_block" || type == "switch_body" || type == "for_statement";
 }
 
 /// `namespace shop { }`, `declare module "bun" { }`, `declare global { }`: what it declares is seen
@@ -46,18 +56,52 @@ bool is_open(Text type) {
     return type == "internal_module" || type == "module" || type == "ambient_declaration";
 }
 
+/// `window` of `(window as any)`.
+TSNode unwrapped(TSNode value) {
+    static constexpr std::array wrappers{Text{"parenthesized_expression"}, Text{"as_expression"},
+                                         Text{"satisfies_expression"}, Text{"non_null_expression"}};
+    while (std::ranges::find(wrappers, type_of(value)) != wrappers.end()) {
+        value = ts_node_named_child(value, 0);
+    }
+    return value;
+}
+
 } // namespace
+
+std::string given_object(TSNode item, Text source) {
+    constexpr Text module = "module.exports";
+    auto assigned = item;
+    if (type_of(item) != "assignment_expression") { // `module.exports = { open() {} }`
+        const auto object = parse::parent_of(item);
+        assigned = type_of(object) == "object" ? parse::parent_of(object) : TSNode{};
+        const bool all = type_of(assigned) == "assignment_expression" &&
+                         parse::node_text(parse::field(assigned, "left"), source) == module;
+        return std::string(all ? kExports : Text{});
+    }
+    const auto left = parse::field(assigned, "left");
+    if (type_of(left) != "member_expression") {
+        return {}; // `open = () => 1` gives a variable its value
+    }
+    const auto on = unwrapped(parse::field(left, "object"));
+    const auto object = ts_node_is_null(on) ? kUndecided : parse::node_text(on, source);
+    const bool path = std::ranges::all_of(
+        object, [](char c) { return name_byte(c) || c == '.' || c == '$' || c == '#'; });
+    return std::string(object == module ? kExports : path ? object : kUndecided);
+}
 
 ScriptBlocks::ScriptBlocks(std::string_view language)
     : scripts_(holds_scripts(language)), hoisted_(language == "javascript") {}
 
 Span ScriptBlocks::around(TSNode item, TSNode owner) {
     const auto type = scripts_ ? type_of(item) : Text{};
+    if (names_itself(type)) {
+        return span_of(item);
+    }
     if (!declares(type)) {
         return {};
     }
-    const bool of_function =
-        type == "variable_declaration" || (hoisted_ && type.ends_with("function_declaration"));
+    const bool of_function = type_of(parse::parent_of(item)) == "variable_declaration" ||
+                             (hoisted_ && type.ends_with("function_declaration"));
     for (auto up = parse::parent_of(item); !ts_node_is_null(up); up = parse::parent_of(up)) {
         if (!ts_node_is_null(owner) && ts_node_eq(up, owner)) {
             return {};

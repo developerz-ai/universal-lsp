@@ -7,6 +7,7 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::extract {
@@ -52,8 +53,17 @@ bool free_method(const FileFacts& facts, std::uint32_t def);
 /// TypeScript: `def` is of a block (Defs::block), so no file can import it. Of JavaScript that is
 /// not said: a function in `(function () { ... })()` may be what the file hands on. Nor of what is
 /// in the value of a definition, `const useCart = defineStore("cart", () => { function add() {}
-/// })`: that may hand on its `add`.
+/// })`: that may hand on its `add`. Nor of a value with a name of its own, `export default
+/// memo(function Row() {})`, which alone sees that.
 bool of_a_block(const FileFacts& facts, std::uint32_t def);
+
+/// TypeScript, JavaScript: the object that function `def` is given to (Defs::receiver), `kit` of
+/// `kit.open = () => 1`, `exports` of what a CommonJS module hands on: no bare name means it, but
+/// in it the one of `kit.open = function open() {}` (Defs::block). Empty for any other.
+std::string_view given_to(const FileFacts& facts, std::uint32_t def);
+
+/// The `exports` that given_to() says of `module.exports` too.
+inline constexpr std::string_view kExports = "exports";
 
 } // namespace ulsp::analysis::extract
 

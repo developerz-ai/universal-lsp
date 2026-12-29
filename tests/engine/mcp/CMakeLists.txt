@@ -43,6 +43,7 @@ set(_suites
     reopened
     rival_members
     rival_outside
+    rival_scopes
     rival_types
     root
     same_name_rename

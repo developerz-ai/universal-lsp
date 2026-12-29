@@ -744,6 +744,9 @@ Then:
 - **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
   inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
   itself is certain, and so are the members of an `extends z.Day`.
+- **TypeScript, JavaScript: a function expression called as what holds it.** A rename of `open` in
+  `const open = function open() { open(); }` writes the call in it, and not the name behind
+  `function`, which that call means; nothing is asked. Rename that name by hand.
 - **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
   signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
   many arguments the call passes, which is what chooses between them. In one file those are told

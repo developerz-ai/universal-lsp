@@ -129,7 +129,9 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
             ++ws_.candidates_examined;
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind, reading_) &&
                 !constructor_unmeant(rec(e.ref.file), e.ref.def, context) && same_language(e) &&
-                same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
+                same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def)) &&
+                nearness(rec(e.ref.file).surface(), e.ref.def,
+                         e.ref.file == file_ ? place(enclosing) : extract::kNone)) {
                 found.push_back(e.ref);
             }
         }

@@ -116,14 +116,40 @@ std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
 /// begins that alone sees it (Defs::block).
 using Nearness = std::pair<int, std::uint32_t>;
 
-/// Of `def`, for a name at `at`. Nothing where it is of a TypeScript or JavaScript block that is
-/// not around `at`; the blocks of Rust and C are their own lookups'.
+/// Of `def`, for a bare name at `at`. Nothing where it is of a TypeScript or JavaScript block that
+/// is not around `at`, or an object's (extract::given_to); the blocks of Rust and C are their own
+/// lookups'.
 std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
                                  std::uint32_t at);
 
 /// What a read means where the way it is written says so: `this.size` a value in Java, Kotlin and
 /// PHP, Java's `this::size` a method, Kotlin's either.
 enum class Reading : std::uint8_t { either, value, method };
+
+/// ECMAScript: which members of a class are asked for, an instance's or those of the class itself.
+/// `static open()` hides no `open()` that an instance inherits.
+enum class MemberSide : std::uint8_t { either, instances, statics };
+
+/// `member` of `r` is one of a class, and of the side that is not asked for.
+bool of_the_other_side(const FileRecord& r, std::uint32_t member, MemberSide side);
+
+/// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`.
+MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing);
+
+/// Asks for one side as long as it lives.
+class OfSide {
+public:
+    OfSide(MemberSide& at, MemberSide side) : at_(at), was_(std::exchange(at, side)) {}
+
+    ~OfSide() { at_ = was_; }
+
+    OfSide(const OfSide&) = delete;
+    OfSide& operator=(const OfSide&) = delete;
+
+private:
+    MemberSide& at_;
+    MemberSide was_;
+};
 
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind,

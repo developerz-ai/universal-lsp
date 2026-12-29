@@ -6,7 +6,9 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
+#include "import_scopes.hpp"
 #include "java_parameters.hpp"
+#include "script_blocks.hpp"
 #include "typescript_signatures.hpp"
 
 #include <algorithm>
@@ -354,12 +356,15 @@ bool narrowed(TSNode item, TSNode receiver, std::string_view source) {
     return false;
 }
 
-std::string receiver_of(std::string_view language, TSNode item, TSNode named,
+std::string receiver_of(std::string_view language, DefKind kind, TSNode item, TSNode named,
                         std::string_view source) {
     if (!ts_node_is_null(named)) {
         const auto text = parse::node_text(named, source);
         // Kotlin's `List<Id>` is a List.
         return std::string(language == "kotlin" ? text.substr(0, text.find('<')) : text);
+    }
+    if (kind == DefKind::function && holds_scripts(language)) {
+        return given_object(item, source);
     }
     const auto impl = language == "rust" ? impl_around(item) : TSNode{};
     if (ts_node_is_null(impl)) {

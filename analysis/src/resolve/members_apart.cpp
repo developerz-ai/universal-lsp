@@ -28,7 +28,40 @@ bool hands_on(Workspace& ws, SymRef type, FileId from, FlatSet<Sid>& consulted) 
     });
 }
 
+/// What `def` is a member as: `this.open = () => 1` in a method is of what the method is.
+std::uint32_t member_around(const extract::Defs& defs, std::uint32_t def) {
+    while (defs.parent[def] != extract::kNone && extract::callable(defs.kind[defs.parent[def]])) {
+        def = defs.parent[def];
+    }
+    return def;
+}
+
 } // namespace
+
+bool of_the_other_side(const FileRecord& r, std::uint32_t member, MemberSide side) {
+    if (side == MemberSide::either || r.unseen_names != extract::UnseenNames::es_module) {
+        return false;
+    }
+    const auto& defs = r.surface().defs;
+    const auto at = member_around(defs, member);
+    const auto of = defs.parent[at];
+    return of != extract::kNone && defs.kind[of] == extract::DefKind::class_ &&
+           r.is_static(at) != (side == MemberSide::statics);
+}
+
+MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing) {
+    if (r.unseen_names != extract::UnseenNames::es_module) {
+        return MemberSide::either;
+    }
+    const auto& defs = r.surface().defs;
+    auto at = enclosing;
+    while (at != extract::kNone && at != owner && defs.parent[at] != owner) {
+        at = defs.parent[at];
+    }
+    // In no member of its own: `static { this.open(); }`.
+    return at == extract::kNone || at == owner || r.is_static(at) ? MemberSide::statics
+                                                                  : MemberSide::instances;
+}
 
 /// Leaves of `members`, which are in other files than `owner` and qualified with its name, those
 /// that are not another's of that name.

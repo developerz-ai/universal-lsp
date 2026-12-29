@@ -63,7 +63,8 @@ struct Defs {
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
-    /// same of a callback's, which no definition is around, or one of several in a value. Empty
+    /// same of a callback's, which no definition is around, or one of several in a value, and
+    /// itself where that is a value with a name of its own (`later(function open() {})`). Empty
     /// for an item in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
@@ -71,7 +72,8 @@ struct Defs {
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
     /// of `impl Load for Store`; the protocol whose `defimpl` has an Elixir function. The type
     /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
-    /// `TEST_F(Till, Opens)`). Else empty; absent when all are.
+    /// `TEST_F(Till, Opens)`). The object a script gives a function to (given_to). Else empty;
+    /// absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }

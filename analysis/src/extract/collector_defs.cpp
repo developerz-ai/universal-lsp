@@ -181,10 +181,9 @@ static bool cpp_member_function(TSNode function) {
     return false;
 }
 
-/// `load = function load() {}`, `const Row = memo(function Row() {})`: the name of a
-/// function or class expression is seen in it alone, and one named as what holds it
-/// is that definition. `outer`'s node ends where a plain value does. So is YAML's
-/// `defaults: &defaults`.
+/// `load = function load() {}`, `const Row = memo(function Row() {})`: the name of a function or
+/// class expression is seen in it alone, and one named as what holds it is that definition.
+/// `outer`'s node ends where a plain value does. So is YAML's `defaults: &defaults`.
 static bool names_its_holder(TSNode node, DefKind outer_kind, TSNode outer) {
     const std::string_view type = ts_node_type(node);
     if (type == "anchor") {
@@ -287,6 +286,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         name_text = special.value_or(std::move(name_text));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
+            if (defs.receiver[around].length != 0) { // `kit.open = function open() {}`
+                defs.block[around] = script_blocks.around(d.node, {});
+            }
             rows.own.push_back(kNone);
             rows.emitted_count.push_back(1);
             rows.emitted.push_back(around);
@@ -445,9 +447,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 narrowed(d.node, d.receiver, source_)) {
                 defs.modifiers.back() |= modifier::narrowed;
             }
-            defs.receiver.push_back(
-                moved ? intern(*moved)
-                      : intern(receiver_of(f.language, d.node, d.receiver, source_)));
+            defs.receiver.push_back(intern(
+                moved ? *moved : receiver_of(f.language, kind, d.node, d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone

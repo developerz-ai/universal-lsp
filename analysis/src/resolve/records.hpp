@@ -83,6 +83,12 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
 /// Such an import exports every name of its module (`export * from`, `from a import *`).
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
 
+/// ECMAScript: takes from `exports`, by name, those that an import of the name does not mean. Where
+/// the module has `exports.open = ..` it is that one; beside an exported `open` it is none of
+/// `kit.open = ..`, which it may be beside one that nothing exports (`module.exports = kit`).
+void drop_given_elsewhere(const extract::FileFacts& facts,
+                          std::vector<std::pair<Sid, std::uint32_t>>& exports);
+
 /// ECMAScript: the names of definitions that no word and no clause exports, while the module hands
 /// on what others have by that name, or may: `export * from './a'` beside `function open()`. An
 /// import takes that one. Sorted; `r` has all else that build_record() gives it.

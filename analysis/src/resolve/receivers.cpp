@@ -31,7 +31,15 @@ bool is_final(const FileRecord& in, std::uint32_t def) {
 } // namespace
 
 Outcome Lookup::members(Outcome o) const {
-    if (!self_.members_only || !o.found()) {
+    if (!o.found()) {
+        return o;
+    }
+    if (std::erase_if(o.targets, [&](SymRef r) {
+            return of_the_other_side(rec(r.file), r.def, MemberSide::statics);
+        }) != 0) { // `Door.open()` is of the class, or of one that it extends
+        return Outcome::of(std::move(o.targets), o.provenance);
+    }
+    if (!self_.members_only) {
         return o;
     }
     // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
@@ -203,6 +211,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     };
     if (is_self(receiver)) {
         if (const auto owner = owner_of(enclosing)) {
+            const OfSide of(side_, side_of_this(self_, owner->def, enclosing));
             std::vector<SymRef> found;
             if (receiver != "super") {
                 found = called_on(*owner, name, context);
@@ -345,6 +354,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         const auto cls = type_named(type, enclosing, p);
         at_ = here;
         if (cls) {
+            const OfSide of(side_, MemberSide::instances);
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 // Kotlin: on a `C?` an extension of `C?` is meant, which the binding does not say.
                 if (self_.language == "kotlin") {

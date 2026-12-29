@@ -1,5 +1,6 @@
 #include "overrides.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
 #include "ruby_lookup.hpp"
@@ -40,7 +41,8 @@ void Overrides::add() {
         } else if (self_.language == "kotlin") {
             expected(d);
         }
-        if (rule_.objects && !facts_.receiver_of(d).empty()) {
+        if (rule_.objects && !facts_.receiver_of(d).empty() &&
+            extract::given_to(facts_, d).empty()) {
             object(d);
             continue;
         }

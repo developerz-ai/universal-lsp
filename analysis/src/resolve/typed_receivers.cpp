@@ -61,6 +61,7 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         if (!cls) {
             return {};
         }
+        const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
         auto o = Outcome::of(member_of(*cls, name, context, 0), p);
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <span>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -29,6 +30,31 @@ std::pair<std::string, std::string> cut(std::string_view path) {
 }
 
 } // namespace
+
+bool kept_inside(const FileFacts& facts, std::string_view name) {
+    if (!is_script(facts.language)) {
+        return false;
+    }
+    const auto called = [&](const auto& each) { return facts.str(each) == name; };
+    const auto& imports = facts.imports;
+    bool handed_on = false;
+    for (std::uint32_t i = 0; i < imports.size() && !handed_on; ++i) {
+        const auto bound =
+            std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
+        handed_on =
+            imports.reexport[i] != 0 && (bound.empty() || std::ranges::any_of(bound, called));
+    }
+    if (!handed_on || std::ranges::any_of(facts.namespace_aliases->name, called)) {
+        return false; // or `export { Door }`
+    }
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if ((facts.defs.modifiers[d] & analysis::extract::modifier::exported) != 0 &&
+            facts.defs.parent[d] == kNone && called(facts.defs.name[d])) {
+            return false;
+        }
+    }
+    return true;
+}
 
 std::string_view exported_item(const FileFacts& facts, std::uint32_t import, std::uint32_t at) {
     const auto& imports = facts.imports;

@@ -136,6 +136,10 @@ bool of_the_other_side(const FileRecord& r, std::uint32_t member, MemberSide sid
 /// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`.
 MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing);
 
+/// `member` is in a type `called` of another file, and no import of that name in `file` is of its
+/// package.
+bool of_another_package(Workspace& ws, FileId file, SymRef member, Sid called);
+
 /// Asks for one side as long as it lives.
 class OfSide {
 public:

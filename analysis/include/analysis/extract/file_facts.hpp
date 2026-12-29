@@ -72,8 +72,7 @@ struct Defs {
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
     /// of `impl Load for Store`; the protocol whose `defimpl` has an Elixir function. The type
     /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
-    /// `TEST_F(Till, Opens)`). The object a script gives a function to (given_to). Else empty;
-    /// absent when all are.
+    /// `TEST_F(Till, Opens)`). The object of a script's function (given_to). Else empty, or absent.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }

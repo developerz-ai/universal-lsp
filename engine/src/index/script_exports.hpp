@@ -50,6 +50,10 @@ bool without_a_name(const analysis::extract::FileFacts& facts, std::uint32_t imp
 /// so who hands a default on by some name, or imports it, says the definition's again.
 bool gives_another(std::string_view name, std::string_view as);
 
+/// Whether a script keeps what it calls `name` for itself, `class Door {}` beside `export * from
+/// './a'`: who takes a `Door` from there gets the one of `a`.
+bool kept_inside(const analysis::extract::FileFacts& facts, std::string_view name);
+
 /// One question. Borrows the snapshot and `root`, the workspace's.
 class ScriptExports {
 public:

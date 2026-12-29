@@ -63,6 +63,24 @@ MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t 
                                                                   : MemberSide::instances;
 }
 
+bool of_another_package(Workspace& ws, FileId file, SymRef member, Sid called) {
+    const auto& there = ws.records[member.file];
+    const auto& parent = there.surface().defs.parent;
+    auto top = member.def;
+    while (top != extract::kNone && parent[top] != extract::kNone) {
+        top = parent[top];
+    }
+    if (member.file == file || top == extract::kNone || there.def_name[top] != called) {
+        return false;
+    }
+    const auto& self = ws.records[file];
+    return std::ranges::none_of(self.imports_by_name.find(called), [&](std::uint32_t row) {
+        return std::ranges::any_of(self.imports[row].targets, [&](FileId from) {
+            return ws.records[from].package == there.package;
+        });
+    });
+}
+
 /// Leaves of `members`, which are in other files than `owner` and qualified with its name, those
 /// that are not another's of that name.
 void Lookup::drop_of_another(std::vector<SymRef>& members, SymRef owner) {

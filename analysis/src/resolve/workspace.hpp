@@ -158,6 +158,7 @@ struct Workspace {
         std::uint32_t folders = 0;
         bool sure = false;
         bool valued = false; // of what no definition here says a file here gives the value
+        bool handed = false; // PythonBound::valued: not the file that asks alone
         bool given = false;  // the one that asks, and there is nothing else to guess at
 
         /// The name is one module and nothing else. Of two `export *` that each have another by

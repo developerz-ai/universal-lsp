@@ -281,16 +281,15 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
         take(read(module, name, context, at));
     }
     const bool whole = dot == std::string_view::npos;
-    const bool here = python_name(in_.ws_, in_.file_, sid).given;
-    if (whole && has->valued && here && !lacks && !all.empty()) {
-        // `run = _Stand()` beside the file run.py.
+    if (whole && has->valued && !lacks && !all.empty() &&
+        python_name(in_.ws_, in_.file_, sid).given) { // `run = _Stand()` beside the file run.py
         take(Outcome::of(of_stand_in(name, context), graph::Provenance::heuristic));
     }
     if (all.empty()) {
         if (on.outside) { // whichever has the name here
             o = {};
             o.kind = Outcome::Kind::external;
-        } else if (whole && has->valued && !here && o.kind == Outcome::Kind::external) {
+        } else if (whole && has->handed && o.kind == Outcome::Kind::external) {
             // `from lib import run`, and below it the value that a module here gives `run`.
             o = in_.global(in_.consult(name), context, true, false, enclosing);
             o.demote();

@@ -110,6 +110,7 @@ void take(Workspace& ws, const PythonBound& bound, Workspace::ExportWalk& out) {
     out.defs.insert(out.defs.end(), taken.begin(), taken.end());
     out.modules.insert(out.modules.end(), bound.modules.begin(), bound.modules.end());
     out.guessed = out.guessed || bound.other();
+    out.handed = out.handed || bound.valued;
     out.valued = out.valued || bound.valued || bound.given;
     out.given = bound.given && !bound.valued && !bound.unseen;
     out.folders += bound.folders;

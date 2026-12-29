@@ -252,6 +252,10 @@ INSTANTIATE_TEST_SUITE_P(
         stands_in("what nobody here knows", kOr + "other()", "far.py:Far.open", "none"),
         stands_in("one of another module, below the library's",
                   "from lib import db\nfrom compat import db", "compat.py:_Db.open", "candidate"),
+        stands_in("and above one of its own",
+                  "from lib import db\ntry:\n    from compat import db\nexcept ImportError:\n"
+                  "    class _None:\n        pass\n\n    db = _None()\n",
+                  "compat.py:_Db.open", "candidate"),
         stands_in("and by a star", "from lib import db\nfrom compat import *", "compat.py:_Db.open",
                   "candidate"),
         EdgeCase{"beside a function and a file of the name",

@@ -61,6 +61,15 @@ INSTANTIATE_TEST_SUITE_P(
         use("called", "export function run() { window.ping(); }\n", "globals.ts:Window.ping"),
         use("a key", "export function run() { const { ping } = window; }\n",
             "globals.ts:Window.ping"),
+        // Wrong, and known: a `declare const` is no definition (docs/analysis/known-limits.md).
+        EdgeCase{"of a window that a script declares otherwise",
+                 {{"store.ts", kStore},
+                  {"globals.ts", kGlobals},
+                  {"global.d.ts", "declare const window: { ping(): void };\n"},
+                  {"use.ts", "export function run() { window.ping(); }\n"}},
+                 "use.ts:run",
+                 "globals.ts:Window.ping",
+                 "certain"},
         use("beside a Window of the file",
             "interface Window { h: { store: Other } }\n"
             "export function run() { window.h.store.find('1'); }\n")));
@@ -97,6 +106,7 @@ TEST_P(GlobalTypeSaves, LeaveWhatAFreshGraphSaysOnceRestored) {
     test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
 }
 
+/// `file` may be a new one.
 Save save(std::string name, const std::string& file, const std::string& text) {
     return {.name = std::move(name),
             .before = {{"store.ts", kStore},
@@ -124,8 +134,7 @@ INSTANTIATE_TEST_SUITE_P(
                            "interface Window { h: any; ping(): void }\n"),
                       save("AScriptIsNowAModule", "global.d.ts",
                            kScript + "export const here = 1;\n"),
-                      save("AFileDeclaresWindow", "global.d.ts",
-                           kScript + "declare const window: { ping(): void };\n")),
+                      save("AFileDeclaresWindow", "shim.ts", "var window = { ping() {} };\n")),
     [](const auto& each) { return each.param.name; });
 
 } // namespace

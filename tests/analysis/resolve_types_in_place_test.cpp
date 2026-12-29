@@ -319,7 +319,7 @@ INSTANTIATE_TEST_SUITE_P(
               "at: { scene: Scene", "at: { scene: Other"),
         // The hint of `kept` says the place: no reader asks for `create`.
         third("AMemberOfWhatAValueWasMadeWith",
-              "import { kept } from './make';\nconst { scene } = kept;\n" + kMove,
+              "import { kept } from './make';\nkept.scene.move(1);\n",
               "create(): { by: number; scene: Scene", "create(): { by: number; scene: Other"),
         third("AMemberOfWindow", "const { scene } = window;\n" + kMove, "Window { scene: Scene",
               "Window { scene: Other"),

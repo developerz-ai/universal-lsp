@@ -660,8 +660,10 @@ so none expires or leaks, and provenance is automatic. Trusted publishing cannot
 create a package, so each of the six is bootstrapped by hand, once. Until all six
 exist the `npm` job **fails** with an error naming this section; it never skips.
 
-It publishes the five platform packages, waits until npm serves each (minutes after it took them),
-and then the main one, so nobody installs a `ulsp` without its program.
+It publishes the five platform packages, waits until the file of each can be had (minutes after npm
+took it) and five minutes more, for the servers of npm in other parts of the world, and then the main
+one, so nobody installs a `ulsp` without its program. Who still does by npx is not left with it: the
+launcher takes such a copy out of the npx cache, and the next start gets a whole one.
 
 1. `npm login` as a member of npm's `developerz.ai` organisation (a dot; GitHub's has a hyphen)
    with publish rights.

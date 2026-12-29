@@ -35,6 +35,24 @@ EdgeCase uses(const char* what, const std::string& db, const std::string& use,
             expected};
 }
 
+/// `Low().up().run()`: `up`, of a base of Low, gives what `me` gives, which a third file has.
+EdgeCase between(const char* what, const std::string& mid, const std::string& low) {
+    const std::string above = "class Top:\n    def me(self):\n        return self\n\n"
+                              "    def run(self):\n        return 1\n";
+    std::map<std::string, std::string> files{{"top.py", above}};
+    files[mid] += "from top import Top\n\n\nclass Mid(Top):\n    def up(self):\n"
+                  "        return self.me()\n";
+    files[low] += (mid == low ? "\n\n" : "from mid import Mid\n\n\n") +
+                  std::string("class Low(Mid):\n    def run(self):\n        return 2\n\n\n"
+                              "def go():\n    Low().up().run()\n");
+    return {what, files, low + ":go", low + ":Low.run", "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(OfAClassBelow, PythonInstances,
+                         ::testing::Values(between("in one file with the one between", "low.py",
+                                                   "low.py"),
+                                           between("each in its own", "mid.py", "low.py")));
+
 INSTANTIATE_TEST_SUITE_P(
     HandedOn, PythonInstances,
     ::testing::Values(

@@ -29,6 +29,7 @@ const std::string kAbove = "export class A {\n"
                            "  owt(x: boolean) { if (x) return new A(); return this; }\n"
                            "  one(x: boolean) { return x ? this : new A(); }\n"
                            "  other(): A { return this; }\n"
+                           "  maker() { return () => this; }\n"
                            "  run() {}\n"
                            "}\n"
                            "export class G<T> { held!: T;\n"
@@ -38,6 +39,10 @@ const std::string kAbove = "export class A {\n"
 const std::string kBelow = "export class B extends A { run() {} }\n"
                            "export class C extends A { run() {} go() { this.me().run(); } }\n"
                            "export class H extends G<A> { get(): A { return this.held; } }\n"
+                           "export class M extends A {\n"
+                           "  up() { return this.me(); }\n"
+                           "  get near() { return this.up(); }\n}\n"
+                           "export class N extends M { run() {} }\n"
                            "export interface J extends I { run(): void }\n";
 
 /// The members that `from` is certain to call but those that lead there, space-separated.
@@ -79,7 +84,7 @@ TEST_P(ThisTypes, AreOfTheObjectTheyAreReadOf) {
     const std::string go =
         "export async function go(b: B, g: G<B>, j: J) { " + c.body + " }\n"; // j: an interface's
     const std::string above = "import { A, G, type I } from './above';\n";
-    const std::string below = "import { B, C, H, type J } from './below';\n";
+    const std::string below = "import { B, C, H, M, N, type J } from './below';\n";
     EXPECT_EQ(called({{"all.ts", kAbove + kBelow + go}}, "go"), c.one_file) << "in one file";
     EXPECT_EQ(called({{"above.ts", kAbove}, {"use.ts", above + kBelow + go}}, "go"), c.beside)
         << "the class below beside the use";
@@ -105,14 +110,19 @@ INSTANTIATE_TEST_SUITE_P(
         same("of an interface", "j.me().run();", "J.run"),
         same("an element", "new B().all()[0].run();", "B.run"),
         same("behind its promise", "(await new B().later()).run();", "B.run"),
+        same("by a class between", "new N().up().run();", "N.run"),
+        same("by a getter of one between", "new N().near.run();", "N.run"),
+        same("of the one between", "new M().up().run();", "A.run"),
         same("below a generic class", "new H().me().get().run();", "A.run H.get"),
-        // It may be either, which is an A whatever it was called on.
-        same("this, or a new one", "new B().two(true).run();", "A.run"),
-        same("a new one, or this", "new B().owt(true).run();", "A.run"),
-        same("one or the other", "new B().one(true).run();", "A.run"),
+        // The object itself, or an A: of a B it may be either.
+        same("this, or a new one", "new B().two(true).run();", ""),
+        same("a new one, or this", "new B().owt(true).run();", ""),
+        same("one or the other", "new B().one(true).run();", ""),
+        ThisCase{"either, of an A", "new A().two(true).run();", "A.run", "", ""},
         same("a class written as the type", "new B().other().run();", "A.run"),
         // What no hint can say to another file is a guess there, and never the A.run it was.
         ThisCase{"an arrow in a field", "new B().arrow().run();", "B.run", "", ""},
+        ThisCase{"what a function it gives, gives", "new B().maker()().run();", "B.run", "", ""},
         ThisCase{"in an object", "new B().box().it.run();", "B.run", "", ""},
         ThisCase{"what a generic one holds", "g.me().held.run();", "B.run", "", ""}));
 
@@ -144,6 +154,17 @@ TEST(ThisTypes, OfJavaScriptAreTheSame) {
                   "B.run")
             << from;
     }
+}
+
+TEST(ThisTypes, OfAFieldThatAnotherFileWritesAreAGuess) {
+    std::map<std::string, std::string> files{
+        {"above.js", "export class A { kept = this; run() {} }\n"
+                     "export class Other { run() {} }\n"},
+        {"use.js", "import { A } from './above';\nexport function go() { new A().kept.run(); }\n"}};
+    EXPECT_EQ(called(files, "go"), "A.run");
+    files["put.js"] = "import { Other } from './above';\n"
+                      "export function put(box) { box.kept = new Other(); }\n";
+    EXPECT_EQ(called(files, "go"), "");
 }
 
 // `this` is an object of its class wherever that is asked: it fills what is declared as one.

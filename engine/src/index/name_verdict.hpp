@@ -368,7 +368,6 @@ private:
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
-    mutable std::map<std::uint32_t, std::uint32_t> import_scopes_; // enclosing()
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     std::optional<std::vector<std::uint32_t>> imported_files_; // of all
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of

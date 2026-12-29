@@ -102,14 +102,7 @@ std::uint32_t FileNames::node_of(std::uint32_t def) const {
 }
 
 std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
-    std::uint32_t innermost = kNone;
-    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-        const auto span = facts_->defs.range[d].bytes;
-        if (span.begin <= offset && offset < span.end) {
-            innermost = d; // document order: the last container is the innermost
-        }
-    }
-    return innermost;
+    return analysis::extract::definition_at(*facts_, offset);
 }
 
 void FileNames::chain_references() {

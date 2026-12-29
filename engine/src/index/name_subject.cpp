@@ -194,20 +194,6 @@ std::optional<bool> setter_of(const IndexSnapshot& snap, Row getter, Row setter)
     return snap.row_file(getter) == snap.row_file(setter) && begin(getter) == begin(setter);
 }
 
-std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def) {
-    const auto begin = facts.defs.range[def].bytes.begin;
-    const auto end = facts.defs.name_range[def].bytes.begin;
-    // In no definition of another kind is anything read before the name.
-    const auto first =
-        std::ranges::find_if(facts.refs.range, [&](const analysis::extract::Range& r) {
-            return begin <= r.bytes.begin && r.bytes.begin < end;
-        });
-    return first == facts.refs.range.end()
-               ? std::string_view{}
-               : facts.str(
-                     facts.refs.name[static_cast<std::size_t>(first - facts.refs.range.begin())]);
-}
-
 NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
                                       std::string_view group) {
     const std::scoped_lock lock(mutex_);
@@ -263,20 +249,19 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
         owner = std::string(owner_part(t.qualified_name(row)));
     }
-    if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
-        nested = !assigned_to(all_parts.facts(snap.row_file(row)), snap.row_def(row)).empty();
-    }
     if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
         quoted = row;
     }
+    const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
+    const bool given = !analysis::extract::given_to(facts, snap.row_def(row)).empty();
+    nested = nested || given; // and who has the object calls it, wherever it was given
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
-                                          language != "ruby" && language != "php") {
+                                          !given && language != "ruby" && language != "php") {
         if (analysis::graph::callable(t.kind[parent])) {
             enclosing = parent;
         }
     }
-    const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:

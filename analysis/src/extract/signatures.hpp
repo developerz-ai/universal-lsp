@@ -25,12 +25,12 @@ Modifiers cpp_virtual(TSNode method, std::string_view source);
 
 /// Defs::receiver of `item`: `named`, what a rule captured as @receiver, else the trait of the
 /// `impl` a Rust item is written in without its arguments, `Load` of `impl<T> Load<T> for
-/// Store`. Empty for anything else.
+/// Store`. Of a function of a script given_object(). Empty for anything else.
+std::string receiver_of(std::string_view language, DefKind kind, TSNode item, TSNode named,
+                        std::string_view source);
 /// Whether what a Kotlin extension is written for says more than its type: `List<Id>`, where a
 /// parameter of its own, `fun <T> List<T>.half()`, or a `*` says nothing.
 bool narrowed(TSNode item, TSNode receiver, std::string_view source);
-std::string receiver_of(std::string_view language, TSNode item, TSNode named,
-                        std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

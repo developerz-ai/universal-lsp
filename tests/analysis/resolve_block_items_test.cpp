@@ -20,7 +20,7 @@ EdgeCase use(const char* what, const std::string& text, const std::string& to,
              const std::string& expected = "certain") {
     return {what,
             {{"shop.ts", "export function make() { return 1; }\n"
-                         "export class Till { open() {} }\n"},
+                         "export class Till { static open() {} }\n"},
              {"use.ts", "import { make, Till } from './shop';\n" + text}},
             "use.ts:run",
             to,
@@ -74,7 +74,7 @@ INSTANTIATE_TEST_SUITE_P(
             "shop.ts:Till.open"),
         use("the class of another callback",
             "suite('one', () => {\n  class Till { open() {} }\n});\n"
-            "suite('two', () => {\n  function run(t: Till) { t.open(); }\n});\n",
+            "suite('two', () => {\n  function run() { Till.open(); }\n});\n",
             "shop.ts:Till.open"),
         // Through a variable such a class is a guess (known-limits.md), of the right one.
         use("each callback's own class",
@@ -168,6 +168,40 @@ INSTANTIATE_TEST_SUITE_P(
         use("the block of a function",
             "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
             "shop.ts:make"),
+        use("a `const` of a block",
+            "export function run(n) {\n  if (n) { const make = () => 2; make(); }\n"
+            "  return make();\n}\n",
+            "shop.ts:make"),
+        use("which is what is called in it",
+            "export function run(n) {\n  if (n) { const make = () => 2; make(); }\n"
+            "  return make();\n}\n",
+            "use.ts:run.make"),
+        use("a `let` of a block, and a named function",
+            "export function run(n) {\n  if (n) { let make = function make() { return 2; }; }\n"
+            "  return make();\n}\n",
+            "shop.ts:make"),
+        use("which nobody outside of it calls",
+            "export function run(n) {\n  if (n) { let make = function make() { return 2; }; }\n"
+            "  return make();\n}\n",
+            "use.ts:run.make", "none"),
+        use("what a loop has",
+            "export function run(n) {\n  for (const make = () => 2; n < 3; n++) {}\n"
+            "  return make();\n}\n",
+            "shop.ts:make"),
+        use("what a case has",
+            "export function run(n) {\n  switch (n) { case 1: const make = () => 2; }\n"
+            "  return make();\n}\n",
+            "shop.ts:make"),
+        use("a block of the file",
+            "if (Till) { const make = () => 2; }\n"
+            "export function run() { return make(); }\n",
+            "shop.ts:make"),
+        use("a function in the block of the file",
+            "if (Till) {\n  const make = () => 2;\n  function run() { return make(); }\n}\n",
+            "use.ts:make"),
+        use("a function that is handed over with a name",
+            "later(function make() { return 2; });\nexport function run() { return make(); }\n",
+            "shop.ts:make"),
         use("a `var` of a block is the function's",
             "export function run() {\n  if (Till) { var make = () => 2; }\n  return make();\n}\n",
             "use.ts:run.make"),
@@ -175,6 +209,65 @@ INSTANTIATE_TEST_SUITE_P(
             "let load: () => number;\nbefore(() => { load = () => 2; });\n"
             "export function run() { return load(); }\n",
             "use.ts:load")));
+
+const std::string kKit = "const kit: any = {};\nkit.make = () => 2;\n";
+
+// `kit.make = () => 2` gives the file no `make`: a bare one is what it is without that.
+INSTANTIATE_TEST_SUITE_P(
+    GivenToAnObject, BlockItems,
+    ::testing::Values(
+        use("the import", kKit + "export function run() { return make(); }\n", "shop.ts:make"),
+        use("not the object's", kKit + "export function run() { return make(); }\n", "use.ts:make",
+            "none"),
+        use("in the function that gives it",
+            "export function run(kit: any) { kit.make = () => 2; return make(); }\n",
+            "shop.ts:make"),
+        use("in what is given", "const kit: any = {};\nkit.run = () => make();\n", "shop.ts:make"),
+        use("beside the window's",
+            "window.make = () => 2;\nexport function run() { return make(); }\n", "shop.ts:make"),
+        use("beside a cast one's",
+            "(window as any).make = () => 2;\nexport function run() { return make(); }\n",
+            "shop.ts:make"),
+        use("beside a prototype's",
+            "Till.prototype.make = function () { return 2; };\n"
+            "export function run() { return make(); }\n",
+            "shop.ts:make"),
+        use("the file's own, no guess",
+            "function load() { return 1; }\nconst kit: any = {};\nkit.load = () => 2;\n"
+            "export function run() { return load(); }\n",
+            "use.ts:load"),
+        use("the object's own, in itself",
+            "const kit: any = {};\nkit.run = function run(n) { return n ? run(n - 1) : 0; };\n",
+            "use.ts:run"),
+        use("nobody's, where the file has none",
+            "const kit: any = {};\nkit.load = () => 2;\n"
+            "export function run() { return load(); }\n",
+            "use.ts:load", "none"),
+        use("the window's, which is everybody's",
+            "window.load = () => 2;\nexport function run() { return load(); }\n", "use.ts:load"),
+        EdgeCase{"an import, of what is exported beside it",
+                 {{"a.ts", "const kit: any = {};\nkit.make = () => 2;\n"
+                           "export const make = (n: number) => n;\n"},
+                  {"use.ts", "import { make } from './a';\n"
+                             "export function run() { return make(1); }\n"}},
+                 "use.ts:run",
+                 "a.ts:make",
+                 "certain"},
+        EdgeCase{"javascript, an import of what the module is given",
+                 {{"a.js", "function make() { return 1; }\n"
+                           "exports.make = () => make() + 1;\n"},
+                  {"use.js", "const { make } = require('./a');\n"
+                             "function run() { return make(); }\n"}},
+                 "use.js:run",
+                 "a.js:make",
+                 "certain"},
+        EdgeCase{"javascript, what the module calls in an object that it hands on",
+                 {{"a.js", "function make() { return 1; }\nmodule.exports = { make };\n"},
+                  {"use.js", "const { make } = require('./a');\n"
+                             "module.exports = { make() { return make() + 1; } };\n"}},
+                 "use.js:make",
+                 "a.js:make",
+                 "certain"}));
 
 /// `value` is that of `all` in `use.ts`, which imports `make`; what `run` in it leads to.
 EdgeCase in_value(const char* what, const std::string& value, const std::string& to,
@@ -222,6 +315,15 @@ INSTANTIATE_TEST_SUITE_P(
                                {{"shop.js", "export function make() { return 1; }\n"},
                                 {"use.js", "import { make } from './shop';\n" + kBeside +
                                                "export function run() { return make(); }\n"}},
+                               "use.js:run",
+                               "shop.js:make",
+                               "certain"},
+                      EdgeCase{"javascript, a `const` of a block",
+                               {{"shop.js", "export function make() { return 1; }\n"},
+                                {"use.js", "import { make } from './shop';\n"
+                                           "export function run(n) {\n"
+                                           "  if (n) { const make = async () => 2; }\n"
+                                           "  return make();\n}\n"}},
                                "use.js:run",
                                "shop.js:make",
                                "certain"},

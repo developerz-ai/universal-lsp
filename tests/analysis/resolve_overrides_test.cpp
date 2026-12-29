@@ -216,6 +216,9 @@ TEST(Overrides, WhatIsNoOverride) {
          {{"a.ts", "class A { static f() {} g() {} static h() {} }\n"
                    "class B extends A { f() {} static g() {} static h() {} }\n"}},
          "B.h>A.h"},
+        {"what a class is given",
+         {{"a.ts", "class A { f() {} }\nA.f = () => 1;\nA.prototype.f = () => 2;\n"}},
+         ""},
     });
 }
 

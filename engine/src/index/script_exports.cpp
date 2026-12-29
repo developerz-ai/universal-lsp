@@ -1,5 +1,6 @@
 #include "index/script_exports.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "index/name_verdict.hpp"
 
@@ -146,12 +147,10 @@ ScriptExports::Own ScriptExports::own_of(std::uint32_t file, std::string_view na
         (said ? out.handed : out.at_top).push_back(d);
     }
     if (out.at_top.size() > 1) { // `function open() {}` beside `api.open = function () {}`
-        const auto& read = file == asking_ ? *own_ : snap_.files()[file]->extracted->facts();
         const auto all = std::exchange(out.at_top, {});
         for (const auto d : all) {
-            const auto of =
-                defs.kind[d] == DefKind::function ? assigned_to(read, d) : std::string_view{};
-            const bool module = of == module_function || of == "module";
+            const auto of = analysis::extract::given_to(its, d);
+            const bool module = of == analysis::extract::kExports;
             out.in_a_value = out.in_a_value || (!module && !of.empty());
             if (module || of.empty()) {
                 (module ? out.handed : out.at_top).push_back(d);

@@ -1,0 +1,133 @@
+// A name that something nearer has, and not for this place: what is given to an object, what a
+// block or a callback has for itself, the other side of a class, what a trait or a module of the
+// same name declares.
+#include "marked_rename.hpp"
+
+namespace ulsp::test {
+namespace {
+const std::vector<MarkedRename>& cases() {
+    static const std::vector<MarkedRename> kCases{
+        {"GivenToAnObjectTypeScript",
+         {{"a.ts", "export function <!undock!>(): number { return 1; }\n"},
+          {"use.ts", R"(import { <<undock>> } from './a';
+declare const window: any;
+const kit: any = {};
+kit.undock = () => 5;
+window.undock = () => 5;
+export function go(): number {
+  return <<undock>>() + kit.undock();
+}
+export function inside(): number {
+  kit.undock = () => 6;
+  return <<undock>>();
+}
+)"}}},
+        {"GivenBesideItTypeScript", {{"a.ts", R"(export function <!undock!>(): number { return 1; }
+const kit: any = {};
+kit.undock = () => 5;
+(kit as any).undock = () => 6;
+export function go(): number {
+  return <<undock>>() + kit.undock();
+}
+)"}}},
+        {"TheObjectsTypeScript", {{"a.ts", R"(const kit: any = {};
+kit.<!undock!> = () => 5;
+export function undock(): number { return 1; }
+export function go(): number {
+  return undock();
+}
+export function all(): number {
+  return kit.<~undock~>();
+}
+)"}}},
+        {"GivenInAFunctionTypeScript",
+         {{"a.ts", R"(export const kit: any = {};
+export function setup() {
+  kit.<!undock!> = () => 5;
+}
+export const v = kit.<~undock~>();
+)"},
+          {"use.ts", R"(import { kit } from './a';
+export const v = kit.<~undock~>();
+)"}}},
+        {"GivenToAPrototypeJavaScript", {{"a.js", R"(function <!undock!>() { return 1; }
+class Till {}
+Till.prototype.undock = function () { return 2; };
+exports.go = () => <<undock>>();
+)"}}},
+        {"GivenToTheModuleJavaScript",
+         {{"kit.js", R"(function undock() { return 1; }
+module.exports = { undock };
+)"},
+          {"main.js", R"(const { undock } = require('./kit');
+exports.<!undock!> = () => undock() + 1;
+)"},
+          {"use.js", R"(const { <<undock>> } = require('./main');
+exports.go = () => <<undock>>();
+)"}}},
+        {"NamedInItselfJavaScript",
+         {{"a.js", "export function <!undock!>() { return 1; }\n"},
+          {"use.js", R"(import { <<undock>> } from './a';
+const kit = {};
+kit.undock = function undock(n) {
+  return n ? undock(n - 1) : 0;
+};
+export const go = () => <<undock>>();
+)"}}},
+        {"ACallbacksTypeScript",
+         {{"a.ts", "export function <!undock!>(): number { return 1; }\n"},
+          {"use.ts", R"(import { <<undock>> } from './a';
+setTimeout(function undock() { return 2; }, 1);
+export const v = <<undock>>();
+)"}}},
+        {"ABlocksTypeScript",
+         {{"a.ts", R"(export function <!undock!>(): number { return 1; }
+export function go(n: number): number {
+  if (n) { const undock = () => 7; undock(); }
+  for (const undock = () => 7; n < 3; n++) { undock(); }
+  switch (n) { case 1: const undock = () => 7; undock(); }
+  return <<undock>>();
+}
+export class Till {
+  static { const undock = () => 7; undock(); }
+  size() { return <<undock>>(); }
+}
+)"},
+          {"use.ts", R"(import { <<undock>> } from './a';
+if (Math.random() > 2) { const undock = () => 7; undock(); }
+export function go(n: number): number {
+  if (n) { let undock = function () { return 7; }; undock(); }
+  return <<undock>>();
+}
+)"}}},
+        {"TheBlocksTypeScript", {{"a.ts", R"(export function undock(): number { return 1; }
+export function go(n: number): number {
+  if (n) {
+    const <!undock!> = () => 7;
+    <<undock>>();
+  }
+  return undock();
+}
+)"}}},
+        {"ABlocksJavaScript", {{"a.js", R"(function <!undock!>() { return 1; }
+function go(n) {
+  if (n) { const undock = async () => 7; undock(); }
+  return <<undock>>();
+}
+exports.go = go;
+)"}}},
+    };
+    return kCases;
+}
+
+class EngineMcpRivalScopes : public MarkedRenames {};
+
+TEST_P(EngineMcpRivalScopes, WritesTheProvenAndAsksOfTheRest) {
+    writes_the_proven_and_asks_of_the_rest(GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Each, EngineMcpRivalScopes, ::testing::ValuesIn(cases()),
+                         [](const auto& made) { return made.param.test; });
+
+} // namespace
+} // namespace ulsp::test

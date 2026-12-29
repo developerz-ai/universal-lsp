@@ -116,8 +116,9 @@ std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
 /// begins that alone sees it (Defs::block).
 using Nearness = std::pair<int, std::uint32_t>;
 
-/// Of `def`, for a name at `at`. Nothing where it is of a TypeScript or JavaScript block that is
-/// not around `at`; the blocks of Rust and C are their own lookups'.
+/// Of `def`, for a bare name at `at`. Nothing where it is of a TypeScript or JavaScript block that
+/// is not around `at`, or an object's (extract::given_to); the blocks of Rust and C are their own
+/// lookups'.
 std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
                                  std::uint32_t at);
 

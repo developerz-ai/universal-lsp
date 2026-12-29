@@ -938,7 +938,8 @@ count as changed.
   namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
   `ulsp::cache::f`; the whole path is the receiver, `a::b` in `a::b::f()` or
   a field typed `a::b::T`, and never a same-named variable); a type name →
-  static member. C++17 `namespace a::b {` is a
+  static member. What is given to an object in TypeScript and JavaScript (`kit.open = () => 1`) says so in `Defs::receiver`,
+  and no bare `open` means it (`extract::given_to`). C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
   Which spellings a language has (`->`, `Foo(...)` as a construction,

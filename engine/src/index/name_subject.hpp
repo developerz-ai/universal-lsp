@@ -78,9 +78,6 @@ public:
     /// share one: a file can have thousands, and be asked about all of them.
     const Family& of(analysis::index::Row row, const NamesakeLists::List& called);
 
-    /// Those of the file asked about last are kept, and no others.
-    const analysis::extract::FileFacts& facts(std::uint32_t file);
-
 private:
     struct File;
     struct Traits;
@@ -100,7 +97,6 @@ private:
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     std::unique_ptr<File> file_;
-    std::pair<std::uint32_t, std::shared_ptr<const analysis::extract::FileFacts>> facts_{};
     /// bodiless of every definition of a file; empty for one that cannot be read.
     std::map<std::uint32_t, std::vector<bool>> bodiless_;
     analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
@@ -189,7 +185,8 @@ struct NameSubject {
     bool crowded = false;             // crowded_name()
     /// A method or a field: reached through its owner, or bare inside it.
     bool member = false;
-    /// A constant or type declared in a type: reached both ways.
+    /// A constant or type declared in a type, reached both ways, or what a script gives an object:
+    /// `kit.open = () => 1`.
     bool nested = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
@@ -250,10 +247,6 @@ std::string_view last_part(std::string_view chain);
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.
 std::string_view owner_part(std::string_view qualified);
-/// What function `def` of a script is a member of, by an assignment: `Box` of
-/// `Box.prototype.run = function () {}`, `api` of `api.run = () => {}`; "" for none. Of facts with
-/// their references.
-std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
 /// Languages in which how a name is written says whether a field is meant or a method: one never

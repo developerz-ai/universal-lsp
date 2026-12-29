@@ -1,9 +1,49 @@
 // What a module of ECMAScript keeps for itself beside names that it hands on.
+#include "analysis/extract/block_scopes.hpp"
 #include "records.hpp"
 
 #include <algorithm>
+#include <map>
+#include <set>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
+
+void drop_given_elsewhere(const extract::FileFacts& facts,
+                          std::vector<std::pair<Sid, std::uint32_t>>& exports) {
+    enum Rank : std::uint8_t { of_an_object, top, said, of_the_module };
+
+    std::map<Sid, Rank> best;
+    for (const auto& [name, d] : exports) {
+        if (!extract::given_to(facts, d).empty()) {
+            best.emplace(name, of_an_object);
+        }
+    }
+    if (best.empty()) {
+        return;
+    }
+    std::set<std::string_view> handed_out; // `export { open }`
+    for (const auto target : facts.namespace_aliases->target) {
+        handed_out.insert(facts.str(target));
+    }
+    const auto rank = [&](std::uint32_t d) {
+        if (const auto object = extract::given_to(facts, d); !object.empty()) {
+            return object == extract::kExports ? of_the_module : of_an_object;
+        }
+        const bool exported = (facts.defs.modifiers[d] & extract::modifier::exported) != 0 ||
+                              handed_out.contains(facts.str(facts.defs.name[d]));
+        return exported ? said : top;
+    };
+    for (const auto& [name, d] : exports) {
+        if (const auto it = best.find(name); it != best.end()) {
+            it->second = std::max(it->second, rank(d));
+        }
+    }
+    std::erase_if(exports, [&](const auto& e) {
+        const auto it = best.find(e.first);
+        return it != best.end() && it->second >= said && rank(e.second) < it->second;
+    });
+}
 
 std::vector<Sid> kept_inside(StringPool& strings, const FileRecord& r) {
     std::vector<Sid> out;

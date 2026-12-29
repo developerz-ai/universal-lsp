@@ -206,6 +206,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (auto confined = extract::confined(r.surface()); !confined.empty()) {
         r.confined.edit() = std::move(confined);
     }
+    if (r.unseen_names == extract::UnseenNames::es_module) {
+        drop_given_elsewhere(r.surface(), exports);
+    }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {
         std::vector<std::pair<Sid, std::uint32_t>> qualified;

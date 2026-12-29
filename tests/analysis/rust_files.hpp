@@ -6,8 +6,8 @@
 #include "analysis/resolve/rust_taken.hpp"
 #include "support.hpp"
 
-#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -30,6 +30,7 @@ public:
         for (const auto& [path, text] : files) {
             const auto file = static_cast<resolve::FileId>(paths_.size());
             paths_.push_back(path);
+            files_.emplace(path, file);
             const bool rust = path.ends_with(".rs");
             facts_.push_back(test::extract("rust", rust ? text : ""));
             if (rust) {
@@ -48,10 +49,8 @@ public:
     std::string_view path(resolve::FileId file) override { return paths_[file]; }
 
     std::optional<resolve::FileId> file(std::string_view path) override {
-        const auto found = std::ranges::find(paths_, path);
-        return found == paths_.end()
-                   ? std::nullopt
-                   : std::optional(static_cast<resolve::FileId>(found - paths_.begin()));
+        const auto found = files_.find(path); // the steps of a walk are counted, and these with it
+        return found == files_.end() ? std::nullopt : std::optional(found->second);
     }
 
     const resolve::RustCrates& crates() override { return *crates_; }
@@ -88,6 +87,7 @@ public:
 
 private:
     std::vector<std::string> paths_;
+    std::map<std::string, resolve::FileId, std::less<>> files_;
     std::vector<extract::FileFacts> facts_;
     std::unique_ptr<resolve::RustCrates> crates_;
 };

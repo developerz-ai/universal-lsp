@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
+
+// It starts hundreds of processes; the CPU budget is what says when it got slow.
+setDefaultTimeout(60_000);
 
 const VERSION = '9.8.7';
 const PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'];
@@ -40,11 +43,15 @@ async function publish(late: Record<string, number>, held: string[] = [], behind
     );
     const tgz = `developerz.ai-${name}-${VERSION}.tgz`;
     expect((await run(['tar', '-czf', tgz, 'package'], dir)).code).toBe(0);
-    put(`late.${name}`, String(Number.isFinite(late[name] ?? 0) ? (late[name] ?? 0) : 1e6));
-    if (held.includes(name)) put(`taken.${name}`, '-1000000');
+    put(`late.${name}`, `${Number.isFinite(late[name] ?? 0) ? (late[name] ?? 0) : 1e6}\n`);
+    if (held.includes(name)) put(`taken.${name}`, '-1000000\n');
   }
-  put('waits', '0');
-  put('bin/sleep', `#!/bin/sh\necho $(($(cat "${dir}/waits") + $1 / 15)) > "${dir}/waits"\n`);
+  put('waits', '0\n');
+  // They read with the shell's own `read`: a process for each number took the test seconds.
+  put(
+    'bin/sleep',
+    `#!/bin/sh\nread waits < "${dir}/waits"\necho $((waits + $1 / 15)) > "${dir}/waits"\n`,
+  );
   // The last argument is the URL that `npm view <spec> dist.tarball` gave.
   put(
     'bin/curl',
@@ -52,22 +59,25 @@ async function publish(late: Record<string, number>, held: string[] = [], behind
 cd "${dir}"
 for url; do :; done
 name="\${url#https://files/}"
-[ $(($(cat waits) - $(cat "taken.$name"))) -ge $(($(cat "late.$name") + ${behind})) ] || exit 22
+read waits < waits; read taken < "taken.$name"; read late < "late.$name"
+[ $((waits - taken)) -ge $((late + ${behind})) ] || exit 22
 `,
   );
   put(
     'bin/npm',
     `#!/bin/sh
 cd "${dir}"
+read waits < waits
 case "$1" in
   publish)
     name="\${2#./developerz.ai-}"; name="\${name%-${VERSION}.tgz}"
-    cat waits > "taken.$name"
-    echo "publish $name after $(cat waits)" >> log ;;
+    echo "$waits" > "taken.$name"
+    echo "publish $name after $waits" >> log ;;
   view)
     name="\${2#@developerz.ai/}"; name="\${name%@${VERSION}}"
     [ -f "taken.$name" ] || exit 1
-    [ $(($(cat waits) - $(cat "taken.$name"))) -ge "$(cat "late.$name")" ] || exit 0
+    read taken < "taken.$name"; read late < "late.$name"
+    [ $((waits - taken)) -ge "$late" ] || exit 0
     [ "$3" = dist.tarball ] && echo "https://files/$name" || echo ${VERSION} ;;
 esac
 `,

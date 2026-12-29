@@ -102,6 +102,10 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
                 : modules.member(row, *first, outer.substr(dot + 1), RefContext::type, enclosing);
         return o.found();
     };
+    if (self_.language == "python" && dot == std::string_view::npos &&
+        PythonUses(*this).of_library(*first, enclosing)) {
+        return true;
+    }
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
         return self_.imports[row].external && !declared_here(row);
     });

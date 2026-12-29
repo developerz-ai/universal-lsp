@@ -197,6 +197,64 @@ INSTANTIATE_TEST_SUITE_P(
                       unnamed("nobody gives it", "import pkg.till\n", "candidate"),
                       unnamed("a star here", "from pkg.till import *\n", "certain")));
 
+const std::string kClient =
+    "class Client:\n    @staticmethod\n    def make():\n        return 1\n\n"
+    "    def send(self):\n        return 1\n";
+
+/// `text` uses the `Client` of a library that compat.py hands on, and not the one of other.py.
+EdgeCase handed_on(const char* what, const std::string& text, const std::string& to) {
+    return {what,
+            {{"compat.py", "from redis import Client\n"},
+             {"other.py", kClient},
+             {"use.py", "from compat import Client\nimport compat\n\n\n" + text}},
+            "use.py:go",
+            "other.py:Client." + to,
+            "none"};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ALibrarysClassByAModuleHere, PythonValues,
+    ::testing::Values(handed_on("a method of the class", "def go():\n    Client.make()\n", "make"),
+                      handed_on("one of an object", "def go():\n    Client().send()\n", "send"),
+                      handed_on("of a variable", "def go():\n    c = Client()\n    c.send()\n",
+                                "send"),
+                      handed_on("of a parameter", "def go(c: Client):\n    c.send()\n", "send")));
+
+/// `go` of `text` calls `run()`, and a.py has one.
+EdgeCase in_function(const char* what, const std::string& text, const std::string& from,
+                     const std::string& to, const std::string& expected) {
+    return {what, {{"a.py", kRun}, {"use.py", text}}, "use.py:" + from, to, expected};
+}
+
+const std::string kTakes = kRun + "def go():\n    from a import run\n    run()\n";
+const std::string kEither = "def go():\n    if FAST:\n        from a import run\n    else:\n"
+                            "        def run():\n            return 2\n    run()\n";
+const std::string kNearer = "def go():\n    def run():\n        return 2\n\n    def deep():\n"
+                            "        from a import run\n        run()\n    deep()\n";
+const std::string kFurther = "def go():\n    from a import run\n\n    def deep():\n"
+                             "        def run():\n            return 2\n        run()\n"
+                             "    deep()\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    InAFunction, PythonValues,
+    ::testing::Values(
+        in_function("its import hides the module's", kTakes, "go", "a.py:run", "certain"),
+        in_function("which is none then", kTakes, "go", "use.py:run", "none"),
+        in_function("also of a library", kRun + "def go():\n    from lib import run\n    run()\n",
+                    "go", "use.py:run", "none"),
+        in_function("and in the function of the name",
+                    "def run():\n    from a import run\n    return run()\n", "run", "a.py:run",
+                    "certain"),
+        in_function("a class of the name",
+                    kTill + "def go():\n    from a import Till\n    Till()\n", "go", "use.py:Till",
+                    "none"),
+        in_function("an import or a function", kEither, "go", "a.py:run", "candidate"),
+        in_function("and the other", kEither, "go", "use.py:go.run", "candidate"),
+        in_function("an import further in", kNearer, "go.deep", "a.py:run", "certain"),
+        in_function("which hides the function", kNearer, "go.deep", "use.py:go.run", "none"),
+        in_function("a function further in", kFurther, "go.deep", "use.py:go.deep.run",
+                    "certain")));
+
 const std::string kStatic = "    @staticmethod\n    def open():\n        return 1\n";
 const std::string kOpen = "def open():\n    return 1\n";
 

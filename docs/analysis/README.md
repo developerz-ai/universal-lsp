@@ -511,6 +511,11 @@ count as changed.
     class `tills` where `shop/__init__.py` takes that from `tills.py`, not a function of the file. What
     a library's module has is the library's (`Workspace::ExportWalk::outside`), whichever class or
     function is called so here.
+  - In a function its own import comes before what the module has by the name, and before what a
+    function around it has. Where one function has both, `if fast: from a import run` and `else: def
+    run()`, each is a candidate (`PythonUses::or_imported`).
+  - A class that a module here takes from a library (`compat.py`: `from redis import Client`) is the
+    library's, whoever imports it there (`PythonUses::of_library`).
   - `class Low(Till)` with a `Till` that is a guess has what each of them has, as candidates
     (`PythonUses::or_inherited`).
   - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an

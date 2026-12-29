@@ -101,8 +101,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         return o;
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing);
-        o.certain() && !unimported(o.targets.front())) {
+    auto o = qualified(type, name, context, enclosing);
+    if (self_.language == "python") {
+        o = PythonUses(*this).held(std::move(o), type, context, enclosing, true);
+    }
+    if (o.certain() && !unimported(o.targets.front())) {
         const auto to = o.targets.front();
         const bool extension =
             self_.language == "kotlin" && to.def != extract::kNone &&

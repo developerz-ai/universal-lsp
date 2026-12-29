@@ -80,6 +80,9 @@ public:
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.
     std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
 
+    /// Whether an import gives the name what a library has, by a module here too (`compat.py`).
+    bool of_library(Sid name, std::uint32_t enclosing);
+
     /// only_defined(), for a file that asks again when a file comes beside the package `module`.
     bool defines(FileId module, Sid name);
 
@@ -100,6 +103,10 @@ private:
     const Workspace::ExportWalk& bound_by(Sid name, std::span<const std::uint32_t> rows);
     /// Import `row` binds `name` at the top of the module, and not for a function alone.
     bool of_module(Sid name, std::uint32_t row) const;
+    /// `o`, the definition `def` in a function or a class, for code that finds an import of the
+    /// name in one of these: the nearer of the two, or either where both are in the same.
+    Outcome or_imported(Outcome o, std::uint32_t def, Sid name, extract::RefContext context,
+                        std::uint32_t enclosing);
     /// `name` of a module for code that runs at `at` here: python_read().
     const Workspace::ExportWalk& attribute(FileId module, Sid name, std::uint32_t at);
     Outcome read(FileId module, std::string_view name, extract::RefContext context,

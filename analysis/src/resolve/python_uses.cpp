@@ -161,10 +161,11 @@ bool PythonUses::told_by_name(Sid name, std::uint32_t enclosing) {
     const auto& facts = self.surface();
     std::vector<std::uint32_t> held;
     const auto rows = in_.imports_in_view(name, enclosing, held);
+    const bool given = !self.exports.find(name).empty() || given_a_value(self, name);
     if (!rows.empty() && !of_module(name, rows.front())) { // a function's own
-        return rows.size() == 1 && plainly_taken(name, rows.front());
+        return !given && rows.size() == 1 && plainly_taken(name, rows.front());
     }
-    if (!self.exports.find(name).empty() || given_a_value(self, name)) {
+    if (given) {
         return only_defined(in_.ws_, in_.file_, name);
     }
     if (names_a_file(in_.ws_, in_.file_, name)) {
@@ -201,17 +202,56 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
     return in_.exported(std::array{in_.file_}, name, between(name, at));
 }
 
+bool PythonUses::of_library(Sid name, std::uint32_t enclosing) {
+    std::vector<std::uint32_t> held;
+    return !in_.imports_in_view(name, enclosing, held).empty() &&
+           statements(name, RefContext::type, enclosing).outside();
+}
+
+Outcome PythonUses::or_imported(Outcome o, std::uint32_t def, Sid name, RefContext context,
+                                std::uint32_t enclosing) {
+    std::vector<std::uint32_t> held;
+    const auto rows = in_.imports_in_view(name, enclosing, held);
+    if (rows.empty() || of_module(name, rows.front())) {
+        return o;
+    }
+    const auto& facts = in_.self_.surface();
+    const auto within = facts.defs.parent[def];
+    const auto by = extract::definition_at(facts, facts.imports.range[rows.front()].bytes.begin);
+    auto at = by; // the function that imports it, and those around that
+    while (at != within && at != extract::kNone) {
+        at = facts.defs.parent[at];
+    }
+    if (at != within) {
+        return o; // which is further out
+    }
+    const auto& has = bound_by(name, rows);
+    auto imported = in_.of_walk(has, context);
+    if (by != within) { // and is further in
+        if (!imported.found()) {
+            imported.kind = Outcome::Kind::external;
+        }
+        return imported;
+    }
+    o.targets.insert(o.targets.end(), imported.targets.begin(), imported.targets.end());
+    auto either = Outcome::of(std::move(o.targets), graph::Provenance::resolved);
+    either.demote(); // `except ImportError: def run(): ..`
+    return either;
+}
+
 Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext context,
                              std::uint32_t enclosing) {
     const auto& self = in_.self_;
     const auto& facts = self.surface();
-    if (std::ranges::any_of(o.targets, [&](SymRef t) { // a function's or a class's
-            return t.file == in_.file_ && t.def != extract::kNone &&
-                   facts.defs.parent[t.def] != extract::kNone;
-        })) {
-        return o;
-    }
+    const auto own = std::ranges::find_if(o.targets, [&](SymRef t) { // a function's or a class's
+        return t.file == in_.file_ && t.def != extract::kNone &&
+               facts.defs.parent[t.def] != extract::kNone;
+    });
     const auto sid = in_.consult(name);
+    if (own != o.targets.end()) {
+        const auto def = own->def;
+        return or_imported(std::move(o), def, sid, context, enclosing);
+    }
     const auto* has = bound(sid, context, enclosing);
     if (has == nullptr) {
         // `run = first()`, then `run = second()`: what is called is one of the two.

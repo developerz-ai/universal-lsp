@@ -113,6 +113,45 @@ struct Big : Till {
   void run() { this-><~open~>("x"); }
 };
 )"}}},
+        // Pinned: with the same labels the nearest is meant, whatever type it takes.
+        {"OwnOverloadOfTheSameLabelsSwift", {{"Till.swift", R"(class Till {
+  func <~open~>(_ s: String) {}
+}
+class Big: Till {
+  func <!open!>(_ n: Int) {}
+  func go() { self.<<open>>("x") }
+}
+)"}}},
+        {"LabelsSwift", {{"Buffer.swift", R"(class Allocator {
+  func <!buffer!>(string: String, limit: Int = 1) {}
+  func fill() { self.<~buffer~>(string: "x") }
+}
+extension Allocator {
+  func buffer(capacity: Int) {}
+  func buffer(_ bytes: Int..., last: Bool) {}
+}
+func use(a: Allocator) {
+  a.<~buffer~>(string: "x")
+  a.<~buffer~>(string: "x", limit: 2)
+  a.buffer(capacity: 1)
+  a.buffer(1, 2, last: true)
+}
+)"}}},
+        {"LabelsOfAnInheritedSwift", {{"Till.swift", R"(class Till {
+  func <~open~>(with s: String) {}
+}
+class Big: Till {
+  func <!open!>(by n: Int, then: () -> Void = {}) {}
+  func go() { self.<<open>>(by: 1) }
+  func ho() { self.open(with: "x") }
+}
+func f(b: Big, t: Till) {
+  b.<<open>>(by: 2) { print("shut") }
+  b.open(with: "k")
+  t.open(with: "k")
+  _ = Big.<<open>>(b)
+}
+)"}}},
         {"BaseCSharp", {{"Till.cs", R"(public class Till {
   public void <!Open!>() {}
 }

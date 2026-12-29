@@ -218,6 +218,43 @@ bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_vi
     return is_built_on(snap, a, b) || is_built_on(snap, b, a);
 }
 
+namespace {
+
+/// Whether method `row` is proven to override `base`, or one that does.
+bool overrides(const IndexSnapshot& snap, Row row, Row base) {
+    const auto& g = snap.graph();
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint32_t> above{snap.row_node(row)};
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        for (const QueryEdge& e : g.entity_out(above[i], EdgeKind::overrides)) {
+            if (certain(e) && seen.insert(g.canonical(e.node)).second) {
+                above.push_back(e.node);
+            }
+        }
+    }
+    return seen.contains(g.canonical(snap.row_node(base)));
+}
+
+} // namespace
+
+bool told_by_labels(const IndexSnapshot& snap, Row a, Row b) {
+    const auto& t = snap.symbols();
+    const auto method = [&](Row row) {
+        return t.language(row) == "swift" && analysis::graph::callable(t.kind[row]);
+    };
+    const auto takes = [&](Row row) {
+        return snap.files()[snap.row_file(row)]->extracted->surface().parameters_of(
+            snap.row_def(row));
+    };
+    if (!method(a) || !method(b) || t.name(a) != t.name(b) || takes(a) == takes(b)) {
+        return false; // of a method that overrides another, too
+    }
+    const auto one = owner_of(t, a);
+    const auto other = owner_of(t, b);
+    return !one.empty() && !other.empty() && related_types(snap, one, other) &&
+           !overrides(snap, a, b) && !overrides(snap, b, a); // `set(_: Int)` that of a `Base<T>`
+}
+
 Row type_of_member(const IndexSnapshot& snap, Row row) {
     const auto& t = snap.symbols();
     const Row up = t.parent[row];

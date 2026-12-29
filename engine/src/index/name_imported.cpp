@@ -253,6 +253,10 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (import) {
             return listed_import(subject, begin);
         }
+        // `buffer(capacity: 1)` is no `buffer(string:)`, whichever of them the edge goes to.
+        if (language_->id() == "swift" && may_ask(begin, budget) && other_labels(subject, begin)) {
+            return SiteMeaning::other;
+        }
         if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
             return SiteMeaning::other;
         }

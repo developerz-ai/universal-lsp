@@ -66,12 +66,13 @@ EdgeCase kotlin(const char* what, const std::string& body, const std::string& to
                     to, expected);
 }
 
+/// The labels of the arguments tell Swift's apart, and no edge asks for them: the nearest is meant,
+/// and a rename of the other asks (EngineMcpPassedOver).
 EdgeCase swift(const char* what, const std::string& body, const std::string& to,
                const std::string& expected) {
     return one_file(what, "a.swift",
-                    "class Till { func open(_ s: String) {}\n  init(_ s: String) {} }\n"
-                    "class Big: Till {\n  func open(_ n: Int) {}\n  init(_ n: Int) {}\n"
-                    "  func run(b: Big) { " +
+                    "class Till { func open(_ s: String) {} }\n"
+                    "class Big: Till {\n  func open(_ n: Int) {}\n  func run(b: Big) { " +
                         body + " }\n}\n",
                     to, expected);
 }
@@ -106,10 +107,9 @@ INSTANTIATE_TEST_SUITE_P(
                       kotlin("Kotlin, the file's, bare", "open(\"x\")", "open", "candidate"),
                       kotlin("Kotlin, the file's, on this", "this.open(\"x\")", "open", "none"),
                       kotlin("Kotlin, the number decides", "over(1)", "Big.over", "certain"),
-                      swift("Swift, on self", "self.open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, bare", "open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, on a value", "b.open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, how it is made", "_ = Big.init(1)", "Till.init", "none"),
+                      swift("Swift, on self", "self.open(\"x\")", kInherited, "none"),
+                      swift("Swift, on self, the own one", "self.open(\"x\")", kOwn, "certain"),
+                      swift("Swift, on a value", "b.open(\"x\")", kInherited, "none"),
                       cpp("C++, shown by a using", "using Till::open;", "\"x\"", "Till::open",
                           "candidate"),
                       cpp("C++, shown by a using, the own one", "using Till::open;", "\"x\"",

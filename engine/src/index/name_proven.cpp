@@ -80,7 +80,7 @@ void FileNames::add_edge(Reach& out, std::set<std::string_view>& others, const N
         out.along = true;
     } else if (same_template(t.qualified_name(to), subject)) {
         return; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
-    } else if (sure) {
+    } else if (sure && !told_by_labels(snap_, own, to)) {
         others.insert(t.qualified_name(to));
     } else {
         out.guessed = true;

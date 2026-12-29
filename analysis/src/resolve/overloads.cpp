@@ -61,10 +61,10 @@ bool is_private(const FileRecord& there, std::uint32_t def) {
 
 /// The languages where a class has several methods of a name, which the types of the arguments
 /// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
-/// them, but for a `using`.
+/// them, but for a `using`. Swift tells them apart by the labels of the arguments first, which
+/// nothing here has: a rename asks (indexer::told_by_labels).
 bool overloads_by_type(std::string_view language) {
-    return language == "java" || language == "kotlin" || language == "csharp" ||
-           language == "swift" || language == "cpp";
+    return language == "java" || language == "kotlin" || language == "csharp" || language == "cpp";
 }
 
 std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
@@ -298,10 +298,10 @@ std::optional<SymRef> Overloads::class_of(SymRef target) const {
         return extract::names_type(defs.kind[owner]) ? std::optional(SymRef{target.file, owner})
                                                      : std::nullopt;
     }
-    if (there.language != "swift" && there.language != "cpp") {
+    if (there.language != "cpp") {
         return std::nullopt;
     }
-    // `extension Till { func open() }`, `void Till::open() {}`
+    // `void Till::open() {}`
     Lookup at(in_.ws_, target.file, there.surface(), in_.consulted_, in_.stems_);
     return at.owner_of(target.def);
 }
@@ -391,13 +391,12 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
 
 void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const {
     const auto& record = in_.rec(target.file);
-    const bool csharp = record.language == "csharp";
     const auto partial = [&](SymRef def) {
         return (in_.rec(def.file).surface().defs.modifiers[def.def] & extract::modifier::partial) !=
                0;
     };
     // A `partial` method is one, declared here and written there.
-    if ((!csharp && record.language != "swift") || (csharp && (!partial(cls) || partial(target)))) {
+    if (record.language != "csharp" || !partial(cls) || partial(target)) {
         return;
     }
     for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
@@ -406,15 +405,12 @@ void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& 
             continue;
         }
         const auto other = class_of(e.ref);
-        if (!other || (csharp && (!partial(*other) || partial(e.ref) ||
-                                  detail::csharp_kin(in_.ws_, target.file, e.ref.file) ==
-                                      CSharpProjects::Kin::none))) {
+        if (!other || !partial(*other) || partial(e.ref) ||
+            detail::csharp_kin(in_.ws_, target.file, e.ref.file) == CSharpProjects::Kin::none) {
             continue;
         }
-        // C#'s `void IDoor.Open() {}` has what the `Open()` of another part has, and is not it.
-        const std::vector<SymRef> none;
-        if (stands_beside(e.ref, csharp ? none : found) &&
-            std::ranges::find(found, e.ref) == found.end()) {
+        // `void IDoor.Open() {}` takes what the `Open()` of another part takes, and is not it.
+        if (stands_beside(e.ref, {}) && std::ranges::find(found, e.ref) == found.end()) {
             found.push_back(e.ref);
         }
     }
@@ -429,7 +425,7 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         return; // a guess by the name alone has them all
     }
     const auto* language = in_.ws_.languages.find(in_.self_.language);
-    // Swift's `init`: no class has those of its base beside its own.
+    // Kotlin's `super(1)`: no class has the constructors of its base beside its own.
     const auto makes = [&](std::string_view name) {
         return language != nullptr &&
                std::ranges::find(language->constructors(), name) != language->constructors().end();

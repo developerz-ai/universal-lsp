@@ -247,6 +247,10 @@ std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_vi
 bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
 /// Whether they are one, or one is built on the other.
 bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b);
+/// Swift: whether `a` and `b` are methods of one name, of one type or of related ones, that take
+/// other arguments. The labels say which of them a call means, and no edge has asked for those: one
+/// to `a` is no proof that `b` is not meant.
+bool told_by_labels(const IndexSnapshot& snap, analysis::index::Row a, analysis::index::Row b);
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);

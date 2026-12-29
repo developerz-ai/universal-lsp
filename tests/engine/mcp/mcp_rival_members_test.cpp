@@ -75,12 +75,12 @@ class Use {
   func undock(n: Int) {}
   func inside() {
     self.<~undock~>()
-    self.<~undock~>(n: 1)
+    self.undock(n: 1)
   }
 }
 func both(t: Till) {
   t.<~undock~>()
-  t.<~undock~>(n: 1)
+  t.undock(n: 1)
 }
 )"}}},
         {"OverloadsCpp", {{"a.hpp", R"(#pragma once

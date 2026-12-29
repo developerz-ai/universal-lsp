@@ -408,7 +408,7 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (const auto verdict = in_markup(subject, place, begin, end)) {
         return *verdict;
     }
-    if (out_of_reach(subject, place, begin)) {
+    if (out_of_reach(subject, place, begin) || other_labels(subject, begin)) {
         return NameVerdict::explained;
     }
     if (const auto ours = by_use(subject, place, begin, end)) {

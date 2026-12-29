@@ -292,6 +292,7 @@ add_library(ulsp_index
     src/cache/merkle.cpp
     src/cache/overlay.cpp
     src/cache/pack_store.cpp
+    src/cache/proven_refs_codec.cpp
     src/cache/resolve_codec.cpp
     src/cache/stored_resolutions.cpp
     src/cache/snapshot_export.cpp

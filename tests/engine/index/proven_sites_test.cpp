@@ -1,0 +1,110 @@
+// One edge stands for all that a function writes one name for, and says of none of them that it is
+// proven: `till().open()` beside `other().open()`. The resolver says it of each (resolve
+// ProvenRefs), the index keeps it, and every list of uses goes by it.
+#include "engine/index/reference_sites.hpp"
+#include "name_uses_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+const std::string kTill = "export class Till { open() { return 1; } }\n"
+                          "export class Door { open() { return 2; } }\n"
+                          "export function till(): Till { return new Till(); }\n";
+const std::string kUse = "import { till } from './till';\nimport { other } from './lib';\n"
+                         "export function calls() {\n  till().open();\n  other().open();\n}\n";
+const std::string kAny = "export function other(): any { return 1; }\n";
+
+std::string gives(const std::string& type) {
+    return "import { " + type + " } from './till';\nexport function other(): " + type +
+           " { return new " + type + "(); }\n";
+}
+
+class ProvenSites : public NameUses {
+protected:
+    /// `use.ts:4 till.ts:Till.open`, `use.ts:5 ?`: what the index keeps of single references.
+    static std::vector<std::string> kept(const indexer::IndexSnapshot& snap) {
+        std::vector<std::string> out;
+        for (const auto& record : snap.files()) {
+            for (const auto& [ref, id] : record->resolved.proven_refs) {
+                const auto line = record->extracted->facts().refs.range[ref].start_line + 1;
+                const auto node = snap.graph().dense(id);
+                std::string means = "?";
+                if (node) {
+                    const auto to = indexer::view(snap, *node);
+                    means = to.path + ":" + to.name;
+                } else if (id != 0) {
+                    means = "a node that is gone";
+                }
+                out.push_back(record->path + ":" + std::to_string(line) + " " + means);
+            }
+        }
+        return out;
+    }
+
+    /// The same of an index that is built now.
+    std::vector<std::string> fresh() {
+        const TempDir none;
+        return kept(*open(options(none.path()))->settle().snapshot);
+    }
+
+    void save(const std::string& path, const std::string& text) {
+        spit(repo() / path, text);
+        clock_.pass(std::chrono::hours{1});
+        snap_ = index_->settle().snapshot;
+    }
+};
+
+using Kept = std::vector<std::string>;
+
+TEST_F(ProvenSites, FollowEachSave) {
+    load({{"till.ts", kTill}, {"use.ts", kUse}, {"lib.ts", kAny}});
+    const Kept one{"use.ts:4 till.ts:Till.open", "use.ts:5 ?"};
+    const Kept each{"use.ts:4 till.ts:Till.open", "use.ts:5 till.ts:Door.open"};
+    EXPECT_EQ(kept(*snap_), one);
+    save("lib.ts", gives("Till"));
+    EXPECT_EQ(kept(*snap_), Kept{}) << "all of them mean the same";
+    save("lib.ts", gives("Door"));
+    EXPECT_EQ(kept(*snap_), each);
+    EXPECT_EQ(kept(*snap_), fresh());
+    save("lib.ts", kAny);
+    EXPECT_EQ(kept(*snap_), one);
+    // A save that only moves text looks nothing up again.
+    save("use.ts", "// said\n" + kUse);
+    EXPECT_EQ(kept(*snap_), (Kept{"use.ts:5 till.ts:Till.open", "use.ts:6 ?"}));
+    EXPECT_EQ(kept(*snap_), fresh());
+}
+
+TEST_F(ProvenSites, AreInTheCache) {
+    load({{"till.ts", kTill},
+          {"use.ts", kUse},
+          {"lib.ts", gives("Door")},
+          {"go.mod", "module a\n"}});
+    const auto before = kept(*snap_);
+    ASSERT_EQ(before.size(), 2U);
+    ASSERT_TRUE(index_->checkpoint().has_value());
+    index_.reset();
+    index_ = open();
+    index_->load_answers();
+    snap_ = index_->snapshot();
+    EXPECT_EQ(kept(*snap_), before);
+    save("use.ts", "// said\n" + kUse);
+    EXPECT_EQ(kept(*snap_), (Kept{"use.ts:5 till.ts:Till.open", "use.ts:6 till.ts:Door.open"}));
+    // The definitions of till.ts take other rows, and use.ts is not looked up again.
+    save("till.ts", "export class Purse { count = 1; }\n" + kTill);
+    EXPECT_EQ(kept(*snap_), fresh());
+    ASSERT_TRUE(index_->checkpoint().has_value());
+    index_.reset();
+    index_ = open();
+    index_->load_answers();
+    EXPECT_EQ(kept(*index_->snapshot()), kept(*snap_));
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -124,30 +124,40 @@ public:
         const auto over = starred(facts, file, hops);
         if (by_name) {
             // `try: from other import Open`, `except ImportError: class Open`: either.
-            if (ours || other || over == Starred::unseen ||
-                (for_itself && !handed_too(facts, file, *by_name, over, hops))) {
+            if (ours || other || (for_itself && !handed_too(facts, file, *by_name, hops))) {
                 return Has::untold;
             }
-            return *by_name;
+            return bound_again(*by_name, over, facts, file, hops);
         }
         if (ours || other) {
-            return (ours && other) || over != Starred::nothing ? Has::untold
-                   : ours                                      ? Has::subject
-                                                               : Has::another;
+            const auto own = ours && other ? Has::untold : ours ? Has::subject : Has::another;
+            return bound_again(own, over, facts, file, hops);
         }
-        return hops == 0 || over == Starred::unseen ? Has::untold : by_star(facts, file, hops - 1);
+        const auto star = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
+        return over == Starred::unseen ? bound_again(star, over, facts, file, hops) : star;
     }
 
 private:
-    /// Whether what `file` imports by the name, `has`, is what it hands on by it. A script may
-    /// import one and `export * from './b'` another; in Python a later `*` binds it again.
-    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, Starred over, int hops) {
-        if (facts.language == "python" && over == Starred::nothing) {
-            return true;
+    /// What `file` has by the name where an `import *` below `has` may bind it once more.
+    Has bound_again(Has has, Starred over, const FileFacts& facts, std::uint32_t file, int hops) {
+        if (over == Starred::nothing) {
+            return has;
+        }
+        if (over == Starred::one) {
+            return both(has, by_star(facts, file, hops - 1));
+        }
+        // One that is not here is not the subject.
+        return has == Has::subject || has == Has::either ? Has::either : Has::untold;
+    }
+
+    /// Whether what a script imports by the name, `has`, is what it hands on by it: it may import
+    /// one and `export * from './b'` another.
+    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, int hops) {
+        if (facts.language == "python") {
+            return true; // see bound_again
         }
         const auto starred = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
-        return starred == has ||
-               (starred == Has::untold && has == Has::subject && facts.language != "python");
+        return starred == has || (starred == Has::untold && has == Has::subject);
     }
 
     Starred starred(const FileFacts& facts, std::uint32_t file, int hops) {

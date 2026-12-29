@@ -81,6 +81,7 @@ TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
     const auto unproven = [&](const std::string& init, const std::string& spec) {
         load({{"pkg/__init__.py", init},
               {"pkg/impl.py", run},
+              {"pkg/other.py", run},
               {"pkg/bare.py", "LIMIT = 3\n"},
               {"pkg/thin.py", "from lib import *\n"},
               {"use.py", "from pkg import run as start\n"}});
@@ -99,6 +100,9 @@ TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
     EXPECT_TRUE(unproven("from .impl import run\nfrom lib import *\n", impl));
     EXPECT_FALSE(unproven("from lib import *\nfrom .impl import *\n", impl));
     EXPECT_FALSE(unproven("from lib import *\nfrom .impl import run\n", impl));
+    // One by name, another by the star below it.
+    EXPECT_TRUE(unproven("from .other import run\nfrom .impl import *\n", impl));
+    EXPECT_TRUE(unproven("from .other import run\nfrom .impl import *\n", "pkg/other.py:run"));
 }
 
 // Which of the two runs the file does not say, and what a function of it imports it has not.

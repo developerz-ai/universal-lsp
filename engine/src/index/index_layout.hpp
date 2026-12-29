@@ -14,8 +14,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -75,7 +75,7 @@ private:
     std::mutex mutex_;
     std::map<std::string, Words> words_; // by group; where each is, it stays
     core::Once project_read_;
-    std::optional<analysis::resolve::ProjectConfig> project_;
+    std::unique_ptr<const analysis::resolve::ProjectConfig> project_;
 };
 
 } // namespace ulsp::indexer

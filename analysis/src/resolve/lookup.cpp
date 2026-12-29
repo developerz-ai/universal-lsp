@@ -206,6 +206,10 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (receiver == extract::kLeftOperand) {
         return by_name(text, context, enclosing);
     }
+    if (!receiver.empty() && context == RefContext::type &&
+        self_.unseen_names == extract::UnseenNames::es_module) {
+        return member(receiver, false, text, context, enclosing, {}); // `x: api.Store`
+    }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
         const bool setter = self_.calls_setter(facts_, ref);
@@ -253,12 +257,6 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (parameter_bound(text, context, enclosing)) {
         return {};
-    }
-    if (const auto dot = text.rfind('.'); self_.unseen_names == extract::UnseenNames::es_module &&
-                                          context == RefContext::type &&
-                                          dot != std::string_view::npos) {
-        // `x: api.Store` is one reference, named by its whole path.
-        return member(text.substr(0, dot), false, text.substr(dot + 1), context, enclosing, {});
     }
     if (self_.language == "ruby" && context == RefContext::call) {
         const auto owner = owner_of(enclosing);

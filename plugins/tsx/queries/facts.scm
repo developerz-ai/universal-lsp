@@ -653,12 +653,9 @@
   "static" "readonly"
   name: [(property_identifier) (private_property_identifier)] @name) @definition.constant
 (property_signature name: (property_identifier) @name) @definition.field
-; Every use of a type: an annotation, a type argument, a union member, `as T`.
+; Every use of a type: an annotation, a type argument, a union member, `as T`. `x: ns.Store` names
+; `Store`, of the receiver `ns`, as `ns.Store[]` does.
 (type_identifier) @name @reference.type
-; `x: ns.Store` is one name, its whole path: type navigation follows it, and `x`
-; is never typed as a plain `Store`.
-(type_annotation (nested_type_identifier) @name) @reference.type
-(type_annotation (nested_type_identifier name: (type_identifier) @reference.skip))
 (internal_module name: (identifier) @name) @definition.module
 ; `declare module "bun" { }`: what an import takes from "bun", in as many files as say so.
 (module name: (string (string_fragment) @name)) @definition.module

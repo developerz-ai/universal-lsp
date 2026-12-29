@@ -290,6 +290,21 @@ TEST(UnseenNames, AnAnnotationThroughAModulesNameIsThatModulesType) {
     EXPECT_EQ(edge(files, "use.ts:f", "decoy.ts:Store"), "none");
 }
 
+// Who asks for `Store` finds the annotation: by the name, on what stands before it.
+TEST(UnseenNames, AnAnnotationIsAReferenceOfTheTypesOwnName) {
+    const auto facts =
+        test::extract("typescript", "import * as api from './api';\n"
+                                    "export function f(s: api.Store, api: api.low.Shelf) {}\n");
+    std::string types;
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.context[r] == extract::RefContext::type) {
+            types += std::string(facts.str(facts.refs.receiver[r])) + "|" +
+                     std::string(facts.str(facts.refs.name[r])) + "\n";
+        }
+    }
+    EXPECT_EQ(types, "api|Store\napi.low|Shelf\n");
+}
+
 TEST(UnseenNames, CFindsWhatCppDefinesWithCLinkage) {
     const std::string lib = "extern \"C\" {\nint opened() { return 1; }\n"
                             "static int hidden() { return 1; }\n}\n"

@@ -9,6 +9,7 @@
 #include <array>
 #include <deque>
 #include <set>
+#include <span>
 
 namespace ulsp::indexer {
 
@@ -43,6 +44,33 @@ bool module_word(std::string_view word) {
 /// script's is too, but `x.run` there reads a plain object unless `x` is a loaded module.
 bool module_is_value(std::string_view language) {
     return language == "python" || language == "lua";
+}
+
+/// Whether a script keeps what it calls `name` for itself, `class Door {}` beside `export * from
+/// './a'`: who takes a `Door` from there gets the one of `a`.
+bool kept_inside(const analysis::extract::FileFacts& facts, std::string_view name) {
+    if (!is_script(facts.language)) {
+        return false;
+    }
+    const auto called = [&](const auto& each) { return facts.str(each) == name; };
+    const auto& imports = facts.imports;
+    bool handed_on = false;
+    for (std::uint32_t i = 0; i < imports.size() && !handed_on; ++i) {
+        const auto bound =
+            std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
+        handed_on =
+            imports.reexport[i] != 0 && (bound.empty() || std::ranges::any_of(bound, called));
+    }
+    if (!handed_on || std::ranges::any_of(facts.namespace_aliases->name, called)) {
+        return false; // or `export { Door }`
+    }
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if ((facts.defs.modifiers[d] & analysis::extract::modifier::exported) != 0 &&
+            facts.defs.parent[d] == kNone && called(facts.defs.name[d])) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /// `a.b::c` -> `a`; the last component is `c`.
@@ -132,7 +160,8 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
                                        return snap_.row_file(other.first) == f &&
                                               other.second.empty();
                                    }) &&
-               !analysis::extract::bound_by_others_too(record.extracted->surface(), subject.name);
+               !analysis::extract::bound_by_others_too(record.extracted->surface(), subject.name) &&
+               !kept_inside(record.extracted->surface(), subject.name);
     });
 }
 
@@ -208,7 +237,15 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         return NameVerdict::explained; // `Color.RED`: that type has its own
     }
     if (const auto rows = binding(root, begin); !rows.empty()) {
-        return std::ranges::any_of(rows, [&](std::uint32_t row) { return brings(subject, row); })
+        // `kit.box.size()`: that `kit` has a `size` of its own says nothing of what a box has.
+        const bool of_a_value =
+            any && is_script(language_->id()) && root.size() != place.receiver.size();
+        return std::ranges::any_of(rows,
+                                   [&](std::uint32_t row) {
+                                       return of_a_value
+                                                  ? !outside(facts_->str(facts_->imports.spec[row]))
+                                                  : brings(subject, row);
+                                   })
                    ? NameVerdict::open
                    : NameVerdict::explained;
     }

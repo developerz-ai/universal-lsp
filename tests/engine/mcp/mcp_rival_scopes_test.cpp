@@ -204,6 +204,41 @@ class Door extends Till {
 exports.go = () => new Door().<<undock>>();
 exports.all = () => Door.undock();
 )"}}},
+        {"BehindAStarTypeScript",
+         {{"a.ts", "export class <!Door!> { n = 1; }\n"},
+          {"kit.ts", R"(export * from './a';
+class Door { s = 'x'; }
+export const v = new Door().s;
+)"},
+          {"use.ts", R"(import * as kit from './kit';
+export function go(d: kit.<<Door>>): number { return d.n; }
+export function all(d: kit.<<Door>>[], one?: kit.<<Door>> | null): number { return d.length; }
+export let last: kit.<<Door>>;
+export class Gate extends kit.<<Door>> {}
+export const made = new kit.<<Door>>();
+export const two: any = [kit.<<Door>>];
+)"}}},
+        {"BehindAListTypeScript",
+         {{"a.ts", "export class <!Door!> { n = 1; }\n"},
+          {"kit.ts", R"(export { <<Door>> } from './a';
+class Door { s = 'x'; }
+export const v = new Door().s;
+)"},
+          {"use.ts", R"(import * as kit from './kit';
+export function go(d: kit.<<Door>>): number { return d.n; }
+)"}}},
+        {"OfAValueBehindAModuleTypeScript",
+         {{"a.ts", R"(export const box = {
+  <!undock!>(): number { return 1; },
+};
+)"},
+          {"kit.ts", R"(export * from './a';
+export function undock(): string { return 'x'; }
+)"},
+          {"use.ts", R"(import * as kit from './kit';
+export const v = kit.box.<~undock~>();
+export const w = kit.undock();
+)"}}},
     };
     return kCases;
 }

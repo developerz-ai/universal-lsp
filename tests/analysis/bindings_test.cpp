@@ -82,6 +82,13 @@ TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
               (Lines{"a: Foo", "b: Foo", "c: Foo"}));
 }
 
+// `ns.Foo` is no `Foo`, which another module may have too.
+TEST(Bindings, ATypeOfAModuleIsNamedWithIt) {
+    EXPECT_EQ(binds("typescript", "function f(a: ns.Foo, b: ns.Foo | null, c: ns.Foo<X>,\n"
+                                  "  d: ns.low.Foo, e: ns.Foo[]) {}\n"),
+              (Lines{"a: ns.Foo", "b: ns.Foo", "c: ns.Foo", "d: ns.low.Foo"}));
+}
+
 // What a vararg is spelled as is each of its elements; the name holds an array.
 TEST(Bindings, AVarargIsNotItsElementsType) {
     EXPECT_EQ(binds("kotlin", "fun f(vararg a: Foo, b: Foo) {}\n"), Lines{"b: Foo"});

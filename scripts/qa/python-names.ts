@@ -280,7 +280,12 @@ export function edgesOf(jsonl: string): Edges {
       continue;
     }
     const [from, to] = [nodes.get(row.from), nodes.get(row.to)];
-    if (!from || !to || !row.kind.startsWith('calls') || !/^_(at|open|whole)\w+_\d+$/.test(from.name))
+    if (
+      !from ||
+      !to ||
+      !row.kind.startsWith('calls') ||
+      !/^_(at|open|whole)\w+_\d+$/.test(from.name)
+    )
       continue;
     const probe = `${from.path} ${from.name}`;
     const known = out.get(probe) ?? new Map<string, boolean>();

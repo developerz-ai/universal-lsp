@@ -137,7 +137,7 @@ public class Till {
     if (this.<<undock>>() > 1) { up(); }
   }
   Runnable later() {
-    return this::<~undock~>;
+    return this::<<undock>>;
   }
 }
 )"},

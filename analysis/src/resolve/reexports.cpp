@@ -253,7 +253,9 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             const auto targets = module_exporters(ws_.files, r.language,
                                                   r.surface().str(im.spec[i]), it->second, there);
             if (there == extract::kWholeModule) {
-                out.modules.insert(out.modules.end(), targets.begin(), targets.end());
+                std::ranges::copy_if(targets, std::back_inserter(out.modules), [&](FileId module) {
+                    return std::ranges::find(out.modules, module) == out.modules.end();
+                });
                 return;
             }
             if (takes_default(r.surface(), i, there)) {
@@ -396,10 +398,15 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     if (const auto walk = ws_.export_walks.find({targets, consult(item)});
         walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
         const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
+        const bool one = walk->second.one_module();
         auto o = in_exports(modules, name, context);
-        return o.kind == Outcome::Kind::none && context == extract::RefContext::call
-                   ? in_exports(modules, name, extract::RefContext::read)
-                   : o;
+        if (o.kind == Outcome::Kind::none && context == extract::RefContext::call) {
+            o = in_exports(modules, name, extract::RefContext::read);
+        }
+        if (!one) {
+            o.demote();
+        }
+        return o;
     }
     if (!type.found()) {
         // `export const shared = new Store()`: where it is written says what it holds. Else a

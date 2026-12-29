@@ -142,8 +142,12 @@ struct Workspace {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
-        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
+        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, each once
         bool guessed = false;               // through a `default` taken for its name
+
+        /// The name is one module and nothing else. Of two `export *` that each have another by
+        /// it, or a value, it is neither.
+        bool one_module() const { return modules.size() == 1 && defs.empty() && !guessed; }
     };
 
     /// (files, name) -> its walk, for the same batch.

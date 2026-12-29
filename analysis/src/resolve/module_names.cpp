@@ -229,9 +229,8 @@ std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t encl
     const auto into = [&](std::string_view name) {
         in_exports(files, name, RefContext::type); // walks there, where another module may have it
         const auto walk = ws_.export_walks.find({files, consult(name)});
-        const bool proven = walk != ws_.export_walks.end() && !walk->second.guessed &&
-                            walk->second.defs.empty(); // a value and a module: none of the two
-        files = proven ? walk->second.modules : std::vector<FileId>{};
+        const bool one = walk != ws_.export_walks.end() && walk->second.one_module();
+        files = one ? walk->second.modules : std::vector<FileId>{};
     };
     if (const auto item = exported_name(self_, rows.front(), *first);
         takes_default(self_.surface(), rows.front(), item)) {

@@ -40,6 +40,16 @@ std::string open_reason(const OpenSites& open, bool more);
 /// Each kind of them under its title, a line of the code once, the first sixty.
 std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open);
 
+/// Takes out of `sites` those that the index proves to mean a definition which is not renamed,
+/// whatever they were found by (index/proven_elsewhere.hpp): one that `keep` leaves is none.
+std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,
+                                               std::string_view name, const Keep& keep,
+                                               std::vector<RenameSite>& sites);
+
+/// What the answer says of them, by `path:line`; "" for none.
+std::string elsewhere_lines(const indexer::IndexSnapshot& snap,
+                            const std::vector<RenameSite>& sites);
+
 /// The edit that puts `text` in the place of `name` at `begin` of the file `path`, which holds
 /// `before`. Throws InvariantError where something else stands: whatever a site was proven by, no
 /// other word is ever written over.

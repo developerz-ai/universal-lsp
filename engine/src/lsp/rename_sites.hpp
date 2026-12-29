@@ -45,6 +45,12 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
                   const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
                   const std::stop_token& stop);
 
+/// Drops of `sites`, all that the rename writes, those that the index proves to mean a definition
+/// that is none of them, whatever they were found by (index/proven_elsewhere.hpp). What the scopes
+/// say of `own` stays.
+void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,
+                            const std::optional<Local>& own, std::vector<Site>& sites);
+
 } // namespace ulsp::lsp::detail
 
 #endif // ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP

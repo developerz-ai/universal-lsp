@@ -163,6 +163,34 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
         << reply.message();
 }
 
+/// Two modules may each have a class of one name with a method of one name.
+class LspRivalRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/a.ts", till_);
+        spit(repo() / "till/b.ts", till_);
+        spit(repo() / "till/use.ts", use_);
+        LspNavigation::SetUp();
+    }
+
+    std::string till_ = "export class Till { shut() {} }\n";
+    std::string use_ = "import * as A from './a';\nimport * as B from './b';\n"
+                       "export function go(a: A.Till, b: B.Till) {\n  a.shut();\n  b.shut();\n}\n";
+};
+
+TEST_F(LspRivalRename, LeavesWhatIsProvenToBeTheOthers) {
+    const auto here = uri("till/a.ts");
+    open(here, till_, "typescript");
+    const auto reply =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                           position(0, 20) + R"(,"newName":"dock"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    std::string used = use_;
+    used.replace(used.find("a.shut"), 6, "a.dock");
+    EXPECT_EQ(edited(reply, uri("till/use.ts"), use_), used);
+    EXPECT_FALSE(reply.result().require("changes").field(uri("till/b.ts")).present());
+}
+
 /// What runs an operator is not found, so a rename of one would leave it behind.
 class LspOperatorRename : public LspNavigation {
 protected:

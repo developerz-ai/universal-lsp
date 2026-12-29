@@ -522,6 +522,14 @@ renames the type: none is renamed alone. An import statement that is proven to t
 written too, also where its file only hands the name on: `export { open as start } from './a'`
 keeps `start`.
 
+**Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
+method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the
+name `Till` is proven to mean that one in this file, and it has nothing else called `undock`; where
+the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). Whatever found a place,
+one that is proven to mean a definition which stays is not written, `allow_heuristic` or not: the
+answer lists it under `left as they are, proven to mean another symbol of the name`
+(`engine/src/index/proven_elsewhere.hpp`).
+
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
 { run }; module.exports = api`, Lua's `M.run = run; return M`), which is a name of its own. It goes

@@ -347,7 +347,9 @@ bool Overloads::stands_beside(SymRef member, const std::vector<SymRef>& found) c
     return std::ranges::none_of(found, [&](SymRef own) {
         Lookup at(in_.ws_, own.file, in_.rec(own.file).surface(), in_.consulted_, in_.stems_);
         std::vector<ResolvedEdge> unused;
-        return Overrides(in_.ws_, own.file, at, unused).same(own, member) != Tri::no;
+        const auto same = Overrides(in_.ws_, own.file, at, unused).same(own, member);
+        // `int` and `const char*` may be one type to it, and a `using` is there for another.
+        return there.language == "cpp" ? same == Tri::yes : same != Tri::no;
     });
 }
 

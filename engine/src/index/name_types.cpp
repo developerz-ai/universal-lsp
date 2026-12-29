@@ -246,8 +246,10 @@ std::string_view FileNames::receiver_type(std::uint32_t ref) const {
     const auto type = analysis::extract::held(facts_->str(refs.receiver_type[ref])).type;
     // A callee's name or a path through other files' types says no type's name.
     // Nor does a function's own type say one another place could mean.
+    // And Kotlin's `with(till) { }` says the till's, on which nothing is called.
+    const bool given = language_->id() == "kotlin" && refs.receiver[ref].length == 0;
     return refs.receiver_via[ref] == TypeVia::type && type != analysis::extract::kUndecided &&
-                   !type.starts_with(analysis::extract::kLocalType)
+                   !given && !type.starts_with(analysis::extract::kLocalType)
                ? analysis::extract::untagged(type)
                : std::string_view{};
 }

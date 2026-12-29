@@ -49,6 +49,19 @@ class Big: Till {
 }
 func f(b: Big) { b.<~open~>("k") }
 )"}}},
+        {"MethodThatIsCalledWithKotlin",
+         {{"a/Base.kt", R"(package a
+class Till
+open class Base {
+  fun <!with!>(t: Till, f: () -> Unit) {}
+  fun with(n: Int, f: () -> Unit) {}
+}
+)"},
+          {"a/Desk.kt", R"(package a
+class Desk : Base() {
+  fun go(t: Till) { <~with~>(t) { } }
+}
+)"}}},
         {"BaseCSharp", {{"Till.cs", R"(public class Till {
   public void <!Open!>() {}
 }

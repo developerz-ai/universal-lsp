@@ -432,7 +432,7 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
         sites_from(
             snap, snap.graph().ref(type).row, edges,
             [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-                return facts.str(facts.refs.name[ref]) == name || runs(facts, ref) ||
+                return facts.written(ref) == name || runs(facts, ref) ||
                        aliases.at(file, facts, ref);
             },
             out);

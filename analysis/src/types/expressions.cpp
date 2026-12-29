@@ -444,6 +444,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         passed_ = kNoId;
     }
     expected_.leave();
+    // `with(till) { open() }`: the block runs on what the call is given before it.
+    if (lambda && bare && args.size() > first &&
+        std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end()) {
+        site(callee, SiteKind::receiver, args[first]);
+    }
     if (rules_.wraps(method)) { // before the receiver is looked up: nearly no method does
         const auto held = wrapped_in(one_node        ? receiver
                                      : member_callee ? field(callee, cr->object)

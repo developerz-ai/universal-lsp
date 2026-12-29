@@ -258,7 +258,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const auto end = at + static_cast<std::uint32_t>(root.size());
     const bool value =
         self_word(root) || syntax().at(at, end).kind == Place::Kind::local || declares(root);
-    if (!value && brought_unseen(root, subject)) {
+    if (!value && (brought_unseen(root, subject) || companion(root))) {
         return NameVerdict::open;
     }
     if (!value) {
@@ -349,7 +349,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
                        : NameVerdict::explained;
         }
         const bool own_name = std::ranges::any_of(subject.namesakes(), [&](const auto& n) {
-            return !n.second.empty() && std::ranges::find(types, n.second) != types.end();
+            return !n.second.empty() && std::ranges::find(types, n.second) != types.end() &&
+                   !beside_its_own(n.second, subject);
         });
         return own_name ? NameVerdict::explained : NameVerdict::open;
     }

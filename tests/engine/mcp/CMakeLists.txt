@@ -37,6 +37,7 @@ set(_suites
     next
     overrides
     paging
+    passed_over
     qualified_rename
     rails_rename
     rank_lower

@@ -150,7 +150,7 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
 /// Whether reference `i` is written `name`: `total` in `till.total = 1` is of Ruby's `total=`.
 static bool spells(const analysis::extract::FileFacts& facts, std::uint32_t i,
                    std::string_view name) {
-    const auto written = facts.str(facts.refs.name[i]);
+    const auto written = facts.written(i);
     return written == name ||
            (facts.refs.context[i] == RefContext::write && facts.refs.receiver[i].length != 0 &&
             name.size() == written.size() + 1 && name.ends_with('=') && name.starts_with(written));

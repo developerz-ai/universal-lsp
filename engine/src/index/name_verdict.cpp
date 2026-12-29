@@ -110,7 +110,7 @@ void FileNames::chain_references() {
     const auto& refs = facts_->refs;
     next_.assign(refs.size(), kNone);
     for (auto i = static_cast<std::uint32_t>(refs.size()); i-- > 0;) {
-        const auto [at, fresh] = first_.try_emplace(facts_->str(refs.name[i]), i);
+        const auto [at, fresh] = first_.try_emplace(facts_->written(i), i);
         if (!fresh) {
             next_[i] = std::exchange(at->second, i);
         }

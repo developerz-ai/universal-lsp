@@ -443,6 +443,31 @@ def both(o: logger):
 def other(o: logger):
     o.log()
 )"}}},
+        {"WhatABlockRunsOnKotlin",
+         {{"a/Till.kt", "package a\nclass Till { fun <!undock!>() = 1 }\n"},
+          {"a/Top.kt", R"(package a
+fun undock() = 2
+fun a(t: Till) = with(t) { <<undock>>() }
+fun b() = undock()
+fun c(t: Till) = t.run { <<undock>>() }
+fun e(s: String) = with(s) { undock() }
+fun g(p: lib.Pier) = with(p.crane) { <~undock~>() }
+fun h(t: Till) = t.let { undock() }
+)"}}},
+        {"CompanionKotlin", {{"a/Till.kt", R"(package a
+class Till {
+  fun undock() = 2
+  fun go() = Companion.<<undock>>("x")
+  companion object { fun <!undock!>(s: String) = 1 }
+}
+)"}}},
+        {"CompanionWithANameKotlin", {{"a/Gate.kt", R"(package a
+class Gate {
+  fun go() = Factory.<~undock~>()
+  companion object Factory { fun <!undock!>() = 1 }
+}
+class Other { fun undock() = 2 }
+)"}}},
     };
     return kCases;
 }

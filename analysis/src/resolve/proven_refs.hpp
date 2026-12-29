@@ -67,6 +67,9 @@ private:
     std::vector<std::vector<SymRef>> sets_; // each sorted
     FlatMap<std::uint64_t, Group> groups_;
     std::vector<Unsaid> unsaid_;
+    /// `Till` of PHP's `B\Till` -> its place among the strings: a name behind a path is one with
+    /// the same name behind none, and an edge does not tell them apart.
+    FlatMap<std::string_view, std::uint32_t> behind_path_;
 };
 
 } // namespace ulsp::analysis::resolve

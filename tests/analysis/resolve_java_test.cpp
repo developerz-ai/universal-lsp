@@ -71,6 +71,9 @@ TEST(Resolve, JavaACallOfARecordsAccessorIsOfTheComponent) {
         EXPECT_TRUE(has_edge(g, from + " -calls[resolved]-> src/p/Line.java:Line.start")) << edges;
     }
     EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.of -calls[resolved]-> "
+                            "src/p/Square.java:Square.area"))
+        << edges;
+    EXPECT_TRUE(has_edge(g, "src/p/Square.java:Square.area -overrides[resolved]-> "
                             "src/p/Shape.java:Shape.area"))
         << "who asks for the interface's finds the call\n"
         << edges;

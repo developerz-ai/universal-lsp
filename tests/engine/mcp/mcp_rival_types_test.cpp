@@ -394,6 +394,32 @@ void other(b::Till& x) {
   x.undock();
 }
 )"}}},
+        {"NameBehindAPathPhp",
+         {{"src/A/Till.php", "<?php\nnamespace App\\A;\nclass Till {}\n"},
+          {"src/B/Till.php", "<?php\nnamespace App\\B;\nclass <!Till!> {}\n"},
+          {"src/Use.php", R"(<?php
+namespace App;
+use App\A\Till;
+use App\B;
+class Sub extends B\<<Till>> {}
+class Two extends Till {}
+function f() { return new B\<<Till>>(); }
+function g() { return new Till(); }
+function h() { return \App\B\<<Till>>::class; }
+function i(B\<<Till>> $t, Till $u) { return $u; }
+)"}}},
+        {"NameBehindNonePhp",
+         {{"src/A/Till.php", "<?php\nnamespace App\\A;\nclass <!Till!> {}\n"},
+          {"src/B/Till.php", "<?php\nnamespace App\\B;\nclass Till {}\n"},
+          {"src/Use.php", R"(<?php
+namespace App;
+use App\A\<<Till>>;
+use App\B;
+class Sub extends B\Till {}
+class Two extends <<Till>> {}
+function h() { return \App\B\Till::class; }
+function i(B\Till $t, <<Till>> $u) { return $u; }
+)"}}},
     };
     return kCases;
 }

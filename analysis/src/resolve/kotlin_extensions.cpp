@@ -306,9 +306,88 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
     return o;
 }
 
+Outcome KotlinLookup::of_lambdas(std::string_view name, RefContext context,
+                                 std::uint32_t enclosing) {
+    if (in_.at_ == kNone || parents_.empty()) {
+        return {};
+    }
+    int asked = 0;
+    bool unknown = false; // one nearer than that may have it
+    for (auto block = block_at(in_.at_); block != kNone && asked < kMostBlocks;
+         block = parents_[block], ++asked) {
+        const auto on = receiver(block);
+        if (!on.cls) {
+            unknown = unknown || (on.kind == Receiver::Kind::unknown && !on.library);
+            continue;
+        }
+        Lookup there(in_.ws_, on.type.file, in_.rec(on.type.file).surface(), in_.consulted_,
+                     in_.stems_);
+        there.at_ = on.type.at;
+        there.call_ = in_.call_;
+        auto o = Outcome::of(there.member_of(*on.cls, name, context, 0), Provenance::resolved);
+        // An extension of the name may be the one that takes these arguments, as in `box.put(1)`.
+        if (auto all = o.targets;
+            o.certain() && there.kotlin_extensions(on.type.type, on.type.enclosing, name, &all)) {
+            o = Outcome::of(std::move(all), Provenance::resolved);
+        }
+        if (o.kind != Outcome::Kind::none && !Overloads(in_).refuses(o)) {
+            if (!on.sure || unknown) {
+                o.demote();
+            }
+            return o;
+        }
+    }
+    return unknown ? of_any_object(name, context, enclosing) : Outcome{};
+}
+
+Outcome KotlinLookup::of_any_object(std::string_view name, RefContext context,
+                                    std::uint32_t enclosing) {
+    const auto sid = in_.consult(name);
+    if (in_.facts_.binding_at(in_.bindings_around(sid, enclosing), enclosing, in_.at_).visible) {
+        return {}; // a local
+    }
+    const auto members = in_.global(sid, context, true, false, enclosing);
+    if (!members.found()) {
+        return {};
+    }
+    const auto around = in_.by_name(name, context, enclosing);
+    auto all = around.found() ? around.targets : std::vector<SymRef>{};
+    for (const auto member : members.targets) {
+        if (std::ranges::find(all, member) == all.end()) {
+            all.push_back(member);
+        }
+    }
+    if (around.found() && all.size() == around.targets.size()) {
+        return {};
+    }
+    auto o = Outcome::of(std::move(all), Provenance::heuristic);
+    o.demote();
+    return o;
+}
+
+Outcome KotlinLookup::of_own_companion(std::string_view name, RefContext context,
+                                       std::uint32_t enclosing) {
+    const auto& defs = in_.facts_.defs;
+    for (auto scope = enclosing; scope != kNone; scope = defs.parent[scope]) {
+        if (!extract::names_type(defs.kind[scope])) {
+            continue;
+        }
+        // What of the class is its companion's is not kept: one of an instance is among them.
+        if (auto found = in_.member_of({in_.file_, scope}, name, context, 0); !found.empty()) {
+            return Outcome::of(std::move(found), Provenance::resolved);
+        }
+    }
+    return {};
+}
+
 Outcome KotlinLookup::on_companion(std::string_view type, std::string_view name, RefContext context,
                                    std::uint32_t enclosing) {
     constexpr std::string_view kCompanion = ".Companion";
+    if (type == kCompanion.substr(1)) {
+        if (auto o = of_own_companion(name, context, enclosing); o.found()) {
+            return o;
+        }
+    }
     const auto* extensions =
         in_.ws_.names.extensions(in_.self_.family, in_.consult(name), in_.ws_.records);
     const auto companion = in_.ws_.strings.find(kCompanion.substr(1));

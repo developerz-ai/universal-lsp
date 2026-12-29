@@ -25,7 +25,7 @@ void scan(const FileFacts& facts, std::string_view name,
           const std::map<std::uint32_t, bool>& scopes, const Places::Text& text,
           std::vector<Site>& out) {
     for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
-        if (facts.refs.keyword_owner(i) != nullptr || facts.str(facts.refs.name[i]) != name) {
+        if (facts.refs.keyword_owner(i) != nullptr || facts.written(i) != name) {
             continue;
         }
         auto scope = scopes.find(facts.refs.enclosing[i]);
@@ -295,8 +295,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         const std::uint32_t scope = facts.defs.parent[symbol.def];
         const Places::Text text = places.doc(symbol.view);
         for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-            if (facts.refs.keyword_owner(r) == nullptr &&
-                facts.str(facts.refs.name[r]) == symbol.name &&
+            if (facts.refs.keyword_owner(r) == nullptr && facts.written(r) == symbol.name &&
                 within(facts, facts.refs.enclosing[r], scope)) {
                 out.push_back({text, facts.refs.range[r].bytes, false,
                                facts.refs.context[r] == RefContext::write, false});

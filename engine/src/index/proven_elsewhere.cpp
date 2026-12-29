@@ -119,7 +119,7 @@ std::vector<std::size_t> proven_elsewhere(const IndexSnapshot& snap, std::string
         const auto& refs = facts.refs;
         ProvenOf meant(snap, file, name);
         for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            if (facts.str(refs.name[r]) != name || refs.context[r] == RefContext::import ||
+            if (facts.written(r) != name || refs.context[r] == RefContext::import ||
                 refs.keyword_owner(r) != nullptr) {
                 continue;
             }

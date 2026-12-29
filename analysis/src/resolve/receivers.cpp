@@ -198,6 +198,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
     }
+    if (self_.language == "csharp" && receiver == "base") {
+        receiver = "super"; // a word of the language: nothing else is called so
+    }
     const bool late = self_.language == "php" && receiver == "static";
     if (self_.language == "php") {
         // `static::make()` starts at the class called, which may be one below.
@@ -430,6 +433,27 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
             o = members(std::move(o));
+        }
+        // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
+        const auto of_another = [&](SymRef t) {
+            const auto& there = rec(t.file);
+            auto top = t.def;
+            while (top != extract::kNone && there.surface().defs.parent[top] != extract::kNone) {
+                top = there.surface().defs.parent[top];
+            }
+            return t.file != file_ && top != extract::kNone &&
+                   there.def_name[top] == receiver_sid &&
+                   std::ranges::none_of(
+                       self_.imports_by_name.find(receiver_sid), [&](std::uint32_t row) {
+                           return std::ranges::any_of(self_.imports[row].targets, [&](FileId from) {
+                               return rec(from).package == there.package;
+                           });
+                       });
+        };
+        if (imported_too && self_.unseen_names == extract::UnseenNames::package &&
+            std::erase_if(o.targets, of_another) != 0) {
+            o = o.targets.empty() ? Outcome{}
+                                  : Outcome::of(std::move(o.targets), Provenance::resolved);
         }
         ClosedSets(*this).of_path(o);
         if (self_.language == "python") { // which knows what a star brings, too

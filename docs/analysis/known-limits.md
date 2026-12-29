@@ -104,12 +104,13 @@ the behaviour changes, so that change updates it and this page.
   local classes of one method) are told apart by nothing. Pinned: `TypesWhereWritten`,
   `PackagePaths`.
 - **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
-  where only that object could have it. `with(x) { }`; a block whose object is a type parameter
-  (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
-  is called with; one written between the brackets, `box({ put() })`. A member of that object which
-  is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
-  of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
-  `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
+  where only that object could have it. A block whose object is a type parameter (`install(Plugin)
+  { }`, whose function takes `B.() -> Unit`), or that `with`, `run` or `apply` gives a value of no
+  known type: a name that is a member of some class is a guess there, whatever it means outside the
+  block. One that a constructor or a property is called with; one written between the brackets,
+  `box({ put() })`: a member of that object which is called there and is no extension has no edge.
+  Nor does the infix `a has b` say the type of `a`: of a visible `infix fun Byte.has`, a use on an
+  `Int` is taken for one. Pinned: `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
 - **Kotlin: an extension on a library's type is rarely certain**, nor is one on a class here that is
   built on such a type (`class Box : Closeable`). What the library has is not here:
   `file.delete()` may be Java's own, a call with an argument may mean `String.startsWith()`, and that

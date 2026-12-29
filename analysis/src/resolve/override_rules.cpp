@@ -1,6 +1,7 @@
 // What of a base a method can override, by language, and whether two methods of one name
 // take the same parameters. An answer is `yes` only where the two files name the same types.
 #include "analysis/parse/language_registry.hpp"
+#include "overloads.hpp"
 #include "override_types.hpp"
 #include "overrides.hpp"
 #include "shared_packages.hpp"
@@ -139,10 +140,26 @@ Overrides::Overrides(Workspace& ws, FileId file, Lookup& lookup, std::vector<Res
     : ws_(ws), file_(file), lookup_(lookup), self_(ws.records[file]), facts_(self_.surface()),
       out_(out), language_(ws.languages.find(self_.language)), rule_(rule_of(self_.language)) {}
 
+std::optional<std::uint32_t> Overrides::written_accessor(std::uint32_t component) const {
+    const auto& defs = facts_.defs;
+    for (const auto row : self_.by_name.find(self_.def_name[component])) {
+        if (defs.parent[row] == defs.parent[component] && extract::callable(defs.kind[row]) &&
+            takes_no_arguments(self_, row)) {
+            return row;
+        }
+    }
+    return std::nullopt;
+}
+
+bool Overrides::is_accessor(std::uint32_t def) const {
+    return makes_accessor(self_, def) && !written_accessor(def);
+}
+
 bool Overrides::may_override(std::uint32_t def) const {
     const auto& defs = facts_.defs;
     const auto modifiers = defs.modifiers[def];
-    if (!(extract::callable(defs.kind[def]) || (rule_.fields && property(defs.kind[def]))) ||
+    if (!(extract::callable(defs.kind[def]) || is_accessor(def) ||
+          (rule_.fields && property(defs.kind[def]))) ||
         (modifiers & (modifier::receiver | modifier::handed)) != 0 ||
         (self_.is_static(def) && !rule_.statics) ||
         (defs.visibility[def] == Visibility::private_ && hides_private(self_.language)) ||
@@ -170,8 +187,9 @@ bool Overrides::may_be_overridden(SymRef own, SymRef base) const {
     const auto visibility = defs.visibility[base.def];
     const auto kind = defs.kind[base.def];
     // In JavaScript a method is a property that holds a function.
-    const bool one_slot = self_.unseen_names == extract::UnseenNames::es_module ||
-                          extract::callable(mine.kind[own.def]) == extract::callable(kind);
+    const bool one_slot =
+        self_.unseen_names == extract::UnseenNames::es_module ||
+        (extract::callable(mine.kind[own.def]) || is_accessor(own.def)) == extract::callable(kind);
     if (!(extract::callable(kind) || (rule_.fields && property(kind))) || !one_slot ||
         (modifiers & (modifier::receiver | modifier::handed | modifier::final_)) != 0 ||
         (visibility == Visibility::private_ && hides_private(self_.language)) ||
@@ -195,6 +213,12 @@ Tri Overrides::same(SymRef own, SymRef base) {
     }
     if (rule_.by == By::word) {
         return Tri::maybe;
+    }
+    if (makes_accessor(self_, own.def)) {
+        const auto& there = rec(base.file);
+        return takes_no_arguments(there, base.def)                  ? Tri::yes
+               : there.surface().parameters_of(base.def).size() < 2 ? Tri::maybe
+                                                                    : Tri::no;
     }
     if (!extract::callable(facts_.defs.kind[own.def])) {
         return Tri::yes; // a property takes nothing

@@ -1,7 +1,13 @@
 #include "overloads.hpp"
 
+#include "asked.hpp"
+#include "cpp_lookup.hpp"
+#include "imports.hpp"
+#include "overrides.hpp"
+
 #include <algorithm>
 #include <array>
+#include <set>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -53,6 +59,14 @@ bool is_private(const FileRecord& there, std::uint32_t def) {
             defs.kind[owner] != DefKind::interface);
 }
 
+/// The languages where a class has several methods of a name, which the types of the arguments
+/// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
+/// them, but for a `using`.
+bool overloads_by_type(std::string_view language) {
+    return language == "java" || language == "kotlin" || language == "csharp" ||
+           language == "swift" || language == "cpp";
+}
+
 std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     while (def != kNone && defs.parent[def] != kNone) {
         def = defs.parent[def];
@@ -65,6 +79,10 @@ std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
 bool makes_accessor(const FileRecord& there, std::uint32_t def) {
     return there.language == "java" && there.surface().defs.kind[def] == DefKind::field &&
            counts_of(there, def).has_value();
+}
+
+bool takes_no_arguments(const FileRecord& there, std::uint32_t def) {
+    return there.surface().parameters_of(def) == "()";
 }
 
 bool Overloads::in_sight(SymRef target) const {
@@ -269,6 +287,185 @@ void Overloads::settle(Outcome& o) const {
         }
     }
     if (!any_takes(o.targets)) {
+        o.demote();
+    }
+}
+
+std::optional<SymRef> Overloads::class_of(SymRef target) const {
+    const auto& there = in_.rec(target.file);
+    const auto& defs = there.surface().defs;
+    if (const auto owner = defs.parent[target.def]; owner != kNone) {
+        return extract::names_type(defs.kind[owner]) ? std::optional(SymRef{target.file, owner})
+                                                     : std::nullopt;
+    }
+    if (there.language != "swift" && there.language != "cpp") {
+        return std::nullopt;
+    }
+    // `extension Till { func open() }`, `void Till::open() {}`
+    Lookup at(in_.ws_, target.file, there.surface(), in_.consulted_, in_.stems_);
+    return at.owner_of(target.def);
+}
+
+bool Overloads::inherits(const Asked& of, SymRef member) const {
+    const auto& there = in_.rec(member.file);
+    const auto owner = there.surface().defs.parent[member.def];
+    const bool of_interface = owner != kNone && there.is_static(member.def) &&
+                              there.surface().defs.kind[owner] == DefKind::interface;
+    if (is_private(there, member.def) || of_interface) { // a static one is its interface's alone
+        return false;
+    }
+    const bool near = there.package == in_.self_.package;
+    if (package_only(there, member.def)) {
+        return near && there.package == in_.rec(of.cls.file).package;
+    }
+    if (there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
+        (there.language == "java" && near)) {
+        return true;
+    }
+    // Of a class that is built on one: which, nobody asks here.
+    const auto& defs = in_.facts_.defs;
+    auto around = of.enclosing;
+    while (around != kNone && in_.self_.bases.find(around).empty()) {
+        around = defs.parent[around];
+    }
+    return around != kNone;
+}
+
+bool Overloads::stands_beside(SymRef member, const std::vector<SymRef>& found) const {
+    if (member.def == kNone || std::ranges::find(found, member) != found.end()) {
+        return false;
+    }
+    const auto& there = in_.rec(member.file);
+    if (!extract::callable(there.surface().defs.kind[member.def]) || takes(member) == Tri::no) {
+        return false;
+    }
+    const auto counts = in_.passed_ ? counts_of(there, member.def) : std::nullopt; // C++
+    if (counts && (*in_.passed_ < counts->least ||
+                   (*in_.passed_ > counts->most && counts->most != extract::kAnyArity))) {
+        return false;
+    }
+    return std::ranges::none_of(found, [&](SymRef own) {
+        Lookup at(in_.ws_, own.file, in_.rec(own.file).surface(), in_.consulted_, in_.stems_);
+        std::vector<ResolvedEdge> unused;
+        return Overrides(in_.ws_, own.file, at, unused).same(own, member) != Tri::no;
+    });
+}
+
+void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext context,
+                              std::vector<SymRef>& found) const {
+    const auto cls = of.cls;
+    const auto is_interface = [&](SymRef type) {
+        return in_.rec(type.file).surface().defs.kind[type.def] == DefKind::interface;
+    };
+    const auto& language = in_.rec(cls.file).language;
+    const bool cpp = language == "cpp";
+    std::set<std::pair<FileId, std::uint32_t>> asked{{cls.file, cls.def}};
+    std::vector<SymRef> classes{cls};
+    for (std::size_t i = 0; i < classes.size() && i < std::size_t{kDeepestBase}; ++i) {
+        const auto at = classes[i];
+        if (cpp && !in_.cpp().member_using(at, name) &&
+            (i == 0 || !in_.direct_members(at, name, context, false).empty())) {
+            continue;
+        }
+        const auto& record = in_.rec(at.file);
+        Lookup there(in_.ws_, at.file, record.surface(), in_.consulted_, in_.stems_);
+        for (const auto row : record.bases.find(at.def)) {
+            const auto base = there.proven_base(row);
+            // One that is not here says nothing, and a C# class has no method of an interface's.
+            if (!base || (language == "csharp" && is_interface(*base) && !is_interface(cls)) ||
+                !asked.insert({base->file, base->def}).second) {
+                continue;
+            }
+            in_.ws_.candidates_examined.step(); // a class asked
+            classes.push_back(*base);
+            for (const auto member : in_.direct_members(*base, name, context, false)) {
+                if (inherits(of, member) && stands_beside(member, found)) {
+                    found.push_back(member);
+                }
+            }
+        }
+    }
+}
+
+void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const {
+    const auto& record = in_.rec(target.file);
+    const bool csharp = record.language == "csharp";
+    const auto partial = [&](SymRef def) {
+        return (in_.rec(def.file).surface().defs.modifiers[def.def] & extract::modifier::partial) !=
+               0;
+    };
+    // A `partial` method is one, declared here and written there.
+    if ((!csharp && record.language != "swift") || (csharp && (!partial(cls) || partial(target)))) {
+        return;
+    }
+    for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
+        in_.ws_.candidates_examined.step();
+        if (e.ref == target || e.family != record.family || !in_.reachable(e)) {
+            continue;
+        }
+        const auto other = class_of(e.ref);
+        if (!other || (csharp && (!partial(*other) || partial(e.ref) ||
+                                  detail::csharp_kin(in_.ws_, target.file, e.ref.file) ==
+                                      CSharpProjects::Kin::none))) {
+            continue;
+        }
+        // C#'s `void IDoor.Open() {}` has what the `Open()` of another part has, and is not it.
+        const std::vector<SymRef> none;
+        if (stands_beside(e.ref, csharp ? none : found) &&
+            std::ranges::find(found, e.ref) == found.end()) {
+            found.push_back(e.ref);
+        }
+    }
+}
+
+void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
+    const auto& refs = in_.facts_.refs;
+    const auto context = refs.context[ref];
+    if (!o.found() || !overloads_by_type(in_.self_.language) ||
+        (context != RefContext::call && context != RefContext::read) ||
+        in_.reading_ == Reading::value || (o.in_doubt && o.targets.size() > 1)) {
+        return; // a guess by the name alone has them all
+    }
+    const auto* language = in_.ws_.languages.find(in_.self_.language);
+    // Swift's `init`: no class has those of its base beside its own.
+    const auto makes = [&](std::string_view name) {
+        return language != nullptr &&
+               std::ranges::find(language->constructors(), name) != language->constructors().end();
+    };
+    auto found = o.targets;
+    for (const auto target : o.targets) {
+        if (target.def == kNone) {
+            continue;
+        }
+        const auto& there = in_.rec(target.file);
+        const auto name = there.def_name[target.def];
+        in_.consulted_.insert(name); // `start()` of an imported `open as start`
+        if (!extract::callable(there.surface().defs.kind[target.def]) ||
+            in_.ws_.names.by_name(name).size() <= found.size() || // nothing else is called that
+            makes(in_.ws_.strings.str(name))) {
+            continue;
+        }
+        if (const auto cls = class_of(target)) {
+            add_other_parts(target, *cls, found);
+            add_inherited({.cls = *cls, .enclosing = refs.enclosing[ref]},
+                          in_.ws_.strings.str(name), context, found);
+            if (in_.self_.language == "kotlin" && context == RefContext::call &&
+                refs.receiver[ref].length == 0) {
+                const auto outside = in_.by_name(in_.facts_.str(refs.name[ref]), context, kNone);
+                for (const auto function : outside.targets) {
+                    if (!outside.in_doubt && stands_beside(function, found)) {
+                        found.push_back(function);
+                    }
+                }
+            }
+        }
+    }
+    if (found.size() == o.targets.size()) {
+        return;
+    }
+    const bool in_doubt = o.in_doubt;
+    o = Outcome::of(std::move(found), graph::Provenance::resolved);
+    if (in_doubt) {
         o.demote();
     }
 }

@@ -3,6 +3,7 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
+#include "overloads.hpp"
 #include "ruby_lookup.hpp"
 #include "wrappers.hpp"
 
@@ -45,6 +46,11 @@ void Overrides::add() {
             extract::given_to(facts_, d).empty()) {
             object(d);
             continue;
+        }
+        if (makes_accessor(self_, d)) { // one is named after the other
+            if (const auto written = written_accessor(d)) {
+                edge(*written, {file_, d}, true);
+            }
         }
         if (by_type || !may_override(d) || self_.is_quoted(d)) {
             continue;

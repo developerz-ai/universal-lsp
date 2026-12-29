@@ -81,6 +81,16 @@ TEST(ProvenRefs, TwoThatAreProvenToMeanAnotherEach) {
               "open@3 Till.open, open@4 Door.open, open@5 ?");
 }
 
+// PHP's `B\Till` and `Till` in one function, two classes of the name.
+TEST(ProvenRefs, APathBeforeANameIsNoOtherName) {
+    EXPECT_EQ(apart({{"src/A/Till.php", "<?php\nnamespace App\\A;\nclass Till {}\n"},
+                     {"src/B/Till.php", "<?php\nnamespace App\\B;\nclass Till {}\n"},
+                     {"src/use.php", "<?php\nnamespace App;\nuse App\\A\\Till;\nuse App\\B;\n"
+                                     "function i(B\\Till $t,\n  Till $u) {}\n"}},
+                    "src/use.php"),
+              "B\\Till@5 App\\B\\Till, Till@6 App\\A\\Till");
+}
+
 // The usual case, for which nothing is kept.
 TEST(ProvenRefs, WhereAllMeanTheSameTheEdgeSaysIt) {
     EXPECT_EQ(in_function("till().open();\n  till().open();"), "");

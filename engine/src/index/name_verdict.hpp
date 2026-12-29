@@ -406,6 +406,12 @@ private:
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
+    /// Whether `type`, which has a method of the name, may have the subject beside it: one that it
+    /// inherits, for other arguments, which nobody compares.
+    bool beside_its_own(std::string_view type, const NameSubject& subject) const;
+    /// Whether `name` is Kotlin's `Companion`, or the `Factory` of a `companion object Factory`
+    /// here: what that has is known as its class's.
+    bool companion(std::string_view name) const;
     bool inherits_outside(std::string_view base, const NameSubject& subject) const;
     bool declares(std::string_view name);
     /// Whether the file defines a value of the subject's name at its top: what stands there bare

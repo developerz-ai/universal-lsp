@@ -109,9 +109,9 @@ RustOpaqueBlocks Lookup::rust_opaque_blocks() {
     for (const auto& block : self_.macro_blocks) {
         blocks.push_back(block.span);
         opaque.push_back(block.opaque || std::ranges::any_of(block.calls, [&](Sid name) {
-                             return extract::rust_known_macro(ws_.strings.str(name))
-                                        ? is_renamed(name)
-                                        : !rust_macro_inert(name, block.span.end - 1);
+                             const bool known = extract::rust_known_macro(ws_.strings.str(name));
+                             return (!known || is_renamed(name)) &&
+                                    !rust_macro_inert(name, block.span.end - 1);
                          }));
     }
     std::vector<extract::Span> modules;

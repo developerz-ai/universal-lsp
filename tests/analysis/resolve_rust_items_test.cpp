@@ -294,6 +294,36 @@ TEST(RustMacroBlocks, AKnownCratesMacroIsKnownByItsPath) {
     expect(run("mod log { macro_rules! info { () => { fn f() {} }; } }\n", "log::info!()"), maybe);
 }
 
+// globset and tokio have a `debug!` and a `trace!` of their own, which hand on to the crate's or do
+// nothing: every name in a function that logged was a guess.
+TEST(RustMacroBlocks, OneOfTheWorkspaceThatIsCalledAsAKnownOneIsReadAsAnyOther) {
+    const std::string body = "fn f() {}\nfn run() { debug!(\"x\"); f(); }\n";
+    const std::string certain = "src/lib.rs:run -calls[resolved]-> src/lib.rs:f";
+    const std::string maybe = "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f";
+    const std::string nothing = "macro_rules! debug { ($($t:tt)*) => {} }\n";
+    const std::string on = "macro_rules! debug { ($($t:tt)*) => (::log::debug!($($t)*);) }\n";
+    const std::string item = "macro_rules! debug { ($($t:tt)*) => { fn f() {} } }\n";
+    const std::map<std::string, std::pair<Files, std::string>> worlds{
+        {"does nothing", {{{"src/lib.rs", nothing + body}}, certain}},
+        {"one for each build",
+         {{{"src/lib.rs", "#[cfg(feature = \"log\")]\n" + on + "#[cfg(not(feature = \"log\"))]\n" +
+                              nothing + body}},
+          certain}},
+        {"writes an item", {{{"src/lib.rs", item + body}}, maybe}},
+        {"writes one in some build",
+         {{{"src/lib.rs", "#[cfg(unix)]\n" + item + "#[cfg(not(unix))]\n" + nothing + body}},
+          maybe}},
+        {"below its use", {{{"src/lib.rs", body + nothing}}, maybe}},
+        {"another crate's is meant",
+         {{{"src/lib.rs", "mod m;\nuse other::debug;\n" + body}, {"src/m.rs", nothing}}, maybe}}};
+    for (const auto& [name, world] : worlds) {
+        SCOPED_TRACE(name);
+        const auto found = edges(world.first);
+        expect(found, world.second);
+        expect_no(found, world.second == certain ? maybe : certain);
+    }
+}
+
 // `println!` writes no item only when it is the standard one: a macro of its name
 // anywhere in the workspace or an import of the name may make it another. A glob never
 // does: rustc refuses the use as ambiguous (E0659).

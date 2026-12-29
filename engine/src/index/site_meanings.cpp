@@ -320,14 +320,16 @@ private:
     std::map<std::string, bool, std::less<>> whole_; // by what imports say
 };
 
-/// The sites of a symbol whose edge does not say what they mean.
+/// The sites of a symbol of which the index does not say what they mean.
 struct InDoubt {
     std::vector<SitePlace> places;
     std::vector<std::size_t> at; // each one's index among the sites
 };
 
-InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
-                 const std::vector<ReferenceSite>& sites, const NameScan& scan, bool guesses) {
+/// Marks the imports among `sites` that are proven to take the symbol: the site of one is else as
+/// unsure as the least sure use in its file, whatever that means.
+InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node, std::vector<ReferenceSite>& sites,
+                 const NameScan& scan, bool guesses) {
     InDoubt out;
     const auto row = snap.graph().ref(node).row;
     if (row == kNoIndex || sites.empty()) {
@@ -348,13 +350,16 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         // One place of a scope may stand above an `import *` that another is below.
         const bool again = analysis::extract::bound_by_others_too(facts, name);
         for (; i < sites.size() && sites[i].file == file; ++i) {
-            const ReferenceSite& site = sites[i];
+            ReferenceSite& site = sites[i];
             // The file uses the symbol, and may take another of its name all the same: `import a`
             // and `from b import Till`.
             const bool taken = site.import && !(brought && brought->begin <= site.begin &&
                                                 site.begin < brought->end);
-            if ((site.import && !shadowed && !taken) ||
-                (!site.certain && !site.shared && !guesses)) {
+            if (site.import && !shadowed && !taken) {
+                site.certain = true;
+                continue;
+            }
+            if (!site.certain && !site.shared && !guesses) {
                 continue;
             }
             if (site.certain && !ways.apart.contains(scope_of(snap, site)) && !shadowed && !taken &&

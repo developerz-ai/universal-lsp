@@ -71,11 +71,12 @@ bool FileNames::nearer(const NameSubject& subject, std::uint32_t begin) {
 
 std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
     const auto rows = binding(subject.name, begin);
-    if (rows.empty() || (!import_at(begin, begin + 1) && nearer(subject, begin))) {
+    const bool stated = import_at(begin, begin + 1).has_value();
+    if (rows.empty() || (!stated && nearer(subject, begin))) {
         return std::nullopt;
     }
     return std::ranges::any_of(rows, [&](std::uint32_t row) {
-        return may_bind(subject, row) || declared_beside(subject, row);
+        return may_bind(subject, row, stated) || declared_beside(subject, row);
     });
 }
 
@@ -148,7 +149,7 @@ NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t impor
     for (auto i = import; i < imports.size() && imports.range[i].bytes.begin == begin; ++i) {
         const bool names_it =
             facts_->str(imports.spec[i]).ends_with(subject.owner + "." + subject.name);
-        if (subject.member ? !subject.owner.empty() && names_it : may_bind(subject, i)) {
+        if (subject.member ? !subject.owner.empty() && names_it : may_bind(subject, i, true)) {
             return NameVerdict::open;
         }
     }
@@ -217,7 +218,7 @@ SiteMeaning FileNames::listed_import(const NameSubject& subject, std::uint32_t b
     // `import { run } from './hub'`, and what a hub hands on may be of a file nobody indexed.
     const auto has = takes(subject, {}, begin, end);
     if (has == Has::subject) {
-        return SiteMeaning::listed;
+        return SiteMeaning::subject;
     }
     const auto& language = language_->id();
     const bool modules = files_are_modules(language);
@@ -228,9 +229,10 @@ SiteMeaning FileNames::listed_import(const NameSubject& subject, std::uint32_t b
     if (!modules && !imported(subject, begin).value_or(true)) {
         return SiteMeaning::other;
     }
-    return has != Has::another && used_through(subject, *import, has == Has::either)
-               ? SiteMeaning::listed
-               : SiteMeaning::open;
+    if (has == Has::another || !used_through(subject, *import, has == Has::either)) {
+        return SiteMeaning::open;
+    }
+    return has == Has::either ? SiteMeaning::listed : SiteMeaning::subject;
 }
 
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,

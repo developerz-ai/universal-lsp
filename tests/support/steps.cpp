@@ -97,14 +97,27 @@ std::map<std::string, std::uint64_t> by_function(const Places& places,
     return out;
 }
 
+/// While one is there, what a Measured hears is kept in `places`. Not longer, also where what is
+/// measured throws: a later test of this thread would write to places that are gone.
+class Hearing {
+public:
+    explicit Hearing(Places& places) noexcept { t_places = &places; }
+
+    ~Hearing() { t_places = nullptr; }
+
+    Hearing(const Hearing&) = delete;
+    Hearing& operator=(const Hearing&) = delete;
+    Hearing(Hearing&&) = delete;
+    Hearing& operator=(Hearing&&) = delete;
+};
+
 } // namespace
 
 void tell_growth(const std::function<void(int)>& cost, int n) {
     const auto heard = [&](int size) {
         Places places;
-        t_places = &places;
+        const Hearing hearing(places);
         cost(size);
-        t_places = nullptr;
         return places;
     };
     const auto few = heard(n);

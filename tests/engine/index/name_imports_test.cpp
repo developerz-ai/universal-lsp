@@ -52,7 +52,7 @@ TEST_F(NameImports, WhatAPackageHandsOnIsNoUseOfItsNamesake) {
     EXPECT_EQ(unexplained("other.py:far"), Lines{});
 }
 
-// Python gives it for an `__all__` alone, which no fact tells.
+// Python gives it for an `__all__` alone, and tills.py has none.
 TEST_F(NameImports, AStarDoesNotSayThatItHandsOnALowName) {
     load_stars();
     EXPECT_EQ(unexplained("shop/tills.py:_low"), Lines{"use.py:3"});

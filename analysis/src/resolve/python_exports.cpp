@@ -100,7 +100,9 @@ private:
 void take(const PythonBound& bound, Workspace::ExportWalk& out) {
     out.defs.insert(out.defs.end(), bound.defs.begin(), bound.defs.end());
     out.modules.insert(out.modules.end(), bound.modules.begin(), bound.modules.end());
-    out.guessed = out.guessed || bound.unseen;
+    out.guessed = out.guessed || bound.other();
+    out.valued = out.valued || bound.valued || bound.given;
+    out.given = bound.given && !bound.valued && !bound.unseen;
     out.folders += bound.folders;
     out.sure = out.sure || bound.sure;
     for (const auto& [file, import] : bound.open) {
@@ -145,7 +147,7 @@ std::vector<TopBinding> top_bindings(const FileRecord& r, Sid sid) {
         }
     }
     for (const auto k : r.module_words->find(sid)) {
-        if (facts.str(facts.literals.label[k]) == extract::kGivenValue) {
+        if (extract::gives_a_value(facts.str(facts.literals.label[k]))) {
             out.push_back(extract::bound_by_value(facts, k, variable));
         }
     }
@@ -174,20 +176,20 @@ bool names_a_file(Workspace& ws, FileId file, Sid sid) {
 bool given_a_value(const FileRecord& r, Sid sid) {
     const auto& facts = r.surface();
     return std::ranges::any_of(r.module_words->find(sid), [&](std::uint32_t k) {
-        return facts.str(facts.literals.label[k]) == extract::kGivenValue;
+        return extract::gives_a_value(facts.str(facts.literals.label[k]));
     });
 }
 
 bool only_defined(Workspace& ws, FileId file, Sid sid) {
     const auto& r = ws.records[file];
-    if (!r.star_exports.empty() || r.exports.find(sid).empty()) {
+    const auto rows = r.exports.find(sid);
+    if (!r.star_exports.empty() || rows.empty()) {
         return false;
     }
-    const bool plain = r.bound.find(sid).empty() && !given_a_value(r, sid);
-    return (plain || std::ranges::all_of(
-                         top_bindings(r, sid),
-                         [](const TopBinding& b) { return b.by == TopBinding::By::definition; })) &&
-           !names_a_file(ws, file, sid);
+    if (rows.size() == 1 && r.bound.find(sid).empty() && !given_a_value(r, sid)) {
+        return !names_a_file(ws, file, sid);
+    }
+    return extract::of_one_sort(top_bindings(r, sid)) && !names_a_file(ws, file, sid);
 }
 
 bool bound_again(Workspace& ws, FileId file, Sid sid) {

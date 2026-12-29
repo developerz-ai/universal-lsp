@@ -457,7 +457,9 @@ TEST_F(NameSteps, WhatAnImportNamesIsLookedForOnceAFile) {
         std::vector<indexer::SiteMeaning> meanings;
         const auto taken = steps_of(
             [&] { meanings = indexer::site_meanings(*snap, total, places, {.root = repo()}); });
-        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::listed), calls + 1);
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::listed), calls);
+        // The import, which is read by itself.
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::subject), 1);
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);

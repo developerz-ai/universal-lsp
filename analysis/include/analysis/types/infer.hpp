@@ -98,6 +98,13 @@ struct TypeHint {
     std::string label;
 };
 
+/// Whether what a Python name may be beside what an import binds it to has a member.
+enum class Beside : std::uint8_t {
+    nothing, // it is nothing else, or nobody saw all that it is
+    lacks,   // none of it has one
+    may_have,
+};
+
 class FileTypes {
 public:
     FileTypes(const TypeRules& rules, std::uint64_t budget);
@@ -132,8 +139,9 @@ public:
     bool self_or_other(TermId origin) const { return solver_.either(origin); }
 
     /// Python: `path` begins with `api` of `try: from lib import api`, `except ImportError:
-    /// api = make()`, and what `make` gives may have what is read of it: `name`, if nothing before.
-    bool beside_import(std::string_view path, std::string_view name) const;
+    /// api = make()`. Has what `make` gives what is read of it, `name` if nothing before? `given`:
+    /// how many statements of the module give that name a value (extract::gives_a_value).
+    Beside beside_import(std::string_view path, std::string_view name, std::size_t given) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;

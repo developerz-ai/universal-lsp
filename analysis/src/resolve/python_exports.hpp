@@ -19,8 +19,8 @@ std::vector<extract::TopBinding> top_bindings(const FileRecord& r, Sid sid);
 /// Whether the module gives the name a value that no definition stands for (extract::kGivenValue).
 bool given_a_value(const FileRecord& r, Sid sid);
 
-/// Whether definitions of the file `file` bind the name there and nothing else does, so that the
-/// file's own lookup says all there is to it.
+/// Whether definitions of the file `file` bind the name there, of one sort, and nothing else does:
+/// the file's own lookup says then all there is to it.
 bool only_defined(Workspace& ws, FileId file, Sid sid);
 
 /// Whether the module `file` has another by the name once it is read further.

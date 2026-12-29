@@ -1,5 +1,6 @@
 #include "analysis/types/annotate.hpp"
 
+#include "analysis/extract/python_names.hpp"
 #include "places.hpp"
 #include "value_writes.hpp"
 
@@ -210,6 +211,14 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         return types.rules().style == Style::typescript &&
                (on == extract::kObjectOfKey || on == "window");
     };
+    const bool python = types.rules().style == Style::python;
+    // How often the module gives a name a value that is no definition's.
+    StringMap<std::size_t> given;
+    for (std::uint32_t k = 0; python && k < facts.literals.size(); ++k) {
+        if (extract::gives_a_value(facts.str(facts.literals.label[k]))) {
+            ++given[std::string(facts.str(facts.literals.value[k]))];
+        }
+    }
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.receiver[r].length == 0 || (refs.receiver_is_path[r] != 0 && !jvm) ||
             (refs.context[r] == extract::RefContext::inherit &&
@@ -249,13 +258,20 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(std::string(callee), extract::TypeVia::call_result);
         } else if (auto path = elsewhere(type, itself(r)); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
-        } else if (types.beside_import(facts.str(refs.receiver[r]), facts.str(refs.name[r]))) {
-            say(std::string(extract::kUndecided), extract::TypeVia::type);
+        } else if (python) {
+            const auto on = facts.str(refs.receiver[r]);
+            const auto times = given.find(on.substr(0, on.find('.')));
+            const auto beside = types.beside_import(on, facts.str(refs.name[r]),
+                                                    times == given.end() ? 0 : times->second);
+            if (beside == Beside::may_have) {
+                say(std::string(extract::kUndecided), extract::TypeVia::type);
+            } else if (beside == Beside::lacks) {
+                refs.receiver_type[r] = add(extract::kOthersLack);
+            }
         }
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
-    const bool python = types.rules().style == Style::python;
     const bool script = types.rules().style == Style::typescript;
     const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;

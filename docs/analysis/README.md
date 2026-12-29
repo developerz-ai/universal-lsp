@@ -496,13 +496,21 @@ count as changed.
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
   - A file of a package is the package's name from the first import on that runs it, wherever that
     is: `from pkg import run` may be `pkg/run.py` although `pkg/__init__.py` has a `run`, unless a
-    statement there runs the file first. A module is never what is called or stands for a type.
+    statement there runs the file first. That no file here imports it proves nothing: it is what a
+    test runner or `import_module` loads. An editor's jump goes to what the package says. A module is
+    never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
     without one all but a `_name`. A list that is put together may leave out any name.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
-    other`) is told by the plugin (`@literal.assigned`), and nobody knows what it is.
-  - The definitions of one name in one file are one thing here: which of them is meant is told
-    elsewhere.
+    other`) is told by the plugin (`@literal.assigned`), and nobody knows what it is. A function that
+    says `global run` may give one at any time (`extract::kGivenLater`).
+  - The functions and classes of one name in one file are one thing here: which of them is meant is
+    told elsewhere. A value below them (`run = wrap(run)`) may be anything, and both are candidates;
+    one above them, or a type alone (`run: object`), says nothing.
+  - A path is followed name by name (`PythonUses::reached`): `shop.tills.open()` is a method of the
+    class `tills` where `shop/__init__.py` takes that from `tills.py`, not a function of the file. What
+    a library's module has is the library's (`Workspace::ExportWalk::outside`), whichever class or
+    function is called so here.
   - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an
     import each say which files there are (`PythonModules`), and nothing else of it. It is held to
     Python itself: `bin/qa python-names` draws small projects, runs them, and compares.
@@ -518,8 +526,9 @@ count as changed.
 - **None says nothing of a Python name** (`Solver::beside_none`): `self.api = None` before or after
   `self.api = Api()` leaves it an Api. A name that an import binds and the same scope gives another
   value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
-  (`PythonUses::or_assigned`); a member that the class of the other, written in this file, does not
-  have is the import's (`Solver::lacks`).
+  (`PythonUses::or_assigned`), but where the statements at the top of the module leave one of the two
+  (`class Api` below the import). A member that the class of the other, written in this file, does
+  not have is the import's (`Solver::lacks`, `extract::kOthersLack`).
 - **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
   one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
   object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.

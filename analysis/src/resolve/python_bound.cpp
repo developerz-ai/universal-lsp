@@ -39,7 +39,7 @@ public:
     Binds of(FileId file, std::string_view name, std::uint32_t at, How how, bool more) {
         const auto* facts = modules_.facts(file);
         if (facts == nullptr || depth_ == kMost) {
-            out_.unseen = true;
+            out_.valued = true;
             return Binds::maybe;
         }
         const auto [known, fresh] =
@@ -88,7 +88,9 @@ public:
             beside = modules_.called(file, std::string(spec) + joint + std::string(item));
         }
         add(beside);
-        out_.unseen = out_.unseen || (has == Binds::no && beside.empty());
+        if (has == Binds::no && beside.empty()) {
+            (from.empty() ? out_.unseen : out_.valued) = true;
+        }
     }
 
     /// What `file` finds in `module` by `name` at `at`, a place at its top or kNone.
@@ -141,10 +143,11 @@ private:
             auto binds = Binds::surely;
             switch (const auto& by = all[i]; by.by) {
             case By::definition:
-                define(file, name, all);
+            case By::variable:
+                define(file, name, all, by);
                 break;
             case By::value:
-                out_.unseen = true;
+                (depth_ == 1 ? out_.given : out_.valued) = true;
                 break;
             case By::file:
                 add(own);
@@ -177,6 +180,9 @@ private:
         if (settled || (how == How::here && at != kNone && !imports_by(facts, at))) {
             return has;
         }
+        if (has == Binds::surely) {
+            out_.perhaps.push_back(own.front());
+        }
         add(own);
         return how == How::taken ? Binds::surely : std::max(has, Binds::maybe);
     }
@@ -204,13 +210,29 @@ private:
         return !before.empty() && before.front() <= bound->end;
     }
 
-    void define(FileId file, std::string_view name, const std::vector<TopBinding>& all) {
+    /// `last`, one of `all`, may be the last to bind the name.
+    void define(FileId file, std::string_view name, const std::vector<TopBinding>& all,
+                const TopBinding& last) {
+        const bool holds =
+            std::ranges::any_of(all, [](const auto& b) { return b.by == By::definition; });
         for (const auto& each : all) {
-            if (each.by == By::definition) {
+            if (each.by == (holds ? By::definition : By::variable)) {
                 out_.defs.push_back({file, each.row});
             }
         }
-        out_.things += defined_.emplace(file, name).second ? 1U : 0U;
+        const auto [known, fresh] = defined_.try_emplace(std::pair(file, std::string(name)));
+        out_.things += fresh ? 1U : 0U;
+        auto& [by_definition, by_value] = known->second;
+        by_definition = by_definition || holds;
+        by_value = by_value || (last.by == By::variable && last.end != 0);
+        // `run = wrap(run)` below `def run`, or above it in a module that is read to its half: what
+        // that gives nobody here knows. `run: object` is nothing.
+        if (by_definition && by_value) {
+            out_.valued = true;
+            if (last.by == By::variable) {
+                out_.defs.push_back({file, last.row});
+            }
+        }
     }
 
     Binds star(FileId file, const extract::FileFacts& facts, std::uint32_t row,
@@ -224,7 +246,7 @@ private:
         auto has = Binds::no;
         for (const auto each : from) {
             if (modules_.facts(each) == nullptr) {
-                out_.unseen = true;
+                out_.valued = true;
                 has = std::max(has, Binds::maybe);
                 continue;
             }
@@ -251,7 +273,7 @@ private:
             auto binds =
                 of(each, name, kNone, listed == Listed::yes ? How::taken : How::star, more);
             if (listed == Listed::yes) {
-                out_.unseen = out_.unseen || binds == Binds::no; // what its `__getattr__` gives
+                out_.valued = out_.valued || binds == Binds::no; // what its `__getattr__` gives
                 binds = Binds::surely;
             } else if (listed == Listed::untold) {
                 binds = std::min(binds, Binds::maybe);
@@ -319,7 +341,8 @@ private:
     PythonModules& modules_;
     PythonBound& out_;
     std::map<std::tuple<FileId, std::string, std::uint32_t, How, bool>, Asked> asked_;
-    std::set<std::pair<FileId, std::string>, std::less<>> defined_;
+    /// The definitions of `name` in a file, and a value of its variable, that may be what it is.
+    std::map<std::pair<FileId, std::string>, std::pair<bool, bool>> defined_;
     std::set<std::string, std::less<>> folders_;
     std::uint32_t led_back_ = 0; // how often somebody was asked again
     int depth_ = 0;
@@ -334,11 +357,15 @@ void finish(PythonBound& out) {
     out.open.erase(again.begin(), again.end());
 }
 
+/// The module that was asked first is not the one whose names those are.
+void of_another(PythonBound& out) {
+    out.valued = out.valued || std::exchange(out.given, false);
+}
+
 } // namespace
 
 bool differs(const std::vector<TopBinding>& all) {
-    return all.size() > 1 &&
-           std::ranges::any_of(all, [](const TopBinding& b) { return b.by != By::definition; });
+    return all.size() > 1 && !extract::of_one_sort(all);
 }
 
 PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
@@ -358,11 +385,12 @@ PythonBound python_taken(PythonModules& modules, FileId file, std::uint32_t row,
     PythonBound out;
     const auto* facts = modules.facts(file);
     if (facts == nullptr) {
-        out.unseen = true;
+        out.valued = true;
         return out;
     }
     Walk(modules, out).take(file, *facts, row, item);
     out.sure = true;
+    of_another(out);
     finish(out);
     return out;
 }
@@ -371,6 +399,7 @@ PythonBound python_read(PythonModules& modules, FileId file, FileId module, std:
                         std::uint32_t at) {
     PythonBound out;
     out.sure = Walk(modules, out).read(file, module, name, at) == Binds::surely;
+    of_another(out);
     finish(out);
     return out;
 }

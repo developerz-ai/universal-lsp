@@ -82,15 +82,19 @@ TEST(PythonNames, OfAClassBodyAreNotSeenInWhatItHolds) {
     expect_no(found, "Outer.m -calls[resolved]-> u.py:Outer.Helper");
 }
 
-// `from pkg import mod` is the package's `mod` when it has one; the submodule only
-// when it has none.
-TEST(PythonImports, APackagesOwnNameWinsOverItsSubmodule) {
+// `from pkg import mod` is the package's `mod` when it has one; the submodule when it has none,
+// and once anything has imported that: a test runner, `import_module`, a file of another project.
+TEST(PythonImports, APackagesOwnNameWinsOverItsSubmoduleUntilThatIsImported) {
     const Files files{{"pkg/__init__.py", "class mod:\n    @staticmethod\n    def f(): ...\n"},
                       {"pkg/mod.py", "def f(): ...\n"},
                       {"u.py", "from pkg import mod\ndef go():\n    mod.f()\n"}};
     const auto found = edges(files);
-    expect(found, "u.py:go -calls[resolved]-> pkg/__init__.py:mod.f");
-    expect_no(found, "-> pkg/mod.py:f");
+    expect(found, "u.py:go -calls_candidate[heuristic of 2]-> pkg/__init__.py:mod.f");
+    expect(found, "u.py:go -calls_candidate[heuristic of 2]-> pkg/mod.py:f");
+    auto first = files; // the package itself runs it, and then has its own
+    first["pkg/__init__.py"] = "from . import mod\n\n\n" + files.at("pkg/__init__.py");
+    expect(edges(first), "u.py:go -calls[resolved]-> pkg/__init__.py:mod.f");
+    expect_no(edges(first), "-> pkg/mod.py:f");
     auto plain = files;
     plain["pkg/__init__.py"] = "\n";
     expect(edges(plain), "u.py:go -calls[resolved]-> pkg/mod.py:f");
@@ -98,7 +102,8 @@ TEST(PythonImports, APackagesOwnNameWinsOverItsSubmodule) {
     test::load(g, plain);
     test::feed(g, "pkg/__init__.py", files.at("pkg/__init__.py"));
     g.settle();
-    expect(test::reference_edges(g), "u.py:go -calls[resolved]-> pkg/__init__.py:mod.f");
+    expect(test::reference_edges(g),
+           "u.py:go -calls_candidate[heuristic of 2]-> pkg/__init__.py:mod.f");
 }
 
 TEST(PythonImports, TwoOfOneNameInOnePlaceAreCandidates) {

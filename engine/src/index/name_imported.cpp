@@ -1,5 +1,6 @@
 // Whether an import of the file is what binds a name at a place, and which definition it brings.
 #include "engine/index/callers.hpp"
+#include "engine/index/python_files.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
 
@@ -93,6 +94,9 @@ bool FileNames::either_of(const NameSubject& subject, std::uint32_t import) {
     }
     const auto& range = facts_->imports.range;
     const auto scope = enclosing(range[import].bytes.begin);
+    if (scope == kNone && python_bound(*python(), std::span(&file_, 1), subject.name).one()) {
+        return false; // a `def run()` that stands below the import takes its place
+    }
     return declared_beside(subject, import) ||
            std::ranges::any_of(binding(subject.name), [&](std::uint32_t row) {
                return range[row].bytes.begin != range[import].bytes.begin &&

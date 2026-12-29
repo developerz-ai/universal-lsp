@@ -19,9 +19,10 @@ namespace ulsp::analysis::extract {
 /// A statement that binds a name at the top of a module.
 struct TopBinding {
     enum class By : std::uint8_t {
-        definition,
-        /// A value that no definition stands for (`@literal.assigned`): `if fast: run = other`. Of
-        /// a variable that the module defines as well it is by the definition.
+        definition, // a function or a class
+        /// A value that the module's own variable of the name is given.
+        variable,
+        /// One of which no definition stands here (`@literal.assigned`): `if fast: run = other`.
         value,
         /// The file of a package that is called so, from the first import that runs it on: Python
         /// sets it before the names of that statement (resolve/python_bound.cpp).
@@ -55,18 +56,26 @@ bool runs_with_module(const FileFacts& facts, std::uint32_t row);
 
 void in_order(std::vector<TopBinding>& bindings);
 
+/// Whether `all`, the bindings of a name, are functions and classes alone, or a variable's values:
+/// the definitions say then all that there is to it.
+bool of_one_sort(const std::vector<TopBinding>& all);
+
 /// The literal of a label that the statements at the top of a module have
 /// (docs/plugins/authoring.md): a name in `__all__`, one that is given a value, one that is only
 /// given a type.
 inline constexpr std::string_view kListedName = "exported";
 inline constexpr std::string_view kGivenValue = "assigned";
 inline constexpr std::string_view kOnlyTyped = "declared";
+/// What a kGivenValue is where a function gives it, by `global run`.
+inline constexpr std::string_view kGivenLater = "assigned.later";
 bool says_of_a_module(std::string_view label) noexcept;
+/// kGivenValue or kGivenLater.
+bool gives_a_value(std::string_view label) noexcept;
 
 /// A variable: each value it is given is its own (TopBinding::By::value).
 bool keeps_its_values(DefKind kind) noexcept;
-/// By FileFacts::literals row `value`, a kGivenValue; `def`: the variable of that name that the
-/// module defines, or kNone.
+/// By FileFacts::literals row `value`, which gives_a_value(); `def`: the variable of that name that
+/// the module defines, or kNone.
 TopBinding bound_by_value(const FileFacts& facts, std::uint32_t value, std::uint32_t def);
 
 /// What the `__all__` of a module says of a name.
@@ -111,8 +120,8 @@ private:
     bool has_list_ = false;
 };
 
-/// Whether more than one statement binds `name`, and not all are definitions. False in another
-/// language.
+/// Whether more than one statement binds `name`, and not all are definitions of one sort. False in
+/// another language.
 bool bound_by_others_too(const FileFacts& facts, std::string_view name);
 
 /// By which place of the module the code at `at`, in definition `enclosing`, finds its names bound:

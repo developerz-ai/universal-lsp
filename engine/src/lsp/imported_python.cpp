@@ -151,9 +151,7 @@ PythonBound bound(PythonFiles& modules, const FileFacts& facts, std::uint32_t fi
     if (own) {
         return *std::move(own);
     }
-    if (std::ranges::all_of(modules.bindings(file, text), [](const auto& by) {
-            return by.by == analysis::extract::TopBinding::By::definition;
-        })) {
+    if (analysis::extract::of_one_sort(modules.bindings(file, text))) {
         return {};
     }
     // As the resolver has it (PythonUses::bound): an annotation is read once the module is there.
@@ -226,14 +224,18 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const DocVi
         }
     }
     for (const auto file : has.modules) {
-        found.push_back(whole(ctx, file));
-        found.back().certain = has.one();
+        // What the package says it is comes before the file of the name, which nothing there runs.
+        if (std::ranges::find(has.perhaps, file) == has.perhaps.end()) {
+            found.push_back(whole(ctx, file));
+            found.back().certain = has.one();
+        }
     }
     // `Till` of `from lib import Till as Theirs` is the library's, whatever is called so here.
     const bool renamed = in_statement && type_of(ts_node_parent(name)) != "dotted_name";
     const bool aliased =
         in_statement && type_of(ts_node_parent(ts_node_parent(name))) == "aliased_import";
-    return found.empty() && !renamed && !aliased ? std::nullopt : std::optional(std::move(found));
+    const bool elsewhere = renamed || aliased || !has.perhaps.empty();
+    return found.empty() && !elsewhere ? std::nullopt : std::optional(std::move(found));
 }
 
 } // namespace ulsp::lsp::detail

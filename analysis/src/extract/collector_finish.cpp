@@ -1,4 +1,5 @@
 // From what the queries matched to the facts of the file: the order in which its parts are made.
+#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
@@ -8,6 +9,7 @@
 #include "def_attributes.hpp"
 #include "def_extents.hpp"
 #include "doc_comments.hpp"
+#include "import_scopes.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
 #include "scala_imports.hpp"
@@ -197,8 +199,15 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     add_tests(f, intern, rows);
     std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });
+    PythonDeclarations python(source_);
     for (const auto& l : literals_) {
-        f.literals.label.push_back(intern(l.label));
+        // `__all__.append(..)` in a function says `global` of nothing.
+        const bool bound = l.label == kGivenValue && l.text != "__all__";
+        const auto label = f.language == "python" && bound ? python.given(l.node) : l.label;
+        if (label.empty()) {
+            continue;
+        }
+        f.literals.label.push_back(intern(label));
         f.literals.value.push_back(intern(unquote(l.text)));
         f.literals.range.push_back(range_of(l.node));
     }

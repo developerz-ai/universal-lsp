@@ -312,7 +312,8 @@ protected:
                                 "from bank import run as go\n"
                                 "from bank import coins as money\n"
                                 "import bank.tills, bank.slow as slowly\n"
-                                "slowly.run()\n");
+                                "slowly.run()\n"
+                                "from bank import parts\n");
         LspNavigation::SetUp();
         for (const std::string path : {"use.py", "bank/deep.py"}) {
             open(uri(path), slurp(repo() / path), "python");
@@ -339,6 +340,7 @@ TEST_F(LspPythonPackage, AModuleThatItImportsWholeIsTheFile) {
 TEST_F(LspPythonPackage, WhatItImportsIsNearerThanTheFileOfThatName) {
     EXPECT_EQ(definition("use.py", 2, 18), (std::vector<Loc>{{"bank/till.py", 0, 4}}));
     EXPECT_EQ(definition("use.py", 3, 18), std::vector<Loc>{}) << "it is the library's";
+    EXPECT_EQ(definition("use.py", 8, 18), std::vector<Loc>{}) << "nor by its own name";
     EXPECT_EQ(definition("use.py", 5, 18), (std::vector<Loc>{{"bank/coins.py", 0, 0}}));
 }
 

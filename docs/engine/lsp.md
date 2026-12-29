@@ -200,7 +200,7 @@ In Python it goes to the file from each name of `store.tills` in an import (`sto
 `from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
 the imports of the packages between. It looks as Python does: at the last statement of the package
 that binds the name, a definition, an import (not in a function of it) or a `from .tills import *`,
-and at the file beside it that is called so, unless the package runs that file above the statement.
+and where none does at the file beside it that is called so.
 Where several can be the last, as of a name that `try` and `except ImportError` both import, each is
 named and none is proven, and so is one that an `import *` of a library further down may bring again
 ([the rule](../analysis/README.md)). A renamed name of a library leads nowhere, whatever is called

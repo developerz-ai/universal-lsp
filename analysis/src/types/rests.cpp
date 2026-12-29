@@ -53,15 +53,22 @@ std::string FileTypes::rests_on(TermId type) const {
     return out;
 }
 
-bool FileTypes::beside_import(std::string_view path, std::string_view name) const {
+Beside FileTypes::beside_import(std::string_view path, std::string_view name,
+                                std::size_t given) const {
     const auto dot = path.find('.');
     const auto rest = dot == std::string_view::npos ? name : path.substr(dot + 1);
     const auto member = rest.substr(0, rest.find('.'));
-    return std::ranges::any_of(solver_.doubts().beside_import, [&](const auto& each) {
-        return store_.name(each.first) == path.substr(0, dot) &&
-               !std::ranges::all_of(each.second,
-                                    [&](TermId value) { return solver_.lacks(value, member); });
-    });
+    const auto& all = solver_.doubts().beside_import;
+    const auto beside = std::ranges::find_if(
+        all, [&](const auto& each) { return store_.name(each.first) == path.substr(0, dot); });
+    if (beside == all.end()) {
+        return Beside::nothing;
+    }
+    const auto& values = beside->second;
+    if (!std::ranges::all_of(values, [&](TermId value) { return solver_.lacks(value, member); })) {
+        return Beside::may_have;
+    }
+    return values.size() == given ? Beside::lacks : Beside::nothing;
 }
 
 } // namespace ulsp::analysis::types

@@ -1,0 +1,203 @@
+// A value beside a function, a class or an import of the name in a Python module; a stand-in for a
+// module; and a path that goes through a class, a file or a library. Each row says what Python
+// runs.
+#include "edge_cases.hpp"
+
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::EdgeCase;
+
+class PythonValues : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(PythonValues, AreWhatPythonRuns) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+const std::string kRun = "def run():\n    return 1\n\n\n";
+const std::string kTill = "class Till:\n    @staticmethod\n    def make():\n        return 1\n\n\n";
+const std::string kGo = "\n\ndef go():\n    run()\n";
+const std::string kMake = "\n\ndef go():\n    Till.make()\n";
+
+/// `go` of `from` runs the `run` of a.py, whose text that is.
+EdgeCase runs(const char* what, const std::string& text, const std::string& expected,
+              const std::string& from = "a.py") {
+    return {what,
+            {{"a.py", text + kGo}, {"k.py", kRun}, {"use.py", "from a import run\n" + kGo}},
+            from + ":go",
+            "a.py:run",
+            expected};
+}
+
+/// `go` of `from` calls `Till.make`, of the class in a.py.
+EdgeCase makes(const char* what, const std::string& text, const std::string& expected,
+               const std::string& from = "a.py") {
+    return {what,
+            {{"a.py", text + kMake}, {"use.py", "import a\n\n\ndef go():\n    a.Till.make()\n"}},
+            from + ":go",
+            "a.py:Till.make",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideADefinition, PythonValues,
+    ::testing::Values(
+        runs("a value below it", kRun + "run = other()\n", "candidate"),
+        runs("and in another file", kRun + "run = other()\n", "candidate", "use.py"),
+        // What `wrap` gives runs, which may call the function or not.
+        runs("one made of it", kRun + "run = wrap(run)\n", "candidate"),
+        runs("a value above it", "run = other()\n\n\n" + kRun, "certain"),
+        runs("a definition that may not run, below a value",
+             "run = other()\nif FAST:\n    def run():\n        return 1\n", "candidate"),
+        runs("and above one", "if FAST:\n    def run():\n        return 1\nrun = other()\n",
+             "candidate"),
+        runs("a value that a function gives",
+             kRun + "def set():\n    global run\n    run = other\n", "candidate"),
+        runs("and in another file", kRun + "def set():\n    global run\n    run = other\n",
+             "candidate", "use.py"),
+        runs("a function's own value", kRun + "def set():\n    run = other\n    return run\n",
+             "certain"),
+        runs("a type and no value", kRun + "run: object\n", "certain"),
+        // Both are the variable, and one of them is what is called.
+        runs("two values", "run = first()\nrun = second()\n", "candidate"),
+        runs("and in another file", "run = first()\nrun = second()\n", "candidate", "use.py"),
+        EdgeCase{"and by the whole name of the module",
+                 {{"a.py", "run = first()\nrun = second()\n"},
+                  {"use.py", "import a\n\n\ndef go():\n    a.run()\n"}},
+                 "use.py:go",
+                 "a.py:run",
+                 "candidate"},
+        makes("a class, below it a value", kTill + "Till = other()\n", "candidate"),
+        makes("and in another file", kTill + "Till = other()\n", "candidate", "use.py"),
+        makes("a class, below it another one", kTill + "class Desk:\n    pass\n\n\nTill = Desk\n",
+              "candidate"),
+        makes("a class below a value", "Till = None\n\n\n" + kTill, "certain"),
+        makes("a class, below it a type and no value", kTill + "Till: object\n", "certain"),
+        makes("a type and no value, below it a class", "Till: object\n\n\n" + kTill, "certain"),
+        makes("and in another file", "Till: object\n\n\n" + kTill, "certain", "use.py"),
+        EdgeCase{"an import, below it a function that gives a value",
+                 {{"k.py", kRun},
+                  {"a.py",
+                   "from k import run\n\n\ndef set():\n    global run\n    run = other\n" + kGo}},
+                 "a.py:go",
+                 "k.py:run",
+                 "candidate"}));
+
+/// `db.run()` of a module `db`, or else of what `other` makes of the name.
+EdgeCase stands_in(const char* what, const std::string& other, const std::string& expected) {
+    return {what,
+            {{"db.py", kRun},
+             {"use.py", "try:\n    import db\nexcept ImportError:\n" + other +
+                            "\n\ndef go():\n    db.run()\n"}},
+            "use.py:go",
+            "db.py:run",
+            expected};
+}
+
+const std::string kStand = "\n    class _Db:\n        limit = 1\n\n    db = _Db()\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    AStandIn, PythonValues,
+    ::testing::Values(
+        stands_in("without the function", kStand, "certain"),
+        stands_in("with it",
+                  "\n    class _Db:\n        def run(self):\n            return 2\n\n"
+                  "    db = _Db()\n",
+                  "candidate"),
+        // `db += 1`, `for db in all`: nobody says what has the function then.
+        stands_in("and one more value", kStand + "for db in every():\n    pass\n", "candidate"),
+        stands_in("and a function that gives another",
+                  kStand + "\n\ndef set():\n    global db\n    db = other()\n", "candidate"),
+        EdgeCase{"a class of the name that stands below the import",
+                 {{"a.py", kTill}, {"use.py", "from a import Till\n\n\n" + kTill + kMake}},
+                 "use.py:go",
+                 "use.py:Till.make",
+                 "certain"},
+        EdgeCase{"a class of the name where the import fails",
+                 {{"a.py", kTill},
+                  {"use.py", "try:\n    from a import Till\nexcept ImportError:\n"
+                             "    class Till:\n        @staticmethod\n        def make():\n"
+                             "            return 2\n" +
+                                 kMake}},
+                 "use.py:go",
+                 "a.py:Till.make",
+                 "candidate"}));
+
+/// `text` calls the `make` of a class Till, which a file here has that nothing in it names.
+EdgeCase unnamed(const char* what, const std::string& text, const std::string& expected) {
+    return {what,
+            {{"pkg/__init__.py", ""},
+             {"pkg/till.py", kTill},
+             {"pkg/given.py", "from lib import Till\n"},
+             {"pkg/every.py", "from lib import *\n"},
+             {"use.py", text + kMake}},
+            "use.py:go",
+            "pkg/till.py:Till.make",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    AnotherClassOfTheName, PythonValues,
+    ::testing::Values(unnamed("a library's, by a module here",
+                              "from pkg.given import Till\nimport pkg.till\n", "none"),
+                      unnamed("a library's, by its star here",
+                              "from pkg.every import Till\nimport pkg.till\n", "none"),
+                      unnamed("a library's star",
+                              "from lib import *\n\n\ndef set():\n    global TILL\n"
+                              "    from pkg.till import TILL as Till\n",
+                              "none"),
+                      unnamed("nobody gives it", "import pkg.till\n", "candidate"),
+                      unnamed("a star here", "from pkg.till import *\n", "certain")));
+
+const std::string kStatic = "    @staticmethod\n    def open():\n        return 1\n";
+const std::string kOpen = "def open():\n    return 1\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    ByAPath, PythonValues,
+    ::testing::Values(
+        EdgeCase{"a class called as its file hides the file's function",
+                 {{"shop/__init__.py", "from .tills import tills\n"},
+                  {"shop/tills.py", "class tills:\n" + kStatic + "\n\n" + kOpen},
+                  {"use.py", "import shop.tills\n\n\ndef go():\n    shop.tills.open()\n"}},
+                 "use.py:go",
+                 "shop/tills.py:open",
+                 "none"},
+        EdgeCase{"what a package has of it, by the package alone",
+                 {{"shop/__init__.py", "from .tills import tills\n"},
+                  {"shop/tills.py", "class tills:\n" + kStatic + "\n\n" + kOpen},
+                  {"use.py", "import shop\n\n\ndef go():\n    shop.tills.open()\n"}},
+                 "use.py:go",
+                 "shop/tills.py:tills.open",
+                 "certain"},
+        EdgeCase{"a function called as its file has none",
+                 {{"shop/__init__.py", "from .tills import tills\n"},
+                  {"shop/tills.py", "def tills():\n    return 1\n\n\n" + kOpen},
+                  {"use.py", "import shop.tills\n\n\ndef go():\n    shop.tills.open()\n"}},
+                 "use.py:go",
+                 "shop/tills.py:open",
+                 "candidate"},
+        EdgeCase{"a file that a function of the package may put another for",
+                 {{"shop/__init__.py", "def set():\n    global tills\n    from lib import tills\n"},
+                  {"shop/tills.py", kOpen},
+                  {"use.py", "import shop.tills\n\n\ndef go():\n    shop.tills.open()\n"}},
+                 "use.py:go",
+                 "shop/tills.py:open",
+                 "candidate"},
+        EdgeCase{"a library's module that a package hands on",
+                 {{"shop/__init__.py", "import lib as tills\n"},
+                  {"far.py", kOpen},
+                  {"use.py", "import far\nimport shop\n\n\ndef go():\n    shop.tills.open()\n"}},
+                 "use.py:go",
+                 "far.py:open",
+                 "none"},
+        EdgeCase{"a file of the package that it hands on under another name",
+                 {{"shop/__init__.py", "from . import tills as desk\n"},
+                  {"shop/tills.py", kOpen},
+                  {"use.py", "import shop\n\n\ndef go():\n    shop.desk.open()\n"}},
+                 "use.py:go",
+                 "shop/tills.py:open",
+                 "certain"}));
+
+} // namespace

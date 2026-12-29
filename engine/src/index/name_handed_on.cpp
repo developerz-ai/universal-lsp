@@ -149,7 +149,7 @@ private:
                             : ours ? Has::subject
                                    : Has::another);
         }
-        if (bound.unseen || bound.modules.size() + bound.folders != 0) { // neither is the subject
+        if (bound.other() || bound.modules.size() + bound.folders != 0) { // neither is the subject
             return all == Has::subject || all == Has::either ? Has::either : Has::untold;
         }
         return all.value_or(Has::untold);

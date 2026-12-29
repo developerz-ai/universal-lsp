@@ -107,6 +107,9 @@ inline constexpr std::string_view kSeveral = "[]";
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";
+/// Of a Python name that an import binds and the file gives a value too, each value one that has no
+/// such member: `except ImportError: db = _Db()`. The type is none (TypeVia::none).
+inline constexpr std::string_view kOthersLack = "?import";
 /// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
 /// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";

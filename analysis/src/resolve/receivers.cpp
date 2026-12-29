@@ -74,7 +74,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
         if (self_.language == "python") {
-            o = PythonUses(*this).or_assigned(std::move(o), receiver, name, context, enclosing);
+            return PythonUses(*this).or_assigned(std::move(o), receiver, name, context, enclosing);
         }
         o.demote();
         return o;
@@ -302,8 +302,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (self_.language != "csharp" && !rust && !own) { // a Rust value is no module of its name
         auto imported = imported_member(receiver_sid, name, context, enclosing);
         if (self_.language == "python") {
-            imported =
-                PythonUses(*this).member(std::move(imported), receiver, name, context, enclosing);
+            imported = PythonUses(*this).member(std::move(imported), receiver, name, context,
+                                                enclosing, hint.text == extract::kOthersLack);
         }
         if (imported.kind != Outcome::Kind::none) {
             return imported;
@@ -416,6 +416,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o = members(std::move(o));
         }
         ClosedSets(*this).of_path(o);
+        if (self_.language == "python") {
+            o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
+        }
         if (own || !imported_too) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }

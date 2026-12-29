@@ -11,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -35,7 +36,8 @@ public:
     Outcome value(std::uint32_t ref);
 
     /// `o`, the member `name` of what an import binds `receiver` to, and the ones of what else its
-    /// scope gives it: `try: from lib import api`, `except ImportError: api = Api()`.
+    /// scope gives it: `try: from lib import api`, `except ImportError: api = Api()`. A guess, but
+    /// where the statements at the top of the module leave one of them.
     Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                         extract::RefContext context, std::uint32_t enclosing);
 
@@ -46,14 +48,15 @@ public:
                      std::uint32_t enclosing);
 
     /// The same of `name`, a member of what the file calls `receiver`. `o`: found by an import or a
-    /// class of that name alone.
+    /// class of that name alone. `lacks`: extract::kOthersLack.
     Outcome member(Outcome o, std::string_view receiver, std::string_view name,
-                   extract::RefContext context, std::uint32_t enclosing);
+                   extract::RefContext context, std::uint32_t enclosing, bool lacks = false);
 
     /// `o`, a member of the class called `receiver`, wherever that is: a guess unless that is what
-    /// the file calls so. `receiver` may be the last name of a chain, and then says no more.
+    /// the file calls so. `receiver` may be the last name of a chain, and then says no more;
+    /// `whole`: it is all that the member is read on.
     Outcome held(Outcome o, std::string_view receiver, extract::RefContext context,
-                 std::uint32_t enclosing);
+                 std::uint32_t enclosing, bool whole = false);
 
     /// `o`, the class that a type is spelled as. An annotation means what the module has in the
     /// end, and `Till()` what it has there; which of them `name` was read from is not told, so at
@@ -68,21 +71,35 @@ public:
 private:
     /// `self.x = 1` in a method of its class makes `member`.
     bool assigned(SymRef member) const;
-    /// What `name` is bound to for code of `context` here; null where the lookups by the name say
-    /// all there is to it.
+    /// What the statements give that may be the last to bind `name` for code of `context` here.
+    const Workspace::ExportWalk& statements(Sid name, extract::RefContext context,
+                                            std::uint32_t enclosing);
+    /// The same; null where told_by_name().
     const Workspace::ExportWalk* bound(Sid name, extract::RefContext context,
                                        std::uint32_t enclosing);
-    const Workspace::ExportWalk* bound_by(Sid name, std::span<const std::uint32_t> rows);
+    /// The lookups by the name say all there is to it.
+    bool told_by_name(Sid name, std::uint32_t enclosing);
+    const Workspace::ExportWalk& bound_by(Sid name, std::span<const std::uint32_t> rows);
+    /// Import `row` binds `name` at the top of the module, and not for a function alone.
+    bool of_module(Sid name, std::uint32_t row) const;
     /// `name` of a module for code that runs at `at` here: python_read().
     const Workspace::ExportWalk& attribute(FileId module, Sid name, std::uint32_t at);
     Outcome read(FileId module, std::string_view name, extract::RefContext context,
                  std::uint32_t at);
-    /// The file that `path`, `shop.tills`, leads to from what its first name is; none where a step
-    /// may lead elsewhere.
-    std::vector<FileId> modules_at(const Workspace::ExportWalk& first, std::string_view path,
-                                   std::uint32_t at);
-    /// The file that the first import of `name` at the top binds it to.
-    std::optional<FileId> module_called(Sid name);
+
+    /// What a path may be: `shop.tills`, a class `tills` or the file of that name.
+    struct Reached {
+        std::vector<SymRef> defs;
+        std::vector<FileId> modules;
+        bool sure = false;    // it is the one
+        bool outside = false; // it is what a module that is not here has
+    };
+
+    /// From what the first name of `path` is on, each next one an attribute of the modules before.
+    Reached reached(const Workspace::ExportWalk& first, bool lacks, std::string_view path,
+                    std::uint32_t at);
+    /// The file that the one import in view binds `name` to.
+    std::optional<FileId> module_called(Sid name, std::uint32_t enclosing);
     /// Import `row` gives the name what one lookup in the module finds.
     bool plainly_taken(Sid name, std::uint32_t row);
     /// One value for all the code between the same two statements.

@@ -275,12 +275,12 @@
         right: (string) @literal.sql_table))))
 
 ; What binds a name of the module and is no definition of it: a value given under a condition, to
-; one of several, by a loop, a `with` or an `except`. `= None` gives nothing that can be called or
-; has members. (extract/python_names.hpp)
+; one of several, by a loop, a `with` or an `except`, or in a function that says `global run`: what
+; is a function's or a class's own is left out of these. `= None` gives nothing that can be called
+; or has members. (extract/python_names.hpp)
 (block (expression_statement (assignment
   left: (identifier) @literal.assigned right: (_) @_v
-  (#not-eq? @_v "None")
-  (#not-has-ancestor? @literal.assigned function_definition class_definition))))
+  (#not-eq? @_v "None"))))
 ([
   (pattern_list (identifier) @literal.assigned)
   (tuple_pattern (identifier) @literal.assigned)
@@ -295,8 +295,7 @@
   (named_expression name: (identifier) @literal.assigned)
   (delete_statement (identifier) @literal.assigned)
   (delete_statement (expression_list (identifier) @literal.assigned))
-] (#not-has-ancestor? @literal.assigned
-    function_definition class_definition lambda for_in_clause))
+] (#not-has-ancestor? @literal.assigned lambda for_in_clause))
 ; `limit: int` gives it none.
 (module (expression_statement (assignment
   left: (identifier) @literal.declared type: (_) !right)))

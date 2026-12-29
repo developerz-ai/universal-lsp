@@ -31,7 +31,10 @@ std::string bindings(const extract::FileFacts& facts) {
         out += out.empty() ? "" : " ";
         switch (each.by) {
         case By::definition:
-            out += each.end == 0 ? "typed" : "def";
+            out += "def";
+            break;
+        case By::variable:
+            out += each.end == 0 ? "typed" : "var";
             break;
         case By::value:
             out += "=";
@@ -63,10 +66,12 @@ INSTANTIATE_TEST_SUITE_P(
     OfOneName, PythonTopNames,
     ::testing::Values(
         Bound{"def run():\n    pass\n", "def"}, Bound{"class run:\n    pass\n", "def"},
-        Bound{"run = wrap()\n", "def"}, Bound{"run: object = wrap()\n", "def"},
+        Bound{"run = wrap()\n", "var"}, Bound{"run: object = wrap()\n", "var"},
         Bound{"run: object\n", "typed?"}, Bound{"if FAST:\n    def run():\n        pass\n", "def?"},
         Bound{"if FAST:\n    run = wrap()\n", "=?"},
-        Bound{"run = wrap()\nif FAST:\n    run = other()\n", "def def?"},
+        Bound{"run = wrap()\nif FAST:\n    run = other()\n", "var var?"},
+        Bound{"def run():\n    pass\n\n\nrun = wrap(run)\n", "def var"},
+        Bound{"def run():\n    pass\n\n\nif FAST:\n    run = wrap(run)\n", "def =?"},
         Bound{"if FAST:\n    run = None\n", ""}, Bound{"run, go = pair()\n", "=?"},
         Bound{"(run, go) = pair()\n", "=?"}, Bound{"[run, go] = pair()\n", "=?"},
         Bound{"go, *run = pair()\n", "=?"}, Bound{"for run in every():\n    pass\n", "=?"},
@@ -77,6 +82,13 @@ INSTANTIATE_TEST_SUITE_P(
         Bound{"if (run := wrap()):\n    pass\n", "=?"},
         Bound{"def run():\n    pass\n\n\ndel run\n", "def =?"},
         Bound{"def run():\n    pass\n\n\nrun += 1\n", "def =?"},
+        // By `global run` it is the module's, at any time.
+        Bound{"def go():\n    global run\n    run = wrap()\n", "=?"},
+        Bound{"def go():\n    global run\n    if run is None:\n        run, x = pair()\n", "=?"},
+        Bound{"def go():\n    global run\n    run = wrap()\n\n\nrun = None\n", "var var?"},
+        Bound{"class Till:\n    def go(self):\n        global run\n        run = wrap()\n", "=?"},
+        Bound{"def go():\n    global tick\n    run = wrap()\n", ""},
+        Bound{"def go():\n    global run\n\n    def far():\n        run = wrap()\n", ""},
         // Of a function's own, a class's and a comprehension's nothing is the module's.
         Bound{"def go():\n    run, x = pair()\n    for run in x:\n        pass\n", ""},
         Bound{"class Till:\n    if FAST:\n        run = wrap()\n", ""},

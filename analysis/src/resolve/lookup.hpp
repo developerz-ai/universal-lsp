@@ -205,7 +205,8 @@ private:
     /// All that they have by it, whatever a use can mean of that; `at`: see python_exports().
     const Workspace::ExportWalk& exported(std::span<const FileId> of, Sid name, std::uint32_t at);
     const Workspace::ExportWalk& asked(const Workspace::ExportWalk& walk); // from here
-    Outcome of_walk(const Workspace::ExportWalk& walk, extract::RefContext context);
+    Outcome of_walk(const Workspace::ExportWalk& walk, extract::RefContext context,
+                    bool called = false); // so it is no module, which `context` could mean
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                       std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);

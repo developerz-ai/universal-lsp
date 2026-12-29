@@ -32,7 +32,11 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
 } // namespace
 
 bool says_of_a_module(std::string_view label) noexcept {
-    return label == kListedName || label == kGivenValue || label == kOnlyTyped;
+    return label == kListedName || gives_a_value(label) || label == kOnlyTyped;
+}
+
+bool gives_a_value(std::string_view label) noexcept {
+    return label == kGivenValue || label == kGivenLater;
 }
 
 bool keeps_its_values(DefKind kind) noexcept {
@@ -41,16 +45,22 @@ bool keeps_its_values(DefKind kind) noexcept {
 
 TopBinding bound_by_definition(const FileFacts& facts, std::uint32_t def) {
     const auto& range = facts.defs.range[def];
-    if (only_typed(facts, def)) {
-        return {.by = By::definition, .row = def, .end = 0, .sure = false};
+    if (!keeps_its_values(facts.defs.kind[def])) {
+        return {
+            .by = By::definition, .row = def, .end = range.bytes.end, .sure = range.start_col == 0};
     }
-    return {.by = By::definition, .row = def, .end = range.bytes.end, .sure = range.start_col == 0};
+    const bool given = !only_typed(facts, def);
+    return {.by = By::variable,
+            .row = def,
+            .end = given ? range.bytes.end : 0,
+            .sure = given && range.start_col == 0};
 }
 
 TopBinding bound_by_value(const FileFacts& facts, std::uint32_t value, std::uint32_t def) {
-    return {.by = def == kNone ? By::value : By::definition,
+    const bool later = facts.str(facts.literals.label[value]) == kGivenLater;
+    return {.by = def == kNone ? By::value : By::variable,
             .row = def,
-            .end = facts.literals.range[value].bytes.end};
+            .end = later ? kNone : facts.literals.range[value].bytes.end};
 }
 
 TopBinding bound_by_import(const FileFacts& facts, std::uint32_t row, std::uint32_t name) {
@@ -83,10 +93,16 @@ void in_order(std::vector<TopBinding>& bindings) {
     std::ranges::sort(bindings, {}, order);
 }
 
+bool of_one_sort(const std::vector<TopBinding>& all) {
+    return std::ranges::all_of(all, [&](const TopBinding& b) {
+        return b.by == all.front().by && (b.by == By::definition || b.by == By::variable);
+    });
+}
+
 bool plainly_listed(const std::vector<TopBinding>& all) {
     const auto by_star = [](const TopBinding& b) { return b.by == By::star; };
     const auto own = std::ranges::find_if_not(all, by_star); // which gives no `__all__`
-    return own != all.end() && own->by == By::definition && own->sure &&
+    return own != all.end() && own->by == By::variable && own->sure &&
            std::all_of(std::next(own), all.end(), by_star);
 }
 
@@ -104,12 +120,12 @@ TopNames::TopNames(const FileFacts& facts) {
     for (std::uint32_t k = 0; k < facts.literals.size(); ++k) {
         const auto label = facts.str(facts.literals.label[k]);
         const auto name = facts.str(facts.literals.value[k]);
-        if (label == kGivenValue) {
-            const auto same = std::ranges::equal_range(named_, name, {}, &Named::name);
-            const auto own = std::ranges::find_if(
-                same, [&](const Named& n) { return keeps_its_values(facts.defs.kind[n.by.row]); });
-            values.push_back(
-                {name, bound_by_value(facts, k, own == same.end() ? kNone : own->by.row)});
+        if (gives_a_value(label)) {
+            auto own = kNone; // the first in the file
+            for (const auto& each : std::ranges::equal_range(named_, name, {}, &Named::name)) {
+                own = each.by.by == By::variable ? std::min(own, each.by.row) : own;
+            }
+            values.push_back({name, bound_by_value(facts, k, own)});
         } else if (label == kListedName) {
             listed.push_back(name);
         }
@@ -162,16 +178,15 @@ bool bound_by_others_too(const FileFacts& facts, std::string_view name) {
     }
     // Asked of one name of a file, which is gone through for it as it is.
     std::size_t definitions = 0;
+    std::size_t variables = 0;
     std::size_t others = 0;
-    bool variable = false;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.defs.parent[d] == kNone && facts.str(facts.defs.name[d]) == name) {
-            ++definitions;
-            variable = variable || keeps_its_values(facts.defs.kind[d]);
+            ++(keeps_its_values(facts.defs.kind[d]) ? variables : definitions);
         }
     }
-    for (std::uint32_t k = 0; !variable && k < facts.literals.size(); ++k) {
-        others += facts.str(facts.literals.label[k]) == kGivenValue &&
+    for (std::uint32_t k = 0; variables == 0 && k < facts.literals.size(); ++k) {
+        others += gives_a_value(facts.str(facts.literals.label[k])) &&
                           facts.str(facts.literals.value[k]) == name
                       ? 1U
                       : 0U;
@@ -180,7 +195,8 @@ bool bound_by_others_too(const FileFacts& facts, std::string_view name) {
         const auto bound = bound_name(facts, k);
         others += bound == "*" || (bound == name && bound_at_top(facts, k)) ? 1U : 0U;
     }
-    return others != 0 && definitions + others > 1;
+    return (others != 0 && definitions + variables + others > 1) ||
+           (definitions != 0 && variables != 0);
 }
 
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
@@ -205,8 +221,9 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
         const auto end = std::find_if(at, all.end(),
                                       [&](const TopNames::Named& n) { return n.name != at->name; });
         const bool alone = std::next(at) == end;
-        const bool defined = std::all_of(
-            at, end, [](const TopNames::Named& n) { return n.by.by == By::definition; });
+        const bool defined = std::all_of(at, end, [&](const TopNames::Named& n) {
+            return n.by.by == at->by.by && (n.by.by == By::definition || n.by.by == By::variable);
+        });
         auto last = std::prev(end); // that runs for sure, or the first of them
         while (last != at && !last->by.sure) {
             --last;
@@ -222,6 +239,7 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
             pass_stars(last->by.end);
             how += last->by.sure ? " " : " ?";
             how += last->by.by == By::definition ? "def"
+                   : last->by.by == By::variable ? "var"
                    : last->by.by == By::value    ? "="
                                                  : taken(facts, last->by);
         }

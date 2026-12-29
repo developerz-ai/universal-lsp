@@ -152,6 +152,8 @@ struct Workspace {
         bool several = false; // definitions of one or the other, whatever a use can mean of them
         std::uint32_t folders = 0;
         bool sure = false;
+        bool valued = false; // of what no definition here says a file here gives the value
+        bool given = false;  // the one that asks, and there is nothing else to guess at
 
         /// The name is one module and nothing else. Of two `export *` that each have another by
         /// it, or a value, it is neither.
@@ -159,11 +161,16 @@ struct Workspace {
             return modules.size() + folders == 1 && defs.empty() && !guessed;
         }
 
-        /// In Python, one definition or one module.
-        bool one() const {
-            return !guessed &&
-                   (one_module() || (!several && !defs.empty() && modules.size() + folders == 0));
+        /// In Python, one definition or one module. `lacks`: the values that the file itself gives
+        /// the name (`given`) are known not to be meant.
+        bool one(bool lacks = false) const {
+            const auto files = modules.size() + folders;
+            return (!guessed || (lacks && given)) &&
+                   (defs.empty() ? files == 1 : !several && files == 0);
         }
+
+        /// In Python, what a module that is not here has, if anything.
+        bool outside() const { return guessed && !valued && empty() && folders == 0; }
 
         /// Nothing here is known to have it.
         bool empty() const { return modules.empty() && defs.empty(); }

@@ -113,24 +113,34 @@ bool differs(const std::vector<extract::TopBinding>& all);
 struct PythonBound {
     std::vector<SymRef> defs;    // by file and row
     std::vector<FileId> modules; // `from . import coins`: the name is the file
+    /// Those of them that the name is only where something runs the file of a package before the
+    /// package gives the name to what else it has by it.
+    std::vector<FileId> perhaps;
     /// What the definitions are: those of one name in one file are one thing, and which of them is
     /// not told here.
     std::uint32_t things = 0;
     std::uint32_t folders = 0; // `import shop.tills` of a `shop` with no `__init__.py`
-    bool unseen =
-        false;         // it may be what a module that is not here has, or a value of no definition
+    bool unseen = false;       // it may be what a module that is not here has
+    /// It may be a value that no definition stands for, or what a module here has by no statement
+    /// (`globals()[name] = make()`); `given`: a value of the module whose names python_bound() is
+    /// asked for, and of no other.
+    bool valued = false;
+    bool given = false;
     bool sure = false; // some statement binds it, whatever else runs
     /// The imports (file, row) that another file may lead elsewhere when it comes or goes.
     std::vector<std::pair<FileId, std::uint32_t>> open;
 
+    /// It may be what no definition and no file here is.
+    bool other() const { return unseen || given || valued; }
+
     /// It is the one thing that it names.
-    bool one() const { return things + folders + modules.size() == 1 && !unseen; }
+    bool one() const { return things + folders + modules.size() == 1 && !other(); }
 
     /// The same of what is called, or stands for a type: a module cannot be.
-    bool one_definition() const { return things == 1 && !unseen; }
+    bool one_definition() const { return things == 1 && !other(); }
 
     /// No statement gives it anything.
-    bool nothing() const { return things + folders + modules.size() == 0 && !unseen; }
+    bool nothing() const { return things + folders + modules.size() == 0 && !other(); }
 };
 
 /// What `files`, the ones of a module, have by `name`. `at`: for code that runs at that place of

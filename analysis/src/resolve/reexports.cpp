@@ -197,7 +197,7 @@ const Workspace::ExportWalk& Lookup::asked(const Workspace::ExportWalk& walk) {
     return walk;
 }
 
-Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context) {
+Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context, bool called) {
     std::vector<SymRef> found;
     for (const auto ref : walk.defs) {
         ++ws_.candidates_examined;
@@ -211,7 +211,8 @@ Outcome Lookup::of_walk(const Workspace::ExportWalk& walk, RefContext context) {
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     ClosedSets(*this).of_module(o);
     // What is called, or stands for a type, is no module.
-    const bool module = context == RefContext::read && walk.modules.size() + walk.folders != 0;
+    const bool module =
+        context == RefContext::read && !called && walk.modules.size() + walk.folders != 0;
     if (walk.guessed || (one && (walk.several || (self_.language == "python" && module)))) {
         o.demote();
     }

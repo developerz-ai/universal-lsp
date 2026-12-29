@@ -167,6 +167,19 @@ TEST(ThisTypes, OfAFieldThatAnotherFileWritesAreAGuess) {
     EXPECT_EQ(called(files, "go"), "");
 }
 
+// Broken code, for no class extends itself: each asks the other what it gives.
+TEST(ThisTypes, ThatLeadToEachOtherGiveNothing) {
+    const std::string x = "export class X extends Y { a() { return this.b().b(); } run() {} }\n";
+    const std::string y = "export class Y extends X { b() { return this.a().a(); } }\n";
+    const std::string go = "export function go() { new X().a().run(); }\n";
+    EXPECT_EQ(called({{"all.ts", x + y + go}}, "go"), "");
+    EXPECT_EQ(called({{"x.ts", "import { Y } from './y';\n" + x},
+                      {"y.ts", "import { X } from './x';\n" + y},
+                      {"use.ts", "import { X } from './x';\n" + go}},
+                     "go"),
+              "");
+}
+
 // `this` is an object of its class wherever that is asked: it fills what is declared as one.
 TEST(ThisTypes, InTheirOwnClassAreAnObjectOfIt) {
     const std::string text =

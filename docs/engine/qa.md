@@ -27,6 +27,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
 | `bin/qa callers <dir> --as <language>`    | Who calls a function, asked of ulsp and codegraph and judged by neither: 2 × N functions drawn by a seed from the SCIP index of the project (`typescript`, `python`). Calling files found, files named wrongly, whole answers right. A measurement, no gate. [Below](#who-calls-it-binqa-callers).                                                                                                                                                                                                                                |
+| `bin/qa renames <dir> --as <language>`    | What a rename would write, judged by the same index: N symbols drawn by a seed, each previewed. Those it can apply, wrong lines, lines it says nothing of, lines that are open without need. `--against <ulsp>` asks an older build the same. Exits 1 on a wrong line. [Below](#what-a-rename-writes-binqa-renames).                                                                                                                                                                                                              |
 | `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
 | `bin/qa soak [minutes]`                   | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
 | `bin/qa load [minutes]`                   | One shared daemon, generated repositories (100 to 4000 files) opened cold together, agents that write files and ask for every one of them in the next calls, a session killed mid-request every 5 s. p50/p99 per repository, daemon memory over time; fails on a stale answer, a lost call, a repository never served, a run without a kill, or a daemon that died or is gone at the end.                                                                                                                                         |
@@ -244,6 +245,21 @@ right answer is nothing. Same `--seed`, same questions.
   `any` or an untyped Python argument. A tool that finds such a call is told that it is wrong.
 - **The answers of both, question by question**, are in `tmp/qa/<date>/callers-<project>.json`: read what was
   missed there before you believe a percentage.
+
+## What a rename writes (`bin/qa renames`)
+
+`bin/qa renames ../hono --as typescript --symbols 300 --against <the last release>` previews the rename of
+functions, methods, types and members that the SCIP index defines once, and applies none. It is the run
+before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes wrongly compiles often enough.
+
+- **A wrong line** is one that it writes, where the index has the name of others alone. What overrides or
+  implements the same is one family, and so are a class and its constructor.
+- **A line it says nothing of** is the symbol's by the index, and neither written nor listed as open.
+- **Open without need** is listed and the symbol's all the same. One such line and the rename is refused until
+  somebody has read it, so this number is what a stricter rule costs.
+- **Not judged**: a line where the index has nothing of the name, and what a long answer cut off.
+- **Known to be told wrongly**: a class that implements a type written in place (`type Escaped = { on: true }`,
+  `class Node implements Escaped`): the index does not say that their members are one.
 
 ## Ground truth (`bin/qa scip`)
 

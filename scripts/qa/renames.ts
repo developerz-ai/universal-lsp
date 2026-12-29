@@ -1,0 +1,278 @@
+/**
+ * `bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]`:
+ * what a rename would write, judged by the project's SCIP index as `bin/qa callers` is. Nothing is
+ * applied: each symbol is renamed in a preview.
+ *
+ * A line is `wrong` where the rename writes the name and the index says that it is only of others
+ * there; `silent` where the index has the symbol by its name and the rename neither writes the line
+ * nor lists it as open; `needless` where it is listed as open and is the symbol's. A rename that
+ * lists anything is refused until somebody has read those lines, so that needless ones cost most.
+ *
+ * What the index does not know, a use through `any`, is no line here. With `--against` the same
+ * symbols are asked of an older build, and those that only one of the two can apply are listed.
+ * DEV-TIME ONLY.
+ */
+import { join } from 'node:path';
+
+import { run } from '../lib/cmd.ts';
+import { ok, step } from '../lib/log.ts';
+import { type As, indexed } from './callers.ts';
+import { intFlag, parseArgs } from './lib/args.ts';
+import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
+import { fnv1a, QaError } from './lib/stats.ts';
+import { markdownTable } from './lib/table.ts';
+import { ulsp } from './lib/ulsp.ts';
+import { McpClient } from './mcp/client.ts';
+import { resultOf, textOf } from './mcp/shapes.ts';
+import type { ScipIndex } from './scip-decode.ts';
+import { symbolKind } from './scip-score.ts';
+
+const DEFINITION = 0x1;
+const TIMEOUT_MS = 10 * 60_000;
+
+export interface Subject {
+  name: string;
+  path: string;
+  /** Of its definition, from 1. */
+  line: number;
+  symbol: string;
+  /** `path:line` where the index has it by its name, and what is one with it. */
+  own: Set<string>;
+}
+
+/** Whose names stand where: `path:line` to name to symbols. */
+export type Lines = Map<string, Map<string, Set<string>>>;
+
+export function linesOf(idx: ScipIndex, source: ReadonlyMap<string, string>): Lines {
+  const out: Lines = new Map();
+  for (const { path, occurrences } of idx.documents) {
+    const lines = (source.get(path) ?? '').split('\n');
+    for (const { line, character, end, symbol } of occurrences) {
+      if (lines[line] === undefined || end === null) continue;
+      const key = `${path}:${line + 1}`;
+      const names = out.get(key) ?? new Map<string, Set<string>>();
+      const name = (lines[line] as string).slice(character, end);
+      names.set(name, (names.get(name) ?? new Set()).add(symbol));
+      out.set(key, names);
+    }
+  }
+  return out;
+}
+
+/** What is defined once in the index, under a name that its file defines once. */
+export function subjects(idx: ScipIndex, source: ReadonlyMap<string, string>, lines: Lines) {
+  const defined = new Map<string, { name: string; path: string; line: number }[]>();
+  for (const { path, occurrences } of idx.documents) {
+    const text = (source.get(path) ?? '').split('\n');
+    for (const { line, character, end, symbol, roles } of occurrences) {
+      if (!(roles & DEFINITION) || end === null || symbol.startsWith('local ')) continue;
+      const name = (text[line] ?? '').slice(character, end);
+      defined.set(symbol, [...(defined.get(symbol) ?? []), { name, path, line: line + 1 }]);
+    }
+  }
+  const names = new Map<string, number>();
+  for (const { name, path } of [...defined.values()].flat())
+    names.set(`${path}#${name}`, (names.get(`${path}#${name}`) ?? 0) + 1);
+  const at = new Map<string, Set<string>>();
+  for (const [key, all] of lines)
+    for (const [name, symbols] of all)
+      for (const symbol of symbols)
+        at.set(`${symbol}#${name}`, (at.get(`${symbol}#${name}`) ?? new Set()).add(key));
+  const out: Subject[] = [];
+  for (const [symbol, sites] of defined) {
+    const [site] = sites;
+    if (site === undefined || sites.length !== 1 || names.get(`${site.path}#${site.name}`) !== 1)
+      continue;
+    if (!['function', 'term', 'type'].includes(symbolKind(symbol))) continue;
+    if (!/^[A-Za-z_]\w+$/.test(site.name) || /^(?:constructor|__\w+__)$/.test(site.name)) continue;
+    out.push({ ...site, symbol, own: at.get(`${symbol}#${site.name}`) ?? new Set() });
+  }
+  return out;
+}
+
+export interface Preview {
+  /** Lines that the rename writes, and those that it lists as open. */
+  written: Set<string>;
+  open: Set<string>;
+  /** Whether it can be applied as it is. */
+  applies: boolean;
+  /** Not all of the lines are in the answer. */
+  cut: boolean;
+  summary: string;
+}
+
+/** The answer of the `rename` tool: a unified diff, and the lines it does not know enough of. */
+export function parsePreview(text: string): Preview {
+  const out: Preview = {
+    ...{ written: new Set(), open: new Set(), applies: false, cut: false },
+    summary: /^summary: (.*)$/m.exec(text)?.[1] ?? '',
+  };
+  let path = '';
+  let line = 0;
+  let left = 0; // lines of the old text that the hunk still has
+  for (const each of text.split('\n')) {
+    const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(each);
+    if (hunk) {
+      line = Number(hunk[1]);
+      left = Number(hunk[2] ?? 1);
+    } else if (left > 0 && /^[- ]/.test(each)) {
+      if (each.startsWith('-')) out.written.add(`${path}:${line}`);
+      line++;
+      left--;
+    } else if (left === 0 && each.startsWith('--- a/')) path = each.slice('--- a/'.length);
+    else if (left === 0) {
+      const open = /^- (\S.*?:\d+)(?: {2}|$)/.exec(each);
+      if (open) out.open.add(open[1] as string);
+      out.cut ||= /^- \+\d+ more$/.test(each);
+    }
+  }
+  out.cut ||= /^\[truncated: /m.test(text);
+  out.applies = /^status: preview$/m.test(text) && !out.summary.includes('apply is refused');
+  return out;
+}
+
+export interface Judged {
+  wrong: string[];
+  silent: string[];
+  needless: string[];
+}
+
+/**
+ * What keeps one name: a class and its constructor, which `new Till()` is said to be, and whatever
+ * overrides or implements the same, by however many steps.
+ */
+export function families(idx: ScipIndex): (symbol: string) => string {
+  const up = new Map<string, string>();
+  const top = (symbol: string): string => {
+    const its = symbol.replace(/`<constructor>`\(\)\.$/, '');
+    let at = its;
+    for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
+    if (at !== its) up.set(its, at);
+    return at;
+  };
+  for (const [symbol, others] of idx.implementations ?? [])
+    for (const other of others) if (top(symbol) !== top(other)) up.set(top(symbol), top(other));
+  return top;
+}
+
+export function judge(
+  subject: Subject,
+  preview: Preview,
+  lines: Lines,
+  family: (symbol: string) => string,
+): Judged {
+  const its = (key: string) => {
+    const symbols = [...(lines.get(key)?.get(subject.name) ?? [])];
+    if (symbols.length === 0) return undefined; // the index has nothing of the name there
+    return symbols.some((s) => family(s) === family(subject.symbol));
+  };
+  const known = (key: string) => preview.written.has(key) || preview.open.has(key);
+  return {
+    wrong: [...preview.written].filter((key) => its(key) === false),
+    silent: preview.cut ? [] : [...subject.own].filter((key) => !known(key)),
+    needless: [...preview.open].filter((key) => subject.own.has(key)),
+  };
+}
+
+/** Its handle, where the answer lists several definitions that were named and asks for one. */
+export function handleAt(text: string, { path, line }: Subject): string | undefined {
+  const its = `(${path}:${line}) #`;
+  const listed = text.split('\n').find((each) => each.startsWith('- ') && each.includes(its));
+  return listed && /\) (#\w+)/.exec(listed)?.[1];
+}
+
+type Asked = { subject: Subject; preview: Preview; judged: Judged }[];
+
+async function ask(bin: string, root: string, cacheHome: string, all: readonly Subject[]) {
+  const ctx = { bin, root, cacheHome, scratch: root, timeoutMs: TIMEOUT_MS };
+  const { problem } = await ulsp(ctx, 'init', ['--no-marker']);
+  if (problem) throw new QaError(`ulsp init: ${problem}`);
+  const env = { XDG_CACHE_HOME: cacheHome };
+  await using client = new McpClient([bin, 'serve', '--mcp', '--no-daemon'], root, env);
+  const clientInfo = { name: 'qa', version: '1' };
+  const hello = { protocolVersion: '2025-06-18', capabilities: {}, clientInfo };
+  await client.request('initialize', hello, TIMEOUT_MS);
+  client.notify('notifications/initialized');
+  const out: { subject: Subject; preview: Preview }[] = [];
+  for (const subject of all) {
+    const rename = async (handle: string) => {
+      const params = { name: 'rename', arguments: { handle, new_name: `zz${subject.name}` } };
+      const { msg } = await client.request('tools/call', params, TIMEOUT_MS);
+      const text = textOf(resultOf(msg));
+      if (text === '') throw new QaError(`rename ${handle}: no answer\n${client.stderr}`);
+      return text;
+    };
+    const first = await rename(`${subject.path}:${subject.name}`);
+    const other = handleAt(first, subject);
+    out.push({ subject, preview: parsePreview(other ? await rename(other) : first) });
+  }
+  return out;
+}
+
+export async function renamesMain(argv: string[]): Promise<number> {
+  const p = parseArgs(argv, ['--as', '--symbols', '--seed', '--against']);
+  const n = intFlag(p, '--symbols', 300);
+  const seed = intFlag(p, '--seed', 1);
+  const [directory] = p.positional;
+  if (!directory)
+    throw new QaError(
+      'usage: bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]',
+    );
+  using scratch = new Scratch('renames');
+  const { name, root, index, text } = await indexed(
+    directory,
+    p.values['--as'] as As,
+    scratch.dir,
+    ['ulsp'],
+  );
+  const lines = linesOf(index, text);
+  const family = families(index);
+  const all = subjects(index, text, lines);
+  const order = (s: Subject) => fnv1a(`${seed} ${s.symbol}`);
+  const drawn = all.sort((a, b) => order(a) - order(b)).slice(0, n);
+  step(`${name}: ${all.length} symbols, ${drawn.length} drawn`);
+
+  const builds = [ulspBin(), ...(p.values['--against'] ? [p.values['--against']] : [])];
+  const answers: Asked[] = [];
+  for (const [i, bin] of builds.entries()) {
+    const said = await ask(bin, join(root, 'ulsp'), join(scratch.cacheHome, `${i}`), drawn);
+    answers.push(said.map((a) => ({ ...a, judged: judge(a.subject, a.preview, lines, family) })));
+  }
+  const some = (asked: Asked, kind: keyof Judged) =>
+    `${asked.filter(({ judged }) => judged[kind].length > 0).length} (${asked.reduce((sum, a) => sum + a.judged[kind].length, 0)} lines)`;
+  const versions = await Promise.all(
+    builds.map(async (bin) => (await run([bin, '--version'])).stdout.trim()),
+  );
+  console.log(
+    `\n**${name}**: ${drawn.length} symbols, seed ${seed}\n\n` +
+      markdownTable(
+        ['', 'can be applied', 'writes a wrong line', 'says nothing of one', 'open without need'],
+        answers.map((asked, i) => [
+          `ulsp ${versions[i]}${i === 0 ? '' : ', against'}`,
+          asked.filter(({ preview }) => preview.applies).length,
+          ...(['wrong', 'silent', 'needless'] as const).map((kind) => some(asked, kind)),
+        ]),
+      ),
+  );
+  const [now = [], before = []] = answers;
+  const lost = now.filter((a, i) => !a.preview.applies && before[i]?.preview.applies);
+  for (const { subject, preview } of lost)
+    console.log(`only the older one applies ${subject.path}:${subject.name}: ${preview.summary}`);
+  for (const { subject, judged } of now)
+    for (const kind of ['wrong', 'silent', 'needless'] as const)
+      if (judged[kind].length > 0)
+        console.log(`${kind}: ${subject.path}:${subject.name} at ${judged[kind].join(' ')}`);
+  const out = join(reportDir(new Date()), `renames-${name}.json`);
+  writeReport(out, {
+    versions,
+    seed,
+    answers: answers.map((asked) =>
+      asked.map(({ subject, preview, judged }) => ({
+        ...{ name: subject.name, path: subject.path, applies: preview.applies },
+        ...{ summary: preview.summary, ...judged },
+      })),
+    ),
+  });
+  ok(`each symbol with its lines: ${out}`);
+  return now.some(({ judged }) => judged.wrong.length > 0) ? 1 : 0;
+}

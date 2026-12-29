@@ -214,8 +214,15 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             ruby().class_call(ref, receiver, o);
             ruby().instance_call(o); // `self.f`
         }
-        if (self_.language == "python" && receiver == "super") {
-            o.demote(); // no order of its classes has it: Python refuses them, or one is not here
+        if (self_.language == "python") {
+            if (receiver == "super") {
+                o.demote(); // Python refuses the order of its classes, or one is not here
+            } else if (!o.found()) {
+                return PythonUses(*this).or_inherited(
+                    std::move(o),
+                    refs.receiver_via[ref] == extract::TypeVia::type ? type : receiver, called,
+                    context, enclosing);
+            }
         }
         return o;
     }

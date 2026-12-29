@@ -511,6 +511,8 @@ count as changed.
     class `tills` where `shop/__init__.py` takes that from `tills.py`, not a function of the file. What
     a library's module has is the library's (`Workspace::ExportWalk::outside`), whichever class or
     function is called so here.
+  - `class Low(Till)` with a `Till` that is a guess has what each of them has, as candidates
+    (`PythonUses::or_inherited`).
   - There is one walk. The resolver, the index (a rename, the sites of a name) and the jump from an
     import each say which files there are (`PythonModules`), and nothing else of it. It is held to
     Python itself: `bin/qa python-names` draws small projects, runs them, and compares.

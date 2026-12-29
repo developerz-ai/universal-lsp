@@ -141,6 +141,36 @@ INSTANTIATE_TEST_SUITE_P(
                  "a.py:Till.make",
                  "candidate"}));
 
+/// `go` calls `call` of a class Low that is built on `Till`, a.py's or what `other` says.
+EdgeCase built_on(const char* what, const std::string& other, const std::string& call,
+                  const std::string& expected) {
+    return {what,
+            {{"a.py", "class Till:\n    def me(self):\n        return 1\n\n    @staticmethod\n"
+                      "    def open():\n        return 1\n"},
+             {"b.py", "class Till:\n    pass\n"},
+             {"use.py", "try:\n    from a import Till\nexcept ImportError:\n    " + other +
+                            "\n\n\nclass Low(Till):\n    pass\n\n\ndef go():\n    " + call + "\n"}},
+            "use.py:go",
+            call.ends_with("open()") ? "a.py:Till.open" : "a.py:Till.me",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ABaseThatIsAGuess, PythonValues,
+    ::testing::Values(built_on("a method", "Till = object", "Low().me()", "candidate"),
+                      built_on("of the class", "Till = object", "Low.open()", "candidate"),
+                      built_on("of one of two classes", "from b import Till", "Low().me()",
+                               "candidate"),
+                      EdgeCase{"a base that is proven, and has none of the name",
+                               {{"a.py", "class Till:\n    pass\n"},
+                                {"b.py", "class Desk:\n    @staticmethod\n    def open():\n"
+                                         "        return 1\n"},
+                                {"use.py", "from a import Till\n\n\nclass Low(Till):\n    pass\n"
+                                           "\n\ndef go():\n    Low.open()\n"}},
+                               "use.py:go",
+                               "b.py:Desk.open",
+                               "none"}));
+
 /// `text` calls the `make` of a class Till, which a file here has that nothing in it names.
 EdgeCase unnamed(const char* what, const std::string& text, const std::string& expected) {
     return {what,

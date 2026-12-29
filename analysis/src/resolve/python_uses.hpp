@@ -48,6 +48,11 @@ public:
     /// Else `typed`, a member by that type, is one of those: `named` is found without it.
     static Outcome or_typed(Outcome typed, const Outcome& named);
 
+    /// `o`, that nothing is known to be `name` of the class `type`: what that may have from a base
+    /// that is a guess (`except ImportError: Till = object`), if anything.
+    Outcome or_inherited(Outcome o, std::string_view type, std::string_view name,
+                         extract::RefContext context, std::uint32_t enclosing);
+
     /// `o`, what `name` means here by what its file has of it, or, where more than one statement
     /// may bind it or the module it is taken from has more to say, what those give that can be the
     /// last at this place (python_bound.hpp).

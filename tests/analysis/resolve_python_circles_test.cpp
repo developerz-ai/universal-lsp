@@ -169,6 +169,13 @@ INSTANTIATE_TEST_SUITE_P(
                                "class Low(Top, Till):\n    pass\n"}},
                    {{"hub.py", "from b import Till\nfrom top import Top\n\n\n"
                                "class Low(Top, Till):\n    pass\n"}}},
+        test::Save{"a base that is a guess from now on",
+                   {{"a.py", kTill},
+                    {"hub.py", "from a import Till\n"},
+                    {"low.py", "from hub import Till\n\n\nclass Low(Till):\n    pass\n"},
+                    {"use.py", "from low import Low\n\n\ndef go():\n    Low().open()\n"}},
+                   {{"hub.py", "try:\n    from a import Till\nexcept ImportError:\n"
+                               "    Till = object\n"}}},
         test::Save{"what a test is given by an import",
                    {{"shop/fixtures.py", "import pytest\n\n\n@pytest.fixture\ndef till():\n"
                                          "    return 1\n"},

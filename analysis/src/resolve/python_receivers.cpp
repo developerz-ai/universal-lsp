@@ -1,4 +1,5 @@
-// What a member is read on in Python: `till.open()`, `shop.tills.open()`.
+// What a member is read on in Python: `till.open()`, `shop.tills.open()`, `Low().open()` of a class
+// whose base is a guess.
 #include "lookup.hpp"
 #include "python_exports.hpp"
 #include "python_uses.hpp"
@@ -77,6 +78,54 @@ Outcome PythonUses::or_typed(Outcome typed, const Outcome& named) {
     auto either = Outcome::of(std::move(all), graph::Provenance::heuristic);
     either.demote();
     return either.found() ? either : named;
+}
+
+Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_view name,
+                                 RefContext context, std::uint32_t enclosing) {
+    constexpr std::size_t most = 32; // classes; more are no list of candidates
+    auto proven = graph::Provenance::resolved;
+    const auto cls = in_.type_named(type, enclosing, proven);
+    if (!cls || proven != graph::Provenance::resolved) {
+        return o;
+    }
+    std::vector<SymRef> classes{*cls};
+    std::vector<SymRef> found;
+    const auto add = [](std::vector<SymRef>& all, SymRef each) {
+        if (std::ranges::find(all, each) == all.end()) {
+            all.push_back(each);
+        }
+    };
+    for (std::size_t next = 0; next < classes.size() && next < most; ++next) {
+        const auto each = classes[next];
+        const auto own = in_.direct_members(each, name, context, false);
+        std::ranges::for_each(own, [&](SymRef member) { add(found, member); });
+        if (!own.empty()) {
+            continue; // which hides those above
+        }
+        const auto& r = in_.rec(each.file);
+        const auto& defs = r.surface().defs;
+        Lookup there(in_.ws_, each.file, r.surface(), in_.consulted_, in_.stems_);
+        for (const auto row : r.bases.find(each.def)) {
+            const auto ref = r.base(row);
+            there.at_ = ref.begin;
+            const auto base =
+                ref.receiver.empty()
+                    ? there.by_name(ref.name, RefContext::inherit, ref.enclosing)
+                    : there.member(ref.receiver, false, ref.name, RefContext::inherit,
+                                   ref.enclosing == extract::kNone ? ref.enclosing
+                                                                   : defs.parent[ref.enclosing],
+                                   {});
+            for (const auto target : base.targets) {
+                if (target.def != extract::kNone &&
+                    extract::names_type(in_.rec(target.file).surface().defs.kind[target.def])) {
+                    add(classes, target);
+                }
+            }
+        }
+    }
+    auto either = Outcome::of(std::move(found), graph::Provenance::heuristic);
+    either.demote();
+    return either.found() ? either : o;
 }
 
 const Workspace::ExportWalk& PythonUses::attribute(FileId module, Sid name, std::uint32_t at) {

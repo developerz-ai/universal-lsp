@@ -2,6 +2,7 @@
 // asked about, `b.go()` another class's and `x.go()` anybody's, and an agent opens what is named.
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/read_places.hpp"
 #include "engine/index/use_lines.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -73,6 +74,38 @@ TEST_F(UseLines, WhereNoneIsProvenAllThatMayBeAreNamed) {
     load({{"only.py", "class Kind:\n    def go_far(self):\n        pass\n"},
           {"use.py", "def two(x, y):\n    x.go_far()\n    y.go_far()\n"}});
     EXPECT_EQ(lines("use.py:two", "only.py:Kind.go_far"), (Lines{2, 3}));
+}
+
+// ripgrep's GlobSet: each function that had a line in doubt parsed all of its file again.
+TEST_F(UseLines, AFileIsParsedOnceForAllThatUseASymbolInIt) {
+    std::string code = "class Kind:\n    def go(self):\n        pass\n\n\n"
+                       "class Other:\n    def go(self):\n        pass\n\n\n";
+    constexpr std::uint32_t users = 6;
+    for (std::uint32_t i = 0; i < users; ++i) {
+        code += "def use_" + std::to_string(i) + "(x):\n    a = Kind()\n    a.go()\n    x.go()\n";
+    }
+    load({{"m.py", code},
+          {"n.py", "from m import Kind\n\n\ndef far(x):\n    b = Kind()\n"
+                   "    b.go()\n    x.go()\n"}});
+    std::vector<indexer::UseEdge> edges;
+    for (const char* used : {"m.py:Kind.go", "m.py:Other.go"}) {
+        for (const auto& e : snap_->graph().in(node(used))) {
+            if (indexer::is_dependency(e.kind)) {
+                edges.push_back({e.node, node(used), indexer::proof_of(e)});
+            }
+        }
+    }
+    ASSERT_GE(edges.size(), 2 * (users + 1));
+    const auto before = snap_->read_places().parses();
+    const auto all = indexer::use_lines(*snap_, edges, {.root = repo()});
+    EXPECT_EQ(snap_->read_places().parses() - before, 2U) << "m.py and n.py";
+    ASSERT_EQ(all.size(), edges.size());
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        const auto one = indexer::use_lines(*snap_, std::span(&edges[i], 1), {.root = repo()});
+        EXPECT_EQ(all[i].lines, one.front().lines) << i;
+        EXPECT_EQ(all[i].open, one.front().open) << i;
+        EXPECT_FALSE(all[i].lines.empty()) << i;
+    }
 }
 
 // The list of uses says the same of each place.

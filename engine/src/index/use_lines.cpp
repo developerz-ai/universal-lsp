@@ -44,15 +44,19 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
     return false;
 }
 
+/// The lines of several edges: what the text has to tell of any of them is asked at once, or a
+/// file would be parsed for each function in it.
 class UseSites {
 public:
     UseSites(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), scan_(scan) {}
 
-    UseLines of(const UseEdge& edge) {
+    void add(const UseEdge& edge) {
+        Use& use = uses_.emplace_back(edge);
         const Row row = snap_.graph().ref(edge.used).row;
         if (row == kNoIndex) {
-            return {}; // a file is imported, not named
+            return; // a file is imported, not named
         }
+        use.named = true;
         const std::string name(snap_.symbols().name(row));
         auto sites = named(edge, name);
         if (sites.empty() && name.ends_with('=')) { // Ruby's `x.level = 1` calls `level=`
@@ -61,20 +65,57 @@ public:
         const auto unproven = std::ranges::stable_partition(sites, &ReferenceSite::certain);
         std::vector<ReferenceSite> open(unproven.begin(), unproven.end());
         if (edge.proof == EdgeProof::guess) { // what is proven another edge says
-            if (!open.empty()) {
-                sites = std::move(open);
+            use.sites = std::move(open.empty() ? sites : open);
+            if (written_apart(snap_, use.sites)) {
+                ask(use, name, use.sites);
             }
-            if (written_apart(snap_, sites)) {
-                leave_others(edge.used, name, sites);
-            }
-            return {lines_of(sites.empty() ? otherwise(edge) : sites), {}};
+            return;
         }
         sites.erase(unproven.begin(), unproven.end());
-        settle(edge.used, name, open, sites);
-        return {lines_of(sites.empty() ? otherwise(edge) : sites), lines_of(open)};
+        use.sites = std::move(sites);
+        use.open = std::move(open);
+        if (!use.open.empty()) {
+            ask(use, name, use.open);
+        }
+    }
+
+    /// Of each edge, in their order.
+    std::vector<UseLines> lines() {
+        std::vector<SymbolPlaces> asked;
+        std::map<std::uint32_t, std::size_t> at;
+        for (const auto& [used, places] : places_) {
+            at.emplace(used, asked.size());
+            asked.push_back({used, places});
+        }
+        const auto meanings = site_meanings(snap_, asked, scan_);
+        std::vector<UseLines> out;
+        out.reserve(uses_.size());
+        for (Use& use : uses_) {
+            if (use.asked != 0) {
+                const std::span all(meanings[at.at(use.edge.used)]);
+                const auto said = all.subspan(use.first, use.asked);
+                use.edge.proof == EdgeProof::guess ? leave_others(use, said) : settle(use, said);
+            }
+            out.push_back(
+                !use.named ? UseLines{}
+                           : UseLines{lines_of(use.sites.empty() ? otherwise(use.edge) : use.sites),
+                                      lines_of(use.open)});
+        }
+        return out;
     }
 
 private:
+    struct Use {
+        explicit Use(const UseEdge& of) : edge(of) {}
+
+        UseEdge edge;
+        bool named = false;               // by a symbol's name
+        std::vector<ReferenceSite> sites; // what proves the edge; of a guess, all it may be
+        std::vector<ReferenceSite> open;  // what else may be the symbol
+        std::size_t first = 0;            // of those asked about, in `places_`
+        std::size_t asked = 0;
+    };
+
     static std::vector<std::uint32_t> lines_of(const std::vector<ReferenceSite>& sites) {
         std::vector<std::uint32_t> out;
         out.reserve(sites.size());
@@ -111,77 +152,76 @@ private:
         return out;
     }
 
-    /// What the text says of each of `sites`, all of one file; none where that changed since.
-    std::vector<SiteMeaning> read(std::uint32_t used, std::string_view name,
-                                  const std::vector<ReferenceSite>& sites) const {
-        const auto& record = *snap_.files()[sites.front().file];
-        const FileText text(scan_, record.path);
-        if (!text.present() || core::hash128(text.view()) != record.content) {
-            return {};
+    /// Has the text say of each of `sites`, all of one file, what it means; not where that changed
+    /// since.
+    void ask(Use& use, std::string_view name, const std::vector<ReferenceSite>& sites) {
+        const std::uint32_t file = sites.front().file;
+        if (!text_ || file != text_of_) { // those of one file stand together in an answer
+            text_.emplace(scan_, snap_.files()[file]->path);
+            text_of_ = file;
+            fresh_ =
+                text_->present() && core::hash128(text_->view()) == snap_.files()[file]->content;
         }
-        std::vector<SitePlace> places;
-        places.reserve(sites.size());
+        if (!fresh_) {
+            return;
+        }
+        auto& places = places_[use.edge.used];
+        use.first = places.size();
+        use.asked = sites.size();
         for (const ReferenceSite& s : sites) {
             places.push_back(
-                {s.file, identifier_in(text.view(), {s.begin, s.end}, name).begin, s.certain});
+                {s.file, identifier_in(text_->view(), {s.begin, s.end}, name).begin, s.certain});
         }
-        return site_meanings(snap_, used, places, scan_);
     }
 
-    /// Moves those of `open` to `proven` that the text proves to be of `used`, and drops those
-    /// that it says to be another's.
-    void settle(std::uint32_t used, std::string_view name, std::vector<ReferenceSite>& open,
-                std::vector<ReferenceSite>& proven) const {
-        const auto meanings = open.empty() ? std::vector<SiteMeaning>{} : read(used, name, open);
-        if (meanings.empty()) {
-            return;
-        }
+    /// Moves those of `use.open` to its proven ones that the text proves to be of the symbol, and
+    /// drops those that it says to be another's.
+    static void settle(Use& use, std::span<const SiteMeaning> meanings) {
         std::vector<ReferenceSite> left;
-        for (std::size_t i = 0; i < open.size(); ++i) {
+        for (std::size_t i = 0; i < use.open.size(); ++i) {
             if (meanings[i] != SiteMeaning::other) {
-                (meanings[i] == SiteMeaning::subject ? proven : left).push_back(std::move(open[i]));
+                (meanings[i] == SiteMeaning::subject ? use.sites : left)
+                    .push_back(std::move(use.open[i]));
             }
         }
-        open = std::move(left);
+        use.open = std::move(left);
     }
 
-    /// Leaves of `sites`, all of one file, those that the text proves to be of `used`, or for
-    /// want of any those that it does not say to be another's.
-    void leave_others(std::uint32_t used, std::string_view name,
-                      std::vector<ReferenceSite>& sites) const {
-        const auto meanings = read(used, name, sites);
-        if (meanings.empty()) {
-            return;
-        }
+    /// Leaves of `use.sites` those that the text proves to be of the symbol, or for want of any
+    /// those that it does not say to be another's.
+    static void leave_others(Use& use, std::span<const SiteMeaning> meanings) {
         const auto proven = [](SiteMeaning m) {
             return m == SiteMeaning::subject || m == SiteMeaning::listed;
         };
         const bool any = std::ranges::any_of(meanings, proven);
         std::vector<ReferenceSite> kept;
-        for (std::size_t i = 0; i < sites.size(); ++i) {
+        for (std::size_t i = 0; i < use.sites.size(); ++i) {
             if (any ? proven(meanings[i]) : meanings[i] != SiteMeaning::other) {
-                kept.push_back(std::move(sites[i]));
+                kept.push_back(std::move(use.sites[i]));
             }
         }
-        sites = std::move(kept);
+        use.sites = std::move(kept);
     }
 
     const IndexSnapshot& snap_;
     const NameScan& scan_;
+    std::vector<Use> uses_;
+    std::map<std::uint32_t, std::vector<SitePlace>> places_;        // asked about, by symbol
     std::map<std::uint32_t, std::vector<ReferenceSite>> otherwise_; // by symbol
+    std::optional<FileText> text_;                                  // of `text_of_`
+    std::uint32_t text_of_ = 0;
+    bool fresh_ = false; // it is what was indexed
 };
 
 } // namespace
 
 std::vector<UseLines> use_lines(const IndexSnapshot& snap, std::span<const UseEdge> edges,
                                 const NameScan& scan) {
-    UseSites sites(snap, scan);
-    std::vector<UseLines> out;
-    out.reserve(edges.size());
+    UseSites uses(snap, scan);
     for (const UseEdge& edge : edges) {
-        out.push_back(sites.of(edge));
+        uses.add(edge);
     }
-    return out;
+    return uses.lines();
 }
 
 void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit,

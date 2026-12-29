@@ -121,9 +121,13 @@ using Nearness = std::pair<int, std::uint32_t>;
 std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
                                  std::uint32_t at);
 
-/// Which definition kinds a reference context can land on. `value`: a read that means no method
-/// (Lookup::value_read_).
-bool accepts(extract::RefContext context, extract::DefKind kind, bool value = false) noexcept;
+/// What a read means where the way it is written says so: `this.size` a value in Java, Kotlin and
+/// PHP, Java's `this::size` a method, Kotlin's either.
+enum class Reading : std::uint8_t { either, value, method };
+
+/// Which definition kinds a reference context can land on.
+bool accepts(extract::RefContext context, extract::DefKind kind,
+             Reading reading = Reading::either) noexcept;
 
 /// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.

@@ -83,6 +83,22 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     return false;
 }
 
+static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
+                          std::string_view language) {
+    const auto& refs = facts.refs;
+    if (refs.context[ref] != RefContext::read) {
+        return Reading::either;
+    }
+    const bool colons = refs.behind_colons(ref);
+    if (language == "java") {
+        return colons ? Reading::method : Reading::value;
+    }
+    return (language == "kotlin" && !colons) ||
+                   (language == "php" && refs.receiver[ref].length != 0)
+               ? Reading::value
+               : Reading::either;
+}
+
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto told = facts_.arity->passes(ref);
     const auto passed = told ? told : facts_.refs.passed(ref);
@@ -91,12 +107,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
-    // What Java and Kotlin say `::` before may be a method; a PHP object may run one it reads.
-    value_read_ =
-        facts_.refs.context[ref] == RefContext::read &&
-        (self_.language == "php" ? facts_.refs.receiver[ref].length != 0
-                                 : (self_.language == "java" || self_.language == "kotlin") &&
-                                       facts_.refs.receiver_is_path[ref] == 0);
+    reading_ = reading_of(facts_, ref, self_.language);
     passed_ = counted ? std::nullopt : passed;
     miscounted_.clear();
     QuotedPrograms quoted(*this);
@@ -107,7 +118,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     quoted.hide(ref, o);
     Overloads(*this).settle(o);
     call_ = nullptr;
-    value_read_ = false;
+    reading_ = Reading::either;
     if (o.found() &&
         std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
         o.demote(); // some overload this lookup did not see

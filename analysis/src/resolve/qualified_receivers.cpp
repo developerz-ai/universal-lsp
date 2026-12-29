@@ -111,12 +111,13 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             q += joint;
         }
         q += name;
+        const auto reading = self_.language == "php" ? Reading::either : reading_;
         std::vector<SymRef> found;
         if (const auto qsid = ws_.strings.find(q)) {
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind) &&
+                    accepts(context, e.kind, reading) &&
                     !constructor_unmeant(rec(e.ref.file), e.ref.def, context) &&
                     !PythonUses(*this).of_instances(e.ref)) {
                     found.push_back(e.ref);

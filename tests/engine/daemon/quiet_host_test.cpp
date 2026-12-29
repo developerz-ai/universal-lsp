@@ -1,6 +1,7 @@
 // What a loaded workspace does while nothing happens: a tick looks whether something did, and that
 // is all of it, whatever became of the directory. Counted in reads of the clock: a tick makes the
 // same number each time, and one more when it publishes what the workspace is at.
+#include "../core/hold.hpp"
 #include "../core/temp_dir.hpp"
 #include "../workspace/rescan_watcher.hpp"
 #include "analysis/parse/language_registry.hpp"
@@ -64,7 +65,7 @@ private:
 
 class Ticks {
 public:
-    explicit Ticks(const CountingClock& clock) : clock_(clock) {}
+    explicit Ticks(CountingClock& clock) : clock_(clock) {}
 
     void count() {
         {
@@ -86,7 +87,7 @@ public:
     }
 
 private:
-    const CountingClock& clock_;
+    CountingClock& clock_;
     std::mutex mutex_;
     std::condition_variable counted_;
     std::uint64_t reads_ = 0;
@@ -159,6 +160,28 @@ TEST_F(QuietHostTest, ADirectoryThatIsGoneIsNoNewsAtEachTick) {
     EXPECT_EQ(tick_at_rest(lease), there);
     EXPECT_EQ(lease.host().status().problem, "");
     EXPECT_EQ(lease.host().status().files_done, 21U) << "its files, and package.json";
+}
+
+TEST_F(QuietHostTest, ASaveThatAChangeOvertookIsMadeUpFor) {
+    test::Hold writing;
+    session::RegistryOptions held = options();
+    held.host.checkpoint_fault = [&writing](std::string_view step) {
+        if (step == "write") {
+            writing.pass();
+        }
+    };
+    session::WorkspaceRegistry registry(held);
+    const session::Lease lease = registry.acquire(repo());
+    const std::uint64_t there = tick_at_rest(lease);
+    writing.close();
+    test::write_file(repo() / "new.ts", "export function once(): void {}\n");
+    EXPECT_EQ(tick_at_rest(lease), there) << "while it is written";
+    ASSERT_TRUE(writing.holds());
+    test::write_file(repo() / "new.ts", "export function twice(): void {}\n");
+    looks_.fetch_add(1);
+    EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);
+    writing.open();
+    EXPECT_EQ(ticks_.cost(), there);
 }
 
 #if !defined(_WIN32)

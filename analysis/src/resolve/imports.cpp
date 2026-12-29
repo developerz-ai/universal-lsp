@@ -42,26 +42,81 @@ void add_python(const ImportRequest& r, const FileSet& files, const std::string&
     }
 }
 
+/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+bool of_the_library(std::string_view module) {
+    constexpr std::string_view names =
+        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
+        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
+        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
+        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
+        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
+        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
+        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
+        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
+        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
+        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
+        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
+        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
+        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
+        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
+        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
+        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
+        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
+        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
+        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
+        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
+        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ";
+    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
+}
+
+bool is_package(const FileSet& files, std::string_view dir) {
+    return files.contains(std::string(dir) + "/__init__.py");
+}
+
+/// `import <module>` finds something in `dir`, the root of the workspace for "".
+bool holds(const FileSet& files, std::string_view dir, std::string_view module) {
+    const auto path = (dir.empty() ? "" : std::string(dir) + "/") + std::string(module);
+    return files.contains(path + ".py") || is_package(files, path);
+}
+
+/// `first`, of which the import names a part, is another one than that in `dir`, a folder above the
+/// importer: the workspace's own, that of a folder nearer to the importer, or the library's.
+bool means_another(const ImportRequest& r, const FileSet& files, std::string_view first,
+                   std::string_view dir) {
+    const auto own = paths::dirname(r.importer);
+    if (of_the_library(first) || holds(files, "", first) || holds(files, "src", first) ||
+        holds(files, own, first)) {
+        return true;
+    }
+    for (auto at = paths::dirname(own); at != dir; at = paths::dirname(at)) {
+        if (!is_package(files, at) && holds(files, at, first)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The folder that holds the importer's outermost package is on sys.path whenever the importer is
 /// a part of that package: `backend` for `backend/app/api/main.py`, by the `__init__.py` of each
-/// folder below it, or by an import that starts with the name of one, `app.models`. A folder that
-/// is a package is none: `import json` in `far/json/read.py` is the library's.
-void add_above_package(const ImportRequest& r, const FileSet& files, std::vector<FileId>& out) {
-    constexpr std::string_view init = "/__init__.py";
+/// folder below it, or by an import that starts with the name of one, `app.models`. Any other
+/// folder above the importer is when a project inside the workspace is run from there: `backend`
+/// for `backend/tests/test_api.py`. A folder that is a package is none: `import json` in
+/// `far/json/read.py` is the library's.
+void add_above(const ImportRequest& r, const FileSet& files, std::vector<FileId>& out) {
     const auto module = dotted_to_path(r.spec);
     const auto first = std::string_view(module).substr(0, module.find('/'));
     auto below = paths::dirname(r.importer);
     bool packages = true; // each folder from the importer's up to `below`
     for (auto dir = paths::dirname(below); !dir.empty(); dir = paths::dirname(dir)) {
-        packages = packages && files.contains(std::string(below) + std::string(init));
+        packages = packages && is_package(files, below);
         std::vector<FileId> found;
         add_python(r, files, std::string(dir) + "/" + module, found);
         if (!found.empty()) {
             if (r.named_stems != nullptr) {
                 r.named_stems->emplace_back("__init__"); // one that comes or goes changes this
             }
-            if ((packages || paths::basename(below) == first) &&
-                !files.contains(std::string(dir) + std::string(init))) {
+            if (!is_package(files, dir) && (packages || paths::basename(below) == first ||
+                                            !means_another(r, files, first, dir))) {
                 out = std::move(found);
                 return;
             }
@@ -93,7 +148,7 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
         }
     } else {
         // sys.path roots: the importer's own directory, the workspace root, src/. Where none has
-        // the module, the one above the importer's own package (add_above_package).
+        // the module, a folder above the importer (add_above).
         for (const std::string_view root :
              {paths::dirname(r.importer), std::string_view{}, std::string_view{"src"}}) {
             if (auto b = paths::join(root, dotted_to_path(spec))) {
@@ -108,7 +163,7 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
         }
     }
     if (out.targets.empty() && !spec.starts_with('.')) {
-        add_above_package(r, files, out.targets);
+        add_above(r, files, out.targets);
     }
     out.external = out.targets.empty();
     return out;

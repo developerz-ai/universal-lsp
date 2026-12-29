@@ -221,7 +221,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const auto end = at + static_cast<std::uint32_t>(root.size());
     const bool value =
         self_word(root) || syntax().at(at, end).kind == Place::Kind::local || declares(root);
-    if (!value && brought_unseen(root, subject)) {
+    if (!value && (brought_unseen(root, subject) || companion(root))) {
         return NameVerdict::open;
     }
     if (!value) {

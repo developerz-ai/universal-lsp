@@ -219,8 +219,15 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             ++given[std::string(facts.str(facts.literals.value[k]))];
         }
     }
+    // `with(till) { open() }` is called on nothing, and its block runs on the till.
+    const auto runs_on_given = [&](std::uint32_t r) {
+        const auto& names = types.rules().rebinds_self;
+        return refs.context[r] == extract::RefContext::call &&
+               std::ranges::find(names, facts.str(refs.name[r])) != names.end();
+    };
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.receiver[r].length == 0 || (refs.receiver_is_path[r] != 0 && !jvm) ||
+        if ((refs.receiver[r].length == 0 && !runs_on_given(r)) ||
+            (refs.receiver_is_path[r] != 0 && !jvm) ||
             (refs.context[r] == extract::RefContext::inherit &&
              refs.receiver_type[r].length != 0)) { // what Ruby's `C.include(Web::M)` is made into
             continue;

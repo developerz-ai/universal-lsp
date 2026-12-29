@@ -279,7 +279,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (self_.language == "kotlin" && (context == RefContext::call || context == RefContext::read ||
                                        context == RefContext::write)) {
-        if (auto o = kotlin().of_lambdas(text, context); o.found()) {
+        if (auto o = kotlin().of_lambdas(text, context, enclosing); o.found()) {
             return o;
         }
     }

@@ -169,7 +169,11 @@ KotlinLookup::Receiver KotlinLookup::taken_by(std::uint32_t callee) {
             // `box.apply { }`: the value it is called on.
             const auto hint = extract::held(in_.facts_.str(refs.receiver_type[ref])).type;
             const auto via = refs.receiver_via[ref];
-            if (!on_value || via == extract::TypeVia::none || hint == extract::kUndecided) {
+            // `run { }` runs on what is around it, `with(box) { }` on what it is given.
+            if (!on_value && in_.facts_.arity->passes(ref) == 1) {
+                return {};
+            }
+            if (via == extract::TypeVia::none || hint == extract::kUndecided) {
                 return {.kind = Receiver::Kind::unknown};
             }
             const TypeIn here{.type = {},
@@ -184,7 +188,7 @@ KotlinLookup::Receiver KotlinLookup::taken_by(std::uint32_t callee) {
         }
         if (const auto type = on_value ? std::nullopt : rules->library_block(name)) {
             return type->empty()
-                       ? Receiver{.kind = Receiver::Kind::unknown}
+                       ? Receiver{.kind = Receiver::Kind::unknown, .library = true}
                        : Receiver{.kind = Receiver::Kind::type,
                                   .type = {.type = *type, .file = in_.file_, .at = callee},
                                   .spelled = false};
@@ -277,37 +281,6 @@ KotlinLookup::Receiver KotlinLookup::receiver_of(std::uint32_t def) {
                                       .file = in_.file_,
                                       .enclosing = in_.facts_.defs.parent[def],
                                       .at = in_.facts_.defs.range[def].bytes.begin});
-}
-
-Outcome KotlinLookup::of_lambdas(std::string_view name, RefContext context) {
-    if (in_.at_ == kNone || parents_.empty()) {
-        return {};
-    }
-    int asked = 0;
-    for (auto block = block_at(in_.at_); block != kNone && asked < kMostBlocks;
-         block = parents_[block], ++asked) {
-        const auto on = receiver(block);
-        if (!on.cls) {
-            continue;
-        }
-        Lookup there(in_.ws_, on.type.file, in_.rec(on.type.file).surface(), in_.consulted_,
-                     in_.stems_);
-        there.at_ = on.type.at;
-        there.call_ = in_.call_;
-        auto o = Outcome::of(there.member_of(*on.cls, name, context, 0), Provenance::resolved);
-        // An extension of the name may be the one that takes these arguments, as in `box.put(1)`.
-        if (auto all = o.targets;
-            o.certain() && there.kotlin_extensions(on.type.type, on.type.enclosing, name, &all)) {
-            o = Outcome::of(std::move(all), Provenance::resolved);
-        }
-        if (o.kind != Outcome::Kind::none && !Overloads(in_).refuses(o)) {
-            if (!on.sure) {
-                o.demote();
-            }
-            return o;
-        }
-    }
-    return {};
 }
 
 const KotlinLookup::Hierarchy& KotlinLookup::hierarchy(SymRef cls) {

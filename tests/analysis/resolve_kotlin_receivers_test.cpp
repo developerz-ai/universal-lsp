@@ -138,7 +138,54 @@ TEST(KotlinReceivers, ApplyRunsOnTheValue) {
     EXPECT_TRUE(has(found, "-calls[resolved]-> a.kt:Box.put\n")) << found;
     EXPECT_FALSE(has(found, "Desk.put")) << found;
     EXPECT_TRUE(has(found, "-calls[resolved]-> a.kt:Box.pack\n")) << found;
-    EXPECT_FALSE(has(uses(files, "a.kt:Desk.other"), "-calls[")) << uses(files, "a.kt:Desk.other");
+    EXPECT_EQ(uses(files, "a.kt:Desk.other"), "-calls[resolved]-> a.kt:Box.pack\n");
+}
+
+/// What `undock()` in `body` is: of class Till or Desk, or the file's own function.
+std::string undocked(const std::string& body) {
+    const auto found = uses({{"a.kt", "package shop\n"
+                                      "class Till { fun undock() {} }\n"
+                                      "fun undock() {}\n"
+                                      "class Desk { fun undock() {} }\n"
+                                      "fun top(t: Till, s: String, p: lib.Pier) = " +
+                                          body + "\n"}},
+                            "a.kt:top");
+    std::string out;
+    for (const std::string each : {"Till.undock", "Desk.undock", "undock"}) {
+        if (has(found, "-calls[resolved]-> a.kt:" + each + "\n")) {
+            out += each + " ";
+        } else if (has(found, "-> a.kt:" + each + "\n")) {
+            out += each + "? ";
+        }
+    }
+    return out;
+}
+
+TEST(KotlinReceivers, ABlockRunsOnWhatItsCallIsGiven) {
+    for (const auto* body : {"with(t) { undock() }", "t.run { undock() }", "t.apply { undock() }",
+                             "with(t) { listOf(1).map { undock() } }"}) {
+        EXPECT_EQ(undocked(body), "Till.undock ") << body;
+    }
+    // On a value that has none, on nothing, and given a value that it does not run on.
+    for (const auto* body : {"with(s) { undock() }", "run { undock() }", "t.let { undock() }"}) {
+        EXPECT_EQ(undocked(body), "undock ") << body;
+    }
+    // Whatever that is: a member of any class, or the function that needs none.
+    for (const auto* body : {"with(p.crane) { undock() }", "p.crane.run { undock() }"}) {
+        EXPECT_EQ(undocked(body), "Till.undock? Desk.undock? undock? ") << body;
+    }
+}
+
+// `Companion.open()`, and that of a companion that has a name: its members are its class's.
+TEST(KotlinReceivers, ACompanionIsNamedInItsClass) {
+    const Files files{{"a.kt", "package shop\n"
+                               "class Till {\n  fun open() {}\n"
+                               "  fun own() = Companion.open(\"x\")\n"
+                               "  companion object { fun open(s: String) {} }\n}\n"
+                               "class Desk {\n  fun own() = Factory.make()\n"
+                               "  companion object Factory { fun make() {} }\n}\n"}};
+    EXPECT_EQ(uses(files, "a.kt:Till.own"), "-calls[resolved]-> a.kt:Till.open\n");
+    EXPECT_EQ(uses(files, "a.kt:Desk.own"), "-calls_candidate[heuristic of 1]-> a.kt:Desk.make\n");
 }
 
 TEST(KotlinReceivers, AnObjectOfNoNameIsAReceiver) {
@@ -223,12 +270,14 @@ TEST(KotlinReceivers, PinnedSomeBlocksDoNotSayWhatTheyRunOn) {
                             "fun Box.pack() {}\n"
                             "fun box(block: Box.() -> Unit) {}\n"
                             "fun <B> install(of: B, block: B.() -> Unit) {}\n";
-    for (const auto* use :
-         {"fun use(b: Box) = with(b) { put(); pack() }\n",
-          "fun use(b: Box) = install(b) { put(); pack() }\n",
-          "fun use() = Crate { put(); pack() }\n", "fun use() = box({ put(); pack() })\n"}) {
+    const std::string guess = "-calls_candidate[heuristic of 1]-> a.kt:Box.put\n";
+    for (const auto& [use, put] : std::map<std::string, std::string>{
+             {"fun use(b: Box) = install(b) { put(); pack() }\n", guess},
+             {"fun use() = Crate { put(); pack() }\n", ""},
+             {"fun use() = box({ put(); pack() })\n", ""}}) {
         const auto found = uses({{"a.kt", box + use}}, "a.kt:use");
-        EXPECT_FALSE(has(found, "Box.put")) << use << found;
+        EXPECT_EQ(has(found, "Box.put"), !put.empty()) << use << found;
+        EXPECT_TRUE(has(found, put)) << use << found;
         EXPECT_TRUE(has(found, "-calls_candidate[heuristic of 1]-> a.kt:Box.pack\n"))
             << use << found;
     }

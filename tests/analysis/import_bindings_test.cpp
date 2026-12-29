@@ -111,6 +111,47 @@ TEST(ScriptImports, AModuleHandedOnUnderAName) {
     expect(found, "u.ts:f -calls[resolved]-> pow.ts:wrapped");
 }
 
+// `z.iso.date()`: z's module hands on another one as `iso`, two files down, and what that has is
+// meant, whatever else is called `iso` or `date`.
+TEST(ScriptImports, AModuleOfAModule) {
+    const auto found = edges(
+        {{"v4/iso.ts", "export function date() {}\n"
+                       "export class Day { run() {} static make() {} }\n"
+                       "export function day(): Day { return new Day(); }\n"
+                       "export const held = new Day();\n"},
+         {"other.ts", "export function date() {}\nexport class Day { run() {} static make() {} }\n"
+                      "class Iso { date() {} }\nexport class Till { iso = new Iso(); }\n"},
+         {"v4/external.ts", "export * as iso from './iso';\nimport * as two from './iso';\n"
+                            "export { two, two as three };\n"},
+         {"v4/index.ts", "import * as z from './external';\nexport * from './external';\n"
+                         "export { z, z as default };\n"},
+         {"index.ts", "export * from './v4/index';\n"},
+         {"u.ts", "import * as z from './index';\nimport { z as named } from './index';\n"
+                  "import whole from './v4/index';\nimport type { Till } from './other';\n"
+                  "function a() { z.iso.date(); }\nfunction b() { z.two.date(); }\n"
+                  "function c() { z.three.date(); }\nfunction d() { named.iso.date(); }\n"
+                  "function e() { whole.iso.date(); }\nfunction f(d: z.iso.Day) { d.run(); }\n"
+                  "function g() { new z.iso.Day().run(); }\nfunction h() { z.iso.Day.make(); }\n"
+                  "function i() { z.iso.day().run(); }\nfunction j() { z.iso.held.run(); }\n"
+                  "function k() { z.z.iso.date(); }\n"
+                  // None of these is that module's.
+                  "function l(z: any) { z.iso.date(); }\nfunction m(z: Till) { z.iso.date(); }\n"
+                  "function n() { z.date(); }\nfunction o() { named.none.date(); }\n"}});
+    for (const std::string by : {"a", "b", "c", "d", "e", "k"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> v4/iso.ts:date");
+    }
+    for (const std::string by : {"f", "g", "i", "j"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> v4/iso.ts:Day.run");
+    }
+    expect(found, "u.ts:h -calls[resolved]-> v4/iso.ts:Day.make");
+    expect(found, "u.ts:i -calls[resolved]-> v4/iso.ts:day");
+    expect(found, "u.ts:m -calls[resolved]-> other.ts:Iso.date");
+    for (const std::string by : {"l", "n", "o"}) {
+        expect_no(found, "u.ts:" + by + " -calls[resolved]");
+    }
+    expect_no(found, "[resolved]-> other.ts:date");
+}
+
 // `export { f } from` goes before an `f` that an `export * from` of the module has, also where it
 // is of no file here.
 TEST(ScriptImports, WhatAModuleNamesGoesBeforeItsStars) {

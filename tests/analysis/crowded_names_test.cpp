@@ -129,6 +129,12 @@ const std::vector<test::Save> kReached{
             {"src/all.ts", "export * as api from './item';\n"},
             {"src/use.ts", "import { api } from './all';\napi.run();\n"}}),
      {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAModuleHandedOnByAnother",
+     among({{"src/item.ts", kItems},
+            {"src/all.ts", "export * as api from './item';\n"},
+            {"src/index.ts", "export * from './all';\n"},
+            {"src/use.ts", "import * as all from './index';\nall.api.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
     {"ThroughAValueThatIsAModule",
      among({{"src/item.ts", kItems},
             {"src/held.ts", "export const api = await import('./item');\n"},
@@ -269,6 +275,8 @@ test::Project project_of_whole_modules() {
                          "  run: (item: Item) => void;\n}\n"
                          "export function deps(): Deps {\n  throw 0;\n}\n"},
         {"src/wholly.ts", "import { api, loaded, each, deps, type Deps } from './whole';\n"
+                          "import * as all from './whole';\nall.api.run();\n"
+                          "new all.api.Item().get();\n"
                           "api.run();\nnew api.Item().get();\nloaded.run();\n"
                           "loaded.state.get();\nnew loaded.Item().run().id;\n"
                           "each((item) => item.run());\nconst { get, held } = deps();\n"

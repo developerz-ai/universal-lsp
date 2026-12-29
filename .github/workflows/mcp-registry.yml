@@ -1,0 +1,66 @@
+name: MCP registry
+
+# Lists an engine release in the official MCP registry, from the server.json the release
+# carries. release.yml calls this once npm has the version; run it by hand for a release the
+# registry lacks: gh workflow run mcp-registry.yml -f tag=vX.Y.Z
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: 'The release to list, e.g. v1.5.2'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release to list, e.g. v1.5.2'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # It holds an OIDC token (the registry's login), so it checks nothing out and runs no code
+  # from the tree.
+  publish:
+    name: Publish server.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Install mcp-publisher
+        env:
+          # Bump both together: the publisher's release page shows the archive's digest.
+          VERSION: 1.8.28
+          SHA256: 8ba42ca239ce11eea875c006dd258e7992ee0bbac2ebc8adcb3a5aeeb9493943
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/mcp-publisher.tar.gz"
+          curl -fsSL --retry 3 --max-time 60 -o "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${SHA256}  ${archive}" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # A prerelease is refused: the registry would show it as the latest, and a published
+      # entry cannot be changed.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::not a stable engine release tag: ${TAG}"
+            exit 1
+          fi
+          server="$RUNNER_TEMP/server.json"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern server.json --output "$server" --clobber
+          if ! jq -e --arg version "${TAG#v}" '.version == $version' "$server" > /dev/null; then
+            echo "::error::the server.json of ${TAG} does not name version ${TAG#v}"
+            exit 1
+          fi
+          mcp-publisher login github-oidc
+          mcp-publisher publish --skip-existing "$server"

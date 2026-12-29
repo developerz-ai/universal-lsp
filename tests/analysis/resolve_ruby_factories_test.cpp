@@ -110,6 +110,13 @@ TEST(RubyFactories, OneBuiltOnAnotherMakesWhatThatMakes) {
                                  "  end\nend\n";
         EXPECT_EQ(test::edges_from(with, "ATest::test_go"), kClose + " spec/kids.rb:kid") << line;
     }
+    // `**options` may name another, and other aliases.
+    const std::string open = "  factory :kid, parent: :till, aliases: [:box], **options\n";
+    EXPECT_EQ(test::edges_from(shop(kTill + open), "kid"), "");
+    EXPECT_EQ(of_test("create(:box).close", kTill + open), kEither);
+    const std::string sure = "  factory :kid, **options, parent: :till, aliases: [:box]\n";
+    EXPECT_EQ(test::edges_from(shop(kTill + sure), "kid"), kFactory);
+    EXPECT_EQ(of_test("create(:box)", kTill + sure), "spec/factories.rb:kid");
     const std::string round = "  factory :a, parent: :b\n  factory :b, parent: :a\n";
     EXPECT_EQ(of_test("create(:a).close", round), "spec/factories.rb:a " + kEither);
 }
@@ -143,6 +150,7 @@ TEST(RubyFactories, OneThatIsMadeForAnotherIsNamedByIt) {
          {"till", "association :till", "association(:till, strategy: :build)",
           "association :drawer, factory: :till", "association :drawer, factory: [:till, :open]",
           "association :drawer, factory: %i[till open]", "trait(:full) { till }",
+          "association :drawer, **options, factory: :till", "association :till, *traits",
           "trait :full do\n      till\n    end", "tills { [build(:till)] }",
           "after(:create) { |door| create_list(:till, 2, door: door) }"}) {
         EXPECT_EQ(test::edges_from(shop(kTill + "  factory :door, class: 'Shop::Door' do\n    " +
@@ -154,7 +162,11 @@ TEST(RubyFactories, OneThatIsMadeForAnotherIsNamedByIt) {
     const std::string trait = "  factory :door, class: 'Shop::Door' do\n    trait(:open) { side "
                               "{ 1 } }\n    open\n    association :till, factory: :box\n"
                               "    association :till, factory: kind\n"
-                              "    association :till, factory: [kind, :till]\n  end\n";
+                              "    association :till, factory: [kind, :till]\n"
+                              // What `**options` gives instead, nobody knows.
+                              "    association :drawer, factory: :till, **options\n"
+                              "    association :drawer, factory: [:till, :open], **options\n"
+                              "    association :till, **options\n  end\n";
     EXPECT_EQ(test::edges_from(shop(kTill + trait), "door"), "");
 }
 

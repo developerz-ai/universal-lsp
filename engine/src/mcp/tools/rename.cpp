@@ -229,7 +229,7 @@ private:
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
                                                           Site::Kind::definition, use.code});
         }
-        for (auto& [place, site] : found) {
+        for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
             const auto* text = text_of(site.file, f);
             if (text == nullptr) {
                 return false;
@@ -237,7 +237,7 @@ private:
             if (site.kind == Site::Kind::candidate) {
                 site.code = detail::line_at(*text, site.begin);
             }
-            if (detail::spells_another(snap_, site.file, site.begin, old_name_)) {
+            if (detail::spells_another(snap_, shared, site.file, site.begin, old_name_)) {
                 if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
                     otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
                                           detail::line_at(*text, site.begin)});

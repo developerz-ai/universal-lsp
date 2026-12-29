@@ -145,28 +145,31 @@ TSNode needed(TSNode call, std::string_view source) {
 }
 
 /// What the options of factory `call` say that it makes, "" where that is not known; nullopt where
-/// they say nothing of it.
+/// they say nothing of it. The last of two counts: `**options` may have another class than what
+/// stands before it, and none against what stands behind.
 std::optional<std::string> told_by_options(TSNode call, std::string_view source) {
     const auto name = first_argument(call);
+    std::optional<std::string> cls; // whatever it is built on
     std::optional<std::string> parent;
     for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
-        if (ts_node_eq(argument, name) || ts_node_is_extra(argument)) {
+        if (ts_node_eq(argument, name) || ts_node_is_extra(argument) ||
+            is(argument, "block_argument")) {
             continue;
         }
         if (!is(argument, "pair")) {
-            return std::string{}; // `**options`
+            cls = std::string{}; // `**options`
+            continue;
         }
         const auto key = key_of(argument, source);
         const auto value = field(argument, "value");
         const bool symbol = is(value, "simple_symbol");
-        if (key == "class" || key == "class_name" || (key == "from" && !symbol)) {
-            return class_said(value, source); // whatever it is built on
-        }
-        if (key == "parent" || key == "from") {
+        if (key == "class" || key == "class_name" || (key == "from" && !symbol && !cls)) {
+            cls = class_said(value, source);
+        } else if (key == "parent" || key == "from") {
             parent = made_under(value, source);
         }
     }
-    return parent;
+    return cls ? cls : parent;
 }
 
 /// The factory that `call` is written in, whose class it has; or a null node.
@@ -226,7 +229,8 @@ void Collector::find_factories(const FileFacts& f) {
             return; // worked out: no definition
         }
         providers_.push_back({call, name, false});
-        if (!told_by_options(call, source_) && ts_node_is_null(factory_around(call, source_))) {
+        const auto told = told_by_options(call, source_);
+        if (!told && ts_node_is_null(factory_around(call, source_))) {
             name_it(name, RefContext::association, false);
         }
         for (const TSNode option : parse::named_children(field(call, "arguments"))) {
@@ -245,7 +249,7 @@ void Collector::find_factories(const FileFacts& f) {
             } else if ((key == "parent" || key == "from") && is(value, "simple_symbol")) {
                 name_it(value, RefContext::call, false);
             } else if ((key == "class" || key == "class_name" || key == "from") &&
-                       is(value, "string") && !class_said(value, source_).empty()) {
+                       is(value, "string") && told != "" && told == class_said(value, source_)) {
                 name_it(called(value), RefContext::association, false);
             }
         }

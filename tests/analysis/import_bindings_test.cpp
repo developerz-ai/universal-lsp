@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -331,6 +332,31 @@ TEST(HaskellImports, AHiddenNameIsNotTaken) {
     expect(found, "W.hs:one -calls[resolved]-> A.hs:f");
 }
 
+// A comment before the names may say `hiding` too, and hides none.
+TEST(HaskellImports, AWordOfACommentHidesNoName) {
+    const std::string both = "f :: Int -> Int\nf x = x\ng :: Int -> Int\ng x = x\n";
+    for (const std::string line :
+         {"import A {- hiding (g) -} (f)", "import A -- hiding (f)\n  (f)",
+          "import A as X {- not hiding -} {- hiding -} (f)", "import A (f) -- hiding (f)"}) {
+        const auto found = edges({{"A.hs", "module A where\n" + both},
+                                  {"B.hs", "module B where\n" + both},
+                                  {"U.hs", "module U where\n" + line +
+                                               "\nimport B hiding (f)\none :: Int -> Int\n"
+                                               "one x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> A.hs:f");
+    }
+    for (const std::string line :
+         {"import A {- g -} hiding (f)", "import A {- hiding (g) -} hiding {- (g) -} (f)",
+          "import A as X {- a -} {- b -}\n  hiding -- g\n  (f, hiding)"}) {
+        const auto found =
+            edges({{"A.hs", "module A where\n" + both},
+                   {"B.hs", "module B where\n" + both},
+                   {"U.hs", "module U where\n" + line +
+                                "\nimport B (f)\none :: Int -> Int\none x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> B.hs:f");
+    }
+}
+
 // `import {Till as Box}`: `Box` is a name here, and `Till` is none.
 TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
     const std::string a = "contract Till {}\nlibrary Sums { function add() internal {} }\n";
@@ -355,6 +381,37 @@ TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
     expect(swapped, "u.sol:One -extends[resolved]-> a.sol:Box");
     expect(swapped, "u.sol:Two -extends[resolved]-> a.sol:Till");
     expect(swapped, "u.sol:One.run -calls[resolved]-> a.sol:Sums.add");
+}
+
+// Between any two words of it a comment may stand, or a line of spaces: what is bound is the same.
+TEST(SolidityImports, ACommentBetweenTheNamesChangesNone) {
+    const std::vector<std::string> all{"Till as Box, Desk",
+                                       "Till as /* a till */ Box, Desk",
+                                       "Till /* a till */ as Box, Desk",
+                                       "Till as // Desk as\n  Box, Desk",
+                                       "/* 1 */ Till /* 2 */ /* 3 */ as /* 4 */ Box /* 5 */, Desk",
+                                       "Till as" + std::string(200, ' ') + "Box, Desk",
+                                       "Till as Box, Desk /* a desk */",
+                                       "Till as Box, Desk // a desk\n"};
+    for (const auto& names : all) {
+        SCOPED_TRACE(names);
+        const auto f = test::extract("solidity", "import {" + names + "} from \"./a.sol\";\n");
+        std::map<std::string, std::string> bound; // what each is in its module
+        for (std::size_t k = 0; k < f.imports.bound_names.size(); ++k) {
+            bound.emplace(f.str(f.imports.bound_names[k]), f.str(f.imports.exported_names[k]));
+        }
+        EXPECT_EQ(bound, (std::map<std::string, std::string>{{"Box", "Till"}, {"Desk", ""}}));
+    }
+    const std::string sums = "library Till { function add() internal {} }\n"
+                             "library Box { function add() internal {} }\n";
+    for (const std::string between : {" /* a till */ ", " // a till\n"}) {
+        const auto found =
+            edges({{"a.sol", sums},
+                   {"u.sol", "import {Till as" + between +
+                                 "Box} from \"./a.sol\";\n"
+                                 "contract One { function run() public { Box.add(); } }\n"}});
+        expect(found, "u.sol:One.run -calls[resolved]-> a.sol:Till.add");
+    }
 }
 
 // `import shop.Till as Desk`, where shop has a `Desk` too, in the same file: `Desk.open()` is

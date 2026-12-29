@@ -445,7 +445,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             if (roles[c.id].kind == RoleKind::import_name) {
                 const auto cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));
                 imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, cut,
-                                    false, spec, part});
+                                    false, spec, part, parse::node_text(name, source_, name_cut)});
                 if (!exports_own(statement)) { // there it is a read, or a name for others
                     refs_.push_back({RefContext::import, c.node, {}, {}});
                 }

@@ -204,15 +204,19 @@ TEST_F(WalkSteps, TheGuessesOfOneFileAreFoundInOnePass) {
             const auto taken =
                 steps_of([&] { tests = indexer::test_evidence(*snap, reached, scan); });
             EXPECT_EQ(tests.possible.size(), 1U);
-            EXPECT_GE(tests.possible.front().lines.size(), static_cast<std::size_t>(guesses));
+            if (!tests.possible.empty()) {
+                EXPECT_GE(tests.possible.front().lines.size(), static_cast<std::size_t>(guesses));
+            }
             return taken;
         }
         std::vector<indexer::Unproven> open;
         const auto taken =
             steps_of([&] { open = indexer::unproven_zeroes(*snap, seeds, false, scan); });
         EXPECT_EQ(open.size(), 1U);
-        EXPECT_EQ(open.front().uses.unexplained.size(), 1U);
-        EXPECT_EQ(open.front().guesses.size(), static_cast<std::size_t>(guesses));
+        if (!open.empty()) {
+            EXPECT_EQ(open.front().uses.unexplained.size(), 1U);
+            EXPECT_EQ(open.front().guesses.size(), static_cast<std::size_t>(guesses));
+        }
         return taken;
     };
     EXPECT_LE(growth([&](int n) { return cost(n, false); }, 100), linear) << "a zero";

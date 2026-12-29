@@ -58,16 +58,6 @@ bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
            facts.defs.name_range[def].bytes.begin == facts.refs.range[ref].bytes.begin;
 }
 
-std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin) {
-    const auto& refs = facts.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.range[r].bytes.begin == begin && hands_on(facts, r)) {
-            return refs.enclosing[r];
-        }
-    }
-    return kNone;
-}
-
 bool is_dependency(EdgeKind kind) noexcept {
     return kind != EdgeKind::contains && kind != EdgeKind::co_changes &&
            kind != EdgeKind::defines && kind != EdgeKind::overrides;

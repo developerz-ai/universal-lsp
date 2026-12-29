@@ -8,6 +8,8 @@
 #include "engine/index/whole_sets.hpp"
 #include "index/named_programs.hpp"
 #include "index/test_files.hpp"
+#include "lsp/navigation.hpp"
+#include "lsp/rename_refusals.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -156,6 +158,31 @@ TEST_F(PlaceSteps, ATypeAskedByItsName) {
         return taken;
     };
     EXPECT_LE(growth(cost, 250), linear);
+}
+
+// A rename asks at each of its places whether the word there names something else too, and all
+// references of the file were gone through for every one of them.
+TEST_F(PlaceSteps, WhetherAWordNamesTwoThings) {
+    const auto cost = [&](int calls) {
+        const auto text = "class Till\n  delegate :total, to: :cart\n\n  def evening\n" +
+                          repeated(calls, "    total()\n") + "  end\nend\n";
+        load(calls, {{"app/till.rb", text}});
+        lsp::detail::Symbol total;
+        total.snap = snap_;
+        total.name = "total";
+        const auto file = snap_->file_index("app/till.rb").value();
+        std::vector<indexer::SitePlace> places;
+        for (auto at = text.find("total()"); at != std::string::npos;
+             at = text.find("total()", at + 1)) {
+            places.push_back({file, static_cast<std::uint32_t>(at)});
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls));
+        const auto taken = steps_of([&] { lsp::detail::refuse_shared_words(total, places); });
+        places.push_back({file, static_cast<std::uint32_t>(text.find("total"))});
+        EXPECT_THROW(lsp::detail::refuse_shared_words(total, places), rpc::RpcError);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
 }
 
 // `api.shut()` may read what the file hands out, if `api` is that. The statements that would say

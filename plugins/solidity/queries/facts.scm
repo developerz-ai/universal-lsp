@@ -2,12 +2,15 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 ; import "./Ownable.sol"; import {Math, Rates as Fees} from "./lib/Math.sol";
+; A comment may stand between any two words of it.
 (import_directive source: (string) @import.source) @import
-(import_directive import_name: (identifier) @import.name . ["," "}" "from"]) @import
+(import_directive
+  import_name: (identifier) @import.name
+  . (comment)* . ["," "}" "from"]) @import
 (import_directive
   import_name: (identifier) @name @reference.import
-  . "as"
-  . alias: (identifier) @import.name) @import
+  . (comment)* . "as"
+  . (comment)* . alias: (identifier) @import.name) @import
 
 ; Foundry: a test* function of a *Test contract.
 (contract_declaration

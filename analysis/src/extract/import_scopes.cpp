@@ -7,7 +7,6 @@
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector_nodes.hpp"
-#include "text_scan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -173,18 +172,6 @@ Span visible_span(TSNode statement, Text language, PythonDeclarations& python, T
     return rest ? Span{ts_node_start_byte(statement), kNone} : Span{};
 }
 
-/// `Till` of Solidity's `{Till as Box}`, asked at `Box`. Off the text: the node around it has all
-/// the names of the statement, and to look among them for each is quadratic.
-static Text solidity_name(TSNode alias, Text source) {
-    const auto as = skip_back(source, ts_node_start_byte(alias), space);
-    if (!source.substr(0, as).ends_with("as")) {
-        return {};
-    }
-    const auto end = skip_back(source, as - 2, space);
-    const auto begin = skip_back(source, end, ident);
-    return source.substr(begin, end - begin);
-}
-
 Text exported_name(TSNode name, Text source) {
     const auto parent = parse::parent_of(name);
     const auto around = type_of(parent);
@@ -194,9 +181,6 @@ Text exported_name(TSNode name, Text source) {
                           type_of(parse::parent_of(parent)) == "import_from_statement");
     if (around == "namespace_import" || around == "namespace_export") {
         return kWholeModule; // `import * as ns`, `export * as ns from`
-    }
-    if (around == "import_directive") {
-        return solidity_name(name, source);
     }
     TSNode from{};
     if (renamed) {

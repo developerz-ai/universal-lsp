@@ -160,6 +160,8 @@
 //                                         (Python's `import a, b`) one import;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
+//   @import.name + @name                  a name an import gives, and the one its module has for
+//                                         it: Solidity's `import {Till as Box}`
 //   @import.part                          a part of a statement: with @import, its
 //                                         names are the statement's; with
 //                                         @import.name, a name it has. Where the statement

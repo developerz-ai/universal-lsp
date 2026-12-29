@@ -4,7 +4,6 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -14,6 +13,10 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 namespace ulsp::test {
 namespace {
@@ -60,9 +63,10 @@ namespace {
 /// The functions of this program by where they are in it, also those that only one file knows.
 std::map<Address, std::string> functions() {
     std::map<Address, std::string> out;
-    const auto program = std::filesystem::read_symlink("/proc/self/exe").string();
+    // By the number of this process: a shell reads the line, and a path may have a quote in it.
+    const auto program = "/proc/" + std::to_string(getpid()) + "/exe";
     const std::unique_ptr<FILE, int (*)(FILE*)> nm(
-        popen(("nm -C --defined-only '" + program + "'").c_str(), "r"), pclose);
+        popen(("nm -C --defined-only " + program).c_str(), "r"), pclose);
     std::array<char, 4096> line{}; // `00000000001a2b30 t ulsp::indexer::of(int)`
     while (nm && std::fgets(line.data(), line.size(), nm.get()) != nullptr) {
         char* rest = nullptr;
@@ -93,14 +97,27 @@ std::map<std::string, std::uint64_t> by_function(const Places& places,
     return out;
 }
 
+/// While one is there, what a Measured hears is kept in `places`. Not longer, also where what is
+/// measured throws: a later test of this thread would write to places that are gone.
+class Hearing {
+public:
+    explicit Hearing(Places& places) noexcept { t_places = &places; }
+
+    ~Hearing() { t_places = nullptr; }
+
+    Hearing(const Hearing&) = delete;
+    Hearing& operator=(const Hearing&) = delete;
+    Hearing(Hearing&&) = delete;
+    Hearing& operator=(Hearing&&) = delete;
+};
+
 } // namespace
 
 void tell_growth(const std::function<void(int)>& cost, int n) {
     const auto heard = [&](int size) {
         Places places;
-        t_places = &places;
+        const Hearing hearing(places);
         cost(size);
-        t_places = nullptr;
         return places;
     };
     const auto few = heard(n);

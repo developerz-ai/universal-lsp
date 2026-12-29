@@ -125,12 +125,12 @@ const std::vector<SymRef>& PythonSuper::named_bases(SymRef cls) {
     for (const auto row : record.bases.find(cls.def)) {
         const auto ref = record.base(row);
         const auto around =
-            ref.enclosing == kNone ? ref.enclosing : facts.defs.parent[ref.enclosing];
+            ref.enclosing == extract::kNone ? ref.enclosing : facts.defs.parent[ref.enclosing];
         there.at_ = ref.begin;
-        const auto base =
-            ref.receiver.empty()
-                ? there.by_name(ref.name, RefContext::inherit, ref.enclosing)
-                : there.member(ref.receiver, false, ref.name, RefContext::inherit, around, {});
+        const auto base = ref.receiver.empty()
+                              ? there.by_name(ref.name, extract::RefContext::inherit, ref.enclosing)
+                              : there.member(ref.receiver, false, ref.name,
+                                             extract::RefContext::inherit, around, {});
         for (const auto target : base.targets) {
             if (here(target) &&
                 extract::names_type(lookup_.rec(target.file).surface().defs.kind[target.def]) &&

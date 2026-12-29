@@ -3,6 +3,7 @@
 #include "lookup.hpp"
 #include "python_exports.hpp"
 #include "python_name.hpp"
+#include "python_super.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
 

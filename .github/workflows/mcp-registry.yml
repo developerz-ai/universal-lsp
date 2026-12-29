@@ -26,7 +26,7 @@ jobs:
   publish:
     name: Publish server.json
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -44,8 +44,8 @@ jobs:
           echo "${SHA256}  ${archive}" | sha256sum --check --strict
           tar -xzf "$archive" -C "$RUNNER_TEMP" mcp-publisher
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      # A prerelease is refused: the registry would show it as the latest, and a published
-      # entry cannot be changed.
+      # A published entry cannot be changed, so neither a prerelease tag nor a release that
+      # is a draft or was pulled (marked prerelease, docs/engine/releasing.md) is listed.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -56,6 +56,11 @@ jobs:
             echo "::error::not a stable engine release tag: ${TAG}"
             exit 1
           fi
+          state="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')"
+          if [ "$state" != false ]; then
+            echo "::error::${TAG} is a draft or was pulled: it is not listed"
+            exit 1
+          fi
           server="$RUNNER_TEMP/server.json"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern server.json --output "$server" --clobber
           if ! jq -e --arg version "${TAG#v}" '.version == $version' "$server" > /dev/null; then
@@ -63,4 +68,6 @@ jobs:
             exit 1
           fi
           mcp-publisher login github-oidc
-          mcp-publisher publish --skip-existing "$server"
+          # The registry reads the npm package, and npm serves a version it took only minutes
+          # later (the npm job of release.yml waits up to 20 for the platform packages).
+          mcp-publisher publish --skip-existing --retry-timeout 20m "$server"

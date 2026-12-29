@@ -191,10 +191,11 @@ describe.skipIf(!node || !hostTarget || process.platform === 'win32')('npm launc
     expect(existsSync(join(scope, 'beside'))).toBe(true);
   });
 
-  it('takes nothing away from a project', async () => {
-    const launcher = await project('missing', false);
-    await launch(launcher, []);
+  it.each(['missing', '_npx/app'])('takes nothing away from a project in %s', async (name) => {
+    const launcher = await project(name, false);
+    const ran = await launch(launcher, []);
     expect(existsSync(launcher)).toBe(true);
+    expect(ran.stderr).toContain('was not installed');
   });
 
   it('says the same when the binary does not run', async () => {

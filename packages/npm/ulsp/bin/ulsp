@@ -47,7 +47,10 @@ if (!PLATFORMS.includes(platform)) {
 function leftNpxCache() {
   const own = path.dirname(__dirname);
   const command = path.resolve(own, '../../..'); // <cache>/_npx/<hash of the command>
-  if (path.basename(path.dirname(command)) !== '_npx') return false;
+  // npm names each by the first 16 hex digits of a hash; a project of somebody's own may lie in a
+  // folder called _npx too, and nothing of that is ours to take away.
+  const [cache, hash] = [path.basename(path.dirname(command)), path.basename(command)];
+  if (cache !== '_npx' || !/^[0-9a-f]{16}$/.test(hash)) return false;
   try {
     fs.rmSync(own, { recursive: true });
     return true;

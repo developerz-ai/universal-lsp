@@ -170,4 +170,60 @@ INSTANTIATE_TEST_SUITE_P(
         python("Python: a variable given another",
                "from store import given\n\n\ndef run():\n    given.get()\n", "candidate")));
 
+/// `Kit` is an interface and a constant, `Said` a constant of its interface's type.
+const std::string kKit = "export interface Kit { size: number; both(): void }\n"
+                         "export const Kit = { run() {}, both() {}, load: () => 1 };\n"
+                         "export interface Said { own(): void }\n"
+                         "export const Said: Said = make({ own() {}, more() {} });\n"
+                         "export interface Made { own(): void }\n"
+                         "export const Made = make({ own() {}, more() {} });\n";
+const std::string kOfKit = "import { Kit, Said, Made, Kit as Other } from './kit';\n"
+                           "import * as kit from './kit';\n";
+
+EdgeCase beside(const char* what, const std::string& use, const std::string& to) {
+    return {
+        what,
+        {{"kit.ts", kKit}, {"use.ts", kOfKit + "export function run() { return " + use + "; }\n"}},
+        "use.ts:run",
+        "kit.ts:" + to,
+        "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideAnInterface, ImportedValues,
+    ::testing::Values(beside("a constant and an interface", "Kit.run()", "Kit.run"),
+                      beside("under another name", "Other.run()", "Kit.run"),
+                      beside("both through the module", "kit.Kit.run()", "Kit.run"),
+                      beside("a function it holds, given on", "[1].map(Kit.load)", "Kit.load"),
+                      beside("one that a call makes", "Made.more()", "Made.more")));
+
+/// What it is that has the one definition `caller` of use.ts calls for certain.
+std::string holder(const graph::CodeGraph& g, std::string_view caller) {
+    const auto& resolver = g.resolver();
+    const auto file = resolver.find("use.ts");
+    const auto& facts = resolver.surface(file.value());
+    for (const auto& e : resolver.edges(*file)) {
+        if (e.kind == graph::EdgeKind::calls && e.candidates == 0 && e.from_def != extract::kNone &&
+            facts.str(facts.defs.name[e.from_def]) == caller && e.to.def != extract::kNone) {
+            const auto& there = resolver.surface(e.to.file).defs;
+            return std::string(extract::to_string(there.kind[there.parent[e.to.def]]));
+        }
+    }
+    return "none";
+}
+
+// `Kit.both()` is the constant's, `k.both()` of a `k: Kit` the interface's, and so is `Said.own()`.
+TEST(ConstantBesideAnInterface, IsMeantWhereAValueStands) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin());
+    test::load(g, {{"kit.ts", kKit},
+                   {"use.ts", kOfKit + "export function named() { Kit.both(); }\n"
+                                       "export function through() { kit.Kit.both(); }\n"
+                                       "export function typed(k: Kit) { k.both(); }\n"
+                                       "export function said() { Said.own(); }\n"}});
+    EXPECT_EQ(holder(g, "named"), "constant");
+    EXPECT_EQ(holder(g, "through"), "constant");
+    EXPECT_EQ(holder(g, "typed"), "interface");
+    EXPECT_EQ(holder(g, "said"), "interface");
+}
+
 } // namespace

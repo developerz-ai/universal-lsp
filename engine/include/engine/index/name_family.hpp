@@ -12,6 +12,8 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -51,10 +53,22 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
-/// Whether the word at `begin` of `file` names two things, so that a rename of either breaks who
-/// uses the other: `:total` of Ruby's `delegate :total, to: :cart` two methods, `:till` of
-/// `factory :till` itself and the class it makes.
-bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin);
+/// The words that name two things, so that a rename of either breaks who uses the other: `:total`
+/// of Ruby's `delegate :total, to: :cart` two methods, `:till` of `factory :till` itself and the
+/// class it makes. A rename asks at each of its places: a file is gone through once for all of
+/// them.
+class SharedWords {
+public:
+    /// `snap` must outlive it.
+    explicit SharedWords(const IndexSnapshot& snap) : snap_(snap) {}
+
+    /// Whether the word at `begin` of `file` is one.
+    bool has(std::uint32_t file, std::uint32_t begin);
+
+private:
+    const IndexSnapshot& snap_;
+    std::unordered_map<std::uint32_t, std::unordered_set<std::uint32_t>> begins_; // by file
+};
 
 /// Whether `site`, one of family_sites() in a file of the text `text`, names the symbol without
 /// spelling its name, so that no rename can write it and each breaks it: `belongs_to :customer` of

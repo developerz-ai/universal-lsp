@@ -207,7 +207,7 @@ private:
 
     // name_runs.cpp
     /// The call of a method called `name` that definition `def` makes by its own name, which stands
-    /// at `begin` (delegator_at).
+    /// at `begin` (hands_on).
     std::optional<std::uint32_t> handed_on(std::uint32_t def, std::string_view name,
                                            std::uint32_t begin);
     /// Reference `ref` is written as no call of the name is, so its syntax does not say what it

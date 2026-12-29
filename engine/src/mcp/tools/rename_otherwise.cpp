@@ -1,16 +1,15 @@
 #include "mcp/tools/rename_otherwise.hpp"
 
-#include "engine/index/name_family.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 
 namespace ulsp::mcp::detail {
 
-bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
-                    std::string_view name) {
+bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
+                    std::uint32_t file, std::uint32_t begin, std::string_view name) {
     const auto& record = *snap.files()[file];
-    return !record.is_config() && (indexer::run_for(record.extracted->facts(), name, begin) ||
-                                   indexer::names_two(snap, file, begin));
+    return !record.is_config() &&
+           (indexer::run_for(record.extracted->facts(), name, begin) || shared.has(file, begin));
 }
 
 bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,

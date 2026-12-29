@@ -52,10 +52,6 @@ bool run_for(const analysis::extract::FileFacts& facts, std::string_view name, s
 /// Ruby's `delegate :total, to: :cart`, called on what `cart` gives.
 bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref);
 
-/// The method whose name at `begin` is as well the name of what it calls on another object:
-/// `total` of Ruby's `delegate :total, to: :cart`. kNone: none stands there.
-std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin);
-
 /// Edges of code that uses what they lead to (not structure, not history). A method that
 /// overrides another does not: nothing in it names that one.
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;

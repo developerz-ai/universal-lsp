@@ -10,7 +10,6 @@
 #include <cctype>
 #include <iterator>
 #include <map>
-#include <ranges>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -364,22 +363,27 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
            (written != "super" || !std::ranges::binary_search(family.together, site.source));
 }
 
-bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin) {
-    const auto& record = *snap.files()[file];
+bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
+    const auto& record = *snap_.files()[file];
     if (record.is_config() || record.language() != "ruby") {
         return false;
     }
-    const auto& facts = record.extracted->facts();
-    const auto& refs = facts.refs;
-    const auto names_its_class = [&](std::uint32_t r) {
-        const auto def = refs.enclosing[r];
-        return refs.range[r].bytes.begin == begin && refs.context[r] == RefContext::association &&
-               def != analysis::extract::kNone && facts.defs.name_range[def].bytes.begin == begin;
-    };
-    return delegator_at(facts, begin) != analysis::extract::kNone ||
-           std::ranges::any_of(
-               std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(refs.size())),
-               names_its_class);
+    const auto [known, fresh] = begins_.try_emplace(file);
+    if (fresh) {
+        const auto& facts = record.extracted->facts();
+        const auto& refs = facts.refs;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            const auto at = refs.range[r].bytes.begin;
+            const auto def = refs.enclosing[r];
+            const bool names_its_class = refs.context[r] == RefContext::association &&
+                                         def != analysis::extract::kNone &&
+                                         facts.defs.name_range[def].bytes.begin == at;
+            if (names_its_class || hands_on(facts, r)) {
+                known->second.insert(at);
+            }
+        }
+    }
+    return known->second.contains(begin);
 }
 
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {

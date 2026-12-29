@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/text_frame.hpp"
 
@@ -19,9 +20,9 @@
 namespace ulsp::mcp::detail {
 
 /// Whether the word at `begin` of `file` is another one that runs `name` (indexer::run_for), or the
-/// name of two things (indexer::names_two): no edit of it does what the rename means.
-bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
-                    std::string_view name);
+/// name of two things (`shared`): no edit of it does what the rename means.
+bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
+                    std::uint32_t file, std::uint32_t begin, std::string_view name);
 
 /// Refuses in `f` where code runs `row` and never writes its name (indexer::runs_unnamed); false
 /// where it does.

@@ -155,16 +155,32 @@ TEST_F(EngineMcpSameNameRename, InRust) {
     stops_and_writes_the_rest("rust");
 }
 
-// A rename of Ruby asks for both lines: their receivers are written differently, so the text of
-// each is read, and that proves neither.
+// The text of the two lines, whose receivers are written differently, proves neither: it is not
+// asked of what the resolver proved.
 TEST_F(EngineMcpSameNameRename, InRuby) {
-    const Case& c = kCases.at("ruby");
-    write(c);
+    stops_and_writes_the_rest("ruby");
+}
+
+TEST_F(EngineMcpSameNameRename, RelationsOfRubySayWhichLineIsProven) {
+    write(kCases.at("ruby"));
     const auto in = call("relations", R"({"handle":"Till#undock"})").text;
     EXPECT_NE(in.find("  at line 2; uncertain at line 3\n"), std::string::npos) << in;
-    const auto asked = rename(c, "");
-    EXPECT_TRUE(asked.starts_with("status: refused\n")) << asked;
-    EXPECT_NE(asked.find("- " + c.place() + "  "), std::string::npos) << asked;
+}
+
+// Two classes of one name in two modules: neither line is a question to the other's rename.
+TEST_F(EngineMcpSameNameRename, OfTwoClassesOfOneName) {
+    const std::string till = "  class Till\n    def self.undock\n    end\n  end\nend\n";
+    const Case c{
+        "Bank::Till.undock",
+        "undock",
+        {{"dock/bank.rb", "module Bank\n" + till}, {"dock/shop.rb", "module Shop\n" + till}},
+        "dock/use.rb",
+        "def calls\n  Bank::Till.@@\n  Shop::Till.~~\nend\n",
+        3};
+    write(c);
+    const auto done = rename(c, "");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / c.path), c.text("Unlock")) << done;
 }
 
 // The pattern reads the member and names a variable, which the object below it is made from.

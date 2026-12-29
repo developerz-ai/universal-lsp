@@ -30,7 +30,7 @@ NameVerdict FileNames::by_run(const NameSubject& subject, std::uint32_t begin) {
         return NameVerdict::explained; // `receive(:perform_later)`, a comment, a method's name
     }
     const Reach scope = reach_of(subject, *ref);
-    if (scope.subject) {
+    if (scope.listed) {
         return NameVerdict::known;
     }
     if (scope.others != 0 && scope.others >= scope.ways) {

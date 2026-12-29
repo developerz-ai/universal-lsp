@@ -29,9 +29,7 @@ class NamePages : public NameUses, public testing::WithParamInterface<Page> {};
 TEST_P(NamePages, AUseInAnotherLanguageIsReported) {
     const Page& p = GetParam();
     load(p.files);
-    auto found = listed(p.symbol);
-    found.merge(unexplained(p.symbol));
-    EXPECT_EQ(found, p.uses);
+    EXPECT_EQ(found(p.symbol), p.uses);
 }
 
 const std::string sheet = ".btn { color: red }\n";

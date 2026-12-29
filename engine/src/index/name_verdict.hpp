@@ -37,6 +37,10 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::analysis::resolve {
+struct RustTaken;
+}
+
 namespace ulsp::indexer {
 
 enum class NameVerdict : std::uint8_t {
@@ -176,6 +180,7 @@ private:
 
     struct Reach {
         bool subject = false;
+        bool listed = false;    // the scope has an edge to it: its places are listed
         bool along = false;     // the subject by another definition (NameVerdict::along)
         bool again = false;     // a definition that may be the subject's
         bool guessed = false;   // edges to others that are not certain
@@ -187,6 +192,10 @@ private:
     };
 
     void extract();
+
+    /// Whether the text is what was indexed: its references are those that the index has.
+    bool as_indexed() const { return content_ == snap_.files()[file_]->content; }
+
     NameSyntax& syntax();
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
@@ -311,8 +320,8 @@ private:
     /// What the subject's name in import statement `import` means, where it stands for itself.
     NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
     /// What the name at `begin` in an import statement means, in a file that is known to use the
-    /// subject: by whatever way, so the statement may still take another of the name. `listed`
-    /// where that is proven to be the subject, not where nobody knows of another.
+    /// subject: by whatever way, so the statement may still take another of the name. `open` too
+    /// where nobody knows of another.
     SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
     /// Whether the scope of import `import` has another way to the name: which runs is not told.
     bool either_of(const NameSubject& subject, std::uint32_t import);
@@ -342,6 +351,8 @@ private:
     /// `begin`: by the name that stands there.
     Has taken_by_path(const NameSubject& subject, std::uint32_t import,
                       std::optional<std::uint32_t> begin);
+    /// What of `taken` is the subject.
+    Has of_rust(const NameSubject& subject, const analysis::resolve::RustTaken& taken) const;
     /// What import statement `import` takes by the subject's name, or binds to it, where the
     /// language says which definition that is (links_exactly); of a script nothing where it does
     /// neither, or takes a value that has no name there.
@@ -353,8 +364,11 @@ private:
     /// subject; nothing for any other place, and where nobody says.
     std::optional<bool> by_use(const NameSubject& subject, const Place& place, std::uint32_t begin,
                                std::uint32_t end);
-    /// Whether what `import` binds the subject's name to may be the subject.
-    bool may_bind(const NameSubject& subject, std::uint32_t import);
+    /// What code means by the subject's name that import `import` binds: Rust's `use {a::Till,
+    /// b::Till as Other}` takes two that are called so, and calls one so.
+    std::optional<Has> called(const NameSubject& subject, std::uint32_t import);
+    /// Whether that may be the subject. `stated`: what the statement itself means by the name.
+    bool may_bind(const NameSubject& subject, std::uint32_t import, bool stated);
     /// Whether code that writes the bare name, which `import` alone binds there, is proven to mean
     /// the subject: then the statement takes it, by whatever way. `either`: it is known to take
     /// another too, which no code may use then.
@@ -444,6 +458,7 @@ private:
     std::map<std::uint32_t, Exports> exported_; // by the name that is bound
     std::map<const NameSubject*, std::vector<std::uint32_t>> own_defs_;
     std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
+    std::map<std::pair<const NameSubject*, std::uint32_t>, Has> called_;
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;      // of the definitions
     std::vector<std::uint32_t> titles_; // of those, the tests by their titles

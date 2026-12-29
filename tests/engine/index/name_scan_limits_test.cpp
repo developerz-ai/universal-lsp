@@ -465,22 +465,22 @@ TEST_F(NameUses, ACutScanCountsTheFilesItDidNotRead) {
     EXPECT_EQ(unread, (std::set<std::size_t>{0, 1, 2, 3}));
 }
 
-// The deadline passed: what is not read is doubtful, not what its edge says.
+// The deadline passed: what is not read is doubtful. What the resolver proved needs no reading.
 TEST_F(NameUses, AListedUseTheDeadlineLeavesUnreadIsInDoubt) {
     load({{"app/io.py", "def load(p): pass\n"},
           {"app/use.py", "import json\nfrom app import io\n\n\ndef f(h):\n    json.load(h)\n"
                          "    io.load(h)\n"}});
-    const auto certain = [&](bool expired) {
-        std::size_t count = 0;
+    const auto sites = [&](bool expired) {
+        std::vector<std::string> out;
         for (const auto& site :
              indexer::settled_sites(*snap_, node("app/io.py:load"),
                                     {.root = repo(), .expired = [expired] { return expired; }})) {
-            count += site.certain && !site.import ? 1U : 0U;
+            out.push_back(at(site.file, site.line) + (site.certain ? "" : "?"));
         }
-        return count;
+        return out;
     };
-    EXPECT_EQ(certain(false), 1U);
-    EXPECT_EQ(certain(true), 0U);
+    EXPECT_EQ(sites(false), (std::vector<std::string>{"app/use.py:7"}));
+    EXPECT_EQ(sites(true), (std::vector<std::string>{"app/use.py:6?", "app/use.py:7"}));
 }
 
 } // namespace

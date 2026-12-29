@@ -339,8 +339,45 @@ TEST_F(ImportedDefinition, OfRustMayBeOneOfTwoInAStatement) {
     load(files);
     const auto till = exact("src/a.rs", "Till");
     const auto other = exact("src/hub.rs", "Till");
-    expect_taken({"src/user.rs:2"}, till, other);
+    expect_taken({"src/user.rs:2", "src/user.rs:6"}, till, other);
     expect_taken({"src/user.rs:3"}, other, till);
+}
+
+// `x.f()` of an `x` that nobody knows may be of the module's `f`, and says nothing of the statement
+// that takes it: that was as unsure as the least sure use in its file.
+TEST_F(ImportedDefinition, IsAsProvenBesideAGuessAsAlone) {
+    const std::string python = "from a.mod import f\n\n\ndef two(x):\n    x.f()\n";
+    const std::string script =
+        "import { f } from './a/mod';\nexport const two = (x: any) => x.f();\n";
+    auto files = kCrate;
+    files.insert(files.end(),
+                 {{"a/__init__.py", ""},
+                  {"a/mod.py", "def f():\n    pass\n"},
+                  {"guess.py", python},
+                  {"both.py", python + "\n\ndef one():\n    f()\n"},
+                  {"a/mod.ts", "export function f() {}\n"},
+                  {"guess.ts", script},
+                  {"both.ts", script + "export const one = () => f();\n"},
+                  {"src/a.rs", "pub fn f() {}\n"},
+                  {"src/hub.rs", ""},
+                  {"src/user.rs", "use crate::a::f;\n\npub fn two() {\n    run!(f);\n}\n"}});
+    load(files);
+    for (const auto& [module, lines] : {std::pair{"a/mod.py", std::vector{"guess.py", "both.py"}},
+                                        {"a/mod.ts", {"guess.ts", "both.ts"}},
+                                        {"src/a.rs", {"src/user.rs"}}}) {
+        const auto symbol = exact(module, "f");
+        const auto told = told_as(symbol);
+        const auto sites = indexer::reference_sites(*snap_, symbol);
+        for (const std::string file : lines) {
+            EXPECT_TRUE(told.contains(file + ":1")) << file;
+            EXPECT_TRUE(std::ranges::any_of(sites,
+                                            [&](const indexer::ReferenceSite& site) {
+                                                return snap_->files()[site.file]->path == file &&
+                                                       !site.certain;
+                                            }))
+                << file << " has no guess: this proves nothing";
+        }
+    }
 }
 
 // What a crate that is not here has is none of ours, and it kept a rename from being written.

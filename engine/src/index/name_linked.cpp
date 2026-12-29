@@ -171,7 +171,7 @@ bool FileNames::from_its_file(const NameSubject& subject, std::string_view name,
         }
         if (links_exactly(language_->id())) { // through whatever hands it on
             if (name == subject.name && name == there) {
-                return linked(subject, import) == Has::subject;
+                return called(subject, import) == Has::subject;
             }
             const auto& bound = exported(import, at);
             if (is_script(language_->id()) || !bound.found.empty()) {
@@ -299,7 +299,12 @@ Has FileNames::taken_by_path(const NameSubject& subject, std::uint32_t import,
                            ? std::optional(static_cast<std::uint32_t>(*begin - tree))
                            : std::nullopt;
     IndexedRust files(snap_, file_, *facts_);
-    const auto taken = rust_taken(files, file_, import, subject.name, place);
+    return of_rust(subject, rust_taken(files, file_, import, subject.name, place));
+}
+
+Has FileNames::of_rust(const NameSubject& subject,
+                       const analysis::resolve::RustTaken& taken) const {
+    const IndexedRust files(snap_, file_, *facts_);
     const auto module = [&](const analysis::resolve::SymRef& ref) {
         return ref.def == kNone || files.of(ref.file).defs.kind[ref.def] == DefKind::module;
     };
@@ -346,6 +351,19 @@ std::optional<Has> FileNames::linked(const NameSubject& subject, std::uint32_t i
     return known->second;
 }
 
+std::optional<Has> FileNames::called(const NameSubject& subject, std::uint32_t import) {
+    const auto has = linked(subject, import);
+    if (has != Has::either || language_->id() != "rust") {
+        return has;
+    }
+    const auto [known, fresh] = called_.try_emplace({&subject, import});
+    if (fresh) {
+        IndexedRust files(snap_, file_, *facts_);
+        known->second = of_rust(subject, rust_bound(files, file_, import, subject.name));
+    }
+    return known->second;
+}
+
 Has FileNames::takes(const NameSubject& subject, const NamePlace& place, std::uint32_t begin,
                      std::uint32_t end) {
     const auto import = import_at(begin, end);
@@ -375,8 +393,8 @@ std::optional<bool> FileNames::by_use(const NameSubject& subject, const NamePlac
                                                       : std::nullopt;
 }
 
-bool FileNames::may_bind(const NameSubject& subject, std::uint32_t import) {
-    const auto has = linked(subject, import);
+bool FileNames::may_bind(const NameSubject& subject, std::uint32_t import, bool stated) {
+    const auto has = stated ? linked(subject, import) : called(subject, import);
     if (has == Has::subject || has == Has::another) {
         return has == Has::subject;
     }
@@ -414,17 +432,17 @@ bool FileNames::used_through(const NameSubject& subject, std::uint32_t import, b
                                 [&](std::string_view type) { return related(type, subject); })) {
             continue;
         }
-        const Reach& scope = reach(subject, refs.enclosing[ref]);
-        if (scope.unsure || scope.ways > 1) {
+        const Reach there = reach_of(subject, ref);
+        if (there.unsure || (there.single ? there.proven == 0 : there.ways > 1 && !as_indexed())) {
             if (either) {
                 return false; // it may be the other one's
             }
             continue;
         }
-        if (scope.others != 0) {
+        if (there.others != 0) {
             return false; // `import static shop.Low.open` is of each `open` that Low has
         }
-        ours = ours || scope.subject || scope.along;
+        ours = ours || there.subject || there.along;
     }
     return ours;
 }

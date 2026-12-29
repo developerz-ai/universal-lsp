@@ -176,10 +176,18 @@ TEST_F(PlaceSteps, ATypeAskedByItsName) {
                                     "class Other:\n    tills = 2\n\n\ndef evening(x):\n" +
                                         repeated(uses, "    Kind.tills.shut()\n") +
                                         "    x.tills.shut()\n"}});
-        std::vector<indexer::ReferenceSite> sites;
-        const auto taken = steps_of(
-            [&] { sites = indexer::settled_sites(*snap_, node("Kind.tills"), {.root = repo()}); });
-        EXPECT_EQ(std::ranges::count(sites, true, &indexer::ReferenceSite::certain), uses);
+        const auto text = slurp(repo() / "app/kind.py");
+        // As of a buffer that is not the file: nothing is asked of what the index proves.
+        std::vector<indexer::SitePlace> places;
+        for (const auto& site : indexer::reference_sites(*snap_, node("Kind.tills"))) {
+            const auto at = indexer::identifier_in(text, {site.begin, site.end}, "tills");
+            places.push_back({site.file, at.begin, false});
+        }
+        std::vector<indexer::SiteMeaning> meanings;
+        const auto taken = steps_of([&] {
+            meanings = indexer::site_meanings(*snap_, node("Kind.tills"), places, {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::subject), uses);
         return taken;
     };
     EXPECT_LE(growth(cost, 250), linear);

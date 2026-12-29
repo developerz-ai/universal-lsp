@@ -772,10 +772,9 @@ has its turn, and the files to show are read before the first. `impact` and `sym
 time the same way. The summary's `source for 5` counts the symbols of which the answer has at least
 the first line; the others are under `Not shown above`.
 
-A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
-certain edge, from a scope that writes the name in more than one way, and stands in a file
-past the 1 MiB: nothing speaks against it, and `explore` did not look. The heading counts
-both.
+A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` stands in a
+function with a proven use of the symbol, is not proven itself, and is in a file past the 1 MiB:
+nothing speaks against it, and `explore` did not look. The heading counts both.
 
 A container that several files open (a C# partial class, a Ruby class) is one symbol in both
 sections, at the place that was ranked first, and used wherever any of its places is.

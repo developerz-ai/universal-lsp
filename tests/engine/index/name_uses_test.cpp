@@ -1,7 +1,7 @@
 // Every use of a name is accounted for: listed by the index (a reference
-// site, certain or guessed) or reported as unexplained, and nothing that means
-// something else is either. The tables state what the code means, not which
-// half finds it, so they stay true as plugins learn to record more.
+// site, certain or guessed), or reported as an import that takes it or as
+// unexplained, and nothing that means something else is either. The tables state what the code
+// means, not which half finds it, so they stay true as plugins learn to record more.
 #include "name_uses_fixture.hpp"
 
 #include <set>
@@ -28,9 +28,7 @@ class NameUsesOf : public NameUses, public testing::WithParamInterface<Case> {};
 TEST_P(NameUsesOf, AreListedOrReportedAndNothingElseIs) {
     const Case& c = GetParam();
     load(c.files);
-    auto found = listed(c.symbol);
-    found.merge(unexplained(c.symbol));
-    EXPECT_EQ(found, std::set<std::string>(c.uses.begin(), c.uses.end()));
+    EXPECT_EQ(found(c.symbol), std::set<std::string>(c.uses.begin(), c.uses.end()));
 }
 
 const std::vector<Case> cases{
@@ -95,7 +93,7 @@ const std::vector<Case> cases{
                      "console.log(table.price, 'the price');\n"}},
      "src/price.ts:price",
      {"src/use.ts:1", "src/use.ts:2"}},
-    // Line 4 is an import under another name (NameUses::aliases), as `import { price as cost }` is.
+    // Line 4 takes it under another name, as `import { price as cost }` does.
     {"TypeScriptModuleLoadedInTheCode",
      {{"src/price.ts", "export function price(n: number) {\n  return n;\n}\n"},
       {"src/late.ts", "export async function late() {\n"
@@ -106,7 +104,7 @@ const std::vector<Case> cases{
                       "export const data = { price: 1 };\n"
                       "export const { price } = data;\n"}},
      "src/price.ts:price",
-     {"src/late.ts:3", "src/late.ts:5"}},
+     {"src/late.ts:3", "src/late.ts:4", "src/late.ts:5"}},
     // Line 4 of use.ts has a candidate edge: nothing says what `load` returns. Line 11 has
     // none, and a value of a type is refused what is private to another.
     {"TypeScriptPrivateMember",

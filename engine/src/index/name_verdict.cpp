@@ -279,7 +279,7 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         return listed ? std::optional(NameVerdict::known) : std::nullopt;
     }
     const Reach scope = reach_of(subject, ref);
-    if (scope.subject) {
+    if (scope.listed) {
         return NameVerdict::known;
     }
     if (const auto told = elixir_meaning(subject, ref)) {

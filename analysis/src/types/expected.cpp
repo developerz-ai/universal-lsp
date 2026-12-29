@@ -54,10 +54,14 @@ void Expected::written_as(TSNode n, const NodeRule& r, int depth) {
     }
 }
 
-TermId Expected::read(TermId of, std::string_view step, TSNode at) {
+TermId Expected::as_said(TermId of, std::string_view step, TSNode at) {
     const auto out = walk_->store_.fresh_var(walk_->solver_.level());
     walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
-    return present(out, at);
+    return out;
+}
+
+TermId Expected::read(TermId of, std::string_view step, TSNode at) {
+    return present(as_said(of, step, at), at);
 }
 
 TermId Expected::present(TermId type, TSNode at) {
@@ -218,7 +222,8 @@ TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {
     if (!walk_->rules_.closed_classes) {
         return kNoId; // JavaScript: nothing says what a function is called with
     }
-    // `app.failed = (c) => { ... }`: by the member, whose type may have no name.
+    // `app.failed = (c) => { ... }`: by the member, whose type may have no name. The function is
+    // the member's too, so `c` may be null where that says so: without it the two types differ.
     const auto outer = parse::parent_of(function);
     if (const auto* set = ts_node_is_null(outer) ? nullptr : walk_->rule(outer);
         set != nullptr && set->role == Role::binding && set->assign) {
@@ -227,7 +232,7 @@ TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {
         if (pr != nullptr && pr->role == Role::member) {
             const auto on = held_in(walk_->field(place_of, pr->object));
             const auto member = walk_->text(walk_->field(place_of, pr->property));
-            return on == kNoId ? kNoId : read(on, takes(member, place), function);
+            return on == kNoId ? kNoId : as_said(on, takes(member, place), function);
         }
     }
     const auto type = written_for(function, depth);

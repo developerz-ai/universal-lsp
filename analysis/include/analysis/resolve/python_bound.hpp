@@ -61,9 +61,18 @@ public:
     virtual std::string_view path(FileId file) = 0;
     virtual std::optional<FileId> at(std::string_view path) = 0;
 
-    /// extract::TopNames::of() and lists() of a file that has facts.
-    virtual std::vector<extract::TopBinding> bindings(FileId file, std::string_view name);
-    virtual extract::Listed lists(FileId file, std::string_view name);
+    /// extract::TopNames::of() and lists() of a file that has facts. Here and not in a source: that
+    /// one would have the class's table, and a test that links the library's objects beside the
+    /// library two of them.
+    virtual std::vector<extract::TopBinding> bindings(FileId file, std::string_view name) {
+        const auto* names = names_of(file);
+        return names == nullptr ? std::vector<extract::TopBinding>{} : names->of(name);
+    }
+
+    virtual extract::Listed lists(FileId file, std::string_view name) {
+        const auto* names = names_of(file);
+        return names == nullptr ? extract::Listed::nothing : names->lists(name);
+    }
 
     /// The files of module `spec`, as `file` calls it: none where it is not here.
     std::vector<FileId> called(FileId file, std::string_view spec);

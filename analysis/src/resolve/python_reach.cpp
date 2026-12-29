@@ -11,8 +11,6 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-using extract::TopBinding;
-
 /// Further than that nobody looks: a module that reads as many may read any.
 constexpr std::size_t kMostRead = 500;
 
@@ -27,16 +25,6 @@ void add_once(std::vector<FileId>& out, FileId file) {
 }
 
 } // namespace
-
-std::vector<TopBinding> PythonModules::bindings(FileId file, std::string_view name) {
-    const auto* names = names_of(file);
-    return names == nullptr ? std::vector<TopBinding>{} : names->of(name);
-}
-
-extract::Listed PythonModules::lists(FileId file, std::string_view name) {
-    const auto* names = names_of(file);
-    return names == nullptr ? extract::Listed::nothing : names->lists(name);
-}
 
 const extract::TopNames* PythonModules::names_of(FileId file) {
     const auto* its = facts(file);

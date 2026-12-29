@@ -121,7 +121,8 @@ Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_v
     return either.found() ? either : o;
 }
 
-Outcome PythonUses::or_above(Outcome o, SymRef owner, std::string_view name, RefContext context) {
+Outcome PythonUses::or_above(const Outcome& o, SymRef owner, std::string_view name,
+                             RefContext context) {
     auto either = of_guessed_bases(owner, true, name, context);
     return either.found() ? either : o;
 }

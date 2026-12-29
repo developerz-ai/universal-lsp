@@ -53,7 +53,8 @@ public:
     Outcome or_inherited(Outcome o, std::string_view type, std::string_view name,
                          extract::RefContext context, std::uint32_t enclosing);
     /// The same of `super().name` in a method of `owner`.
-    Outcome or_above(Outcome o, SymRef owner, std::string_view name, extract::RefContext context);
+    Outcome or_above(const Outcome& o, SymRef owner, std::string_view name,
+                     extract::RefContext context);
 
     /// `o`, what `name` means here by what its file has of it, or, where more than one statement
     /// may bind it or the module it is taken from has more to say, what those give that can be the

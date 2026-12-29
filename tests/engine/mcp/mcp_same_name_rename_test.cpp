@@ -228,6 +228,31 @@ TEST_F(EngineMcpSameNameRename, OneProvenForAnotherSymbolExplainsNoOtherLine) {
     EXPECT_EQ(asked.find("dock/use.ts:4"), std::string::npos) << asked;
 }
 
+// A parameter that pytest fills by its name is not the member that is written like it.
+class EngineMcpFilledParameter : public EngineMcpSameNameRename {
+protected:
+    void stays(const std::string& fixture) {
+        const auto text = [&](const std::string& name) {
+            return "import pytest\n\n\nclass Quay:\n    def __init__(self):\n        self." + name +
+                   " = 1\n\n\n" + fixture + "def test_it(hawser, quay: Quay):\n    print(quay." +
+                   name + ")\n    print(hawser)\n";
+        };
+        const Case c{"Quay.hawser", "hawser", {}, "dock/test_quay.py", text("hawser"), 0};
+        write(c);
+        const auto done = rename(c, "");
+        EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+        EXPECT_EQ(slurp(repo() / c.path), text("Unlock")) << done;
+    }
+};
+
+TEST_F(EngineMcpFilledParameter, WithAFixtureOfTheWorkspace) {
+    stays("@pytest.fixture\ndef hawser():\n    return 1\n\n\n");
+}
+
+TEST_F(EngineMcpFilledParameter, WithOneOfAPluginThatIsNotHere) {
+    stays("");
+}
+
 TEST_F(EngineMcpSameNameRename, RelationsAndExploreSayWhichLineIsProven) {
     write(kCases.at("a call"));
     const auto in = call("relations", R"({"handle":"Till.undock"})").text;

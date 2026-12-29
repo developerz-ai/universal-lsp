@@ -282,6 +282,9 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.listed) {
         return NameVerdict::known;
     }
+    if (scope.single && scope.others != 0) {
+        return NameVerdict::explained; // proven of this very place
+    }
     if (const auto told = elixir_meaning(subject, ref)) {
         return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
     }

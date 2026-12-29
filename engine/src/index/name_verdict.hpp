@@ -180,7 +180,7 @@ private:
 
     struct Reach {
         bool subject = false;
-        bool listed = false;    // the scope has an edge to it: its places are listed
+        bool listed = false;    // reference_sites() lists the place, by an edge of its scope
         bool along = false;     // the subject by another definition (NameVerdict::along)
         bool again = false;     // a definition that may be the subject's
         bool guessed = false;   // edges to others that are not certain

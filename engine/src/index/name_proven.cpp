@@ -118,7 +118,10 @@ FileNames::Reach FileNames::reach_of(const NameSubject& subject, std::uint32_t r
     for (const Row to : *alone) {
         add_edge(out, others, subject, to, true);
     }
-    out.listed = scope.listed;
+    // By the rule of the list itself: that leaves out what is proven to be another's.
+    const SingleRefs single(snap_, subject.nodes.front(),
+                            [&](std::uint32_t node) { return subject.has_node(node); });
+    out.listed = scope.listed && single.of(file_, ref) != RefMeaning::another;
     out.others = others.size();
     out.proven += out.others;
     out.ways = 1;

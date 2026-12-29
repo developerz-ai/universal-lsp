@@ -476,7 +476,8 @@ count as changed.
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
   of Python's library. A folder that is a package itself is no start, so `import json` in
   `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
-  `jobs/run.py`).
+  `jobs/run.py`). The importer's own folder is a start as when the file is run as a script: in a
+  package, `from html import escape` beside an `html.py` is the library's.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the

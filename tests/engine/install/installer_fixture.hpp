@@ -22,6 +22,7 @@ using ulsp::install::Environment;
 using ulsp::install::LaunchCommand;
 using ulsp::install::plan_client;
 using ulsp::install::Platform;
+using ulsp::test::spit;
 
 inline std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);

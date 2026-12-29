@@ -51,6 +51,9 @@ public:
     void run() {
         doubts_.found.assign(store_.var_count(), 0);
         doubts_.rests.assign(doubts_.open_members ? store_.var_count() : 0, 0);
+        for (const auto v : solver_.widened_) {
+            widened_.insert(store_.find(v));
+        }
         doubt_parameters();
         doubt_lists();
         if (doubts_.open_members) {
@@ -279,6 +282,27 @@ private:
         return worth;
     }
 
+    /// What the call or read `index` was told is not what that came to be: another `return` of
+    /// the function says otherwise; or it gives `self` or an object of its class, and is asked of
+    /// one of a class below.
+    bool outdated(std::uint32_t index, TermId told) {
+        const Term held = store_.term(told);
+        const Term got = store_.term(solver_.log_[index].b);
+        if (held.kind != TermKind::var ||
+            (got.kind == TermKind::var && store_.find(got.name) == store_.find(held.name))) {
+            return false; // no copy
+        }
+        const Term now = store_.term(store_.shallow(told));
+        const auto on = solver_.receivers_.find(index);
+        if (now.kind != TermKind::nominal || on == solver_.receivers_.end() ||
+            !widened_.contains(store_.find(held.name))) {
+            return now.kind == TermKind::unknown;
+        }
+        const Term& object = store_.term(solver_.subject(on->second));
+        return object.kind != TermKind::nominal ||
+               solver_.real(object.name) != solver_.real(now.name);
+    }
+
     void spread(std::uint32_t index) {
         const Constraint& c = solver_.log_[index];
         switch (c.kind) {
@@ -301,7 +325,7 @@ private:
             break;
         }
         const auto told = doubts_.told[index];
-        auto worth = told == kNoId ? Worth{.doubtful = true} : of(told);
+        auto worth = told == kNoId || outdated(index, told) ? Worth{.doubtful = true} : of(told);
         if (c.kind != ConstraintKind::agree) {
             worth.add(of(c.a));
         }
@@ -324,6 +348,7 @@ private:
     /// Members that no other file can write (in_reach).
     std::vector<OpenMember> closed_;
     std::vector<OpenMember> by_name_;
+    FlatSet<VarId> widened_; ///< the roots of Solver::widened_
     /// A variable was marked after it had been read.
     bool late_ = false;
 };

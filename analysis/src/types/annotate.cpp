@@ -436,8 +436,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(std::string(callee), extract::TypeVia::call_result);
         } else if (auto path = elsewhere(type); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
-        } else if (const auto on = facts.str(refs.receiver[r]);
-                   types.beside_import(on.substr(0, on.find('.')))) {
+        } else if (types.beside_import(facts.str(refs.receiver[r]), facts.str(refs.name[r]))) {
             say(std::string(extract::kUndecided), extract::TypeVia::type);
         }
     }

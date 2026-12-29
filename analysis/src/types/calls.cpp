@@ -52,8 +52,24 @@ bool Solver::open(TermId result) const {
     const auto shape = store_.shallow_const(result);
     const Term& t = store_.term(shape);
     return t.kind == TermKind::var ||
-           (builtins_.python_mro && t.kind == TermKind::nominal && t.name == builtins_.promise &&
-            t.count == 1 && open(store_.args(shape).front()));
+           (builtins_.python_mro &&
+            (null_like(shape) || (t.kind == TermKind::nominal && t.name == builtins_.promise &&
+                                  t.count == 1 && open(store_.args(shape).front()))));
+}
+
+bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {
+    // Python: a copy. What else the variable is given that holds it, `row = self.find()` and then
+    // `row = Row()`, is no type of the function, nor of what another caller has of it.
+    const bool copied = builtins_.python_mro;
+    if (open(result) && !generic_reads_ && (copied || receivers_.contains(index))) {
+        return false; // it may be `self`: what it is decides what the call gives
+    }
+    const auto given = seen_from(index, copied ? store_.shallow(result) : result);
+    unify(c.b, given, index);
+    if (given != result) {
+        doubts_.told[index] = result; // what it rests on is the function's own
+    }
+    return true;
 }
 
 bool Solver::descends(Sym klass, Sym from, int depth) {
@@ -248,10 +264,9 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                     if (kind == TermKind::var) {
                         return false;
                     }
-                    const auto result = kind == TermKind::function ? store_.args(signature).back()
-                                                                   : store_.unknown();
-                    unify(c.b, result, index);
-                    return true;
+                    return give(c, index,
+                                kind == TermKind::function ? store_.args(signature).back()
+                                                           : store_.unknown());
                 }
             }
             unify(c.b, instance(term.name, {}), index);
@@ -280,14 +295,9 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                      .count = 0,
                      .why = c.why});
             }
-            if (open(result) && !generic_reads_ && receivers_.contains(index)) {
+            if (!give(c, index, result)) {
                 signatures_.insert_or_assign(index, signature);
-                return false; // it may be `self`: what it is decides what the call gives
-            }
-            const auto seen = seen_from(index, result);
-            unify(c.b, seen, index);
-            if (seen != result) {
-                doubts_.told[index] = result; // what it rests on is the method's own
+                return false;
             }
         }
         return true;
@@ -336,7 +346,12 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             }
         } else if (term.kind == TermKind::nominal && term.name == builtins_.promise &&
                    term.count == 1) {
-            unify(c.b, store_.args(callee)[0], index);
+            const auto held = store_.args(callee)[0];
+            const auto given = builtins_.python_mro ? store_.shallow(held) : held; // give()
+            unify(c.b, given, index);
+            if (given != held) {
+                doubts_.told[index] = held;
+            }
         } else {
             return hands_on(callee, c, index);
         }

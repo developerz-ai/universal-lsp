@@ -434,7 +434,13 @@ count as changed.
 - **None says nothing of a Python name** (`Solver::beside_none`): `self.api = None` before or after
   `self.api = Api()` leaves it an Api. A name that an import binds and the same scope gives another
   value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
-  (`PythonUses::or_assigned`).
+  (`PythonUses::or_assigned`); a member that the class of the other, written in this file, does not
+  have is the import's (`Solver::lacks`).
+- **What a Python function gives is a copy** (`Solver::give`), and so is what a parameter is handed:
+  `row = self.find()` and then `row = Other()` says nothing of `find()`, `self.show(row)` and
+  `self.show(other)` nothing of `row`. A function that returns nothing gives no type, whatever a
+  variable that holds its result is given later. `self` beside another object of its class is one
+  of the class (`Solver::beside_self`).
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is

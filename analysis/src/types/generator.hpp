@@ -265,7 +265,7 @@ private:
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
     void overwrite_name(TSNode n, std::string_view name);
-    void given(std::string_view name, bool by_import = false); ///< Python: Scope::given
+    void given(std::string_view name, TermId value = kNoId, bool by_import = false);
     /// `for x in all`: the name holds `value`, a variable that nothing else holds, from there
     /// on; `declares`: it may be a new one.
     void overwrite_with(TSNode target, TermId value, bool declares, int depth);

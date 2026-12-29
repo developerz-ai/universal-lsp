@@ -44,6 +44,9 @@ struct Binding {
     bool overloaded = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
+    /// Python's `self`: what a value of it is, where that is no longer this variable. Whatever
+    /// else a name is given that held it says nothing of `self`.
+    TermId copied = kNoId;
 };
 
 struct Scope {
@@ -65,9 +68,11 @@ struct Scope {
     FlatSet<std::string_view> elsewhere;
     /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
     FlatSet<std::string_view> outer;
-    /// Python: the names that an import binds here, and those that anything else does. None is
-    /// no value of a name: nothing is read of it.
-    FlatSet<std::string_view> imported, given;
+    /// Python: the names that an import binds here.
+    FlatSet<std::string_view> imported;
+    /// Python: what anything else gives a name, before an import does. None is no value: nothing
+    /// is read of it.
+    FlatMap<std::string_view, std::vector<TermId>> given;
     /// Where its own begin in Generator::variables_.
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.
@@ -88,6 +93,8 @@ struct Fn {
     bool annotated = false;
     bool adopt_promise = false;
     bool ignore_returns = false;
+    /// Something in it returns a value.
+    bool gives = false;
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
     /// A generator whose value a framework hands on (Generator::hands_on): the type of what it

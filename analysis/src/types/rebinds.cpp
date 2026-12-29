@@ -137,14 +137,21 @@ void Generator::declare_unknown(TSNode pattern) {
     }
 }
 
-void Generator::given(std::string_view name, bool by_import) {
+void Generator::given(std::string_view name, TermId value, bool by_import) {
     if (rules_.style != Style::python) {
         return;
     }
     auto& scope = scopes_.back().outer.contains(name) ? scopes_.front() : scopes_.back();
-    (by_import ? scope.imported : scope.given).insert(name);
-    if (scope.imported.contains(name) && scope.given.contains(name)) {
-        solver_.doubts().beside_import.insert(store_.intern(name));
+    auto& values = scope.given[name];
+    if (by_import) {
+        scope.imported.insert(name);
+    } else {
+        values.push_back(value);
+    }
+    if (scope.imported.contains(name) && !values.empty()) {
+        auto& beside = solver_.doubts().beside_import[store_.intern(name)];
+        beside.insert(beside.end(), values.begin(), values.end());
+        values.clear();
     }
 }
 
@@ -299,7 +306,7 @@ bool Generator::rebinds(TSNode n, RuleIndex::Binds binds, int depth) {
     auto& here = scopes_.back();
     for (const auto bound : names) {
         const auto name = text(bound);
-        given(name, true);
+        given(name, kNoId, true);
         if (std::string_view(ts_node_type(bound)) == "wildcard_import") {
             for (auto i = here.variables; i < variables_.size(); ++i) {
                 equal(variables_[i], untyped(), bound, "assignment"); // any may be one of its

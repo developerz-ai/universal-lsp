@@ -111,7 +111,8 @@ bool Generator::yields(TSNode body) {
 }
 
 void Generator::return_value(TermId value, TSNode n) {
-    const auto& fn = fns_.back();
+    auto& fn = fns_.back();
+    fn.gives = true;
     if (fn.ignore_returns) {
         return;
     }
@@ -285,6 +286,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool statements = !ts_node_is_null(body) && (br == nullptr || br->role == Role::scope);
     if (statements && slot_index_.contains(ret) && bare_return_null() && runs_off(body)) {
         return_value(nil(), body); // PHP: what runs off the end returns null
+    }
+    if (rules_.style == Style::python && !annotated && !fns_.back().gives) {
+        solver_.open_parameter(ret); // `raise NotImplementedError`: one below may give anything
     }
     fns_.pop_back();
     pop_scope();

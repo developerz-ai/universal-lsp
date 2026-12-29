@@ -241,7 +241,7 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
     if (tr != nullptr && tr->role == Role::identifier) {
         const auto name = text(target);
         if (value != kNoId && value != nil()) {
-            given(name);
+            given(name, value);
         }
         auto* existing = declare_it ? nullptr : lookup(name);
         if (existing != nullptr) {

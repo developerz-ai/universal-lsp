@@ -142,6 +142,28 @@ bool Solver::beside_none(TermId x, TermId y, VarId owner, std::uint32_t reason) 
     return true;
 }
 
+bool Solver::beside_self(TermId x, TermId y, VarId owner, std::uint32_t reason) {
+    const auto plain = owner == kNoId ? kNoId : wider(x, y);
+    if (plain == kNoId) {
+        return false;
+    }
+    const auto root = store_.find(owner);
+    const auto held = store_.var(root).binding;
+    if (held == x || held == y) {
+        bind(root, plain, reason);
+    } else {
+        auto had = parts(held); // `self`, or None
+        if (had.null_like.empty() || had.rest.size() != 1 ||
+            (had.rest.front() != x && had.rest.front() != y)) {
+            return false; // an argument of what the variable holds
+        }
+        had.null_like.push_back(plain);
+        bind(root, store_.union_of(had.null_like), reason);
+    }
+    widened_.push_back(root);
+    return true;
+}
+
 void Solver::poison(VarId root, std::uint32_t reason) {
     if (root == kNoId) {
         return;

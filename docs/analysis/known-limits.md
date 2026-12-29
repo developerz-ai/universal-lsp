@@ -701,6 +701,13 @@ Then:
   `kind = Store` with an imported `Store`.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
+- **Python: two values of one variable take the type of what it was read from.** After `row =
+  self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
+  `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a
+  function is handed are copies, and keep theirs.
+- **Python: a method that gives `self` or another object of its class** (`return self if ok else
+  Row()`) gives an object of the class. Asked of one of a class below it is either: a guess in the
+  same file, the class's own in another.
 - **Python: a class makes instances of itself where a base of it is not in the workspace**, whatever
   the `__new__` of that base gives.
 - **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,

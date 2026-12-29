@@ -204,12 +204,27 @@ std::vector<std::uint32_t> Solver::explain(TermId t, std::size_t limit) const {
         if (node.reason != kNoId && (out.empty() || out.back() != node.reason)) {
             out.push_back(node.reason);
         }
-        if (node.parent == v) {
+        if (node.parent != v) {
+            v = node.origin;
+            continue;
+        }
+        const auto from = copy_of(node.reason);
+        if (from == kNoId || store_.find_const(from) == v) {
             break;
         }
-        v = node.origin;
+        v = from;
     }
     return out;
+}
+
+VarId Solver::copy_of(std::uint32_t reason) const {
+    if (!builtins_.python_mro || reason == kNoId) {
+        return kNoId;
+    }
+    const auto& c = log_[reason];
+    const auto from = c.kind == ConstraintKind::flows ? c.a : doubts_.told[reason];
+    return from != kNoId && store_.term(from).kind == TermKind::var ? store_.term(from).name
+                                                                    : kNoId;
 }
 
 } // namespace ulsp::analysis::types

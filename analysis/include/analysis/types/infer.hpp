@@ -126,8 +126,9 @@ public:
     /// The class whose `self` `type` is, an instance of whatever the method is called on; empty
     /// for any other type.
     std::string_view self_of(TermId type) const;
-    /// Python: `api` of `try: from lib import api`, `except ImportError: api = make()`.
-    bool beside_import(std::string_view name) const;
+    /// Python: `path` begins with `api` of `try: from lib import api`, `except ImportError:
+    /// api = make()`, and what `make` gives may have what is read of it: `name`, if nothing before.
+    bool beside_import(std::string_view path, std::string_view name) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;

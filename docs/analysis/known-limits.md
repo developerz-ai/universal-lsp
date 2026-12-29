@@ -659,6 +659,8 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   where another file reopens it, a Rust `impl` or a Swift extension in another
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
+  Nor behind a name that the file imports and, as it is saved, does not use yet (`new Shop().`
+  typed first, in TypeScript): what a name means is asked of the index.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
   Behind a call of a method that gives what a type of another file gives, `make() { return
   this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and

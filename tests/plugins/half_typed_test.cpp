@@ -3,6 +3,7 @@
 // tree-sitter reads through a missing node (parse/node_parts.hpp): the test is that the facts are
 // extracted and the names told apart, whatever they are. 1.5.1 ended with `record Square(double` at
 // the end of a Java file, and at `global $post;` where the function around it had no head yet.
+#include "analysis/extract/definitions_around.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/local_names.hpp"
@@ -65,14 +66,15 @@ void read_as(std::string_view language, std::string_view text) {
     const auto read = extract::extract_file_facts(*rules, text, context);
     ASSERT_TRUE(read.has_value());
     const auto& facts = read.value();
-    // The definition around each place, by a search from its start up: the last that has it.
+    // The definition around each place is the last that has it.
     std::vector<std::uint32_t> around(text.size(), extract::kNone);
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         const auto span = facts.defs.range[d].bytes;
         std::fill(around.begin() + span.begin, around.begin() + span.end, d);
     }
+    const extract::DefinitionsAround by_search(facts.defs);
     for (std::uint32_t at = 0; at < around.size(); ++at) {
-        ASSERT_EQ(extract::definition_at(facts, at), around[at]) << "at byte " << at;
+        ASSERT_EQ(by_search.at(at), around[at]) << "at byte " << at;
     }
     // And what the editor asks of it at every hover: which name is which variable's.
     if (const auto names = rules->names_query()) {

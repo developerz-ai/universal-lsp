@@ -9,6 +9,7 @@
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/definitions_around.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
@@ -353,7 +354,8 @@ private:
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
-    std::optional<analysis::extract::BlockScopes> blocks_; // out_of_group()'s, once asked
+    std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
+    std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes

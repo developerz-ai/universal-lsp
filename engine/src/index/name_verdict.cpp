@@ -45,6 +45,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
         extract();
     }
     if (facts_) { // else the time was up
+        around_.emplace(facts_->defs);
         titles_ = analysis::extract::titled_tests(*facts_);
     }
 }
@@ -102,7 +103,7 @@ std::uint32_t FileNames::node_of(std::uint32_t def) const {
 }
 
 std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
-    return analysis::extract::definition_at(*facts_, offset);
+    return around_->at(offset);
 }
 
 void FileNames::chain_references() {

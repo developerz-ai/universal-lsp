@@ -265,10 +265,10 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             continue;
         }
         const auto& facts = snap.files()[file]->extracted->facts();
-        const auto add = [&](std::uint32_t i, const Source& source, bool proven) {
+        const auto add = [&, there = file](std::uint32_t i, const Source& source, bool proven) {
             const auto& range = facts.refs.range[i];
             const bool certain = source.certain && proven;
-            sites.push_back({file, range.bytes.begin, range.bytes.end, certain, source.node,
+            sites.push_back({there, range.bytes.begin, range.bytes.end, certain, source.node,
                              range.start_line, facts.refs.context[i] == RefContext::import});
             sites.back().shared = source.certain && !proven;
         };

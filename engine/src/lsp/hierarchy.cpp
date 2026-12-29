@@ -197,14 +197,16 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
         }
         rpc::MutVal ranges = out.array();
         for (const std::string_view name : used.names) {
-            const auto [text, spans] =
+            const auto found =
                 uses_in(service, places, *n, source, used, name, proof, context.stop());
+            const std::optional<Places::Text>& text = found.first;
             if (!text) {
                 continue; // gone from the disk
             }
-            for (const auto& span : spans) {
+            const Locator& locator = *text->locator;
+            for (const auto& span : found.second) {
                 out.push(ranges,
-                         range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+                         range_json(out, locator, span.begin, span.end, service.encoding()));
             }
         }
         out.set(entry, incoming ? "from" : "to", it);

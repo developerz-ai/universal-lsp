@@ -8,6 +8,7 @@
 #include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "overrides.hpp"
+#include "proven_refs.hpp"
 #include "providers.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
@@ -213,6 +214,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             break;
         }
     };
+    ProvenRefs proven(ws, facts);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);
@@ -262,14 +264,17 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 leave_out({file, from}, o);
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
+            proven.add(r, o);
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
                 take(from, EdgeKind::calls, runs);
+                proven.add_unsaid(from, runs);
             }
         }
         for (const auto& [from, given] : Providers(lookup).to_all()) {
             take(from, EdgeKind::calls, given);
+            proven.add_unsaid(from, given);
         }
         synthesize_tests(ws, file, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
@@ -279,6 +284,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         cut_short_.push_back(file);
         ws.clear_answers(); // the lookup may have left one half made
     }
+    rec.proven_refs = proven.apart();
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);

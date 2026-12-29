@@ -225,6 +225,7 @@ add_library(ulsp_analysis
     src/resolve/overrides_across.cpp
     src/resolve/overrides_expected.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/proven_refs.cpp
     src/resolve/providers.cpp
     src/resolve/python_bound.cpp
     src/resolve/python_exports.cpp

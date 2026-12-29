@@ -212,6 +212,9 @@ void Resolver::follow_moves(std::span<const FileId> dirty) {
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
+        for (ProvenRef& row : rec.proven_refs) {
+            row.to = follow(row.to) ? row.to : SymRef{};
+        }
         std::ranges::sort(edges, {}, edge_order);
         rec.edges = PackedEdges(edges);
         rec.anew = true;
@@ -356,6 +359,13 @@ std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {
         throw not_live("resolve::Resolver::keyword_targets", file);
     }
     return ws_->records[file].keyword_targets;
+}
+
+std::span<const ProvenRef> Resolver::proven_refs(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::proven_refs", file);
+    }
+    return ws_->records[file].proven_refs;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -125,6 +125,7 @@ struct Resolved {
     std::vector<Sid> consulted;
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
+    std::vector<ProvenRef> proven_refs; // by reference (proven_refs.hpp)
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;

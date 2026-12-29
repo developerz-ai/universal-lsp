@@ -105,6 +105,9 @@ public:
     const extract::FileFacts& surface(FileId file) const;
     std::vector<ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
+    /// By reference: every one of a name in a scope where they do not all mean the same. Of any
+    /// other the edges of the scope say it.
+    std::span<const ProvenRef> proven_refs(FileId file) const;
 
 private:
     /// A file's imports, resolved and indexed; returns their spec stems. Past `limit` the

@@ -110,6 +110,8 @@ public:
     std::span<const ProvenRef> proven_refs(FileId file) const;
 
 private:
+    /// Else a file that comes is no news to any: of a first index all resolve as it is.
+    bool anybody_asked() const noexcept;
     /// A file's imports, resolved and indexed; returns their spec stems. Past `limit` the
     /// file is one of cut_short_.
     std::vector<std::string> resolve_imports(FileId file, std::chrono::milliseconds limit);

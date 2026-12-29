@@ -298,6 +298,7 @@ private:
                 bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked);
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
+    void drop_of_another(std::vector<SymRef>& members, SymRef owner); // members_apart.cpp
     Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like ancestor, or the owner
     /// named by a qualified method (`impl Foo`, Go receivers: `Foo::m`, `Foo.m`).
@@ -315,7 +316,6 @@ private:
 
     /// `o` without free functions where members_only says a value's member is never one.
     Outcome members(Outcome o) const;
-
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);

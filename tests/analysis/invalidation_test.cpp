@@ -31,6 +31,9 @@ const std::string kDeep = "export function hit() {}\nexport class Item {\n  run(
 const std::string kOfDeep = "import * as all from './mid';\nall.deep.hit();\n"
                             "all.deep.make().run();\nnew all.deep.Item().run();\n";
 
+/// Its methods are declared by a macro.
+const std::string kMid = "namespace m {\nclass Mid { public: void own(); METHODS };\n}\n";
+
 const std::vector<Save> kSaves{
     // Which of two is `local`: the second one of a name is known by its place.
     {"LuaTwoOfOneNameTradePlaces",
@@ -343,6 +346,35 @@ const std::vector<Save> kSaves{
       {"low.cpp", "void Mid::go() { hit(); }\n"},
       {"mid.cpp", "#include \"x.hpp\"\nstruct Mid : Base { void go(); };\n"}},
      {{"mid.cpp", "struct Mid : Base { void go(); };\n"}}},
+    // Whose method it is, the imports of the file that it is written in say, or its package.
+    {"CppAMethodsFileIncludesAnotherClass",
+     {{"a/x.hpp", kMid + "// a\n"},
+      {"b/x.hpp", kMid + "// b\n"},
+      {"low.cpp", "#include \"a/x.hpp\"\nvoid go(m::Mid& x) { x.hit(); }\n"},
+      {"mid.cpp", "#include \"a/x.hpp\"\nvoid m::Mid::hit() {}\n"}},
+     {{"mid.cpp", "#include \"b/x.hpp\"\nvoid m::Mid::hit() {}\n"}}},
+    {"CppAHeaderOnTheWayIncludesAnotherClass",
+     {{"a/x.hpp", kMid + "// a\n"},
+      {"b/x.hpp", kMid + "// b\n"},
+      {"way.hpp", "#include \"a/x.hpp\"\n"},
+      {"low.cpp", "#include \"a/x.hpp\"\nvoid go(m::Mid& x) { x.hit(); }\n"},
+      {"mid.cpp", "#include \"way.hpp\"\nvoid m::Mid::hit() {}\n"}},
+     {{"way.hpp", "#include \"b/x.hpp\"\n"}}},
+    {"SwiftAnExtensionImportsAnotherModule",
+     {{"Package.swift", "import PackageDescription\nlet package = Package(name: \"x\", targets: ["
+                        ".target(name: \"A\"), .target(name: \"B\"), .target(name: \"C\"), "
+                        ".target(name: \"D\")])\n"},
+      {"Sources/A/Mid.swift", "public struct Mid { }\n"},
+      {"Sources/B/Mid.swift", "public struct Mid { }\n"},
+      {"Sources/C/Low.swift", "import A\nimport D\nfunc go(x: Mid) { x.hit() }\n"},
+      {"Sources/D/Hit.swift", "import A\nextension Mid { public func hit() {} }\n"}},
+     {{"Sources/D/Hit.swift", "import B\nextension Mid { public func hit() {} }\n"}}},
+    {"GoAMethodsFileIsOfAnotherPackage",
+     {{"go.mod", "module x\n"},
+      {"low.go", "package x\n\nfunc run(m *Mid) { m.Hit() }\n"},
+      {"mid.go", "package x\n\ntype Mid struct{ Lib }\n"},
+      {"mid_test.go", "package x\n\nfunc (m *Mid) Hit() {}\n"}},
+     {{"mid_test.go", "package x_test\n\nfunc (m *Mid) Hit() {}\n"}}},
     // What is included, or said to be used, is so for what is below it.
     {"CppAnIncludeGoesBelowTheClass",
      {{"x.hpp", "struct Base { void hit(); };\n"},

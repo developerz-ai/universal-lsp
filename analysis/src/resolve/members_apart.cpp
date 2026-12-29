@@ -1,0 +1,107 @@
+// A method that is written in another file than its class: Go's `func (r *Repo) Find()`, Swift's
+// `extension Repo`, C++'s `void Till::open() {}`. Several classes may be called so, each in a
+// module of its own: it is of the one that the name means where the method is written.
+#include "cpp_lookup.hpp"
+#include "cpp_names.hpp"
+#include "lookup.hpp"
+#include "paths.hpp"
+#include "provided_as.hpp"
+
+#include <algorithm>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+/// Whether `type` is another name, `type Repo = a.Repo` or `typealias Till = A.Till`, in a file
+/// that imports `from`: the type of that name there. Go's `type Repo a.Repo` has the row of an
+/// alias too, and a call of what it lacks does not compile.
+bool hands_on(Workspace& ws, SymRef type, FileId from, FlatSet<Sid>& consulted) {
+    const auto& at = ws.records[type.file];
+    if (at.surface().defs.kind[type.def] != extract::DefKind::type) {
+        return false;
+    }
+    // Told when it imports another.
+    consulted.insert(ws.strings.intern(brought_by(ws.files.path(type.file))));
+    return std::ranges::any_of(at.imports, [&](const ImportResolution& each) {
+        return std::ranges::find(each.targets, from) != each.targets.end();
+    });
+}
+
+} // namespace
+
+/// Leaves of `members`, which are in other files than `owner` and qualified with its name, those
+/// that are not another's of that name.
+void Lookup::drop_of_another(std::vector<SymRef>& members, SymRef owner) {
+    const auto& o = rec(owner.file);
+    const auto name = o.def_name[owner.def];
+    const auto whole = o.def_qname[owner.def];
+    const bool by_import = o.unseen_names == extract::UnseenNames::module ||
+                           o.unseen_names == extract::UnseenNames::es_module;
+    const bool go = o.language == "go";
+    // A directory has one package in Go, and `a_test` beside `a`.
+    const auto one_package = [&](SymRef member) {
+        return rec(member.file).package == o.package &&
+               paths::dirname(ws_.files.path(member.file)) ==
+                   paths::dirname(ws_.files.path(owner.file));
+    };
+    std::erase_if(members, [&](SymRef member) {
+        const auto& there = rec(member.file);
+        const auto& defs = there.surface().defs;
+        // `const Kit = { gone() {} }`, `def Kit(): def gone(): ..`: where a file sees of another
+        // what it imports, that is the constant's and the function's. Ruby's
+        // `Shelf = Struct.new do ..` is a class, and one opened again.
+        const auto in = defs.parent[member.def];
+        if (by_import && in != extract::kNone && there.def_qname[in] == whole) {
+            return true;
+        }
+        if (go && !one_package(member) && !hands_on(ws_, owner, member.file, consulted_)) {
+            return true;
+        }
+        // A member belongs to its own class declaration even when qualified names coincide.
+        return std::ranges::any_of(there.by_name.find(name), [&](std::uint32_t row) {
+            ++ws_.candidates_examined;
+            return extract::owns_members(defs.kind[row]) && there.def_qname[row] == whole;
+        });
+    });
+    const bool cpp = o.language == "cpp";
+    // Of more than the cap none is an answer.
+    if (members.empty() || members.size() > kCandidateCap || (!cpp && o.language != "swift")) {
+        return;
+    }
+    consult(ws_.strings.str(name)); // another one that comes may be what is meant
+    std::vector<SymRef> called;
+    for (const auto& e : ws_.names.by_qname(whole)) {
+        ++ws_.candidates_examined;
+        if (e.family == o.family && extract::owns_members(e.kind) &&
+            (!cpp || cpp_has_body(rec(e.ref.file).surface(), e.ref.def))) {
+            called.push_back(e.ref);
+        }
+    }
+    if (called.size() < 2 || std::ranges::find(called, owner) == called.end()) {
+        return; // the only one, or a declaration `class Till;` of whichever
+    }
+    const auto reads = [&](FileId file, FileId other) {
+        Lookup at(ws_, file, rec(file).surface(), consulted_, stems_);
+        const auto& unit = at.cpp().unit();
+        for (const auto each : unit.files()) { // told when one of them includes another
+            consult(brought_by(ws_.files.path(each)));
+        }
+        return unit.first(other, 0).has_value();
+    };
+    std::erase_if(members, [&](SymRef member) {
+        if (cpp) { // it includes the class, or stands in a `till.inl` that the class's file does
+            return !reads(member.file, owner.file) && !reads(owner.file, member.file);
+        }
+        Lookup from(ws_, member.file, rec(member.file).surface(), consulted_, stems_);
+        consult(brought_by(ws_.files.path(member.file)));
+        auto meant = called;
+        // Where that file is in a module and shows none, nothing says whose it is.
+        return !from.prefer_swift_module(meant) || std::ranges::none_of(meant, [&](SymRef t) {
+            return t == owner || hands_on(ws_, t, owner.file, consulted_) ||
+                   hands_on(ws_, owner, t.file, consulted_);
+        });
+    });
+}
+
+} // namespace ulsp::analysis::resolve

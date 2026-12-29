@@ -67,7 +67,17 @@ TEST(RubyFactories, OneMakesTheClassOfItsNameOrOfItsOptions) {
         // Worked out, or not read.
         {"till", "factory :till, class: Shop.kind", "", kEither},
         {"till", "factory :till, class: :door", "", kEither},
-        {"till", "factory :till, **options", "", kEither}};
+        {"till", "factory :till, **options", "", kEither},
+        // Of two that say the class the last counts, and what `**options` says nobody knows.
+        {"till", "factory :till, class: 'Shop::Door', **options", "", kEither},
+        {"till", "factory :till, class: 'Shop::Door', **options do\n    side { 1 }\n  end", "",
+         kEither},
+        {"till", "factory :till, **options, class: 'Shop::Door'", door, kDoorClose},
+        {"till", "factory :till, class: 'Till', **options, class: 'Shop::Door'", door, kDoorClose},
+        {"till", "factory :till, class: 'Shop::Door', &block", door, kDoorClose},
+        {"big_till", "Fabricator(:big_till, from: 'Shop::Door', **options)", "", kEither},
+        {"big_till", "Fabricator(:big_till, class_name: 'Shop::Door', from: 'Till')", door,
+         kDoorClose}};
     for (const auto& [name, line, cls, close] : all) {
         const std::string factories = "  " + line + "\n";
         EXPECT_EQ(test::edges_from(shop(factories), name, "type_of"), cls) << line;

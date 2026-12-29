@@ -172,6 +172,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_autoload_test.cpp resolve_ruby_rooted_test.cpp
             resolve_ruby_associations_test.cpp resolve_ruby_actions_test.cpp
             resolve_ruby_factories_test.cpp resolve_ruby_delegates_test.cpp
+            proven_refs_test.cpp
             resolve_framework_runs_test.cpp
             resolve_test_names_test.cpp
             resolve_inherited_test.cpp

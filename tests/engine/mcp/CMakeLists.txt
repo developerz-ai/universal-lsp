@@ -42,6 +42,7 @@ set(_suites
     rank_lower
     reopened
     root
+    same_name_rename
     struct_key_rename
     tools
     type_rename

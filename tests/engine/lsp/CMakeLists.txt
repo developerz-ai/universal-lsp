@@ -29,6 +29,7 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_import_definition_test.cpp
     lsp_impact_test.cpp lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
     lsp_python_navigation_test.cpp lsp_python_star_test.cpp lsp_rename_symmetry_test.cpp
+    lsp_same_name_test.cpp
     lsp_type_definition_test.cpp lsp_typescript_navigation_test.cpp)
 target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"

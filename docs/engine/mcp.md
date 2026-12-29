@@ -481,7 +481,8 @@ dependents are by file, each path once: first how many each file has, then
 
 `relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
 user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
-place: `app/a.py:3 (2 uses)`.
+place: `app/a.py:3 (2 uses)`. A function that is proven to call `till().open()` may write
+`other().open()` as well: `at line 9; uncertain at line 10`. The edge is proven by line 9 alone.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.

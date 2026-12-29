@@ -145,6 +145,26 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
     return out;
 }
 
+/// ECMAScript: whether the definitions `rows` that a module has of `name` are for itself alone, and
+/// an import takes what the module hands on by it: `export * from './a'` beside `function open()`.
+static bool kept_inside(const FileRecord& r, Sid name, std::span<const std::uint32_t> rows) {
+    const auto& facts = r.surface();
+    const auto& im = facts.imports;
+    return !rows.empty() && r.unseen_names == extract::UnseenNames::es_module &&
+           (!r.star_exports.empty() ||
+            std::ranges::any_of(
+                r.bound.find(name),
+                [&](std::uint32_t k) { return exports_import(facts, import_of(im, k)); })) &&
+           std::ranges::none_of(rows,
+                                [&](std::uint32_t d) {
+                                    return (facts.defs.modifiers[d] &
+                                            extract::modifier::exported) != 0;
+                                }) &&
+           std::ranges::none_of(facts.namespace_aliases->name, [&](extract::StrRef given) {
+               return facts.str(given) == facts.str(facts.defs.name[rows.front()]);
+           });
+}
+
 Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
                            RefContext context) {
     const auto sid = consult(name);
@@ -158,7 +178,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (r.language == "python" ? !only_defined(ws_, f, sid)
                                    : !r.exported_as.find(sid).empty()) {
             barrel = true; // `export { f as run }`: no `run` of its own is meant
-        } else if (const auto rows = r.exports.find(sid); !rows.empty()) {
+        } else if (const auto rows = r.exports.find(sid);
+                   !rows.empty() && !kept_inside(r, sid, rows)) {
             for (const auto d : rows) {
                 own.defs.push_back({f, d});
             }
@@ -320,7 +341,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t 
             }
             continue;
         }
-        if (const auto rows = r.exports.find(sid); !rows.empty()) {
+        if (const auto rows = r.exports.find(sid); !rows.empty() && !kept_inside(r, sid, rows)) {
             for (const auto d : rows) {
                 out.defs.push_back({f, d});
             }

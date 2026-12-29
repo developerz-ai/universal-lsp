@@ -279,8 +279,8 @@ count as changed.
   name that is not exported, is looked for all the same), its `imports` (`#db`: the
   most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
-  `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
-  re-exports, and what an ES module names what its `export * from` have, also where that is of no
+  `export { f as run } from` to `f`, ≤ 8 deep; a definition that a barrel exports shadows what it
+  re-exports, one that it keeps for itself does not, and what an ES module names what its `export * from` have, also where that is of no
   file here) and through a clause with no source (`export { f as run }`, of the module's own
   `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound

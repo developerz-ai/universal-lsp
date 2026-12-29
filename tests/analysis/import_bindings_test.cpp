@@ -204,6 +204,32 @@ TEST(ScriptImports, WhatAModuleNamesGoesBeforeItsStars) {
     expect(found, "u.ts:e -calls[resolved]-> b.ts:far");
 }
 
+// What a barrel has for itself is none of its exports: the import of who uses it went to that, for
+// certain.
+TEST(ScriptImports, WhatABarrelKeepsHidesNothingThatItHandsOn) {
+    const auto found = edges(
+        {{"a.ts", "export function open() {}\nexport function shut() {}\nexport class Till {}\n"},
+         {"star.ts", "export * from './a';\nfunction open() {}\ninterface Till { n: number }\n"
+                     "function shut() {}\nexport { shut };\n"
+                     "export function keep(t: Till) { open(); }\n"},
+         {"named.ts", "export { open } from './a';\nfunction open() {}\n"
+                      "export function keep() { open(); }\n"},
+         {"none.ts", "export * from './gen';\nfunction open() {}\nexport const keep = open;\n"},
+         {"u.ts", "import { open, shut, Till } from './star';\n"
+                  "import { open as named } from './named';\n"
+                  "import { open as none } from './none';\n"
+                  "function a() { open(); }\nfunction b() { shut(); }\n"
+                  "function c() { return new Till(); }\nfunction d() { named(); }\n"
+                  "function e() { none(); }\n"}});
+    expect(found, "u.ts:a -calls[resolved]-> a.ts:open");
+    expect(found, "u.ts:b -calls[resolved]-> star.ts:shut");
+    expect(found, "u.ts:c -instantiates[resolved]-> a.ts:Till");
+    expect(found, "u.ts:d -calls[resolved]-> a.ts:open");
+    expect_no(found, "u.ts:e -calls[resolved]");
+    expect(found, "star.ts:keep -calls[resolved]-> star.ts:open");
+    expect(found, "named.ts:keep -calls[resolved]-> named.ts:open");
+}
+
 // The definition that `export default` names is what others import without a name for it.
 TEST(ScriptImports, ADefaultIsTheDefinitionItsModuleSays) {
     const Files files{

@@ -38,6 +38,9 @@ bool bound_at_top(const FileFacts& facts, std::uint32_t name);
 std::vector<TopBinding> top_bindings(const FileFacts& facts, std::string_view name);
 void in_order(std::vector<TopBinding>& bindings);
 
+/// Whether more than one of them does, and not all are definitions. False in another language.
+bool bound_by_others_too(const FileFacts& facts, std::string_view name);
+
 /// By which place of the module the code at `at`, in definition `enclosing`, finds its names bound:
 /// kNone, all of it, for the body of a function, which runs once the module is read.
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing);

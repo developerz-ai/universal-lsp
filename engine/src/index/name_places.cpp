@@ -132,12 +132,7 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
                                        return snap_.row_file(other.first) == f &&
                                               other.second.empty();
                                    }) &&
-               (record.language() != "python" ||
-                std::ranges::all_of(
-                    analysis::extract::top_bindings(record.extracted->surface(), subject.name),
-                    [](const auto& by) {
-                        return by.by == analysis::extract::TopBinding::By::definition;
-                    }));
+               !analysis::extract::bound_by_others_too(record.extracted->surface(), subject.name);
     });
 }
 

@@ -73,6 +73,13 @@ void in_order(std::vector<TopBinding>& bindings) {
     std::ranges::sort(bindings, {}, order);
 }
 
+bool bound_by_others_too(const FileFacts& facts, std::string_view name) {
+    const auto all =
+        facts.language == "python" ? top_bindings(facts, name) : std::vector<TopBinding>{};
+    return all.size() > 1 &&
+           std::ranges::any_of(all, [](const TopBinding& b) { return b.by != By::definition; });
+}
+
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
     for (auto def = enclosing; def != kNone; def = facts.defs.parent[def]) {
         // A class's body runs where it stands, and so do the defaults of a function.

@@ -1,5 +1,6 @@
 // What each listed reference of a symbol means, read in the text
 // (index/name_verdict.hpp judges, as it does an occurrence no edge covers).
+#include "analysis/extract/python_names.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
@@ -332,6 +333,8 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const auto ways = written(facts, name, crowded);
         const auto here = std::ranges::equal_range(sites, file, {}, &ReferenceSite::file);
         const auto brought = imports.in(file, here, ways);
+        // One place of a scope may stand above an `import *` that another is below.
+        const bool again = analysis::extract::bound_by_others_too(facts, name);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
             // The file uses the symbol, and may take another of its name all the same: `import a`
@@ -342,7 +345,8 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
                 (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
-            if (site.certain && !ways.apart.contains(scope_of(snap, site)) && !shadowed && !taken) {
+            if (site.certain && !ways.apart.contains(scope_of(snap, site)) && !shadowed && !taken &&
+                !again) {
                 continue;
             }
             if (!text) {

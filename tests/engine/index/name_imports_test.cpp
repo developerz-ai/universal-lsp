@@ -116,6 +116,23 @@ TEST_F(NameImports, AStarBelowADefinitionMayBindTheNameAgain) {
     EXPECT_FALSE(unproven("from lib import run\nfrom .impl import *\n", impl));
 }
 
+// The code that uses the name below, beside the import that takes it.
+TEST_F(NameImports, AUseOfANameThatALibraryMayBindAgainIsNotProven) {
+    const std::string run = "def run():\n    pass\n\n\n";
+    load({{"pkg/__init__.py", run + "from lib import *\n"},
+          {"own.py", run + "run()\nfrom lib import *\nrun()\n"},
+          {"sure.py", "from lib import *\n\n\n" + run + "run()\n"},
+          {"use.py", "from pkg import run\n\nrun()\n"},
+          {"late.py", "from sure import run\nfrom lib import *\n\nrun()\n"},
+          {"near.py", "from sure import run\n\nrun()\n"}});
+    EXPECT_EQ(sites("pkg/__init__.py:run"), (Lines{"use.py:1?", "use.py:3?"}));
+    EXPECT_EQ(sites("own.py:run"), (Lines{"own.py:5", "own.py:7?"}));
+    const auto found = sites("sure.py:run");
+    for (const auto* line : {"sure.py:8", "near.py:1", "near.py:3", "late.py:4?"}) {
+        EXPECT_TRUE(found.contains(line)) << line;
+    }
+}
+
 // Which of the two runs the file does not say, and what a function of it imports it has not.
 TEST_F(NameImports, OfTwoImportsOfOneNameNeitherIsProven) {
     load({{"bank/__init__.py", "try:\n    from .fast import run\nexcept ImportError:\n"

@@ -282,6 +282,9 @@ private:
     /// `there`; "": that file.
     bool from_its_file(const NameSubject& subject, std::string_view name, std::string_view there,
                        std::uint32_t begin);
+    /// name_handed_on.cpp. Python: what `name` means at `begin` may be of no file of the subject,
+    /// by what else the top of this module or of another binds it to.
+    bool bound_elsewhere(const NameSubject& subject, std::string_view name, std::uint32_t begin);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);

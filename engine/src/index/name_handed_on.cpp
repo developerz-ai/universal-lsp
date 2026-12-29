@@ -241,10 +241,34 @@ Has FileNames::handed(const NameSubject& subject, const NamePlace& place, std::u
         (text_[before] != '"' && text_[before] != '\'')) {
         return Has::untold;
     }
-    if (subject.in_file(file_)) {
-        return proves(subject, place, begin) ? Has::subject : Has::untold;
+    if (subject.in_file(file_) && !proves(subject, place, begin)) {
+        return Has::untold;
     }
     return HandedOn(snap_, subject, words_.root()).at_top(*facts_, file_);
+}
+
+bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view name,
+                                std::uint32_t begin) {
+    if (language_->id() != "python") {
+        return false;
+    }
+    IndexedModules modules(snap_, words_.root(), file_, *facts_);
+    const auto& imports = facts_->imports;
+    auto has = python_bound(modules, std::span(&file_, 1), name,
+                            runs_at(*facts_, begin, enclosing(begin)));
+    for (const auto row : binding(name, begin)) {
+        for (std::uint32_t k = 0; k < imports.bound_count[row]; ++k) {
+            const auto at = imports.first_bound[row] + k;
+            if (!imports.bound_visible[at].empty() &&
+                facts_->str(imports.bound_names[at]) == name) { // of a function around it
+                has = python_taken(modules, file_, row, facts_->str(imports.exported_names[at]));
+            }
+        }
+    }
+    const auto its = [&](std::uint32_t file) { return subject.in_file(file); };
+    const bool nothing = has.things == 0 && !has.unseen; // `self`, a class in a class
+    return !nothing && !(has.one() && std::ranges::all_of(has.modules, its) &&
+                         std::ranges::all_of(has.defs, its, &analysis::resolve::SymRef::file));
 }
 
 } // namespace ulsp::indexer

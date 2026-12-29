@@ -12,21 +12,28 @@ const workflow = Bun.YAML.parse(
 const script = workflow.jobs.publish.steps.find((step) => step.name === 'Publish')?.run ?? '';
 
 /** The step at `tag`, when the release's server.json says `version`. */
-async function publish(tag: string, version: string, publishExit = 0) {
+async function publish(tag: string, version: string, { publishExit = 0, pulled = false } = {}) {
   using scratch = scratchDir('ulsp-mcp-registry-');
   const stub = async (name: string, body: string) => {
     await Bun.write(`${scratch.dir}/${name}`, `#!/bin/sh\n${body}\n`);
     chmodSync(`${scratch.dir}/${name}`, 0o755);
   };
+  // `release download` writes where `--output` says, and nowhere else.
   await stub(
     'gh',
-    `echo "gh $*" >>"${scratch.dir}/calls"
-printf '{"version":"${version}"}' >"${scratch.dir}/server.json"`,
+    `echo "gh $1 $2 $3" >>"${scratch.dir}/calls"
+[ "$2" != view ] || { echo ${pulled}; exit 0; }
+while [ $# -gt 0 ]; do [ "$1" != --output ] || out=$2; shift; done
+printf '{"version":"${version}"}' >"$out"`,
   );
+  // `publish` reads the file it is handed, its last argument.
   await stub(
     'mcp-publisher',
-    `echo "publisher $1 $2" >>"${scratch.dir}/calls"
-[ "$1" != publish ] || exit ${publishExit}`,
+    `echo "publisher $*" >>"${scratch.dir}/calls"
+[ "$1" = publish ] || exit 0
+for file; do :; done
+cp "$file" "${scratch.dir}/published" || exit 9
+exit ${publishExit}`,
   );
   const done = await run(['bash', '-e', '-c', script], scratch.dir, {
     ...process.env,
@@ -35,25 +42,34 @@ printf '{"version":"${version}"}' >"${scratch.dir}/server.json"`,
     GITHUB_REPOSITORY: 'owner/repo',
     TAG: tag,
   });
-  const log = Bun.file(`${scratch.dir}/calls`);
-  return { code: done.code, calls: (await log.exists()) ? await log.text() : '' };
+  const read = async (name: string) => {
+    const file = Bun.file(`${scratch.dir}/${name}`);
+    return (await file.exists()) ? await file.text() : '';
+  };
+  return { code: done.code, calls: await read('calls'), published: await read('published') };
 }
 
 describe('mcp-registry.yml', () => {
   it("publishes the release's server.json, after the login", async () => {
-    const { code, calls } = await publish('v1.5.2', '1.5.2');
+    const { code, calls, published } = await publish('v1.5.2', '1.5.2');
     expect(code).toBe(0);
     expect(calls.trim().split('\n')).toEqual([
-      expect.stringMatching(
-        /^gh release download v1\.5\.2 --repo owner\/repo --pattern server\.json/,
-      ),
+      'gh release view v1.5.2',
+      'gh release download v1.5.2',
       'publisher login github-oidc',
-      'publisher publish --skip-existing',
+      expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 20m \//),
     ]);
+    expect(JSON.parse(published)).toEqual({ version: '1.5.2' });
   });
 
   it('fails when the registry refuses', async () => {
-    expect((await publish('v1.5.2', '1.5.2', 1)).code).not.toBe(0);
+    expect((await publish('v1.5.2', '1.5.2', { publishExit: 1 })).code).toBe(1);
+  });
+
+  it('lists no release that is a draft or was pulled', async () => {
+    const { code, calls } = await publish('v1.5.2', '1.5.2', { pulled: true });
+    expect(code).not.toBe(0);
+    expect(calls).not.toContain('publisher');
   });
 
   it('publishes no version but the tag', async () => {

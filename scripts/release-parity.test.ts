@@ -273,9 +273,7 @@ describe('release + image workflows', () => {
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     const producers = Object.entries(release)
-      .filter(
-        ([id, job]) => id !== 'sign' && (uploads(job) || job.uses?.endsWith('/release-build.yml')),
-      )
+      .filter(([id, job]) => id !== 'sign' && (uploads(job) || (job.uses && id !== 'mcp-registry')))
       .map(([id]) => id);
     expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);

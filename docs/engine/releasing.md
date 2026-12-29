@@ -283,6 +283,9 @@ other channel; re-run it, or run it for any release that has the asset:
 gh workflow run mcp-registry.yml -f tag=vX.Y.Z
 ```
 
+A draft, or a release marked prerelease (a pulled one), is refused. A release pulled after it was
+listed stays listed: the registry keeps what was published.
+
 A version the registry already lists with the same entry succeeds. A published version cannot be
 changed: a different entry for it fails.
 

@@ -61,6 +61,10 @@ public:
     SymbolParts(SymbolParts&&) = delete;
     SymbolParts& operator=(SymbolParts&&) = delete;
 
+    /// Whether `a` and `b` may be parts of one symbol, by the index alone: never two of one name
+    /// in two modules or packages, nor two overloads but in C++.
+    static bool possible(const IndexSnapshot& snap, analysis::index::Row a, analysis::index::Row b);
+
     using List = std::shared_ptr<const std::vector<SymbolPart>>;
 
     /// What defines one symbol, itself too, and what else has its name; each by row.
@@ -159,8 +163,9 @@ struct NameSubject {
 
     /// The one of them that definition `row` is; null when it is none.
     const Namesake* namesake(analysis::index::Row row) const;
-    /// Whether one of them is declared in a type of that name.
+    /// Whether one of them is declared in a type of that name, and those that are.
     bool namesake_in(std::string_view name_of_type) const;
+    std::vector<analysis::index::Row> namesakes_in(std::string_view name_of_type) const;
 
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
@@ -227,6 +232,15 @@ private:
 
 /// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
+
+/// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word
+/// declares both, `attr_accessor :total`; false for a `def total=(v)`, which may be renamed with
+/// it or stay. Nothing for any other two.
+std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row getter,
+                              analysis::index::Row setter);
+
+/// The type `row` is declared in, one outside its body too; kNoRow for none.
+analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);

@@ -445,14 +445,13 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
         return false;
     }
     if (self_word(place.receiver)) {
-        const auto types = types_around(begin);
-        return subject.member && !types.empty() && types.front() == subject.owner &&
-               subject.in_file(file_);
+        return in_its_type(subject, begin);
     }
     if (subject.member || subject.nested) {
         return place.receiver == subject.owner &&
-               (from_its_file(subject, subject.owner, subject.owner, begin) ||
-                subject.in_file(file_));
+               (subject.in_file(file_) ||
+                from_its_file(subject, subject.owner, subject.owner, begin)) &&
+               of_its_owner(subject, place.receiver, begin);
     }
     // The module itself, not something of its own that has such a member.
     return from_its_file(subject, place.receiver, {}, begin) &&

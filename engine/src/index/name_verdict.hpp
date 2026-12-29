@@ -402,6 +402,16 @@ private:
     /// `ID` in `Open.ID`, where `namespace Open` of TypeScript declares one and so may others.
     std::optional<SiteMeaning> by_namespace(const NameSubject& subject, std::uint32_t ref);
 
+    // name_owners.cpp
+    enum class Owner : std::uint8_t { the_subjects, another, untold, unwritten };
+    Owner owner(const NameSubject& subject, Row own, std::string_view written);
+    /// Whether the type called `written` at `begin` is the subject's, and has no other member of
+    /// the name: no overload, no field beside a method.
+    bool of_its_owner(const NameSubject& subject, std::string_view written, std::uint32_t begin);
+    bool alone_in_its_type(const NameSubject& subject);
+    /// Whether what `self.` before `begin` has can be nothing but the subject.
+    bool in_its_type(const NameSubject& subject, std::uint32_t begin);
+
     // name_elixir.cpp
     /// The whole name of the module `written` at byte `at`; "" where the file does not say it one
     /// way.
@@ -480,6 +490,8 @@ private:
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+    std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
+    std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };
 
 } // namespace ulsp::indexer

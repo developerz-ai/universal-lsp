@@ -5,11 +5,13 @@
 #include "analysis/extract/operator_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/resolve/whole_names.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 
 namespace ulsp::indexer {
 
@@ -159,6 +161,34 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
                                            : std::string{};
 }
 
+Row type_of_member(const IndexSnapshot& snap, Row row) {
+    const auto& t = snap.symbols();
+    const Row up = t.parent[row];
+    return up != analysis::index::SymbolTable::kNoRow && names_type(t.kind[up])
+               ? up
+               : member_of(snap, row);
+}
+
+std::optional<bool> setter_of(const IndexSnapshot& snap, Row getter, Row setter) {
+    const auto& t = snap.symbols();
+    const auto called = t.qualified_name(setter);
+    if (!called.ends_with('=') || t.language(setter) != "ruby" || t.language(getter) != "ruby" ||
+        called.substr(0, called.size() - 1) != t.qualified_name(getter)) {
+        return std::nullopt;
+    }
+    const auto defs = [&](Row row) -> const analysis::extract::Defs& {
+        return snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    };
+    const auto of_class = [&](Row row) {
+        return (defs(row).modifiers[snap.row_def(row)] & analysis::extract::modifier::static_) != 0;
+    };
+    if (of_class(getter) != of_class(setter)) {
+        return std::nullopt;
+    }
+    const auto begin = [&](Row row) { return defs(row).name_range[snap.row_def(row)].bytes.begin; };
+    return snap.row_file(getter) == snap.row_file(setter) && begin(getter) == begin(setter);
+}
+
 std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def) {
     const auto begin = facts.defs.range[def].bytes.begin;
     const auto end = facts.defs.name_range[def].bytes.begin;
@@ -279,6 +309,16 @@ bool NameSubject::namesake_in(std::string_view name_of_type) const {
     const auto declared = family_.called->by_type.find(name_of_type);
     return declared != family_.called->by_type.end() &&
            std::ranges::any_of(declared->second, [&](Row row) { return namesake(row) != nullptr; });
+}
+
+std::vector<Row> NameSubject::namesakes_in(std::string_view name_of_type) const {
+    std::vector<Row> out;
+    if (const auto declared = family_.called->by_type.find(name_of_type);
+        declared != family_.called->by_type.end()) {
+        std::ranges::copy_if(declared->second, std::back_inserter(out),
+                             [&](Row row) { return namesake(row) != nullptr; });
+    }
+    return out;
 }
 
 bool NameSubject::has_node(std::uint32_t node) const {

@@ -18,6 +18,7 @@
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/named_files.hpp"
+#include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
@@ -277,6 +278,10 @@ private:
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
     bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    /// Whether the one import that binds `name` at `begin` takes what a file of the subject calls
+    /// `there`; "": that file.
+    bool from_its_file(const NameSubject& subject, std::string_view name, std::string_view there,
+                       std::uint32_t begin);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
@@ -295,10 +300,28 @@ private:
     /// What the subject's name in import statement `import` means, where it stands for itself.
     NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
     /// What the name at `begin` in an import statement means, in a file that is known to use the
-    /// subject: by whatever way, so the statement may still take another of the name.
+    /// subject: by whatever way, so the statement may still take another of the name. `listed`
+    /// where that is proven to be the subject, not where nobody knows of another.
     SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
-    /// What an open place at bytes [begin, end) takes in an import statement, or in the `__all__`
-    /// that hands names on (name_handed_on.cpp).
+    /// What the script's import `import` binds to `imports.bound_names[at]` (ScriptExports).
+    const std::set<Exported>& exported(std::uint32_t import, std::uint32_t at);
+    std::optional<Has> linked_as(const NameSubject& subject, std::uint32_t import,
+                                 std::uint32_t at);
+    /// What import `import` takes in a language that says_whole_names().
+    Has said_whole(const NameSubject& subject, std::uint32_t import);
+    /// What import statement `import` takes by the subject's name, or binds to it, where the
+    /// language says which definition that is; of a script nothing where it does neither, or takes
+    /// a value that has no name there.
+    std::optional<Has> linked(const NameSubject& subject, std::uint32_t import);
+    /// What the place at bytes [begin, end), of an import statement or `__all__`, takes.
+    Has takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
+              std::uint32_t end);
+    /// Whether what `import` binds the subject's name to may be the subject.
+    bool may_bind(const NameSubject& subject, std::uint32_t import);
+    /// Whether code that writes the bare name, which `import` alone binds there, is proven to mean
+    /// the subject: then the statement takes it, by whatever way.
+    bool used_through(const NameSubject& subject, std::uint32_t import);
+    /// The same where the language says it by its files (name_handed_on.cpp).
     Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
                std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
@@ -377,6 +400,8 @@ private:
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     NamedFiles files_;
+    std::map<std::uint32_t, std::set<Exported>> exported_; // by the name that is bound
+    std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;      // of the definitions
     std::vector<std::uint32_t> titles_; // of those, the tests by their titles

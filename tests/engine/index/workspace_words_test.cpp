@@ -3,6 +3,7 @@
 #include "name_uses_fixture.hpp"
 
 #include <cstddef>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,26 @@ TEST_F(WorkspaceWords, AnAliasIsReadWhateverStandsBeforeIt) {
         }
     }
     EXPECT_TRUE(words.outside("@acme/price", "typescript")) << "a library's";
+}
+
+// Kotlin leaves the folders that all of a project has in common out, and a file is not called what
+// it declares. Such an import was a library's: a rename left it and the calls behind it as they
+// were, and told of neither.
+TEST_F(WorkspaceWords, APackageHasWhatItsFilesDeclare) {
+    const auto use = [](const std::string& package) {
+        return "package app\n\nimport " + package + ".open\n\nfun two(): Int = open()\n";
+    };
+    load({{"shop/Cart.kt", "package shop\n\nfun open(): Int = 1\n"},
+          {"src/bank/Desk.kt", "package com.acme.bank\n\nfun open(): Int = 1\n"},
+          {"app/One.kt", use("shop")},
+          {"app/Two.kt", use("com.acme.bank")}});
+    using Lines = std::set<std::string>;
+    EXPECT_EQ(listed("shop/Cart.kt:open"), (Lines{"app/One.kt:3", "app/One.kt:5"}));
+    EXPECT_EQ(listed("src/bank/Desk.kt:open"), (Lines{"app/Two.kt:3", "app/Two.kt:5"}));
+    indexer::WorkspaceWords words(*snap_, repo(), "kotlin");
+    EXPECT_FALSE(words.outside("com.acme.bank.open", "kotlin"));
+    EXPECT_TRUE(words.outside("com.acme.bank.shut", "kotlin"));
+    EXPECT_TRUE(words.outside("com.other.open", "kotlin"));
 }
 
 } // namespace

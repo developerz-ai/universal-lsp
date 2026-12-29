@@ -2,6 +2,7 @@
 
 #include "analysis/search/query_parse.hpp"
 #include "index/index_layout.hpp"
+#include "index/name_subject.hpp"
 
 #include <algorithm>
 #include <array>
@@ -80,7 +81,12 @@ bool WorkspaceWords::outside(std::string_view spec, std::string_view language) {
             return true;
         }
     }
-    return !inside(parts);
+    if (inside(parts) || scope_named(spec)) { // `declare module "virtual:kinds"`
+        return false;
+    }
+    // No folder has to be called what a package of Kotlin's is.
+    return !says_whole_names(language) ||
+           named_whole(snap_, spec_components(spec).back(), language, spec).empty();
 }
 
 } // namespace ulsp::indexer

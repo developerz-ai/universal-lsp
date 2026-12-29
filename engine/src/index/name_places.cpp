@@ -423,17 +423,35 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     return plain(subject, place, begin);
 }
 
+bool FileNames::from_its_file(const NameSubject& subject, std::string_view name,
+                              std::string_view there, std::uint32_t begin) {
+    const auto rows = binding(name, begin);
+    if (rows.size() != 1) {
+        return false;
+    }
+    const auto import = rows.front();
+    const auto& imports = facts_->imports;
+    const auto& files = targets(import, true);
+    const bool its = files.size() == 1 && subject.in_file(files.front());
+    for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
+        const auto at = imports.first_bound[import] + k;
+        if (facts_->str(imports.bound_names[at]) != name) {
+            continue;
+        }
+        if (is_script(language_->id())) { // through whatever hands it on
+            const auto& found = exported(import, at);
+            return found.size() == 1 && subject.in_file(found.begin()->file) &&
+                   found.begin()->name == (there.empty() ? analysis::extract::kWholeModule : there);
+        }
+        const auto item = facts_->str(imports.exported_names[at]);
+        return its && (there.empty() || item.empty() || item == there); // `import open as run`
+    }
+    return its;
+}
+
 /// Whether the place can be nothing but the symbol: the name is brought in from its
 /// file, or its type or module is what stands before it.
 bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint32_t begin) {
-    const auto from_its_file = [&](std::string_view name) {
-        const auto rows = binding(name, begin);
-        if (rows.size() != 1) {
-            return false;
-        }
-        const auto& files = targets(rows.front(), true);
-        return files.size() == 1 && subject.in_file(files.front());
-    };
     if (place.kind == Place::Kind::plain) {
         const auto another = [&](const Namesake& other) {
             return snap_.row_file(other.first) == file_ &&
@@ -443,7 +461,7 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
             return !part.proven && snap_.row_file(part.row) == file_;
         };
         return !subject.member && !subject.nested &&
-               (from_its_file(subject.name) ||
+               (from_its_file(subject, subject.name, subject.name, begin) ||
                 (binding(subject.name, begin).empty() && subject.in_file(file_) &&
                  std::ranges::none_of(subject.namesakes(), another) &&
                  std::ranges::none_of(subject.parts(), doubtful)));
@@ -458,10 +476,11 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
     }
     if (subject.member || subject.nested) {
         return place.receiver == subject.owner &&
-               (from_its_file(subject.owner) || subject.in_file(file_));
+               (from_its_file(subject, subject.owner, subject.owner, begin) ||
+                subject.in_file(file_));
     }
     // The module itself, not something of its own that has such a member.
-    return from_its_file(place.receiver) &&
+    return from_its_file(subject, place.receiver, {}, begin) &&
            std::ranges::none_of(snap_.exact(place.receiver),
                                 [&](Row row) { return subject.in_file(snap_.row_file(row)); });
 }

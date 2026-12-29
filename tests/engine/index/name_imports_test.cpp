@@ -230,9 +230,10 @@ TEST_F(NameImports, WhatAFileImportsIsNotAlwaysWhatItHandsOn) {
           {"use.py", "from pk import Coin\n"}});
     EXPECT_EQ(taken("src/a.ts:Purse"), Lines{});
     EXPECT_EQ(taken("pk/a.py:Coin"), Lines{"pk/__init__.py:1"});
-    for (const auto* purse : {"src/a.ts:Purse", "src/b.ts:Purse"}) {
-        EXPECT_TRUE(unexplained(purse).contains("src/use.ts:1")) << purse;
-    }
+    // ECMAScript hands on by `*` what `hand` does not export itself, and importing is not
+    // exporting.
+    EXPECT_FALSE(unexplained("src/a.ts:Purse").contains("src/use.ts:1"));
+    EXPECT_EQ(taken("src/b.ts:Purse"), Lines{"src/use.ts:1"});
     for (const auto* coin : {"pk/a.py:Coin", "pk/b.py:Coin"}) {
         EXPECT_TRUE(unexplained(coin).contains("use.py:1")) << coin;
     }

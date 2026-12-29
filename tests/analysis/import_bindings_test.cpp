@@ -332,6 +332,31 @@ TEST(HaskellImports, AHiddenNameIsNotTaken) {
     expect(found, "W.hs:one -calls[resolved]-> A.hs:f");
 }
 
+// A comment before the names may say `hiding` too, and hides none.
+TEST(HaskellImports, AWordOfACommentHidesNoName) {
+    const std::string both = "f :: Int -> Int\nf x = x\ng :: Int -> Int\ng x = x\n";
+    for (const std::string line :
+         {"import A {- hiding (g) -} (f)", "import A -- hiding (f)\n  (f)",
+          "import A as X {- not hiding -} {- hiding -} (f)", "import A (f) -- hiding (f)"}) {
+        const auto found = edges({{"A.hs", "module A where\n" + both},
+                                  {"B.hs", "module B where\n" + both},
+                                  {"U.hs", "module U where\n" + line +
+                                               "\nimport B hiding (f)\none :: Int -> Int\n"
+                                               "one x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> A.hs:f");
+    }
+    for (const std::string line :
+         {"import A {- g -} hiding (f)", "import A {- hiding (g) -} hiding {- (g) -} (f)",
+          "import A as X {- a -} {- b -}\n  hiding -- g\n  (f, hiding)"}) {
+        const auto found =
+            edges({{"A.hs", "module A where\n" + both},
+                   {"B.hs", "module B where\n" + both},
+                   {"U.hs", "module U where\n" + line +
+                                "\nimport B (f)\none :: Int -> Int\none x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> B.hs:f");
+    }
+}
+
 // `import {Till as Box}`: `Box` is a name here, and `Till` is none.
 TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
     const std::string a = "contract Till {}\nlibrary Sums { function add() internal {} }\n";

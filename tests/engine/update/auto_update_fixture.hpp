@@ -39,10 +39,6 @@ inline std::string slurp(const fs::path& path) {
     return text.str();
 }
 
-inline void spit(const fs::path& path, std::string_view bytes) {
-    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
-}
-
 /// An installed ulsp 1.0.1 and the releases there are.
 class AutoUpdate : public ::testing::Test {
 protected:

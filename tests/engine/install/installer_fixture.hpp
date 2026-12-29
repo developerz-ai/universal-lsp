@@ -30,12 +30,6 @@ inline std::string slurp(const fs::path& path) {
     return text.str();
 }
 
-inline void spit(const fs::path& path, std::string_view bytes) {
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
-}
-
 /// Every file (with its bytes) and directory under `root`.
 inline std::map<std::string, std::string> snapshot(const fs::path& root) {
     std::map<std::string, std::string> tree;

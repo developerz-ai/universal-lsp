@@ -155,6 +155,10 @@ milliseconds, so a test fails once in a few hundred runs and passes alone.
 **Fix:** `core::move_file`, or `core::when_free` around another call that replaces
 (`engine/include/engine/core/move_file.hpp`): both try again for a second.
 `scripts/lint/file-moves.ts` bans a bare rename.
+
+A test that writes over such a file with an `std::ofstream` is refused without a word, goes on with
+the old bytes, and fails as if ulsp were wrong: a damaged cache that was "used". Write with
+`test::spit` (`tests/engine/core/spit.hpp`), which waits as well and then says what it could not write.
 _(2026-12)_
 
 ### Only Windows fails to link a test: `/failifmismatch: mismatch detected for '_ITERATOR_DEBUG_LEVEL'`

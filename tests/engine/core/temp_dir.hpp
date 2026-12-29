@@ -5,6 +5,7 @@
 
 #include "engine/core/error.hpp"
 #include "engine/core/private_dir.hpp"
+#include "spit.hpp"
 
 #include <gtest/gtest.h>
 
@@ -54,7 +55,7 @@ public:
 
     std::filesystem::path write(const std::string& name, const std::string& contents) const {
         const auto file = path_ / name;
-        std::ofstream(file, std::ios::binary) << contents;
+        spit(file, contents);
         return file;
     }
 

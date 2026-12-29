@@ -25,6 +25,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
+using ulsp::test::spit;
 using ulsp::update::change_state;
 using ulsp::update::load_state;
 using ulsp::update::parse_utc;
@@ -38,10 +39,6 @@ std::string slurp(const fs::path& path) {
     std::stringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-void spit(const fs::path& path, std::string_view bytes) {
-    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
 }
 
 UpdateState every_field() {

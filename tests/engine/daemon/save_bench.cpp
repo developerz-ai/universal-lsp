@@ -11,6 +11,7 @@
 // CPU is the whole process's: it holds on a machine that runs other work,
 // where the wall time says little. What the host does behind an answer is a phase of
 // its own ("behind it: ..."), over once the process has rested for two seconds.
+#include "../core/spit.hpp"
 #include "engine/core/thread_time.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "repo_fixture.hpp"
@@ -36,6 +37,7 @@ namespace {
 using namespace ulsp;
 using namespace std::chrono_literals;
 namespace fs = std::filesystem;
+using ulsp::test::spit;
 
 /// The system's clock, which the bench may set forward: a checkpoint falls due.
 class ShiftedClock final : public core::Clock {
@@ -68,10 +70,6 @@ std::string slurp(const fs::path& file) {
     std::ostringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-void spit(const fs::path& file, const std::string& text) {
-    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
 }
 
 struct Cost {

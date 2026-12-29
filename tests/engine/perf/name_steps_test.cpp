@@ -5,6 +5,7 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "index/name_subject.hpp"
+#include "index/name_verdict.hpp"
 #include "index/workspace_words.hpp"
 #include "steps.hpp"
 
@@ -399,6 +400,38 @@ TEST_F(NameSteps, AFileThatHandsOnThousandsIsGoneThroughOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 60), linear);
+}
+
+// Each line of a barrel was held against all that the barrel imports, once for the files that have
+// the name and once for the one it names.
+TEST_F(NameSteps, ABarrelOfModulesThatAllHaveTheNameIsGoneThroughOnce) {
+    const auto cost = [&](int modules) {
+        fs::remove_all(repo());
+        std::string barrel;
+        for (int i = 0; i < modules; ++i) {
+            const auto n = std::to_string(i);
+            barrel += "export * from './m" + n + "';\n";
+            spit(repo() / ("lib/m" + n + ".ts"), "export function shut() {}\n");
+        }
+        spit(repo() / "lib/index.ts", barrel);
+        const std::string use = "import { shut } from './lib';\n";
+        spit(repo() / "use.ts", use);
+        const auto index = open(options(scratch_.path() / ("shut" + std::to_string(modules))));
+        const auto snap = index->settle().snapshot;
+        const indexer::NameScan scan{.root = repo()};
+        indexer::NamesakeLists lists;
+        indexer::SymbolParts parts(*snap, scan);
+        const auto row = indexer::resolve_symbol(*snap, "lib/m0.ts:shut").front();
+        const indexer::NameSubject subject(*snap, snap->row_node(row), lists, parts);
+        indexer::WorkspaceWords words(*snap, repo(), "typescript");
+        indexer::FileNames names(*snap, *snap->file_index("use.ts"), use, words, {});
+        const auto at = static_cast<std::uint32_t>(use.find("shut"));
+        auto verdict = indexer::NameVerdict::known;
+        const auto taken = steps_of([&] { verdict = names.of(subject, at, at + 4); });
+        EXPECT_EQ(verdict, indexer::NameVerdict::open) << "each of them has one";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
 }
 
 // Which file an import names was looked for at each call of what it brings, among the edges to all

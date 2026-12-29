@@ -139,4 +139,20 @@ const PathWords& IndexLayout::words(std::span<const RecordPtr> files, std::strin
     return found->words;
 }
 
+const analysis::resolve::ProjectConfig& IndexLayout::project(std::span<const RecordPtr> files,
+                                                             const std::filesystem::path& root) {
+    project_read_.call([&] {
+        analysis::resolve::ProjectConfig read(root.string());
+        for (const auto& record : files) {
+            // A compilation database says nothing of scripts, and may have as many megabytes.
+            if (record->is_config() && !record->path.ends_with("compile_commands.json")) {
+                (void)read.set(record->path,
+                               record->config); // one that does not parse says nothing
+            }
+        }
+        project_ = std::move(read);
+    });
+    return *project_;
+}
+
 } // namespace ulsp::indexer

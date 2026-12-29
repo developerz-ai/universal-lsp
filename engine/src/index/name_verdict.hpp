@@ -17,6 +17,7 @@
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
+#include "index/named_files.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
@@ -83,8 +84,13 @@ private:
     std::size_t left_;
 };
 
-/// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
-bool spec_names(std::string_view spec, std::string_view path);
+/// What a file has at its top level under the subject's name.
+enum class Has : std::uint8_t {
+    untold,
+    either, // the subject or another of the name, and nothing says which
+    subject,
+    another, // a definition of the name that is not the subject's
+};
 
 /// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
 /// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
@@ -291,11 +297,10 @@ private:
     /// What the name at `begin` in an import statement means, in a file that is known to use the
     /// subject: by whatever way, so the statement may still take another of the name.
     SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
-    /// What an open place at bytes [begin, end) is in an import statement, or in the `__all__`
-    /// that hands names on: `taken`, `explained` where that is proven to be another definition of
-    /// the name, else `open` (name_handed_on.cpp).
-    NameVerdict handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
-                       std::uint32_t end);
+    /// What an open place at bytes [begin, end) takes in an import statement, or in the `__all__`
+    /// that hands names on (name_handed_on.cpp).
+    Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
+               std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its
@@ -371,7 +376,7 @@ private:
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
-    std::optional<std::vector<std::uint32_t>> imported_files_; // of all
+    NamedFiles files_;
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;      // of the definitions
     std::vector<std::uint32_t> titles_; // of those, the tests by their titles

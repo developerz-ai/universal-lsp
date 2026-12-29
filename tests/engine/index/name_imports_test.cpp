@@ -119,6 +119,73 @@ TEST_F(NameImports, AFileOfAnotherLanguageMayToo) {
     EXPECT_TRUE(sites("rb.rs:Coin").contains("ruse.rs:2"));
 }
 
+// By its last name alone each `mod` was both, and a rename of the one `f` wrote the import of the
+// other: `import { g } from './b/mod'`.
+TEST_F(NameImports, OfTwoFilesOfOneNameAStatementNamesTheOneItSays) {
+    const auto use = [](const std::string& a, const std::string& b) {
+        return "import * as other from '" + a + "';\nimport { f } from '" + b +
+               "';\nexport const one = () => other.f();\nexport const two = () => f();\n";
+    };
+    load(
+        {{"tsconfig.json", R"({"compilerOptions": {"paths": {"@one/*": ["./a/*"], "@b/*": ["./a/*"],
+                                                               "@two/*": ["./b/*"]}}})"},
+         {"a/mod.ts", "export function f() {}\n"},
+         {"b/mod.ts", "export function f() {}\n"},
+         {"use.ts", use("./a/mod", "./b/mod")},
+         {"b/near.ts", use("../a/mod", "./mod")},
+         {"mapped.ts", use("@one/mod", "@two/mod")},
+         {"crossed.ts", use("./b/mod", "@b/mod")}});
+    EXPECT_EQ(sites("a/mod.ts:f"),
+              (Lines{"b/near.ts:3", "crossed.ts:2", "crossed.ts:4", "mapped.ts:3", "use.ts:3"}));
+    EXPECT_EQ(sites("b/mod.ts:f"), (Lines{"b/near.ts:2", "b/near.ts:4", "crossed.ts:3",
+                                          "mapped.ts:2", "mapped.ts:4", "use.ts:2", "use.ts:4"}));
+}
+
+TEST_F(NameImports, OfTwoModulesOfOneNameToo) {
+    const std::string python = "def f():\n    pass\n";
+    const std::string rust = "pub fn f() {}\n";
+    load(
+        {{"p/__init__.py", ""},
+         {"p/a/__init__.py", ""},
+         {"p/a/mod.py", python},
+         {"p/b/__init__.py", ""},
+         {"p/b/mod.py", python},
+         {"p/near.py", "from .a import mod\nfrom .b.mod import f\n\n\ndef one():\n    mod.f()\n\n\n"
+                       "def two():\n    f()\n"},
+         {"far.py", "import p.a.mod\nfrom p.b.mod import f\n\n\ndef one():\n    p.a.mod.f()\n\n\n"
+                    "def two():\n    f()\n"},
+         {"lib.rs", "mod a;\nmod b;\nmod user;\n"},
+         {"a/mod.rs", "pub mod shop;\n"},
+         {"a/shop.rs", rust},
+         {"b/mod.rs", "pub mod shop;\n"},
+         {"b/shop.rs", rust},
+         {"user.rs", "use crate::a::shop;\nuse crate::b::{shop::f};\n\npub fn one() {\n"
+                     "    shop::f()\n}\n\npub fn two() {\n    f()\n}\n"}});
+    EXPECT_EQ(sites("p/a/mod.py:f"), (Lines{"far.py:6", "p/near.py:6"}));
+    EXPECT_EQ(sites("p/b/mod.py:f"),
+              (Lines{"far.py:2", "far.py:10", "p/near.py:2", "p/near.py:10"}));
+    EXPECT_EQ(sites("a/shop.rs:f"), (Lines{"user.rs:2?", "user.rs:5"}));
+    EXPECT_EQ(sites("b/shop.rs:f"), (Lines{"user.rs:2", "user.rs:9"}));
+}
+
+// `./gen/mod`, which git ignores, may hand on the one or have its own; a barrel of both has
+// neither.
+TEST_F(NameImports, WhatAModuleHasThatIsNotToldIsNotProven) {
+    load({{"a/mod.ts", "export function f() {}\n"},
+          {"use.ts", "import * as a from './a/mod';\nimport { f } from './gen/mod';\n"
+                     "export const one = () => a.f();\n"},
+          {"types.d.ts", "declare module 'bunny' {\n  export function kind(): void;\n}\n"},
+          {"kinds.ts", "import { kind } from 'bunny';\nexport const one = () => kind();\n"},
+          {"c/one.ts", "export function both() {}\n"},
+          {"c/two.ts", "export function both() {}\n"},
+          {"c/index.ts", "export * from './one';\nexport * from './two';\n"},
+          {"both.ts", "import * as one from './c/one';\nimport { both } from './c';\n"
+                      "export const run = () => one.both();\n"}});
+    EXPECT_EQ(sites("a/mod.ts:f"), (Lines{"use.ts:2?", "use.ts:3"}));
+    EXPECT_EQ(sites("c/one.ts:both"), (Lines{"both.ts:2?", "both.ts:3"}));
+    EXPECT_EQ(sites("types.d.ts:kind"), (Lines{"kinds.ts:1", "kinds.ts:2"}));
+}
+
 // `hand` uses one `Purse` itself and hands on the other; a package's later `*` binds `Coin` again.
 // Neither file that takes the name from there was the first one's, and its rename wrote both.
 TEST_F(NameImports, WhatAFileImportsIsNotAlwaysWhatItHandsOn) {

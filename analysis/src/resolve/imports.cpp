@@ -1,6 +1,7 @@
 #include "imports.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/python_modules.hpp"
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -18,10 +19,14 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
-    if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
+void add(std::optional<FileId> id, std::vector<FileId>& out) {
+    if (id && std::ranges::find(out, *id) == out.end()) {
         out.push_back(*id);
     }
+}
+
+void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
+    add(files.find(path), out);
 }
 
 std::string dotted_to_path(std::string_view dotted) {
@@ -31,14 +36,14 @@ std::string dotted_to_path(std::string_view dotted) {
 }
 
 /// The files that `from <base> import <r.bound>` may mean, `base` as a path.
-void add_python(const ImportRequest& r, const FileSet& files, const std::string& base,
+void add_python(const ImportRequest& r, const ModuleFileLookup& files, const std::string& base,
                 std::vector<FileId>& out) {
-    add_if(files, base + ".py", out);
-    add_if(files, base + "/__init__.py", out);
+    add(files(base + ".py"), out);
+    add(files(base + "/__init__.py"), out);
     for (const auto name : r.bound) {
         const auto module = (base.empty() ? "" : base + "/") + std::string(name);
-        add_if(files, module + ".py", out);
-        add_if(files, module + "/__init__.py", out);
+        add(files(module + ".py"), out);
+        add(files(module + "/__init__.py"), out);
     }
 }
 
@@ -69,19 +74,19 @@ bool of_the_library(std::string_view module) {
     return names.find(" " + std::string(module) + " ") != std::string_view::npos;
 }
 
-bool is_package(const FileSet& files, std::string_view dir) {
-    return files.contains(std::string(dir) + "/__init__.py");
+bool is_package(const ModuleFileLookup& files, std::string_view dir) {
+    return files(std::string(dir) + "/__init__.py").has_value();
 }
 
 /// `import <module>` finds something in `dir`, the root of the workspace for "".
-bool holds(const FileSet& files, std::string_view dir, std::string_view module) {
+bool holds(const ModuleFileLookup& files, std::string_view dir, std::string_view module) {
     const auto path = (dir.empty() ? "" : std::string(dir) + "/") + std::string(module);
-    return files.contains(path + ".py") || is_package(files, path);
+    return files(path + ".py").has_value() || is_package(files, path);
 }
 
 /// `first`, of which the import names a part, is another one than that in `dir`, a folder above the
 /// importer: the workspace's own, that of a folder nearer to the importer, or the library's.
-bool means_another(const ImportRequest& r, const FileSet& files, std::string_view first,
+bool means_another(const ImportRequest& r, const ModuleFileLookup& files, std::string_view first,
                    std::string_view dir) {
     const auto own = paths::dirname(r.importer);
     if (of_the_library(first) || holds(files, "", first) || holds(files, "src", first) ||
@@ -102,7 +107,7 @@ bool means_another(const ImportRequest& r, const FileSet& files, std::string_vie
 /// folder above the importer is when a project inside the workspace is run from there: `backend`
 /// for `backend/tests/test_api.py`. A folder that is a package is none: `import json` in
 /// `far/json/read.py` is the library's.
-void add_above(const ImportRequest& r, const FileSet& files, std::vector<FileId>& out) {
+void add_above(const ImportRequest& r, const ModuleFileLookup& files, std::vector<FileId>& out) {
     const auto module = dotted_to_path(r.spec);
     const auto first = std::string_view(module).substr(0, module.find('/'));
     auto below = paths::dirname(r.importer);
@@ -125,7 +130,7 @@ void add_above(const ImportRequest& r, const FileSet& files, std::vector<FileId>
     }
 }
 
-ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
+ImportResolution resolve_python(const ImportRequest& r, const ModuleFileLookup& files) {
     ImportResolution out;
     std::string_view spec = r.spec;
     out.wildcard = std::ranges::find(r.bound, "*") != r.bound.end();
@@ -294,7 +299,9 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         return native([&] { return detail::resolve_js(request, files, config); });
     }
     if (lang == "python") {
-        return native([&] { return resolve_python(request, files); });
+        return native([&] {
+            return resolve_python(request, [&](std::string_view path) { return files.find(path); });
+        });
     }
     if (lang == "rust") {
         return native([] { return ImportResolution{}; }); // Lookup::rust_imports, once all are read
@@ -341,6 +348,14 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .implicit_binding = {}};
     }
     return resolve_with_rules(request, files, *language);
+}
+
+std::vector<FileId> python_modules(std::string_view importer, std::string_view spec,
+                                   std::span<const std::string_view> members,
+                                   const ModuleFileLookup& lookup) {
+    return resolve_python(
+               {.language = "python", .importer = importer, .spec = spec, .bound = members}, lookup)
+        .targets;
 }
 
 ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std::string_view path,

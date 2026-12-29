@@ -293,6 +293,7 @@ add_library(ulsp_analysis
     src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hints.cpp
     src/types/hoist.cpp
     src/types/infer.cpp
     src/types/intersections.cpp
@@ -317,6 +318,7 @@ add_library(ulsp_analysis
     src/types/switches.cpp
     src/types/term.cpp
     src/types/unnamed_types.cpp
+    src/types/value_writes.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)

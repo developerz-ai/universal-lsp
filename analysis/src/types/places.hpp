@@ -16,6 +16,11 @@
 
 namespace ulsp::analysis::types {
 
+/// `span` as the key of a map.
+constexpr std::uint64_t key(extract::Span span) noexcept {
+    return (std::uint64_t{span.begin} << 32U) | span.end;
+}
+
 class Places {
 public:
     /// Whether a name at a byte is that of a type which a class or a function around it declares:

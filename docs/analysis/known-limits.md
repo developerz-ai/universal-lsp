@@ -623,7 +623,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   library's value type is proven.** `self.lines.append(l)` writes `lines` when
   Tier 3 proves the receiver an `Array` (`[T]`), `Set`, `Dictionary` (`[K: V]`
   too) or `String` and the plugin's `types.mutating` lists the method
-  (`types/annotate.cpp`). A workspace struct's `mutating func` is not told from
+  (`types/value_writes.cpp`). A workspace struct's `mutating func` is not told from
   another (no modifier says it), and a bare `lines.append(l)` has no reference
   to mark: the first is a read, the second no edge. An extension that gives one
   of those types a non-mutating method of a listed name (`func append(to:)`)
@@ -633,7 +633,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   class this file declares.** `self.lines[0] = l` writes `lines` (arrays and
   dictionaries are values: `queries/facts.scm`). Where Tier 3 proves the
   property of a class declared in the same file, the subscript's setter runs on
-  the object and the property is read (`types/annotate.cpp`,
+  the object and the property is read (`types/value_writes.cpp`,
   `ASubscriptOfAProvenClassIsARead`). A class of another file, or of a library
   (`NSMutableDictionary`), is no type extraction can tell from a struct, since
   each file is extracted alone: that subscript set stays a write. Pinned:

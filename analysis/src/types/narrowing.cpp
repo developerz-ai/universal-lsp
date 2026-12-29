@@ -8,7 +8,9 @@ namespace ulsp::analysis::types {
 
 bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
     const auto result = store_.shallow(c.b);
+    const bool returned = c.member != 0;
     TermId kept = kNoId;
+    TermId open = kNoId;       // one that is not known yet
     std::vector<TermId> nulls; // a path may give null: so may the value
     bool pending = false;
     bool widened = false;
@@ -25,9 +27,11 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
                     p.rest.empty() ? p.null_like.front() : store_.shallow(store_.union_of(p.rest));
             }
         }
-        const Term& t = store_.term(value);
+        const Term t = store_.term(value); // merged() makes others
         if (t.kind == TermKind::var) {
-            pending = true;
+            // `same<T>(a: T, b: T)`: whatever it is, the two are one.
+            pending = pending || !returned || (open != kNoId && open != value);
+            open = value;
             continue;
         }
         if (null_like(value)) {
@@ -42,6 +46,12 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
             widened = true;
             continue;
         }
+        if (returned && kept != kNoId && kept != value) {
+            if (const auto one = merged(kept, value, index); one != kNoId) {
+                kept = one;
+                continue;
+            }
+        }
         const bool same = kept != kNoId && same_class(kept, value);
         if (value == store_.unknown() || (kept != kNoId && kept != value && !same)) {
             unify(c.b, store_.unknown(), index);
@@ -49,9 +59,14 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         }
         kept = same && t.kind == TermKind::nominal ? kept : value;
     }
-    if (pending) {
+    const bool round = open != kNoId && (pending || kept != kNoId);
+    if (round && !(returned && told_)) {
+        if (returned) {
+            late_.push_back(index);
+        }
         return false; // one never known leaves the result unknown
     }
+    kept = kept == kNoId ? open : kept;
     if (kept != kNoId) {
         nulls.push_back(kept);
     }
@@ -59,6 +74,14 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         unify(c.b, store_.union_of(nulls), index);
         if (const Term& to = store_.term(c.b); widened && to.kind == TermKind::var) {
             widened_.push_back(to.name);
+        }
+    }
+    // `a() { if (x) return this.b(); return new Row(); }`, whose `b` gives `this.a()`: each waits
+    // for the other. What is not known by now is what the rest is, and doubted if nobody says so.
+    for (std::uint32_t i = 0; round && i < c.count; ++i) {
+        if (const auto value = call_args_[c.first + i];
+            store_.term(store_.shallow(value)).kind == TermKind::var) {
+            unify(value, c.b, index);
         }
     }
     return true;
@@ -82,6 +105,25 @@ TermId Solver::wider(TermId a, TermId b) {
     }
     const auto args = store_.args(a);
     return store_.nominal(real(x.name), std::vector<TermId>(args.begin(), args.end()));
+}
+
+TermId Solver::merged(TermId a, TermId b, std::uint32_t reason) {
+    if (!same_shape(a, b) || store_.term(a).name != store_.term(b).name) {
+        return kNoId;
+    }
+    meet(a, b, reason); // `[]` learns what the other holds
+    FlatMap<VarId, TermId> none;
+    const auto one = instantiate_at(a, none, 0);
+    const auto other = instantiate_at(b, none, 0);
+    const auto had = store_.args(one);
+    if (had.size() != store_.args(other).size()) {
+        return kNoId; // out of steps
+    }
+    std::vector<TermId> args(had.begin(), had.end());
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        args[i] = args[i] == store_.args(other)[i] ? args[i] : store_.unknown();
+    }
+    return store_.with_args(one, args);
 }
 
 bool Solver::either(TermId t) const {

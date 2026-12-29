@@ -68,8 +68,10 @@ public:
                            Otherwise otherwise);
     std::uint32_t add_read(TermId object, Sym member, TermId out, const Provenance& why);
 
-    /// Queues `result` = the one type all of `values` have.
-    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why);
+    /// Queues `result` = the one type all of `values` have. `returned`: by a function of a script,
+    /// whose `[]` and `this.rows` are one (merged).
+    std::uint32_t agree(std::span<const TermId> values, TermId result, const Provenance& why,
+                        bool returned = false);
     /// A `narrow` constraint; `value` is what the part has at `first`, where it has one.
     std::uint32_t narrow(TermId from, Narrow part, TermId result, const Provenance& why,
                          TermId value = kNoId);
@@ -221,6 +223,8 @@ public:
     bool same_class(TermId a, TermId b) const;
     /// An object of the class, for `self` beside another object of it; else kNoId.
     TermId wider(TermId a, TermId b);
+    /// The type of two values with one shape, with what only one says left unknown; else kNoId.
+    TermId merged(TermId a, TermId b, std::uint32_t reason);
     /// `value` is of a class of this file with no base, and that has no `member`.
     bool lacks(TermId value, std::string_view member) const;
     bool never(TermId t) const;
@@ -377,6 +381,11 @@ private:
     bool descends(Sym klass, Sym from, int depth);
     /// Not told yet: it, or what a promise is of. None in Python: more may be told.
     bool open(TermId result) const;
+    /// `object` is of a class that has a base, whose `self` it is too.
+    bool below(TermId object);
+    /// `[this.me()]`, read of an object below: a part of `result` is not known yet, and may be
+    /// `self`. The constraint `index` waits for it, until told_.
+    bool late_self(TermId object, TermId result, std::uint32_t index);
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.
@@ -409,6 +418,12 @@ private:
     bool final_ = false;
     /// finish() got stuck once: generic member reads may now be decided.
     bool generic_reads_ = false;
+    /// finish() got stuck for good: what is not known by now never is.
+    bool told_ = false;
+    /// What waits for that.
+    std::vector<std::uint32_t> late_;
+    /// What a class reads of its own members, `this.me`, where it has a base (below).
+    FlatSet<TermId> own_members_;
     std::uint32_t level_ = 0;
 
     std::vector<Constraint> log_;

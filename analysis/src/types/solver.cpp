@@ -35,8 +35,11 @@ std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, Term
                 .why = why});
 }
 
-std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why) {
-    return add_call(result, values, result, why, ConstraintKind::agree);
+std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why,
+                            bool returned) {
+    const auto index = add_call(result, values, result, why, ConstraintKind::agree);
+    log_[index].member = returned ? 1 : 0;
+    return index;
 }
 
 std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Provenance& why,
@@ -335,6 +338,17 @@ void Solver::solve() {
 void Solver::finish() {
     final_ = true;
     wake_parked();
+    solve();
+    if (late_.empty() || exhausted_) {
+        return;
+    }
+    told_ = true;
+    for (const auto i : late_) {
+        if (wakeup_.state[i] == Wakeup::State::parked) {
+            wakeup_.state[i] = Wakeup::State::ready;
+            wakeup_.ready.push(i);
+        }
+    }
     solve();
 }
 

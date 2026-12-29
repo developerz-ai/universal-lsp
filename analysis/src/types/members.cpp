@@ -16,9 +16,12 @@ TermId Solver::subject(TermId t) {
     }
     TermId kept = kNoId;
     for (const auto m : store_.args(t)) {
-        const auto s = store_.shallow(m);
+        auto s = store_.shallow(m);
         if (std::ranges::find(builtins_.nullish, s) != builtins_.nullish.end()) {
             continue;
+        }
+        if (store_.term(s).kind == TermKind::union_) {
+            s = subject(s); // a member bound to one since it was made
         }
         if (kept != kNoId) {
             return store_.unknown(); // a real union: no single receiver type
@@ -173,9 +176,14 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         }
         // `new B().far`, a getter of the class above that gives `this.near`: whose, once it is
         // known. For `this` in its own class it is the same.
-        if (builtins_.own_self && !builtins_.python_mro && !generic_reads_ && open(found) &&
-            !(is_self(term.name) && klass == owner)) {
-            return false;
+        if (builtins_.own_self && !builtins_.python_mro) {
+            if (is_self(term.name) && klass == owner) {
+                if (below(obj)) {
+                    own_members_.insert(c.b);
+                }
+            } else if ((!generic_reads_ && open(found)) || late_self(obj, found, index)) {
+                return false;
+            }
         }
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);

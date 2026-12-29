@@ -123,6 +123,9 @@ void Generator::return_value(TermId value, TSNode n) {
         write(fn.result, value, n, "return");
     } else if (fn.annotated) {
         flows(value, fn.result, n, "return");
+    } else if (script()) {
+        fn.returned_at = fn.returned.empty() ? n : fn.returned_at;
+        fn.returned.push_back(value);
     } else {
         equal(fn.result, value, n, "return");
     }
@@ -286,6 +289,11 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const bool statements = !ts_node_is_null(body) && (br == nullptr || br->role == Role::scope);
     if (statements && slot_index_.contains(ret) && bare_return_null() && runs_off(body)) {
         return_value(nil(), body); // PHP: what runs off the end returns null
+    }
+    if (const auto& all = fns_.back().returned; all.size() == 1) {
+        equal(ret, all.front(), fns_.back().returned_at, "return");
+    } else if (!all.empty()) { // `if (!x) return null; return this.rows;`
+        solver_.agree(all, ret, why(fns_.back().returned_at, "return"), true);
     }
     if (!annotated && !fns_.back().gives) {
         solver_.open_parameter(ret); // `raise NotImplementedError`: one below may give anything

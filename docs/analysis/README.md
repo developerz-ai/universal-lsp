@@ -367,6 +367,11 @@ count as changed.
   none. `App["scene"]` is the member's type, `ReturnType<typeof make>` what a call of `make` gives,
   `InstanceType<typeof App>` an `App`. A member whose type is a type parameter of the function around
   has none, for each call makes another of it.
+- **What a function gives that returns in several places** (`Solver::agree`; TypeScript, JavaScript):
+  the one type that all of them have. `if (x) return null; return this.row;` gives a row or null,
+  `[]` beside `this.rows` a list of rows (`Solver::merged`), a Store beside another class nothing,
+  and none of it says anything of `this.row`. Two functions that give what the other gives are asked
+  last, when nothing else can tell.
 - **What a value is handed to** (`Solver::meet`): `const all: Low[] = rows()`, `log(this.rows)` with
   `log(x: any[])`. A type that is known in all its parts neither learns there nor loses anything,
   so `this.rows` stays a list of rows in every other method, and `all` one of `Low`. What a value

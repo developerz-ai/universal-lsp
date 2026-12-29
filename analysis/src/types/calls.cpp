@@ -3,6 +3,7 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace ulsp::analysis::types {
 
@@ -23,6 +24,9 @@ TermId Solver::seen_on(TermId object, TermId result) {
 TermId Solver::seen_on(TermId object, TermId result, int& left) {
     const auto shape = store_.shallow(result);
     const Term self = store_.term(shape);
+    if (self.kind == TermKind::var && told_ && below(object)) {
+        return store_.unknown(); // late_self
+    }
     const bool nominal = self.kind == TermKind::nominal;
     if (!nominal || !is_self(self.name)) {
         // `?static`; what an `async` function gives, `[this]`, `{ it: this }`, `() => this`, and
@@ -65,6 +69,34 @@ TermId Solver::seen_on(TermId object, TermId result, int& left) {
     return on;
 }
 
+bool Solver::below(TermId object) {
+    const Term& on = store_.term(subject(object));
+    const auto* info = on.kind == TermKind::nominal ? find_class(real(on.name)) : nullptr;
+    return info != nullptr && !info->bases.empty();
+}
+
+bool Solver::late_self(TermId object, TermId result, std::uint32_t index) {
+    if (told_ || !builtins_.own_self || builtins_.python_mro || !below(object)) {
+        return false;
+    }
+    std::vector<TermId> parts{result};
+    for (int left = kMostSeen; !parts.empty() && left > 0; --left) {
+        const auto t = store_.shallow(parts.back());
+        parts.pop_back();
+        const Term& term = store_.term(t);
+        if (term.kind == TermKind::var) {
+            late_.push_back(index);
+            return true;
+        }
+        const auto args = store_.args(t);
+        // What a function takes is nothing that it gives.
+        parts.insert(parts.end(),
+                     term.kind == TermKind::function ? std::prev(args.end()) : args.begin(),
+                     args.end());
+    }
+    return false;
+}
+
 bool Solver::open(TermId result) const {
     const auto shape = store_.shallow_const(result);
     const Term& t = store_.term(shape);
@@ -80,7 +112,13 @@ bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {
     if (open(result) && !generic_reads_ && (copied || receivers_.contains(index))) {
         return false; // it may be `self`: what it is decides what the call gives
     }
-    const auto given = seen_from(index, copied ? store_.shallow(result) : result);
+    const bool own = own_members_.contains(c.a); // whose `self` is the object already
+    if (const auto on = receivers_.find(index);
+        !own && on != receivers_.end() && late_self(on->second, result, index)) {
+        return false;
+    }
+    const auto copy = copied ? store_.shallow(result) : result;
+    const auto given = own ? copy : seen_from(index, copy);
     unify(c.b, given, index);
     if (given != result) {
         doubts_.told[index] = result; // what it rests on is the function's own

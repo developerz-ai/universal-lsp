@@ -100,6 +100,9 @@ struct Fn {
     bool ignore_returns = false;
     /// Something in it returns a value.
     bool gives = false;
+    /// What a script's returns, whose type nobody wrote, and where the first is.
+    std::vector<TermId> returned{};
+    TSNode returned_at{};
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
     /// A generator whose value a framework hands on (Generator::hands_on): the type of what it

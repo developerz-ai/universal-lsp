@@ -79,6 +79,13 @@ export const DEEP_STEPS: GateStep[] = [
     scope: 'full',
   },
   {
+    id: 'deep-python-names',
+    label: 'what Python says a name means',
+    tree: 'release',
+    argv: onRelease('bin/qa', 'python-names', '5000'),
+    scope: 'full',
+  },
+  {
     id: 'deep-pull',
     label: 'an index after a pull',
     tree: 'release',

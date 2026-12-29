@@ -71,6 +71,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./typing.ts')).typingMain(args),
   },
   {
+    usage: 'bin/qa python-names [projects] [--seed S] [--show N]',
+    about: 'small Python projects drawn by a seed: which definition a name means, held to Python',
+    valued: ['--seed', '--show'],
+    args: [0, 1],
+    run: async (args) => (await import('./python-names.ts')).pythonNamesMain(args),
+  },
+  {
     usage: 'bin/qa recall <repo...> [--names N]',
     about: 'of the files that call a function by a text search, how many ulsp names and proves',
     valued: ['--names'],

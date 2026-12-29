@@ -114,6 +114,30 @@ TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
     EXPECT_LE(growth(cost, 100), linear);
 }
 
+// Of a name whose uses in one function are not all proven the index keeps each, and is asked for
+// each.
+TEST_F(PlaceSteps, UsesOfOneFunctionThatAreNotAllProven) {
+    const auto cost = [&](int calls) {
+        load(calls, {{"app/till.py", "class Till:\n    def shut(self):\n        return 1\n\n\n"
+                                     "def till() -> Till:\n    return Till()\n\n\n"
+                                     "def evening(other):\n" +
+                                         repeated(calls, "    till().shut()\n"
+                                                         "    other.make().shut()\n")}});
+        const indexer::UseEdge edge{node("evening"), node("Till.shut")};
+        std::vector<indexer::ReferenceSite> sites;
+        std::vector<indexer::UseLines> lines;
+        const auto taken = steps_of([&] {
+            sites = indexer::reference_sites(*snap_, edge.used);
+            lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count_if(sites, &indexer::ReferenceSite::certain), calls);
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().open.size(), static_cast<std::size_t>(calls));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
 // `x.hub()` is a guess, whatever else its function may call: each user of a hub had every candidate
 // of its other guesses gone through, to find out something of the proven ones alone.
 TEST_F(PlaceSteps, TheOtherGuessesOfWhoeverGuesses) {

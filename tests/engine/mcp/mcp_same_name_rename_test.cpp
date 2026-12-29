@@ -155,8 +155,16 @@ TEST_F(EngineMcpSameNameRename, InRust) {
     stops_and_writes_the_rest("rust");
 }
 
+// A rename of Ruby asks for both lines: their receivers are written differently, so the text of
+// each is read, and that proves neither.
 TEST_F(EngineMcpSameNameRename, InRuby) {
-    stops_and_writes_the_rest("ruby");
+    const Case& c = kCases.at("ruby");
+    write(c);
+    const auto in = call("relations", R"({"handle":"Till#undock"})").text;
+    EXPECT_NE(in.find("  at line 2; uncertain at line 3\n"), std::string::npos) << in;
+    const auto asked = rename(c, "");
+    EXPECT_TRUE(asked.starts_with("status: refused\n")) << asked;
+    EXPECT_NE(asked.find("- " + c.place() + "  "), std::string::npos) << asked;
 }
 
 // The pattern reads the member and names a variable, which the object below it is made from.

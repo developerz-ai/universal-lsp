@@ -402,6 +402,8 @@ private:
     /// `owner`'s arguments, as `klass<args>` reaches it through its bases.
     bool owner_args(Sym klass, std::span<const TermId> args, Sym owner, int depth,
                     std::vector<TermId>& out);
+    /// `run(0)`, what `run` of `obj` takes first: said here, or a path for the resolver.
+    bool read_parameter(TermId obj, const Constraint& c, std::uint32_t index);
     /// A member of generic `owner` read through `obj`'s type arguments.
     bool read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
                       std::uint32_t index);

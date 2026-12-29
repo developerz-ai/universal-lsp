@@ -132,8 +132,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::nominal: {
         if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
-            read_elsewhere(obj, c, index);
-            return true;
+            return read_parameter(obj, c, index);
         }
         bool local = false;
         Sym owner = kNoId;
@@ -335,6 +334,34 @@ bool Solver::owner_args(Sym klass, std::span<const TermId> args, Sym owner, int 
         }
     }
     return false;
+}
+
+bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index) {
+    // `x.run = (at) => ..`, with a `run(at: Place)` in this file: a path would be another type
+    // beside the one that the assignment gives `at`.
+    const auto [method, place] = extract::taken(store_.name(c.member));
+    const auto name = method.empty() ? kNoId : store_.intern(std::string(method));
+    bool local = false;
+    Sym owner = kNoId;
+    const auto found =
+        name == kNoId ? kNoId : find_member(real(store_.term(obj).name), name, 0, local, owner);
+    if (found != kNoId && owner != kNoId && classes_[owner].params.empty()) {
+        const Term function = store_.term(store_.shallow(found));
+        if (function.kind == TermKind::var && !final_) {
+            return false;
+        }
+        if (function.kind == TermKind::function && function.name == 0 &&
+            place + 1 < function.count) {
+            const auto type = store_.shallow(store_.args(store_.shallow(found))[place]);
+            const auto kind = store_.term(type).kind;
+            if (kind != TermKind::var && kind != TermKind::function) {
+                unify(c.b, seen_on(obj, type), index);
+                return true;
+            }
+        }
+    }
+    read_elsewhere(obj, c, index);
+    return true;
 }
 
 bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,

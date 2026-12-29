@@ -131,9 +131,9 @@ public:
     void join_import_parts();
 
     /// A call of the macro `name` that the tree has not.
-    void add_macro_call(TSNode name) {
-        refs_.push_back({.context = RefContext::macro, .name = name});
-    }
+    void add_macro_call(TSNode name);
+    /// Of a Python module (python_values.hpp).
+    void add_value(std::string_view label, TSNode name);
 
     /// What is added from here on is of `language`, embedded in the file at `region`. A document
     /// keeps where each of its snippets is, a program where each that it quotes is.

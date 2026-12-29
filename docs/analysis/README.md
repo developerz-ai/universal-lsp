@@ -503,8 +503,8 @@ count as changed.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
     without one all but a `_name`. A list that is put together may leave out any name.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
-    other`) is told by the plugin (`@literal.assigned`), and nobody knows what it is. A function that
-    says `global run` may give one at any time (`extract::kGivenLater`).
+    other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
+    knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).
   - The functions and classes of one name in one file are one thing here: which of them is meant is
     told elsewhere. A value below them (`run = wrap(run)`) may be anything, and both are candidates;
     one above them, or a type alone (`run: object`), says nothing.

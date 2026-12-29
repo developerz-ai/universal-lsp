@@ -1,0 +1,30 @@
+// What the statements of a Python module say of its names, beside the definitions
+// (extract::says_of_a_module). One walk over what runs when the module is read, and not a query: a
+// pattern is held against each node of the file, and nearly all of those are in functions, which
+// say something of the module's names only by `global`.
+#ifndef ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_VALUES_HPP
+#define ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_VALUES_HPP
+
+#include <tree_sitter/api.h>
+
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::extract::detail {
+
+/// `name` is `label`: kGivenValue, or kGivenLater in a function that says `global` of it, where a
+/// value is given by what is no definition: under a condition, to one of several, by a loop, a
+/// `with` or an `except`. `= None` gives nothing that can be called or has members. kOnlyTyped for
+/// `limit: int`. kListedName for a string in `__all__`, which is kGivenValue itself where that is
+/// more than one plain list of names.
+struct PythonValue {
+    std::string_view label;
+    TSNode name;
+};
+
+/// Of the tree of a Python file and its text. The thread needs a parse::ParentCache.
+std::vector<PythonValue> python_values(TSNode root, std::string_view source);
+
+} // namespace ulsp::analysis::extract::detail
+
+#endif // ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_VALUES_HPP

@@ -1,7 +1,5 @@
 // From what the queries matched to the facts of the file: the order in which its parts are made.
-#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
-#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 #include "collector.hpp"
@@ -16,10 +14,7 @@
 #include "scala_imports.hpp"
 
 #include <algorithm>
-#include <cstddef>
-#include <iterator>
 #include <set>
-#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -45,22 +40,12 @@ static std::vector<TSNode> places(TSNode list) {
     return out;
 }
 
-/// The bodies of the Python functions and classes that stand in no other, in their order.
-static std::vector<Span> outer_bodies(const FileFacts& f, std::span<const TSNode> nodes) {
-    std::vector<Span> out;
-    for (std::size_t d = 0; f.language == "python" && d < nodes.size(); ++d) {
-        if (f.defs.parent[d] != kNone) {
-            continue;
-        }
-        const std::string_view is = ts_node_type(nodes[d]);
-        if (is != "function_definition" && is != "class_definition") {
-            continue;
-        }
-        if (const auto body = parse::field(nodes[d], "body"); !ts_node_is_null(body)) {
-            out.push_back({.begin = ts_node_start_byte(body), .end = ts_node_end_byte(body)});
-        }
-    }
-    return out;
+void Collector::add_macro_call(TSNode name) {
+    refs_.push_back({.context = RefContext::macro, .name = name});
+}
+
+void Collector::add_value(std::string_view label, TSNode name) {
+    literals_.push_back({label, name, std::string(parse::node_text(name, source_))});
 }
 
 void Collector::join_import_parts() {
@@ -222,23 +207,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     add_tests(f, intern, rows);
     std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });
-    PythonDeclarations python(source_);
-    const auto bodies = outer_bodies(f, rows.def_nodes);
-    // Most values are given in a function: no need to climb out of it for each.
-    const auto inside = [&](TSNode node) {
-        const auto at = ts_node_start_byte(node);
-        const auto after = std::ranges::upper_bound(bodies, at, {}, &Span::begin);
-        return after != bodies.begin() && at < std::prev(after)->end;
-    };
     for (const auto& l : literals_) {
-        // `__all__.append(..)` in a function says `global` of nothing.
-        const bool bound = l.label == kGivenValue && l.text != "__all__";
-        const auto label =
-            f.language == "python" && bound ? python.given(l.node, inside(l.node)) : l.label;
-        if (label.empty()) {
-            continue;
-        }
-        f.literals.label.push_back(intern(label));
+        f.literals.label.push_back(intern(l.label));
         f.literals.value.push_back(intern(unquote(l.text)));
         f.literals.range.push_back(range_of(l.node));
     }

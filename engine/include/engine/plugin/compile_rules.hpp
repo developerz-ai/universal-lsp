@@ -33,11 +33,10 @@ inline constexpr std::array<std::string_view, 4> resolver_kind_names{"relative",
 /// What a `@literal.<kind>` capture says a string names.
 /// From `autoload_root` on they are read of a project's settings, for `autoload` (AutoloadRules):
 /// a directory below which constants are autoloaded, one that is not, a library the project
-/// depends on, a word whose capitals are its own (`HTTP`). From `exported` on they say what the
-/// names at the top of a module are (extract::says_of_a_module).
-inline constexpr std::array<std::string_view, 12> literal_kind_names{
-    "env_var",         "sql_table", "topic",   "event",    "css_class", "autoload_root",
-    "autoload_ignore", "library",   "acronym", "exported", "assigned",  "declared"};
+/// depends on, a word whose capitals are its own (`HTTP`).
+inline constexpr std::array<std::string_view, 9> literal_kind_names{
+    "env_var",       "sql_table",       "topic",   "event",  "css_class",
+    "autoload_root", "autoload_ignore", "library", "acronym"};
 
 /// `extraction.keywords[].visibility` values; a rule stores the index.
 inline constexpr std::array<std::string_view, 5> visibility_names{"public", "protected", "private",

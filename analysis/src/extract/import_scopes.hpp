@@ -7,7 +7,6 @@
 
 #include <tree_sitter/api.h>
 
-#include <optional>
 #include <string_view>
 #include <unordered_map>
 
@@ -26,11 +25,6 @@ public:
     /// nested functions and classes left out; empty when it does not.
     std::string_view declared(TSNode body, std::string_view name);
 
-    /// What a value given to `name` says of the module: kGivenValue, kGivenLater, or "" where the
-    /// name is a function's or a class's own. `inside`: it stands in the body of one, else that is
-    /// looked for.
-    std::string_view given(TSNode name, bool inside);
-
 private:
     using Names = std::unordered_map<std::string_view, std::string_view>;
 
@@ -38,7 +32,6 @@ private:
 
     std::string_view source_;
     std::unordered_map<const void*, Names> by_body_;
-    std::optional<bool> any_; // whether the file says `global` at all
 };
 
 /// The block, function body or class where `name`, bound by `statement`, stays;

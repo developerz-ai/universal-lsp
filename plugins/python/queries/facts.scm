@@ -274,69 +274,6 @@
         left: (identifier) @_t (#any-of? @_t "__tablename__" "db_table")
         right: (string) @literal.sql_table))))
 
-; What binds a name of the module and is no definition of it: a value given under a condition, to
-; one of several, by a loop, a `with` or an `except`, or in a function that says `global run`: what
-; is a function's or a class's own is left out of these. `= None` gives nothing that can be called
-; or has members. (extract/python_names.hpp)
-; These start at the statement and ask for its parent: a pattern that starts at `module` or `block`
-; is open until that ends, and every node in there is held against it.
-((expression_statement (assignment
-  left: (identifier) @literal.assigned right: (_) @_v)) @_statement
-  (#not-eq? @_v "None") (#has-parent? @_statement block))
-; Python 2 takes a parameter apart: `def total((shape, limit)):`.
-([
-  (pattern_list [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
-  (tuple_pattern [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
-  (list_pattern [(identifier) @literal.assigned (list_splat_pattern (identifier) @literal.assigned)])
-] (#not-has-ancestor? @literal.assigned lambda for_in_clause parameters))
-([
-  (for_statement left: (identifier) @literal.assigned)
-  (as_pattern_target (identifier) @literal.assigned)
-  (as_pattern_target (tuple (identifier) @literal.assigned))
-  (as_pattern_target (list (identifier) @literal.assigned))
-  (assignment right: (assignment left: (identifier) @literal.assigned))
-  (augmented_assignment left: (identifier) @literal.assigned)
-  (named_expression name: (identifier) @literal.assigned)
-  (delete_statement (identifier) @literal.assigned)
-  (delete_statement (expression_list (identifier) @literal.assigned))
-] (#not-has-ancestor? @literal.assigned lambda for_in_clause))
-; `limit: int` gives it none.
-((expression_statement (assignment
-  left: (identifier) @literal.declared type: (_) !right)) @_statement
-  (#has-parent? @_statement module))
-; `__all__ = ["run", "open"]`: what a star takes. It is told where that is one plain list; any
-; other element, value or use of it is one more thing that gives it a value.
-((expression_statement (assignment
-  left: (identifier) @_all
-  right: [
-    (list (string (string_content) @literal.exported))
-    (tuple (string (string_content) @literal.exported))
-  ])) @_statement
-  (#eq? @_all "__all__") (#has-parent? @_statement module))
-((expression_statement (assignment
-  left: (identifier) @literal.assigned
-  right: [
-    (list (_) @_each)
-    (tuple (_) @_each)
-  ])) @_statement
-  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module)
-  (#not-match? @_each "^(#.*|\"[A-Za-z0-9_]*\"|'[A-Za-z0-9_]*')$"))
-((expression_statement (assignment
-  left: (identifier) @literal.assigned right: (_) @_value)) @_statement
-  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module)
-  (#not-match? @_value "^[\\[(]"))
-((expression_statement (assignment
-  left: (identifier) @literal.assigned
-  right: [
-    (binary_operator) (call) (subscript) (attribute) (list_comprehension) (generator_expression)
-    (parenthesized_expression) (conditional_expression) (boolean_operator) (comparison_operator)
-  ])) @_statement
-  (#eq? @literal.assigned "__all__") (#has-parent? @_statement module))
-(expression_statement (call function: (attribute
-  object: (identifier) @literal.assigned (#eq? @literal.assigned "__all__"))))
-(assignment left: (subscript
-  value: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")))
-
 ; Parameter declarations: FileFacts::params, not definitions (no symbol row,
 ; no graph node). Plain, default, typed, typed-default and splat parameters,
 ; each with its list; a splat collector cannot be bound by a keyword.

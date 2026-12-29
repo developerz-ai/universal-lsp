@@ -1,7 +1,6 @@
 // Where an import's names are visible, and what the module calls them.
 #include "import_scopes.hpp"
 
-#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -107,18 +106,6 @@ Text PythonDeclarations::declared(TSNode body, Text name) {
     }
     const auto found = at->second.find(name);
     return found == at->second.end() ? Text{} : found->second;
-}
-
-Text PythonDeclarations::given(TSNode name, bool inside) {
-    constexpr Text python = "python";
-    if (!inside && visible_span(name, python, *this, {}).end == 0) {
-        return kGivenValue;
-    }
-    if (!any_) {
-        any_ = source_.find("global ") != Text::npos;
-    }
-    const auto called = parse::node_text(name, source_);
-    return *any_ && visible_span(name, python, *this, called).end == 0 ? kGivenLater : Text{};
 }
 
 // One walk of the body, on a cursor (a body nests as deep as its expressions do),

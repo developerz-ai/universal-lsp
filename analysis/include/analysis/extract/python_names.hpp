@@ -22,7 +22,7 @@ struct TopBinding {
         definition, // a function or a class
         /// A value that the module's own variable of the name is given.
         variable,
-        /// One of which no definition stands here (`@literal.assigned`): `if fast: run = other`.
+        /// One of which no definition stands here (kGivenValue): `if fast: run = other`.
         value,
         /// The file of a package that is called so, from the first import that runs it on: Python
         /// sets it before the names of that statement (resolve/python_bound.cpp).
@@ -60,9 +60,9 @@ void in_order(std::vector<TopBinding>& bindings);
 /// the definitions say then all that there is to it.
 bool of_one_sort(const std::vector<TopBinding>& all);
 
-/// The literal of a label that the statements at the top of a module have
-/// (docs/plugins/authoring.md): a name in `__all__`, one that is given a value, one that is only
-/// given a type.
+/// The labels of FileFacts::literals that say something of a module's names
+/// (extract/python_values.hpp): one in `__all__`, one that is given a value, one that is only given
+/// a type.
 inline constexpr std::string_view kListedName = "exported";
 inline constexpr std::string_view kGivenValue = "assigned";
 inline constexpr std::string_view kOnlyTyped = "declared";

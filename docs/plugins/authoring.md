@@ -197,8 +197,6 @@ way: prefer the first on a pattern that matches every name of a file.
 `(#has-field? @c source)` holds when the node has a child in that field. Ask it where the field
 comes after a list the pattern goes through: written as `source: (_)` behind the list, each entry
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
-So does a pattern that starts at the file's root or at a block. Start it at the statement and ask
-for the parent: `((expression_statement ...) @_statement (#has-parent? @_statement module))`.
 `injections`
 are analysed, not only highlighted: inject a region only when it really is that
 language (what a Rust macro is given is mostly not Rust, so plugins/rust injects
@@ -206,11 +204,9 @@ nothing; the engine finds the calls that are given plain items). `facts` speaks 
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
 `sql_table`, `topic`, `event` or `css_class`, and what a project's settings say for
 [`autoload`](#autoload-and-associations) (`autoload_root`, `autoload_ignore`, `library`, `acronym`);
-three more say what the names at the top of a Python module are (`exported`: a string of its
-`__all__`; `assigned`: a name given a value by what is no definition, which counts in a function
-where that says `global` of it; `declared`: one given a type and no value). Anything else is refused when the language is first used. `#strip!` cuts what it
-matches out of one. `@scope.file` marks a region whose definitions only their own file sees (a C++
-anonymous namespace, a `static`
+anything else is refused when the language is first used. `#strip!` cuts what it matches out of one.
+`@scope.file` marks a region whose
+definitions only their own file sees (a C++ anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
 C or C++ header belongs to the files that include the header before the use.
 

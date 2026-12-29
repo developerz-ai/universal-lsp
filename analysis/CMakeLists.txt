@@ -14,6 +14,7 @@ add_library(ulsp_analysis
     src/extract/code_words.cpp
     src/extract/prose.cpp
     src/extract/python_names.cpp
+    src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
     src/extract/collector_defs.cpp

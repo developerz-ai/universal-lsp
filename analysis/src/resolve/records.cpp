@@ -326,6 +326,22 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
            (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
 }
 
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+    const auto& facts = r.surface();
+    const auto& defs = facts.defs;
+    if (r.unseen_names != extract::UnseenNames::es_module ||
+        defs.kind[def] != extract::DefKind::interface) {
+        return std::nullopt;
+    }
+    const auto rows = r.by_name.find(r.def_name[def]);
+    const auto at = std::ranges::find_if(rows, [&](std::uint32_t row) {
+        return (defs.kind[row] == extract::DefKind::constant ||
+                defs.kind[row] == extract::DefKind::variable) &&
+               defs.parent[row] == defs.parent[def] && facts.block_of(row) == facts.block_of(def);
+    });
+    return at == rows.end() ? std::nullopt : std::optional(*at);
+}
+
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
     // One that binds nothing starts where the next one does.
     const auto after = std::ranges::upper_bound(imports.first_bound, at);

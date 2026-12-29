@@ -287,12 +287,36 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
         return {};
     }
     if (const auto owner = type_at(path, enclosing)) {
-        return Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+        return Outcome::of(constant_beside(rec(owner->file), owner->def)
+                               ? called_on(*owner, name, context)
+                               : member_of(*owner, name, context, 0),
+                           Provenance::resolved);
     }
     // `api.shared.get()`: a variable of the module.
     return held_member(
         module_member(path.substr(0, dot), path.substr(dot + 1), RefContext::read, enclosing), name,
         context);
+}
+
+std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
+    if (const auto row = constant_beside(rec(owner.file), owner.def); row && of_value(context)) {
+        const SymRef constant{owner.file, *row};
+        if (auto held = held_member(Outcome::of({constant}, Provenance::resolved), name, context);
+            held.found()) {
+            return std::move(held.targets); // `const Kit: Shelf = make({ .. })`: what a Shelf has
+        }
+        owner = constant;
+    }
+    auto found = member_of(owner, name, context, 0);
+    if (found.empty() && context == RefContext::call && self_.callable_fields) {
+        // `Api.load()` of `class Api { static load = () => 1; }`
+        found = member_of(owner, name, RefContext::read, 0);
+        std::erase_if(found, [&](SymRef t) {
+            return t.def == extract::kNone ||
+                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
+        });
+    }
+    return found;
 }
 
 Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefContext context) {

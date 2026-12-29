@@ -100,6 +100,10 @@ std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 /// `import d from`, `import { default as d } from`.
 bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported);
 
+/// ES modules: the constant that has the name of interface `def`, where both are declared
+/// (`interface Kit {}`, `const Kit = { run() {} }`). It is what the name means as a value.
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def);
+
 /// The import that place `at` of Imports::bound_names is of.
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);
 

@@ -347,7 +347,9 @@ private:
                    : std::string(kNoFunction);
     }
 
-    static std::string told(std::string type) { return type == kNoFunction ? std::string{} : type; }
+    static std::string told(const std::string& type) {
+        return type == kNoFunction ? std::string{} : type;
+    }
 
     static std::string function(const std::string& takes) {
         return takes.empty() ? takes : std::string(kFunctionType) + "<" + takes + ">";

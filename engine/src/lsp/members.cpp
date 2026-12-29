@@ -142,7 +142,8 @@ public:
     }
 
     /// What a call of `function` returns, a read of a field gives; `on`: the object it is of.
-    Receiver result(const std::optional<Declared>& function, std::optional<Declared> on = {}) {
+    Receiver result(const std::optional<Declared>& function,
+                    const std::optional<Declared>& on = {}) {
         if (!function || ++results_ > kMostResults) {
             return {};
         }

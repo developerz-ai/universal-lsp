@@ -4,6 +4,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <tuple>
 #include <utility>
 
@@ -91,9 +92,9 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     const auto object = ts_node_is_null(receiver) ? kNoId : expr(receiver, depth + 1);
     std::vector<TermId> args;
     const auto passed = named(arguments);
-    for (const auto a : passed) {
-        args.push_back(expr(a, depth + 1));
-    }
+    args.reserve(passed.size());
+    std::ranges::transform(passed, std::back_inserter(args),
+                           [&](TSNode a) { return expr(a, depth + 1); });
     const bool rebound =
         !ts_node_is_null(callee) && listed(rules_.rebinds_self, text(callee)) && !self_.empty();
     if (rebound) {

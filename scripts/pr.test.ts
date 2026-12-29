@@ -194,7 +194,8 @@ describe('bin/pr wait', () => {
           review('rev[bot]', OTHER, 'COMMENTED', 'Not an approval.'),
           review('rev[bot]', HEAD, 'APPROVED', text),
           review('rev[bot]', HEAD, 'COMMENTED', '<!-- an answer -->'),
-          review('someone', OTHER, 'CHANGES_REQUESTED', 'Say why.'),
+          // What is left of a tag that holds another is one too.
+          review('someone', OTHER, 'CHANGES_REQUESTED', 'Say <sub<!-- a -->>why.'),
         ],
       }),
     );

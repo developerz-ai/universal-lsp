@@ -96,11 +96,11 @@ FunctionTypes::Said FunctionTypes::both(Said a, const Said& b) {
         return {};
     }
     if (a.type && b.type) {
-        a.type = same(*std::move(a.type), *b.type);
+        a.type = same(*a.type, *b.type);
         a.told = a.type.has_value();
         return a;
     }
-    return a.type ? std::move(a) : b;
+    return a.type ? a : b;
 }
 
 FunctionTypes::Said FunctionTypes::read(std::string_view spelled, const TypeIn& where) {
@@ -115,7 +115,7 @@ FunctionTypes::Said FunctionTypes::read(std::string_view spelled, const TypeIn& 
         holder.argument = where.given;
         holder.argument_in = where.given_in;
         auto type = Wrappers(in_).argument(holder);
-        return {.told = type.has_value(), .type = std::move(type)};
+        return {.told = type.has_value(), .type = type};
     }
     auto type = Wrappers::read(
         spelled, {.type = {}, .file = where.file, .enclosing = where.enclosing, .at = where.at});
@@ -141,7 +141,7 @@ FunctionTypes::Said FunctionTypes::in_list(std::string_view list, std::uint32_t 
             }
             const auto all = read(type, where); // `...all: Handlers`
             auto one = all.type ? in_.step(*all.type, extract::kIndexStep) : std::nullopt;
-            return {.told = one.has_value(), .type = std::move(one)};
+            return {.told = one.has_value(), .type = one};
         }
         if (place == at) {
             return read(type, where);
@@ -165,7 +165,7 @@ FunctionTypes::Said FunctionTypes::of(const TypeIn& type, std::uint32_t at, int 
         for (auto rest = type.argument; out.told && !rest.empty();) {
             const auto end = extract::first_step(rest);
             const auto one = read(rest.substr(0, end), type);
-            out = both(std::move(out), one.type ? of(*one.type, at, depth + 1) : one);
+            out = both(out, one.type ? of(*one.type, at, depth + 1) : one);
             rest.remove_prefix(std::min(end + 1, rest.size()));
         }
         return out;
@@ -216,7 +216,7 @@ FunctionTypes::Said FunctionTypes::of_definition(SymRef definition, const TypeIn
         if (!base) {
             return {};
         }
-        out = both(std::move(out), of_definition(*base, inside(*base, {}), at, depth + 1));
+        out = both(out, of_definition(*base, inside(*base, {}), at, depth + 1));
     }
     return out;
 }
@@ -256,7 +256,7 @@ std::optional<TypeIn> FunctionTypes::taken(std::span<const SymRef> targets, std:
     }
     Said out{.told = true};
     for (const auto target : targets) {
-        out = both(std::move(out), of_function(target, at, on));
+        out = both(out, of_function(target, at, on));
         if (!out.told) {
             return std::nullopt;
         }

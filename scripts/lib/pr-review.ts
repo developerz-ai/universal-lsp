@@ -30,10 +30,15 @@ interface Review {
   body: string;
 }
 
+/** Again until nothing changes: what is left of `<!--<!-- a -->-->` may be such a tag itself. */
+function withoutMarkup(text: string): string {
+  const next = text.replace(/<!--[\s\S]*?-->|<\/?(?:details|summary|sub)>/g, '');
+  return next === text ? text : withoutMarkup(next);
+}
+
 /** The lines of a review's text, without what is there for machines and for a browser. */
 const linesOf = (body: string) =>
-  body
-    .replace(/<!--[\s\S]*?-->|<\/?(?:details|summary|sub)>/g, '')
+  withoutMarkup(body)
     .split('\n')
     .filter((line) => line.trim() !== '')
     .map((line) => `   ${line.trimEnd()}`);

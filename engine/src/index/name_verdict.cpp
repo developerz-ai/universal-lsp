@@ -103,7 +103,7 @@ std::uint32_t FileNames::node_of(std::uint32_t def) const {
 }
 
 std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
-    return around_->at(offset);
+    return around_ ? around_->at(offset) : kNone; // none: the file was not read
 }
 
 void FileNames::chain_references() {

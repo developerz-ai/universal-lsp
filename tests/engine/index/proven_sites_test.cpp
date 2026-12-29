@@ -106,5 +106,40 @@ TEST_F(ProvenSites, AreInTheCache) {
     EXPECT_EQ(kept(*index_->snapshot()), kept(*snap_));
 }
 
+/// `4 5?`: the lines of use.ts where `spec` is used, with a `?` where that is not proven.
+class SitesOf : public ProvenSites {
+protected:
+    std::string sites(const std::string& spec) const {
+        std::string out;
+        for (const auto& s : indexer::reference_sites(*snap_, node(spec))) {
+            if (snap_->files()[s.file]->path == "use.ts" && !s.import) {
+                out +=
+                    (out.empty() ? "" : " ") + std::to_string(s.line + 1) + (s.certain ? "" : "?");
+            }
+        }
+        return out;
+    }
+};
+
+TEST_F(SitesOf, AreProvenOneByOne) {
+    load({{"till.ts", kTill}, {"use.ts", kUse}, {"lib.ts", kAny}});
+    EXPECT_EQ(sites("till.ts:Till.open"), "4 5?");
+    save("lib.ts", gives("Till"));
+    EXPECT_EQ(sites("till.ts:Till.open"), "4 5");
+    save("lib.ts", gives("Door"));
+    EXPECT_EQ(sites("till.ts:Till.open"), "4") << "the other is proven to be a Door's";
+    EXPECT_EQ(sites("till.ts:Door.open"), "5");
+    save("lib.ts", kAny);
+    EXPECT_EQ(sites("till.ts:Till.open"), "4 5?");
+}
+
+// The call by the import's name is what makes the edge, and proves none of the others.
+TEST_F(SitesOf, BesideACallByAnotherName) {
+    load({{"till.ts", "export function open() { return 1; }\n"},
+          {"use.ts", "import { open as start } from './till';\nimport { other } from 'lib';\n"
+                     "export function calls() {\n  start();\n  other().open();\n}\n"}});
+    EXPECT_EQ(sites("till.ts:open"), "5?");
+}
+
 } // namespace
 } // namespace ulsp::test

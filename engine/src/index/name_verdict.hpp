@@ -183,13 +183,25 @@ private:
         std::size_t others = 0; // by certain edges
         std::size_t proven = 0; // the same, with the subject
         std::size_t ways = 0;   // written_way() of its references
+        bool single = false;    // of one reference: what the index keeps of it by itself
     };
 
     void extract();
     NameSyntax& syntax();
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
+    // name_proven.cpp
+    /// By the edges of `scope`, which say it of all its references of the name together.
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
+    /// The same for reference `ref` alone, where the index keeps what that is proven to mean.
+    Reach reach_of(const NameSubject& subject, std::uint32_t ref);
+    /// Adds to `out` an edge to definition `to`, which has the subject's name, and to `others` what
+    /// it is called where that is no part of the subject.
+    void add_edge(Reach& out, std::set<std::string_view>& others, const NameSubject& subject,
+                  Row to, bool sure) const;
+    /// The definitions that reference `ref` is proven to mean, none where nothing is; nullopt
+    /// where the edges of its scope say it, or the file is not what was indexed.
+    std::optional<std::vector<Row>> proven_alone(std::uint32_t ref) const;
     /// In how many ways the code of `scope` writes `name` (written_way).
     std::size_t ways(const std::string& name, std::uint32_t scope, bool apart);
     /// The definitions of `name` that the references of `scope` mean, by certain edges alone and

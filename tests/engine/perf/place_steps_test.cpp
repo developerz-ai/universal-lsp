@@ -105,10 +105,10 @@ TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
         load(calls, {{"app/till.py", "def shut():\n    return 1\n\n\ndef evening():\n" +
                                          repeated(calls, "    shut()\n")}});
         const indexer::UseEdge edge{node("evening"), node("shut")};
-        std::vector<std::vector<std::uint32_t>> lines;
+        std::vector<indexer::UseLines> lines;
         const auto taken = steps_of(
             [&] { lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}); });
-        EXPECT_EQ(lines.front().size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);

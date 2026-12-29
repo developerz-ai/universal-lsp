@@ -152,8 +152,8 @@ std::vector<std::string> where_used(const ToolEnv& env, indexer::SymbolNodes sta
         const Reached& r = reached[lines[i].front()];
         if (lines[i].size() == 1 && indexer::is_dependency(r.edge.kind) &&
             (in || (start.size() == 1 && r.from == start.front()))) {
-            edges.push_back(in ? indexer::UseEdge{r.node, r.from}
-                               : indexer::UseEdge{r.from, r.node});
+            edges.push_back(
+                {in ? r.node : r.from, in ? r.from : r.node, indexer::proof_of(r.edge)});
             at.push_back(i);
         }
     }

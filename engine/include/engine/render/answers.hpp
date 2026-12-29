@@ -83,9 +83,9 @@ Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path
                  JsonOut out, const indexer::History* history = nullptr,
                  std::span<const indexer::Row> places = {});
 
-/// `  at lines 9, 14`: where the user of a listed edge uses the other end (indexer::use_lines), in
-/// the user's file, which `of_the_subject` is the subject's; "" for none.
-std::string use_lines(const std::vector<std::uint32_t>& lines, bool of_the_subject);
+/// `  at lines 9, 14; uncertain at line 20`: where the user of a listed edge uses the other end
+/// (indexer::use_lines), in the user's file, which `of_the_subject` is the subject's; "" for none.
+std::string use_lines(const indexer::UseLines& use, bool of_the_subject);
 
 /// At most `limit` edges each way; the totals count every one. `places`: all of the
 /// subject's, where several files open it.

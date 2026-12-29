@@ -66,9 +66,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     std::ranges::sort(awaited);
     const auto again = std::ranges::unique(awaited);
     awaited.erase(again.begin(), again.end());
-    // An `import` in Python brings a name in for other modules too.
-    const bool shows = record.reexports || python;
-    const bool told = DefinitionReaders::of(ws, record.language);
+    const bool told = python || DefinitionReaders::of(ws, record.language);
     // Which folder above a module of Python is a package says where an import of it is looked for.
     const auto package = std::ranges::lower_bound(awaited, "__init__", {}, &Awaited::first);
     const bool all = python && package != awaited.end() && package->first == "__init__" &&
@@ -81,7 +79,8 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     bool leads = false;
     FlatSet<std::string_view> moved_specs;
     FlatSet<Sid> consulted;
-    for (std::uint32_t i = 0; i < facts.imports.size() && (shows || told || !moved); ++i) {
+    for (std::uint32_t i = 0; i < facts.imports.size() && (record.reexports || told || !moved);
+         ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         auto spelled = import_stems(spec);
         std::ranges::move(entry_stems(record.language, path, spec, ws),
@@ -105,6 +104,8 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
         moved = true;
         leads = leads || python;
         moved_specs.insert(spec);
+        // Who asks for a name in a Python module says so of its imports, but of what a star brings.
+        const bool shows = python ? exports_all(facts, i) : record.reexports;
         for (const auto& stem : spelled) {
             if (shows) {
                 through.insert(*stems.find(stem));
@@ -118,7 +119,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
         std::erase_if(bindings, [&](const ImportBinding& binding) {
             return !moved_specs.contains(std::get<1>(binding));
         });
-        dependents_of_bindings(ws, nullptr, facts, bindings, false, dirty);
+        dependents_of_bindings(ws, python ? &facts : nullptr, facts, bindings, false, dirty);
         for (const auto d : module_holders(facts)) {
             if (std::ranges::any_of(moved_specs, [&](std::string_view spec) {
                     return hands_on_module(facts, d, spec);

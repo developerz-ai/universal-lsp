@@ -225,19 +225,16 @@ void write_modules(const fs::path& root) {
     spit("app/__init__.py", "");
     for (int i = 0; i < modules; ++i) {
         const std::string n = std::to_string(i);
-        const std::string before = std::to_string(i == 0 ? modules - 1 : i - 1);
-        spit("app/m" + n + ".py",
-             "import os\n\nimport shop\nfrom shop import join, util\n"
-             "from app.m" +
-                 before + " import run" + before +
-                 " as before\n\n"
-                 "PATH = os.path.join(\"a\", join(\"b\"), util.join(\"c\"))\n\n\n"
-                 "class Row" +
-                 n +
-                 "(shop.Field):\n    name = shop.CharField()\n"
-                 "    rows = shop.Query()\n\n\n"
-                 "def run" +
-                 n + "():\n    return before()\n");
+        const std::string before = std::to_string(i == 0 ? 1 : i - 1);
+        const std::string imports = "import os\n\nimport shop\nfrom shop import join, util\n"
+                                    "from . import m" +
+                                    before + " as before\n\n";
+        const std::string uses = "PATH = os.path.join(\"a\", join(\"b\"), util.join(\"c\"))\n\n\n";
+        const std::string row = "class Row" + n +
+                                "(shop.Field):\n    name = shop.CharField()\n"
+                                "    rows = shop.Query()\n\n\n";
+        const std::string run = "def run" + n + "():\n    return before.run" + before + "()\n";
+        spit("app/m" + n + ".py", imports + uses + row + run);
     }
 }
 
@@ -298,6 +295,10 @@ TEST(SaveGrowth, AnEditOfAPythonModuleThatAllUseIsNewsToNone) {
         EXPECT_LE(there, 4U);
         EXPECT_LE(back, 4U);
     }
+    // `from . import late` is written before the file is, and every module has such an import.
+    repo.after("app/waits.py", "from . import late\n");
+    EXPECT_LE(repo.after("app/late.py", "LIMIT = 3\n").resolved, 4U);
+    EXPECT_LE(repo.after_removing("app/late.py").resolved, 4U);
     // And what they do ask for reaches them.
     EXPECT_GE(repo.after("shop/fields.py", within(kFields, "class CharField", "Field = None\n\n\n"))
                   .resolved,

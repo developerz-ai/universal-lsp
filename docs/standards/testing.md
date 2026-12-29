@@ -121,7 +121,8 @@ runtime holds. So `bin/dev tsan` without a name is a run that can be green.
     linker takes the copy of a counted source, and link order decides that. And what grows as it
     should hides some of what does not. So take a size whose growth is well away from the bound
     both with the fault and without it. Members in nested `#if`s, asked for one by one, grew 11.6
-    or 12.6 at 250, by the build, against a bound of 12; the test has 1,000;
+    or 12.6 at 250, by the build, against a bound of 12; the test has 1,000. One that is over
+    the bound says on Linux which functions grew, the one with the most steps first;
   - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps
     after it are what still ran (`tests/analysis/stop_steps_test.cpp`);
   - _that a limit holds_: `HeldClock` (`tests/analysis/held_clock.hpp`) is what the time a file

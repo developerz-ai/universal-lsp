@@ -34,10 +34,11 @@ Outcome Lookup::members(Outcome o) const {
     if (!o.found()) {
         return o;
     }
-    if (std::erase_if(o.targets, [&](SymRef r) {
-            return of_the_other_side(rec(r.file), r.def, MemberSide::statics);
-        }) != 0) { // `Door.open()` is of the class, or of one that it extends
-        return Outcome::of(std::move(o.targets), o.provenance);
+    // `Door.open()` is of the class, or of one that it extends.
+    const auto side = side_ == MemberSide::either ? MemberSide::statics : side_;
+    if (std::erase_if(o.targets,
+                      [&](SymRef r) { return of_the_other_side(rec(r.file), r.def, side); }) != 0) {
+        return Outcome::of(std::move(o.targets), o.alone);
     }
     if (!self_.members_only) {
         return o;
@@ -78,6 +79,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // `@shelf.mark` calls what it names; an annotation of Java is a type.
     if (context == RefContext::decorate && self_.language == "python") {
         context = RefContext::call;
+    }
+    if (hint.text == extract::kMade) {
+        const OfSide of(side_, MemberSide::instances);
+        return member(receiver, path, name, context, enclosing, {});
     }
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});

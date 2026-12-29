@@ -273,7 +273,7 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
         return {};
     }
     if (const auto owner = type_at(path, enclosing)) {
-        return Outcome::of(constant_beside(rec(owner->file), owner->def)
+        return Outcome::of(self_.unseen_names == extract::UnseenNames::es_module
                                ? called_on(*owner, name, context)
                                : member_of(*owner, name, context, 0),
                            Provenance::resolved);

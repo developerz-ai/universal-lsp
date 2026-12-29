@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -169,8 +170,7 @@ static Span c_item_block(TSNode item, TSNode owner, ItemBlocks& known) {
     return block;
 }
 
-/// C++: a function its class declares is a method, body or none; a friend is not the
-/// class's.
+/// C++: a function its class declares is a method, body or none; a friend is not the class's.
 static bool cpp_member_function(TSNode function) {
     for (auto up = parse::parent_of(function); !ts_node_is_null(up); up = parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
@@ -230,7 +230,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     CppAccess access(source_);
     const bool counted = counts_arguments(f.language);
     ItemBlocks item_blocks;
-    ScriptBlocks script_blocks(f.language);
+    ScriptBlocks script_blocks(f.language, source_);
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     DescribedClasses classes(groups);
     const auto factories = f.language == "ruby" ? factory_names() : FactoryNames{};
@@ -286,7 +286,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         name_text = special.value_or(std::move(name_text));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
-            if (defs.receiver[around].length != 0) { // `kit.open = function open() {}`
+            if (!given_alone(f, around).empty()) { // `kit.open = function open() {}`
                 defs.block[around] = script_blocks.around(d.node, {});
             }
             rows.own.push_back(kNone);

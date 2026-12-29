@@ -58,9 +58,16 @@ bool free_method(const FileFacts& facts, std::uint32_t def);
 bool of_a_block(const FileFacts& facts, std::uint32_t def);
 
 /// TypeScript, JavaScript: the object that function `def` is given to (Defs::receiver), `kit` of
-/// `kit.open = () => 1`, `exports` of what a CommonJS module hands on: no bare name means it, but
-/// in it the one of `kit.open = function open() {}` (Defs::block). Empty for any other.
+/// `kit.open = () => 1`, `exports` of what a CommonJS module hands on. Empty for any other.
 std::string_view given_to(const FileFacts& facts, std::uint32_t def);
+
+/// The same, where no variable of the name has it too: then no bare name means it, but in it the
+/// one of `kit.open = function open() {}` (Defs::block). Empty for the function of `var open =
+/// exports.open = function () {}`, which is that object's and the file's `open`.
+std::string_view given_alone(const FileFacts& facts, std::uint32_t def);
+
+/// In front of the object in Defs::receiver where a variable of the name has the function too.
+inline constexpr char kVariableToo = '=';
 
 /// The `exports` that given_to() says of `module.exports` too.
 inline constexpr std::string_view kExports = "exports";

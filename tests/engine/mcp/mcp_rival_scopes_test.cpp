@@ -65,6 +65,23 @@ exports.<!undock!> = () => undock() + 1;
           {"use.js", R"(const { <<undock>> } = require('./main');
 exports.go = () => <<undock>>();
 )"}}},
+        {"AVariablesTooJavaScript", {{"a.js", R"(const kit = {};
+const <<undock>> = kit.<!undock!> = function (n) { return n; };
+exports.go = () => <<undock>>(1);
+exports.all = () => kit.<<undock>>(1);
+exports.other = (x) => x.<~undock~>(1);
+)"}}},
+        {"MadeInACallbackTypeScript", {{"a.ts", R"(suite('one', () => {
+  class Base { <!undock!>() {} }
+  class Till extends Base { static <~undock~>() {} }
+  test('made', () => {
+    new Till().<<undock>>();
+  });
+  test('named', () => {
+    Till.undock();
+  });
+});
+)"}}},
         {"NamedInItselfJavaScript",
          {{"a.js", "export function <!undock!>() { return 1; }\n"},
           {"use.js", R"(import { <<undock>> } from './a';

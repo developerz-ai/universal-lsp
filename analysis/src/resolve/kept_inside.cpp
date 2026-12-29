@@ -27,8 +27,11 @@ void drop_given_elsewhere(const extract::FileFacts& facts,
         handed_out.insert(facts.str(target));
     }
     const auto rank = [&](std::uint32_t d) {
-        if (const auto object = extract::given_to(facts, d); !object.empty()) {
-            return object == extract::kExports ? of_the_module : of_an_object;
+        if (extract::given_to(facts, d) == extract::kExports) {
+            return of_the_module;
+        }
+        if (!extract::given_alone(facts, d).empty()) {
+            return of_an_object;
         }
         const bool exported = (facts.defs.modifiers[d] & extract::modifier::exported) != 0 ||
                               handed_out.contains(facts.str(facts.defs.name[d]));

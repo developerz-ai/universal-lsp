@@ -66,6 +66,27 @@ TSNode unwrapped(TSNode value) {
     return value;
 }
 
+/// `open = ..` of `var open = exports.open = function () {}`, for the assignment in it: a variable
+/// of the name that the object's member has, which is given the same. Null: there is none.
+TSNode same_variable(TSNode assignment, Text source) {
+    const auto member = parse::field(assignment, "left");
+    if (type_of(member) != "member_expression") {
+        return TSNode{};
+    }
+    const auto name = parse::node_text(parse::field(member, "property"), source);
+    const auto named = [&](TSNode node, Text part) {
+        return parse::node_text(parse::field(node, part), source) == name;
+    };
+    auto up = parse::parent_of(assignment);
+    for (; type_of(up) == "assignment_expression" || type_of(up) == "parenthesized_expression";
+         up = parse::parent_of(up)) {
+        if (named(up, "left")) {
+            return up;
+        }
+    }
+    return type_of(up) == "variable_declarator" && named(up, "name") ? up : TSNode{};
+}
+
 } // namespace
 
 std::string given_object(TSNode item, Text source) {
@@ -86,16 +107,21 @@ std::string given_object(TSNode item, Text source) {
     const auto object = ts_node_is_null(on) ? kUndecided : parse::node_text(on, source);
     const bool path = std::ranges::all_of(
         object, [](char c) { return name_byte(c) || c == '.' || c == '$' || c == '#'; });
-    return std::string(object == module ? kExports : path ? object : kUndecided);
+    const std::string known(object == module ? kExports : path ? object : kUndecided);
+    return ts_node_is_null(same_variable(item, source)) ? known : kVariableToo + known;
 }
 
-ScriptBlocks::ScriptBlocks(std::string_view language)
-    : scripts_(holds_scripts(language)), hoisted_(language == "javascript") {}
+ScriptBlocks::ScriptBlocks(std::string_view language, std::string_view source)
+    : source_(source), scripts_(holds_scripts(language)), hoisted_(language == "javascript") {}
 
 Span ScriptBlocks::around(TSNode item, TSNode owner) {
     const auto type = scripts_ ? type_of(item) : Text{};
     if (names_itself(type)) {
         return span_of(item);
+    }
+    if (type == "assignment_expression") {
+        const auto variable = same_variable(item, source_);
+        return declares(type_of(variable)) ? around(variable, owner) : Span{};
     }
     if (!declares(type)) {
         return {};

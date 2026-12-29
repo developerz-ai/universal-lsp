@@ -96,7 +96,7 @@ struct SymbolParts::Traits {
         const auto modifiers = facts.defs.modifiers[def];
         language = t.language(row);
         group = speech(language);
-        given_to = analysis::extract::given_to(facts, def);
+        given_to = analysis::extract::given_alone(facts, def);
         role = indexer::role(t, row);
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;

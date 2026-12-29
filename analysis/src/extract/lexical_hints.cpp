@@ -254,7 +254,7 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
             const auto begin = static_cast<std::uint32_t>(type.data() - source.data());
             const auto before = skip_back(source, begin, inline_space);
             if (before >= 3 && source.substr(before - 3, 3) == "new") {
-                return {.text = type, .path = path};
+                return {.text = type, .path = path, .made = true};
             }
             // `geo.Circle(1).m`: what `geo` is decides, so not a bare Circle.
             if (syntax.type_call && type_like(type) &&

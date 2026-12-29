@@ -947,8 +947,11 @@ count as changed.
   a field typed `a::b::T`, and never a same-named variable); a type name →
   static member. In TypeScript and JavaScript a member is looked up among those of its side, an
   instance's or the class's (`MemberSide`), through the bases: `static open()` hides no inherited
-  `open()`. What is given to an object there (`kit.open = () => 1`) says so in `Defs::receiver`,
-  and no bare `open` means it (`extract::given_to`). Rust's `<T as Trait>::m` is `Trait::m`. C++17 `namespace a::b {` is a
+  `open()`. `Till.open()` and `kit.Till.open()` ask the class, and `new Till().open()`, whose
+  receiver is spelled the same, says that it is made (`extract::kMade`). What is given to an object
+  there (`kit.open = () => 1`) says so in `Defs::receiver`, and no bare `open` means it, but where a
+  variable of the name has it too: `var open = kit.open = () => 1` (`extract::given_alone`). Rust's
+  `<T as Trait>::m` is `Trait::m`. C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
   Which spellings a language has (`->`, `Foo(...)` as a construction,

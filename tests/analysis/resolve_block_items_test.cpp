@@ -57,6 +57,17 @@ INSTANTIATE_TEST_SUITE_P(
             "  class Till extends Base { open() {} }\n"
             "  function run() { new Till().count(); }\n});\n",
             "use.ts:Base.count"),
+        // Of a class of a callback no type is told: what is made says that it is.
+        use("of a class in a callback that has one of its own",
+            "suite('one', () => {\n  class Base { open() {} }\n"
+            "  class Till extends Base { static open() {} }\n"
+            "  function run() { new Till().open(); }\n});\n",
+            "use.ts:Base.open"),
+        use("which is what its name has",
+            "suite('one', () => {\n  class Base { open() {} }\n"
+            "  class Till extends Base { static open() {} }\n"
+            "  function run() { Till.open(); }\n});\n",
+            "use.ts:Till.open"),
         use("a call on the callback's class",
             "suite('one', () => {\n  class Till { static make() {} }\n"
             "  function run() { Till.make(); }\n});\n",
@@ -239,6 +250,18 @@ INSTANTIATE_TEST_SUITE_P(
         use("the object's own, in itself",
             "const kit: any = {};\nkit.run = function run(n) { return n ? run(n - 1) : 0; };\n",
             "use.ts:run"),
+        use("the variable's that has the same",
+            "const kit: any = {};\nconst load = kit.load = () => 2;\n"
+            "export function run() { return load(); }\n",
+            "use.ts:load"),
+        use("the import, beside a block's variable that has the same",
+            "export function run(kit: any) {\n  if (kit) { const make = kit.make = () => 2; }\n"
+            "  return make();\n}\n",
+            "shop.ts:make"),
+        use("the import, beside a variable of another name that has the same",
+            "const kit: any = {};\nconst load = kit.make = () => 2;\n"
+            "export function run() { return make(); }\n",
+            "shop.ts:make"),
         use("nobody's, where the file has none",
             "const kit: any = {};\nkit.load = () => 2;\n"
             "export function run() { return load(); }\n",

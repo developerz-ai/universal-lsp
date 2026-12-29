@@ -110,6 +110,24 @@ INSTANTIATE_TEST_SUITE_P(
                  "c.ts:go",
                  "a.ts:Till.open",
                  "certain"},
+        EdgeCase{"in three files, of a type by the module",
+                 {{"a.ts", "export class Till { open() {} }\n"},
+                  {"b.ts", "import { Till } from './a';\n"
+                           "export class Door extends Till { static open() {} }\n"},
+                  {"c.ts", "import * as kit from './b';\n"
+                           "export function go(d: kit.Door) { return d.open(); }\n"}},
+                 "c.ts:go",
+                 "a.ts:Till.open",
+                 "certain"},
+        EdgeCase{"in three files, a field of the class by its name",
+                 {{"a.ts", "export class Till { static open = () => 1; }\n"},
+                  {"b.ts", "import { Till } from './a';\n"
+                           "export class Door extends Till { open = () => 2; }\n"},
+                  {"c.ts", "import * as kit from './b';\n"
+                           "export function go() { return kit.Door.open(); }\n"}},
+                 "c.ts:go",
+                 "a.ts:Till.open",
+                 "certain"},
         // What the library's class has is not told: a guess, and no proof of the static one.
         EdgeCase{"of a library's class",
                  {{"a.ts", "import { Till } from 'lib';\nclass Door extends Till {\n"

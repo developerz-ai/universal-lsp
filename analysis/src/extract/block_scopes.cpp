@@ -98,10 +98,17 @@ bool of_a_block(const FileFacts& facts, std::uint32_t def) {
 }
 
 std::string_view given_to(const FileFacts& facts, std::uint32_t def) {
-    return facts.defs.kind[def] == DefKind::function && !facts.receiver_of(def).empty() &&
-                   detail::holds_scripts(facts.language)
-               ? facts.receiver_of(def)
-               : std::string_view{};
+    const auto object = facts.receiver_of(def);
+    if (facts.defs.kind[def] != DefKind::function || object.empty() ||
+        !detail::holds_scripts(facts.language)) {
+        return {};
+    }
+    return object.substr(object.front() == kVariableToo ? 1 : 0);
+}
+
+std::string_view given_alone(const FileFacts& facts, std::uint32_t def) {
+    return facts.receiver_of(def).starts_with(kVariableToo) ? std::string_view{}
+                                                            : given_to(facts, def);
 }
 
 bool free_method(const FileFacts& facts, std::uint32_t def) {

@@ -59,6 +59,8 @@ struct Receiver {
     /// Spelled `Mod::m`, or a chain of capitalized names (`Geo.Circle.m`): a
     /// path qualifier, not a value.
     bool path = false;
+    /// `new Foo().m`: `text` is what it is made of.
+    bool made = false;
 };
 
 Receiver receiver_before(std::string_view source, TSNode name, MemberSyntax syntax);

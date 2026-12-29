@@ -65,7 +65,7 @@ std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t 
                                  std::uint32_t at) {
     const bool elsewhere = facts.language == "rust" || c_family(facts.language);
     const auto block = elsewhere ? extract::Span{} : facts.block_of(def);
-    if (block.empty() ? !extract::given_to(facts, def).empty()
+    if (block.empty() ? !extract::given_alone(facts, def).empty()
                       : at < block.begin || at >= block.end) {
         return std::nullopt;
     }

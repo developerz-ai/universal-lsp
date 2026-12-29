@@ -401,9 +401,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto handed_on =
             r.delegate ? handed_through(f, *r.delegate, named_around) : std::string{};
         const auto receiver_type = bare_call ? intern(ruby_blocks_around(r.name, source_))
-                                   : !handed_on.empty()  ? intern(handed_on)
-                                   : association         ? intern(association_name(r.name, source_))
-                                   : ts_node_is_null(of) ? StrRef{}
+                                   : !handed_on.empty() ? intern(handed_on)
+                                   : association        ? intern(association_name(r.name, source_))
+                                   : script && receiver.made ? intern(kMade)
+                                   : ts_node_is_null(of)     ? StrRef{}
                                                          : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =

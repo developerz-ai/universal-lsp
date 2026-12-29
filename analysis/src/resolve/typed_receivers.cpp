@@ -361,7 +361,12 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
-    return type_of(target, &in);
+    auto of = type_of(target, &in);
+    if (of && !called && kind == DefKind::class_ &&
+        found.unseen_names == extract::UnseenNames::es_module) {
+        of->itself = true; // `shop.Api`, of which nothing makes one here
+    }
+    return of;
 }
 
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,

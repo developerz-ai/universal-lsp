@@ -110,6 +110,9 @@ inline constexpr std::string_view kUndecided = "?";
 /// Of a Python name that an import binds and the file gives a value too, each value one that has no
 /// such member: `except ImportError: db = _Db()`. The type is none (TypeVia::none).
 inline constexpr std::string_view kOthersLack = "?import";
+/// Of a script's `new Till().open()`: the receiver names the class that it is made of, and `Till`
+/// alone would be the class itself. Kept where nothing told the type, which is none.
+inline constexpr std::string_view kMade = "?new";
 /// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
 /// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";

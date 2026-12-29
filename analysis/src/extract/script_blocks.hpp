@@ -17,8 +17,9 @@ namespace ulsp::analysis::extract::detail {
 
 class ScriptBlocks {
 public:
-    /// Of a file in `language`; of one without scripts every answer is empty.
-    explicit ScriptBlocks(std::string_view language);
+    /// Of a file in `language`, whose text is `source`; of one without scripts every answer is
+    /// empty.
+    ScriptBlocks(std::string_view language, std::string_view source);
 
     /// The block that alone sees `item`, a definition's node, in the definition of the node `owner`
     /// (null: in none). Empty: the whole of `owner`, or of the file, sees it.
@@ -27,6 +28,7 @@ public:
 private:
     Span seen_in(TSNode block, TSNode owner);
 
+    std::string_view source_;
     bool scripts_;
     bool hoisted_; // JavaScript: a function of a block may be the script's
     std::unordered_map<const void*, Span> known_; // seen_in() of each block, once
@@ -34,7 +36,8 @@ private:
 
 /// The object that the function `item` is given to (Defs::receiver): `kit` of `kit.open = () => 1`,
 /// `window` of `(window as any).open = ...`, `exports` of `module.exports = { open() {} }` too, and
-/// kUndecided of what no plain path spells. Empty for any other node.
+/// kUndecided of what no plain path spells; behind kVariableToo where a variable of the name has
+/// the function as well. Empty for any other node.
 std::string given_object(TSNode item, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail

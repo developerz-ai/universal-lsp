@@ -175,10 +175,10 @@ ScriptExports::Own ScriptExports::own_of(std::uint32_t file, std::string_view na
     if (out.at_top.size() > 1) { // `function open() {}` beside `api.open = function () {}`
         const auto all = std::exchange(out.at_top, {});
         for (const auto d : all) {
-            const auto of = analysis::extract::given_to(its, d);
-            const bool module = of == analysis::extract::kExports;
-            out.in_a_value = out.in_a_value || (!module && !of.empty());
-            if (module || of.empty()) {
+            const bool module = analysis::extract::given_to(its, d) == analysis::extract::kExports;
+            const bool alone = !analysis::extract::given_alone(its, d).empty();
+            out.in_a_value = out.in_a_value || (!module && alone);
+            if (module || !alone) {
                 (module ? out.handed : out.at_top).push_back(d);
             }
         }

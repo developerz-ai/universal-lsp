@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -115,6 +116,10 @@ public:
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
+
+    /// The labels of what Swift's call of the name at bytes [begin, end) gives in parentheses, ""
+    /// for one without; nothing where it is not called so. Read from the tree each time.
+    std::optional<std::vector<std::string>> labels(std::uint32_t begin, std::uint32_t end);
 
 private:
     using Tree = SyntaxText::Tree;

@@ -179,6 +179,11 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Swift: an edge goes to the nearest method of a name**, whatever labels the call gives. Where `Big`
+  has `open(by:)` and its base `open(with:)`, `big.open(with: "x")` has a certain edge to the first.
+  A rename reads the labels, and leaves that call out of the first and asks of it for the second.
+  With the same labels, `open(_: Int)` and `open(_: String)`, a rename of the first writes
+  `big.open("x")` too: types are not compared. Pinned: `PassedOver`, `EngineMcpPassedOver`.
 - **Swift: an extension does not know the type parameters of its type.** With `struct Box<T>`, the `T` in
   `extension Box { func run(s: T) }` is taken for a class `T` of the module where there is one, and a
   call on `s` is certain and wrong. Pinned: `TypesWhereWritten`.

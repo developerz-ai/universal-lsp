@@ -406,9 +406,18 @@ private:
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
-    /// Whether `type`, which has a method of the name, may have the subject beside it: one that it
-    /// inherits, for other arguments, which nobody compares.
+    /// Whether the subject is a method that others of its name may stand beside in a type: for
+    /// other arguments, which nobody compares.
+    bool overloads(const NameSubject& subject) const;
+    /// Whether `type`, which has a method of the name, inherits the subject beside it.
     bool beside_its_own(std::string_view type, const NameSubject& subject) const;
+    /// Whether the subject's type inherits one beside the subject, which that does not override.
+    bool inherits_another(const NameSubject& subject) const;
+    /// Whether the resolver leaves reference `ref`, a bare name of Kotlin, between the subject and
+    /// a member of some class: `with(x) { open() }`, where nobody says what `x` is.
+    bool or_a_member(const NameSubject& subject, std::uint32_t ref) const;
+    /// Whether the labels of a Swift call at `begin` are none that the subject takes.
+    bool other_labels(const NameSubject& subject, std::uint32_t begin);
     /// Whether `name` is Kotlin's `Companion`, or the `Factory` of a `companion object Factory`
     /// here: what that has is known as its class's.
     bool companion(std::string_view name) const;

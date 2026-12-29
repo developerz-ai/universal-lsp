@@ -253,6 +253,10 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (import) {
             return listed_import(subject, begin);
         }
+        // `buffer(capacity: 1)` is no `buffer(string:)`, whichever of them the edge goes to.
+        if (language_->id() == "swift" && may_ask(begin, budget) && other_labels(subject, begin)) {
+            return SiteMeaning::other;
+        }
         if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
             return SiteMeaning::other;
         }
@@ -296,7 +300,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     }
     const auto name = place.kind == Place::Kind::plain ? std::string_view(subject.name)
                                                        : std::string_view(place.receiver);
-    return proves(subject, place, begin) && !bound_elsewhere(subject, name, begin)
+    return proves(subject, place, begin) && !bound_elsewhere(subject, name, begin) &&
+                   !(ref && or_a_member(subject, *ref))
                ? SiteMeaning::subject
                : SiteMeaning::open;
 }

@@ -11,10 +11,13 @@
 
 #include <algorithm>
 #include <array>
+#include <deque>
 #include <iterator>
+#include <set>
 
 namespace ulsp::indexer {
 
+using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -164,6 +167,92 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     }
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
+}
+
+namespace {
+constexpr std::size_t kMostBases = 256;
+} // namespace
+
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view until) {
+    const auto& t = snap.symbols();
+    const auto& g = snap.graph();
+    std::deque<std::uint32_t> queue;
+    for (const Row row : snap.exact(type)) {
+        if (t.name(row) == type && names_type(t.kind[row])) {
+            queue.push_back(snap.row_node(row));
+        }
+    }
+    std::set<std::uint32_t> seen;
+    std::vector<std::string_view> out;
+    while (!queue.empty() && out.size() < kMostBases) {
+        const auto node = queue.front();
+        queue.pop_front();
+        if (!seen.insert(node).second) {
+            continue;
+        }
+        const auto row = g.ref(node).row;
+        out.push_back(row == kNoIndex ? std::string_view{} : t.name(row));
+        if (!until.empty() && out.back() == until) {
+            break;
+        }
+        for (const QueryEdge& e : g.out(node)) {
+            if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
+                e.kind == EdgeKind::implements) {
+                queue.push_back(e.node);
+            }
+        }
+    }
+    return out;
+}
+
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base) {
+    if (type == base) {
+        return true;
+    }
+    const auto all = built_on(snap, type, base);
+    return all.size() >= kMostBases || std::ranges::find(all, base) != all.end();
+}
+
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b) {
+    return is_built_on(snap, a, b) || is_built_on(snap, b, a);
+}
+
+namespace {
+
+/// Whether method `row` is proven to override `base`, or one that does.
+bool overrides(const IndexSnapshot& snap, Row row, Row base) {
+    const auto& g = snap.graph();
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint32_t> above{snap.row_node(row)};
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        for (const QueryEdge& e : g.entity_out(above[i], EdgeKind::overrides)) {
+            if (certain(e) && seen.insert(g.canonical(e.node)).second) {
+                above.push_back(e.node);
+            }
+        }
+    }
+    return seen.contains(g.canonical(snap.row_node(base)));
+}
+
+} // namespace
+
+bool told_by_labels(const IndexSnapshot& snap, Row a, Row b) {
+    const auto& t = snap.symbols();
+    const auto method = [&](Row row) {
+        return t.language(row) == "swift" && analysis::graph::callable(t.kind[row]);
+    };
+    const auto takes = [&](Row row) {
+        return snap.files()[snap.row_file(row)]->extracted->surface().parameters_of(
+            snap.row_def(row));
+    };
+    if (!method(a) || !method(b) || t.name(a) != t.name(b) || takes(a) == takes(b)) {
+        return false; // of a method that overrides another, too
+    }
+    const auto one = owner_of(t, a);
+    const auto other = owner_of(t, b);
+    return !one.empty() && !other.empty() && related_types(snap, one, other) &&
+           !overrides(snap, a, b) && !overrides(snap, b, a); // `set(_: Int)` that of a `Base<T>`
 }
 
 Row type_of_member(const IndexSnapshot& snap, Row row) {

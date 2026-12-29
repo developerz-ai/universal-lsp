@@ -66,23 +66,27 @@ EdgeCase kotlin(const char* what, const std::string& body, const std::string& to
                     to, expected);
 }
 
+/// The labels of the arguments tell Swift's apart, and no edge asks for them: the nearest is meant,
+/// and a rename of the other asks (EngineMcpPassedOver).
 EdgeCase swift(const char* what, const std::string& body, const std::string& to,
                const std::string& expected) {
     return one_file(what, "a.swift",
-                    "class Till { func open(_ s: String) {}\n  init(_ s: String) {} }\n"
-                    "class Big: Till {\n  func open(_ n: Int) {}\n  init(_ n: Int) {}\n"
-                    "  func run(b: Big) { " +
+                    "class Till { func open(_ s: String) {} }\n"
+                    "class Big: Till {\n  func open(_ n: Int) {}\n  func run(b: Big) { " +
                         body + " }\n}\n",
                     to, expected);
 }
 
-EdgeCase cpp(const char* what, const std::string& shown, const std::string& to,
-             const std::string& expected) {
-    return one_file(what, "a.cpp",
-                    "struct Till { void open(const char* s) {} };\nstruct Big : Till {\n  " +
-                        shown +
-                        "\n  void open(int n) {}\n  void run() { this->open(\"x\"); }\n};\n",
-                    to, expected);
+/// `shown` in a class whose `run()` calls `open` with `given`.
+EdgeCase cpp(const char* what, const std::string& shown, const std::string& given,
+             const std::string& to, const std::string& expected) {
+    return {what,
+            {{"a.cpp", "struct Till { void open(const char* s) {} };\nstruct Big : Till {\n  " +
+                           shown + "\n  void open(int n) {}\n  void run() { this->open(" + given +
+                           "); }\n};\n"}},
+            "a.cpp:Big::run",
+            "a.cpp:" + to,
+            expected};
 }
 
 EdgeCase csharp(const char* what, const std::string& body, const std::string& to,
@@ -103,13 +107,15 @@ INSTANTIATE_TEST_SUITE_P(
                       kotlin("Kotlin, the file's, bare", "open(\"x\")", "open", "candidate"),
                       kotlin("Kotlin, the file's, on this", "this.open(\"x\")", "open", "none"),
                       kotlin("Kotlin, the number decides", "over(1)", "Big.over", "certain"),
-                      swift("Swift, on self", "self.open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, bare", "open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, on a value", "b.open(\"x\")", kInherited, "candidate"),
-                      swift("Swift, how it is made", "_ = Big.init(1)", "Till.init", "none"),
-                      cpp("C++, shown by a using", "using Till::open;", kInherited, "candidate"),
-                      cpp("C++, hidden", "", kInherited, "none"),
-                      cpp("C++, the one that hides", "", kOwn, "certain"),
+                      swift("Swift, on self", "self.open(\"x\")", kInherited, "none"),
+                      swift("Swift, on self, the own one", "self.open(\"x\")", kOwn, "certain"),
+                      swift("Swift, on a value", "b.open(\"x\")", kInherited, "none"),
+                      cpp("C++, shown by a using", "using Till::open;", "\"x\"", "Till::open",
+                          "candidate"),
+                      cpp("C++, shown by a using, the own one", "using Till::open;", "\"x\"",
+                          "Big::open", "candidate"),
+                      cpp("C++, hidden", "", "1", "Till::open", "none"),
+                      cpp("C++, the one that hides", "", "1", "Big::open", "certain"),
                       csharp("C#, on base", "base.Open();", "Till.Open", "certain"),
                       csharp("C#, on base, not its own", "base.Shut(\"x\");", "Big.Shut", "none"),
                       csharp("C#, on this", "this.Shut(\"x\");", "Till.Shut", "candidate"),

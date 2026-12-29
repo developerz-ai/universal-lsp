@@ -78,9 +78,14 @@ private:
             const auto renamed = [&](Row other) {
                 return other != row && SymbolParts::possible(snap_, row, other) && written(other);
             };
+            // Swift: neither is one that the labels of its arguments tell from what is.
+            const auto labelled = [&](Row other) {
+                return told_by_labels(snap_, row, other) && written(other);
+            };
             return !a_case(row) && !a_case(type) && !written(row) &&
                    (type == row || !written(type)) &&
-                   std::ranges::none_of(snap_.exact(name_), renamed);
+                   std::ranges::none_of(snap_.exact(name_), renamed) &&
+                   std::ranges::none_of(snap_.exact(name_), labelled);
         }
         // `new Till()` runs `Till.constructor`. What else has another name, an import says.
         const Row type = type_of_member(snap_, row);

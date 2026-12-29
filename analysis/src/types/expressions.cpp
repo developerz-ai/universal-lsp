@@ -421,8 +421,17 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).
+        const bool runs_on_given =
+            rules_.style == Style::kotlin && lambda && arg_nodes.size() == 1 &&
+            std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end();
         for (const auto a : arg_nodes) {
-            (void)expr(a, depth + 1);
+            if (!runs_on_given) {
+                (void)expr(a, depth + 1);
+                continue;
+            }
+            // `with(till) { open() }`: no row reads Kotlin's value_argument, which holds the till.
+            const auto held = rule(a) == nullptr ? named(a) : std::vector<TSNode>{};
+            site(callee, SiteKind::receiver, expr(held.size() == 1 ? held.front() : a, depth + 1));
         }
         return own_members() ? store_.external(store_.intern(text(callee))) : store_.unknown();
     }
@@ -444,11 +453,6 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         passed_ = kNoId;
     }
     expected_.leave();
-    // `with(till) { open() }`: the block runs on what the call is given before it.
-    if (lambda && bare && args.size() > first &&
-        std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end()) {
-        site(callee, SiteKind::receiver, args[first]);
-    }
     if (rules_.wraps(method)) { // before the receiver is looked up: nearly no method does
         const auto held = wrapped_in(one_node        ? receiver
                                      : member_callee ? field(callee, cr->object)

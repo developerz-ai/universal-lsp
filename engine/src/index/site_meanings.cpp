@@ -402,6 +402,10 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node, std::vector<Refe
     const std::string name(snap.symbols().name(row));
     ProvenImports imports(snap, node, name);
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
+    // A rename asks: does the call have the labels of the method that the edge goes to?
+    const bool labelled = guesses && std::ranges::any_of(snap.exact(name), [&](auto other) {
+                              return told_by_labels(snap, row, other);
+                          });
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
         std::optional<FileText> text; // read for the first site in doubt
@@ -421,7 +425,8 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node, std::vector<Refe
                 site.certain = true;
                 continue;
             }
-            if (site.certain ? !shadowed && !taken && !again : !site.shared && !guesses) {
+            if (site.certain ? !shadowed && !taken && !again && !labelled
+                             : !site.shared && !guesses) {
                 continue;
             }
             if (!text) {

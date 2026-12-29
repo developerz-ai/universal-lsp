@@ -49,6 +49,109 @@ class Big: Till {
 }
 func f(b: Big) { b.<~open~>("k") }
 )"}}},
+        {"OwnOverloadJava",
+         {{"a/Till.java", R"(package a;
+public class Till {
+  public void <~open~>(String s) {}
+}
+)"},
+          {"a/Big.java", R"(package a;
+public class Big extends Till {
+  public void <!open!>(int n) {}
+  void go() { this.<~open~>("x"); }
+  void ho() { <~open~>("x"); }
+}
+)"},
+          {"a/Use.java", R"(package a;
+class Use {
+  void a(Big b) { b.<~open~>("k"); }
+  void b(Till t) { t.open("k"); }
+  java.util.function.Consumer<String> c(Big b) { return b::<~open~>; }
+}
+)"}}},
+        {"OwnOverloadKotlin", {{"a/Till.kt", R"(package a
+open class Till {
+  fun <~open~>(s: String) {}
+}
+class Big : Till() {
+  fun <!open!>(n: Int) {}
+  fun go() { this.<~open~>("x") }
+  fun ho() { <~open~>("x") }
+}
+fun f(b: Big) { b.<~open~>("k") }
+fun g(t: Till) { t.open("k") }
+)"}}},
+        {"MethodThatIsCalledWithKotlin",
+         {{"a/Base.kt", R"(package a
+class Till
+open class Base {
+  fun <!with!>(t: Till, f: () -> Unit) {}
+  fun with(n: Int, f: () -> Unit) {}
+}
+)"},
+          {"a/Desk.kt", R"(package a
+class Desk : Base() {
+  fun go(t: Till) { <~with~>(t) { } }
+}
+)"}}},
+        {"OwnMethodThatOverridesJava",
+         {{"a/Till.java", R"(package a;
+public class Till {
+  public void <<open>>(String s) {}
+}
+)"},
+          {"a/Big.java", R"(package a;
+public class Big extends Till {
+  public void <!open!>(String s) {}
+  void go() { this.<<open>>("x"); }
+}
+)"}}},
+        {"OwnOverloadCpp", {{"a.cpp", R"(struct Till { void <~open~>(const char* s) {} };
+struct Big : Till {
+  using Till::open;
+  void <!open!>(int n) {}
+  void run() { this-><~open~>("x"); }
+};
+)"}}},
+        // Pinned: with the same labels the nearest is meant, whatever type it takes.
+        {"OwnOverloadOfTheSameLabelsSwift", {{"Till.swift", R"(class Till {
+  func <~open~>(_ s: String) {}
+}
+class Big: Till {
+  func <!open!>(_ n: Int) {}
+  func go() { self.<<open>>("x") }
+}
+)"}}},
+        {"LabelsSwift", {{"Buffer.swift", R"(class Allocator {
+  func <!buffer!>(string: String, limit: Int = 1) {}
+  func fill() { self.<~buffer~>(string: "x") }
+}
+extension Allocator {
+  func buffer(capacity: Int) {}
+  func buffer(_ bytes: Int..., last: Bool) {}
+}
+func use(a: Allocator) {
+  a.<~buffer~>(string: "x")
+  a.<~buffer~>(string: "x", limit: 2)
+  a.buffer(capacity: 1)
+  a.buffer(1, 2, last: true)
+}
+)"}}},
+        {"LabelsOfAnInheritedSwift", {{"Till.swift", R"(class Till {
+  func <~open~>(with s: String) {}
+}
+class Big: Till {
+  func <!open!>(by n: Int, then: () -> Void = {}) {}
+  func go() { self.<<open>>(by: 1) }
+  func ho() { self.open(with: "x") }
+}
+func f(b: Big, t: Till) {
+  b.<<open>>(by: 2) { print("shut") }
+  b.open(with: "k")
+  t.open(with: "k")
+  _ = Big.<<open>>(b)
+}
+)"}}},
         {"BaseCSharp", {{"Till.cs", R"(public class Till {
   public void <!Open!>() {}
 }

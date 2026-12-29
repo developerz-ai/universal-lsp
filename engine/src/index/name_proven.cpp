@@ -80,11 +80,25 @@ void FileNames::add_edge(Reach& out, std::set<std::string_view>& others, const N
         out.along = true;
     } else if (same_template(t.qualified_name(to), subject)) {
         return; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
-    } else if (sure) {
+    } else if (sure && !told_by_labels(snap_, own, to)) {
         others.insert(t.qualified_name(to));
     } else {
         out.guessed = true;
     }
+}
+
+bool FileNames::or_a_member(const NameSubject& subject, std::uint32_t ref) const {
+    const auto node = node_of(facts_->refs.enclosing[ref]);
+    if (language_->id() != "kotlin" || subject.member || node == kNoIndex ||
+        facts_->refs.receiver[ref].length != 0) {
+        return false;
+    }
+    const auto& t = snap_.symbols();
+    return std::ranges::any_of(snap_.graph().out(node), [&](const QueryEdge& e) {
+        const Row to = snap_.graph().ref(e.node).row;
+        return to != kNoIndex && is_dependency(e.kind) && !certain(e) &&
+               t.name(to) == subject.name && !owner_of(t, to).empty() && t.parent[to] != kNoIndex;
+    });
 }
 
 const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {

@@ -21,6 +21,7 @@ import { intFlag, parseArgs } from './lib/args.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
+import { lineStarts, tsNames } from './lib/ts-names.ts';
 import { ulsp } from './lib/ulsp.ts';
 import { McpClient } from './mcp/client.ts';
 import { resultOf, textOf } from './mcp/shapes.ts';
@@ -139,9 +140,13 @@ export interface Judged {
 
 /**
  * What keeps one name: a class and its constructor, which `new Till()` is said to be, and whatever
- * overrides or implements the same, by however many steps.
+ * overrides or implements the same, by however many steps. What `export { till } from './till'` hands
+ * on has a symbol of its own in the index, at the same place as the one it is of.
  */
-export function families(idx: ScipIndex): (symbol: string) => string {
+export function families(
+  idx: ScipIndex,
+  source: ReadonlyMap<string, string> = new Map(),
+): (symbol: string) => string {
   const up = new Map<string, string>();
   const top = (symbol: string): string => {
     const its = symbol.replace(/`<constructor>`\(\)\.$/, '');
@@ -150,8 +155,24 @@ export function families(idx: ScipIndex): (symbol: string) => string {
     if (at !== its) up.set(its, at);
     return at;
   };
+  const join = (a: string, b: string) => {
+    if (top(a) !== top(b)) up.set(top(a), top(b));
+  };
   for (const [symbol, others] of idx.implementations ?? [])
-    for (const other of others) if (top(symbol) !== top(other)) up.set(top(symbol), top(other));
+    for (const other of others) join(symbol, other);
+  for (const { path, occurrences } of idx.documents) {
+    const text = source.get(path);
+    if (text === undefined || path.endsWith('.py')) continue;
+    const { exported } = tsNames(path, text);
+    const starts = lineStarts(text);
+    const first = new Map<number, string>(); // by the place where the name ends
+    for (const { line, end, symbol } of occurrences) {
+      const ends = (starts[line] ?? Number.NaN) + (end ?? Number.NaN);
+      if (!exported.has(ends)) continue;
+      join(first.get(ends) ?? symbol, symbol);
+      first.set(ends, symbol);
+    }
+  }
   return top;
 }
 
@@ -226,7 +247,7 @@ export async function renamesMain(argv: string[]): Promise<number> {
     ['ulsp'],
   );
   const lines = linesOf(index, text);
-  const family = families(index);
+  const family = families(index, text);
   const all = subjects(index, text, lines);
   const order = (s: Subject) => fnv1a(`${seed} ${s.symbol}`);
   const drawn = all.sort((a, b) => order(a) - order(b)).slice(0, n);

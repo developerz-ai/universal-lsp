@@ -33,7 +33,7 @@ import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
-import { tsNames } from './lib/ts-names.ts';
+import { lineStarts, tsNames } from './lib/ts-names.ts';
 import { at, list, ulsp } from './lib/ulsp.ts';
 import { copyFiles, snapshotTree } from './lib/workspace.ts';
 import type { ScipIndex } from './scip-decode.ts';
@@ -93,9 +93,7 @@ export function questions(idx: ScipIndex, source: ReadonlyMap<string, string>): 
   for (const { path, occurrences } of idx.documents) {
     const all = source.get(path) ?? '';
     const lines = all.split('\n');
-    const starts = lines.map(() => 0);
-    for (let i = 1; i < lines.length; i++)
-      starts[i] = (starts[i - 1] as number) + (lines[i - 1] as string).length + 1;
+    const starts = lineStarts(all);
     const names = path.endsWith('.py') ? undefined : tsNames(path, all);
     for (const { line, character, end, symbol, roles } of occurrences) {
       const text = lines[line];

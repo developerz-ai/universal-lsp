@@ -115,6 +115,25 @@ describe('bin/qa renames', () => {
     expect(family('A#')).not.toBe(family('B#'));
   });
 
+  it('knows what a file hands on by its name, and no shorthand of an object', () => {
+    const text = 'export { open } from "a";\nconst o = { open };';
+    const [first, second] = text.split('\n') as [string, string];
+    const both = (line: number, code: string, symbol: string) => occurrence(line, code, symbol, 0);
+    const documents = [
+      {
+        path: 'hub.ts',
+        encoding: 'utf-16' as const,
+        occurrences: [
+          ...[own, 'p hub.ts/open.'].map((symbol) => both(0, first, symbol)),
+          ...['p hub.ts/o.', 'p hub.ts/key.'].map((symbol) => both(1, second, symbol)),
+        ],
+      },
+    ];
+    const family = families({ documents }, new Map([['hub.ts', text]]));
+    expect(family('p hub.ts/open.')).toBe(family(own));
+    expect(family('p hub.ts/o.')).not.toBe(family('p hub.ts/key.'));
+  });
+
   it('takes what overrides it for it, and has no opinion where the index has none', () => {
     expect(judged(['a.ts:1', 'use.ts:1', 'use.ts:2', 'use.ts:4', 'use.ts:5'])?.wrong).toEqual([]);
   });

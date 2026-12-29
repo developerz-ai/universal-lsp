@@ -274,6 +274,60 @@
         left: (identifier) @_t (#any-of? @_t "__tablename__" "db_table")
         right: (string) @literal.sql_table))))
 
+; What binds a name of the module and is no definition of it: a value given under a condition, to
+; one of several, by a loop, a `with` or an `except`. `= None` gives nothing that can be called or
+; has members. (extract/python_names.hpp)
+(block (expression_statement (assignment
+  left: (identifier) @literal.assigned right: (_) @_v
+  (#not-eq? @_v "None")
+  (#not-has-ancestor? @literal.assigned function_definition class_definition))))
+([
+  (pattern_list (identifier) @literal.assigned)
+  (tuple_pattern (identifier) @literal.assigned)
+  (list_pattern (identifier) @literal.assigned)
+  (for_statement left: (identifier) @literal.assigned)
+  (list_splat_pattern (identifier) @literal.assigned)
+  (as_pattern_target (identifier) @literal.assigned)
+  (as_pattern_target (tuple (identifier) @literal.assigned))
+  (as_pattern_target (list (identifier) @literal.assigned))
+  (assignment right: (assignment left: (identifier) @literal.assigned))
+  (augmented_assignment left: (identifier) @literal.assigned)
+  (named_expression name: (identifier) @literal.assigned)
+  (delete_statement (identifier) @literal.assigned)
+  (delete_statement (expression_list (identifier) @literal.assigned))
+] (#not-has-ancestor? @literal.assigned
+    function_definition class_definition lambda for_in_clause))
+; `limit: int` gives it none.
+(module (expression_statement (assignment
+  left: (identifier) @literal.declared type: (_) !right)))
+; `__all__ = ["run", "open"]`: what a star takes. It is told where that is one plain list; any
+; other element, value or use of it is one more thing that gives it a value.
+(module (expression_statement (assignment
+  left: (identifier) @_all (#eq? @_all "__all__")
+  right: [
+    (list (string (string_content) @literal.exported))
+    (tuple (string (string_content) @literal.exported))
+  ])))
+(module (expression_statement (assignment
+  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
+  right: [
+    (list (_) @_each)
+    (tuple (_) @_each)
+  ] (#not-match? @_each "^(#.*|\"[A-Za-z0-9_]*\"|'[A-Za-z0-9_]*')$"))))
+(module (expression_statement (assignment
+  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
+  right: (_) @_value (#not-match? @_value "^[\\[(]"))))
+(module (expression_statement (assignment
+  left: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")
+  right: [
+    (binary_operator) (call) (subscript) (attribute) (list_comprehension) (generator_expression)
+    (parenthesized_expression) (conditional_expression) (boolean_operator) (comparison_operator)
+  ])))
+(expression_statement (call function: (attribute
+  object: (identifier) @literal.assigned (#eq? @literal.assigned "__all__"))))
+(assignment left: (subscript
+  value: (identifier) @literal.assigned (#eq? @literal.assigned "__all__")))
+
 ; Parameter declarations: FileFacts::params, not definitions (no symbol row,
 ; no graph node). Plain, default, typed, typed-default and splat parameters,
 ; each with its list; a splat collector cannot be bound by a keyword.

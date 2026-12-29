@@ -204,9 +204,11 @@ nothing; the engine finds the calls that are given plain items). `facts` speaks 
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
 `sql_table`, `topic`, `event` or `css_class`, and what a project's settings say for
 [`autoload`](#autoload-and-associations) (`autoload_root`, `autoload_ignore`, `library`, `acronym`);
-anything else is refused when the language is first used. `#strip!` cuts what it matches out of one.
-`@scope.file` marks a region whose
-definitions only their own file sees (a C++ anonymous namespace, a `static`
+three more say what the names at the top of a Python module are (`exported`: a string of its
+`__all__`; `assigned`: a name given a value by what is no definition; `declared`: one given a type
+and no value). Anything else is refused when the language is first used. `#strip!` cuts what it
+matches out of one. `@scope.file` marks a region whose definitions only their own file sees (a C++
+anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
 C or C++ header belongs to the files that include the header before the use.
 

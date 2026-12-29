@@ -125,8 +125,8 @@ public:
         if (kept != 0) {
             notes += "kept as they are: " + std::to_string(kept) + "\n";
         }
-        notes += detail::left_lines(snap_, uses_);
-        notes += detail::stays_lines(snap_, keys_.stays);
+        notes += detail::left_lines(snap_, uses_) + detail::stays_lines(snap_, keys_.stays) +
+                 detail::elsewhere_lines(snap_, elsewhere_);
         if (blocked && p_.apply) {
             f.status = "refused";
             f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
@@ -261,8 +261,8 @@ private:
         std::erase_if(uses_.quoted, [&](const indexer::NameUse& use) { // `exports['open']`
             return keys_.along.contains({use.file, use.begin});
         });
-        proven_ =
-            static_cast<std::size_t>(std::ranges::count(sites_, Site::Kind::proven, &Site::kind));
+        elsewhere_ = detail::leave_proven_elsewhere(snap_, old_name_, p_.keep, sites_);
+        proven_ = std::ranges::count(sites_, Site::Kind::proven, &Site::kind);
         return true;
     }
 
@@ -390,11 +390,12 @@ private:
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;
     indexer::NameUses uses_;
-    std::vector<Site> sites_; // by file, then offset
+    std::vector<Site> sites_;     // by file, then offset
+    std::vector<Site> elsewhere_; // that are another's, whoever took them for ours
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     detail::RenamedKeys keys_;
-    std::size_t proven_ = 0;
+    std::ptrdiff_t proven_ = 0;
 };
 
 /// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is

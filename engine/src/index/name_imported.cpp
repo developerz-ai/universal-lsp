@@ -267,9 +267,10 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (subject.member) {
             const auto told = proven_type(subject, *ref);
             if (const auto type = told.empty() ? type_itself(*ref) : told; !type.empty()) {
-                return last_part(type) == subject.owner ? SiteMeaning::subject
-                       : excludes(type, subject)        ? SiteMeaning::other
-                                                        : SiteMeaning::open;
+                const bool so = last_part(type) == subject.owner;
+                return so && of_its_owner(subject, type, begin) ? SiteMeaning::subject
+                       : !so && excludes(type, subject)         ? SiteMeaning::other
+                                                                : SiteMeaning::open;
             }
         }
         if (unspelled(*ref)) {

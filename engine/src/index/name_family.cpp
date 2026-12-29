@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/name_subject.hpp"
 
 #include <algorithm>
 #include <array>
@@ -100,13 +101,15 @@ private:
     }
 
     /// The definitions that may be of one type with `type`: a partial class names its bases in
-    /// any of them.
+    /// any of them. What another module calls the same is another, and its bases are not here.
     std::vector<Row> parts(Row type) const {
         const auto& t = snap_.symbols();
-        std::vector<Row> out;
+        const bool alone = files_are_modules(t.language(type));
+        std::vector<Row> out{type};
         for (const Row row : snap_.exact(t.name(type))) {
-            if (t.qualified_name(row) == t.qualified_name(type) &&
-                t.language(row) == t.language(type) && analysis::graph::names_type(t.kind[row])) {
+            if (row != type && analysis::graph::names_type(t.kind[row]) &&
+                (!alone || snap_.row_file(row) == snap_.row_file(type)) &&
+                SymbolParts::possible(snap_, type, row)) {
                 out.push_back(row);
             }
         }
@@ -115,8 +118,7 @@ private:
 
     const Named& named_by(Row type) {
         const auto& t = snap_.symbols();
-        const auto [known, fresh] =
-            named_.try_emplace({t.qname_sid[type], t.language(type)}); // as parts() has them
+        const auto [known, fresh] = named_.try_emplace(type);
         Named& out = known->second;
         for (const Row part : fresh ? parts(type) : std::vector<Row>{}) {
             std::set<std::string_view> found;
@@ -162,8 +164,8 @@ private:
     }
 
     const IndexSnapshot& snap_;
-    std::map<std::pair<std::uint32_t, std::string_view>, Named> named_; // by full name, language
-    std::map<std::uint32_t, Written> written_;                          // by file
+    std::map<Row, Named> named_;               // by type
+    std::map<std::uint32_t, Written> written_; // by file
 };
 
 /// Whether `node`'s definition has the word `override`.
@@ -270,6 +272,30 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     return out;
 }
 
+namespace {
+
+/// Leaves out of `places` those where another name of the symbol stands, which no rename of it
+/// changes (by_another_name). `certain`: whether one, a ReferenceSite or a NameUse, is.
+template <class Place, class Certain>
+void leave_renamed(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan,
+                   std::vector<Place>& places, const Certain& certain) {
+    for (const auto node : family.nodes) {
+        std::vector<ReferenceSite> sites;
+        sites.reserve(places.size());
+        for (const Place& each : places) {
+            sites.push_back({.file = each.file,
+                             .begin = each.begin,
+                             .end = each.end,
+                             .certain = certain(each)});
+        }
+        const auto renamed = by_another_name(snap, node, sites, scan);
+        std::size_t i = 0;
+        std::erase_if(places, [&](const Place&) { return renamed[i++]; });
+    }
+}
+
+} // namespace
+
 NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan) {
     auto each = unexplained_uses(snap, family.nodes, scan);
     NameUses out = std::move(each.front());
@@ -288,6 +314,8 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
         out.unread = std::max(out.unread, each[i].unread);
         out.accessors = out.accessors || each[i].accessors;
     }
+    leave_renamed(snap, family, scan, out.taken, [](const NameUse&) { return true; });
+    leave_renamed(snap, family, scan, out.unexplained, [](const NameUse&) { return false; });
     if (each.size() == 1) {
         return out;
     }
@@ -335,6 +363,7 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
     for (auto& [place, site] : found) {
         out.push_back(std::move(site));
     }
+    leave_renamed(snap, family, scan, out, [](const ReferenceSite& site) { return site.certain; });
     return out;
 }
 

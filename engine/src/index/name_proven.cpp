@@ -65,8 +65,11 @@ std::size_t FileNames::ways(const std::string& name, std::uint32_t scope, bool a
 void FileNames::add_edge(Reach& out, std::set<std::string_view>& others, const NameSubject& subject,
                          Row to, bool sure) const {
     const auto& t = snap_.symbols();
-    const auto part = subject.part(to);
     const bool ours = subject.has_node(snap_.row_node(to));
+    const Row own = snap_.graph().ref(subject.nodes.front()).row;
+    const auto part = ours               ? std::nullopt
+                      : subject.part(to) ? subject.part(to)
+                                         : setter_of(snap_, own, to);
     out.unsure = out.unsure || !sure;
     out.proven += sure && (part || ours) && out.proven == 0 ? 1U : 0U;
     if (ours) {
@@ -95,7 +98,8 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
         for (const QueryEdge& e : snap_.graph().out(node)) {
             const Row to = snap_.graph().ref(e.node).row;
             if (to != kNoIndex && is_dependency(e.kind) &&
-                snap_.symbols().name(to) == subject.name) {
+                (snap_.symbols().name(to) == subject.name ||
+                 setter(snap_.symbols().name(to), subject.name))) {
                 add_edge(out, others, subject, to, certain(e));
             }
         }

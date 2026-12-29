@@ -19,14 +19,13 @@
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/named_files.hpp"
+#include "index/parse_budget.hpp"
 #include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -43,6 +42,8 @@ struct RustTaken;
 }
 
 namespace ulsp::indexer {
+
+class IndexedRust;
 
 enum class NameVerdict : std::uint8_t {
     known,     // a reference the index lists, or the symbol's own definition
@@ -62,33 +63,6 @@ inline constexpr std::string_view module_function = "exports";
 /// `<T extends Shop>`, `template <class T>`, `T = TypeVar(...)`, Go's `[T Shop]`. What
 /// a type parameter has as members its text does not say.
 bool type_parameter(std::string_view text, std::string_view name);
-
-/// The processor time an answer gives the names of one file (parse::TimeLimit), which is
-/// parsed again for them. An ordinary file takes milliseconds.
-inline constexpr std::chrono::milliseconds kNamesTime = std::chrono::seconds{2};
-
-/// What is left of NameScan::most_parsed.
-class ParseBudget {
-public:
-    explicit ParseBudget(std::size_t bytes) : left_(bytes) {}
-
-    /// Whether `bytes` more may be parsed, and takes them.
-    bool take(std::size_t bytes) {
-        if (bytes > left_) {
-            return false;
-        }
-        if (!endless()) { // several threads take from that one: not even the same number is written
-            left_ -= bytes;
-        }
-        return true;
-    }
-
-    /// There is no limit: any number of threads may take from it.
-    bool endless() const noexcept { return left_ == std::numeric_limits<std::size_t>::max(); }
-
-private:
-    std::size_t left_;
-};
 
 /// What a file has at its top level under the subject's name.
 enum class Has : std::uint8_t {
@@ -158,6 +132,10 @@ public:
     /// where the syntax has to tell and `budget` has not enough left to parse the file.
     std::optional<SiteMeaning> meaning(const NameSubject& subject, std::uint32_t begin,
                                        bool certain, ParseBudget& budget);
+
+    /// Whether the name at `begin`, which means the subject, is another name of it that is spelled
+    /// like its own (by_another_name, name_uses.hpp): by the imports alone, no syntax is read.
+    bool by_another_name(const NameSubject& subject, std::uint32_t begin); // name_linked.cpp
 
     /// What a rename writes for the name at `begin`.
     std::string renamed(const NameSubject& subject, std::uint32_t begin,
@@ -351,9 +329,12 @@ private:
                                  std::uint32_t at);
     /// What import `import` takes in a language that says_whole_names(), and in Rust.
     Has said_whole(const NameSubject& subject, std::uint32_t import);
-    /// `begin`: by the name that stands there.
     Has taken_by_path(const NameSubject& subject, std::uint32_t import,
                       std::optional<std::uint32_t> begin);
+    /// What that finds in Rust; `begin`: by the name that stands there.
+    analysis::resolve::RustTaken by_path(const NameSubject& subject, std::uint32_t import,
+                                         std::optional<std::uint32_t> begin);
+    IndexedRust& rust(); // of the index, or of this file as it is now
     /// What of `taken` is the subject.
     Has of_rust(const NameSubject& subject, const analysis::resolve::RustTaken& taken) const;
     /// What import statement `import` takes by the subject's name, or binds to it, where the
@@ -401,6 +382,16 @@ private:
     std::string_view type_itself(std::uint32_t ref);
     /// `ID` in `Open.ID`, where `namespace Open` of TypeScript declares one and so may others.
     std::optional<SiteMeaning> by_namespace(const NameSubject& subject, std::uint32_t ref);
+
+    // name_owners.cpp
+    enum class Owner : std::uint8_t { the_subjects, another, untold, unwritten };
+    Owner owner(const NameSubject& subject, Row own, std::string_view written);
+    /// Whether the type called `written` at `begin` is the subject's, and has no other member of
+    /// the name: no overload, no field beside a method.
+    bool of_its_owner(const NameSubject& subject, std::string_view written, std::uint32_t begin);
+    bool alone_in_its_type(const NameSubject& subject);
+    /// Whether what `self.` before `begin` has can be nothing but the subject.
+    bool in_its_type(const NameSubject& subject, std::uint32_t begin);
 
     // name_elixir.cpp
     /// The whole name of the module `written` at byte `at`; "" where the file does not say it one
@@ -459,6 +450,7 @@ private:
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;
+    std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed
     std::map<std::uint32_t, Exports> exported_; // by the name that is bound
     std::map<const NameSubject*, std::vector<std::uint32_t>> own_defs_;
     std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
@@ -480,6 +472,8 @@ private:
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+    std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
+    std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };
 
 } // namespace ulsp::indexer

@@ -75,7 +75,9 @@ bool RustCrates::paths_from_root(std::string_view path, std::span<const FileId> 
 RustCrates::Named RustCrates::named(std::string_view path, std::span<const FileId> roots,
                                     std::string_view name) const {
     const auto crate = state_->cargo.named(path, state_->own(roots), name);
-    return {.roots = state_->given(crate.roots), .doubt = crate.doubt};
+    return {.roots = state_->given(crate.roots),
+            .known = crate.known && !crate.lost && crate.awaited.empty(),
+            .doubt = crate.doubt};
 }
 
 } // namespace ulsp::analysis::resolve

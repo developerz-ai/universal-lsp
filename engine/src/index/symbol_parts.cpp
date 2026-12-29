@@ -379,6 +379,20 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
     return family_;
 }
 
+bool SymbolParts::possible(const IndexSnapshot& snap, Row a, Row b) {
+    const auto& t = snap.symbols();
+    if (t.qname_sid[a] != t.qname_sid[b]) {
+        return false;
+    }
+    const Traits one(snap, a);
+    const Traits other(snap, b);
+    if (one.group == speech("cpp") && one.role == KindRole::callable) {
+        return one.role == other.role; // its linker alone puts a declaration and the code together
+    }
+    return kin(snap, a, b, one, other) != Kin::none &&
+           (!parts_say_so(snap, one) || (one.part && other.part));
+}
+
 std::vector<std::vector<SymbolPart>> other_parts(const IndexSnapshot& snap,
                                                  std::span<const Row> rows, const NameScan& scan) {
     const auto& t = snap.symbols();

@@ -251,7 +251,8 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
     for (const auto e : all) {
         ++ws.candidates_examined;
         const auto& there = in_.rec(e.file);
-        if (there.language != "kotlin" || !accepts(context, there.surface().defs.kind[e.def]) ||
+        if (there.language != "kotlin" ||
+            !accepts(context, there.surface().defs.kind[e.def], in_.value_read_) ||
             !kotlin_sees(ws, in_.file_, e) || Overloads(in_).takes(e) == Tri::no) {
             continue;
         }

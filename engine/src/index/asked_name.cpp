@@ -2,6 +2,7 @@
 
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -65,6 +66,9 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
         out.insert(out.end(), of_any_type_.begin(), of_any_type_.end());
     }
     for (const Row row : place.rows) {
+        if (setter(t.name(row), text_)) {
+            return std::nullopt; // `till.total = 1` is of `total=`, and `total` has to do with it
+        }
         const auto node = snap_.row_node(row);
         const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;
         // The cases of a template are renamed together, and with each its constructors.

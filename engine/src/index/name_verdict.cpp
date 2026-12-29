@@ -223,8 +223,13 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             return NameVerdict::explained;
         }
         const auto* other = subject.namesake(rows_[d]);
+        const auto& t = snap_.symbols();
+        const auto calls = [&](Row row) { return analysis::graph::callable(t.kind[row]); };
+        const bool apart = fields_are_apart(language_->id()) &&
+                           calls(rows_[d]) != calls(snap_.graph().ref(subject.nodes.front()).row);
         const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
-                              other->second != subject.owner && related(other->second, subject);
+                              !apart && other->second != subject.owner &&
+                              related(other->second, subject);
         const bool linked = inherits || guessed;
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];

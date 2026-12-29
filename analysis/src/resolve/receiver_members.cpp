@@ -251,7 +251,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
         for (const auto row : o.named_beside(owner.def, consult(name))) {
             ++ws_.candidates_examined;
-            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row], value_read_) &&
                 !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
@@ -280,7 +280,8 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             return kind != DefKind::field &&
                    (rust_accepts(context, kind) || rust_value_as_type(context, kind));
         }
-        return (o.members_only ? cpp_accepts : accepts)(context, kind) ||
+        return (o.members_only ? cpp_accepts(context, kind)
+                               : accepts(context, kind, value_read_)) ||
                (calls_values && (kind == DefKind::enum_member || kind == DefKind::constant));
     };
     std::vector<SymRef> out_of_line;
@@ -348,6 +349,12 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     }
     Asked<std::optional<std::vector<SymRef>>> asked;
     auto found = find_member(owner, name, context, depth, static_only, asked);
+    if (value_read_ && self_.language == "php" && (!found || found->empty())) {
+        value_read_ = false; // Laravel's `$user->posts` runs `posts()`
+        Asked<std::optional<std::vector<SymRef>>> again;
+        found = find_member(owner, name, context, depth, static_only, again);
+        value_read_ = true;
+    }
     // `p.x()` of `record Point(int x)`, where no type it is built on declares an `x()`.
     if (context == RefContext::call && rec(owner.file).language == "java" &&
         (!found || found->empty())) {

@@ -419,6 +419,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     add_along(places, t.symbol, uses, sites);
     const auto along = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
+    leave_proven_elsewhere(files, t.symbol, own, sites);
     refuse_unproven(t.cursor.name, sites);
     refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
     refuse_unexplained(t.symbol, uses);

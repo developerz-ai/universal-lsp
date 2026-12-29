@@ -30,18 +30,11 @@ std::string gives(const std::string& type) {
 
 class ProvenSites : public NameUses {
 protected:
-    /// An index that hears of what save() writes: one without a watcher looks at the disk once.
-    std::unique_ptr<indexer::WorkspaceIndex> watching() {
+    /// One without a watcher looks at the disk once, as it starts, and hears of no save().
+    std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() override {
         auto o = options();
         o.watcher = [this](const fs::path&) { return fake_watcher(kernel_); };
         return open(std::move(o));
-    }
-
-    void load(const Files& files) {
-        NameUses::load(files);
-        index_.reset(); // it holds the cache
-        index_ = watching();
-        snap_ = index_->settle().snapshot;
     }
 
     /// `use.ts:4 till.ts:Till.open`, `use.ts:5 ?`: what the index keeps of single references.
@@ -114,7 +107,7 @@ TEST_F(ProvenSites, AreInTheCache) {
     ASSERT_EQ(before.size(), 2U);
     ASSERT_TRUE(index_->checkpoint().has_value());
     index_.reset();
-    index_ = watching();
+    index_ = index_to_ask();
     index_->load_answers();
     snap_ = index_->snapshot();
     EXPECT_EQ(kept(*snap_), before);
@@ -125,7 +118,7 @@ TEST_F(ProvenSites, AreInTheCache) {
     EXPECT_EQ(kept(*snap_), fresh());
     ASSERT_TRUE(index_->checkpoint().has_value());
     index_.reset();
-    index_ = watching();
+    index_ = index_to_ask();
     index_->load_answers();
     EXPECT_EQ(kept(*index_->snapshot()), kept(*snap_));
 }

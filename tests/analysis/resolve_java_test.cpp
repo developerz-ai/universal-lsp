@@ -55,19 +55,21 @@ TEST(Resolve, JavaACallOfARecordsAccessorIsOfTheComponent) {
          {"src/app/Main.java", "package app; import p.*; class Main {\n"
                                "  int go(Point p) { return p.x(); }\n"
                                "  int more(Point p) { return p.x(1); }\n"
+                               "  int far(Line line) { return line.start().x(); }\n"
                                "  int of(Square s) { return s.area(); }\n}\n"}});
     const std::string x = " -calls[resolved]-> src/p/Point.java:Point.x";
-    for (const std::string from : {"src/p/Point.java:Point.sum", "src/p/Point.java:Point.compareTo",
-                                   "src/p/Line.java:Line.left", "src/app/Main.java:Main.go"}) {
+    for (const std::string from :
+         {"src/p/Point.java:Point.sum", "src/p/Point.java:Point.compareTo",
+          "src/p/Line.java:Line.left", "src/app/Main.java:Main.go", "src/app/Main.java:Main.far"}) {
         EXPECT_TRUE(has_edge(g, from + x)) << from << "\n" << test::reference_edges(g);
     }
     const auto edges = test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "src/p/Point.java:Point.sum -calls[resolved]-> "
                             "src/p/Point.java:Point.rest"))
         << edges;
-    EXPECT_TRUE(has_edge(g, "src/p/Line.java:Line.left -calls[resolved]-> "
-                            "src/p/Line.java:Line.start"))
-        << edges;
+    for (const std::string from : {"src/p/Line.java:Line.left", "src/app/Main.java:Main.far"}) {
+        EXPECT_TRUE(has_edge(g, from + " -calls[resolved]-> src/p/Line.java:Line.start")) << edges;
+    }
     EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.of -calls[resolved]-> "
                             "src/p/Shape.java:Shape.area"))
         << "who asks for the interface's finds the call\n"

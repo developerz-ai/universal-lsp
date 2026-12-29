@@ -205,8 +205,7 @@ private:
     /// All that they have by it, whatever a use can mean of that; `at`: see python_exports().
     const Workspace::ExportWalk& exported(std::span<const FileId> of, Sid name, std::uint32_t at);
     const Workspace::ExportWalk& asked(const Workspace::ExportWalk& walk); // from here
-    Outcome of_walk(const Workspace::ExportWalk& walk, extract::RefContext context,
-                    bool called = false); // so it is no module, which `context` could mean
+    Outcome of_walk(const Workspace::ExportWalk&, extract::RefContext, bool called = false);
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                       std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
@@ -488,6 +487,7 @@ private:
     FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
     FlatSet<Sid> rust_stems_;        // in stems_
     bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
+    bool value_read_ = false;        // the same of Java, Kotlin and PHP: `x.len` is no `x::len`
     const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle

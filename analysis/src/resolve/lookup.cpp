@@ -91,6 +91,12 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
+    // What Java and Kotlin say `::` before may be a method; a PHP object may run one it reads.
+    value_read_ =
+        facts_.refs.context[ref] == RefContext::read &&
+        (self_.language == "php" ? facts_.refs.receiver[ref].length != 0
+                                 : (self_.language == "java" || self_.language == "kotlin") &&
+                                       facts_.refs.receiver_is_path[ref] == 0);
     passed_ = counted ? std::nullopt : passed;
     miscounted_.clear();
     QuotedPrograms quoted(*this);
@@ -101,6 +107,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     quoted.hide(ref, o);
     Overloads(*this).settle(o);
     call_ = nullptr;
+    value_read_ = false;
     if (o.found() &&
         std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
         o.demote(); // some overload this lookup did not see

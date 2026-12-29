@@ -1,6 +1,11 @@
 #include "lsp/rename_sites.hpp"
 
+#include "engine/core/hash.hpp"
+#include "index/proven_elsewhere.hpp"
 #include "lsp/rename_refusals.hpp"
+
+#include <ranges>
+#include <set>
 
 namespace ulsp::lsp::detail {
 
@@ -51,20 +56,50 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
     for (std::size_t s = 0; s < symbols.size(); ++s) {
         asked.push_back({snap.row_node(symbols[s].row), indexed[s].places});
     }
-    const auto meanings =
-        indexer::site_meanings(snap, asked, name_scan(service, symbols.front(), 0, stop));
+    const auto scan = name_scan(service, symbols.front(), 0, stop);
+    const auto meanings = indexer::site_meanings(snap, asked, scan);
     for (std::size_t s = 0; s < symbols.size(); ++s) {
+        std::vector<indexer::ReferenceSite> places;
+        for (const auto& [file, begin, certain] : indexed[s].places) {
+            const auto end = begin + static_cast<std::uint32_t>(symbols[s].name.size());
+            places.push_back({.file = file, .begin = begin, .end = end, .certain = certain});
+        }
+        const auto renamed = indexer::by_another_name(snap, asked[s].node, places, scan);
         for (std::size_t k = indexed[s].site.size(); k-- > 0;) {
             const auto at = sites[s].begin() + static_cast<std::ptrdiff_t>(indexed[s].site[k]);
             if (at->declaration ||
                 (s == 0 && own_use(own, at->text.uri, at->span.begin) != nullptr)) {
                 continue;
             }
-            if (meanings[s][k] == indexer::SiteMeaning::other) {
+            if (meanings[s][k] == indexer::SiteMeaning::other || renamed[k]) {
                 sites[s].erase(at);
             } else if (meanings[s][k] != indexer::SiteMeaning::listed) {
                 at->certain = meanings[s][k] == indexer::SiteMeaning::subject;
             }
+        }
+    }
+}
+
+void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,
+                            const std::optional<Local>& own, std::vector<Site>& sites) {
+    if (files.empty()) {
+        return;
+    }
+    const auto [places, site] = indexed_places(files, symbol, sites);
+    std::set<std::uint32_t> read;
+    std::set<std::uint32_t> changed;
+    for (std::size_t k = 0; k < places.size(); ++k) {
+        const auto file = places[k].file;
+        if (read.insert(file).second && core::hash128(sites[site[k]].text.locator->text()) !=
+                                            symbol.snap->files()[file]->content) {
+            changed.insert(file);
+        }
+    }
+    auto elsewhere = indexer::proven_elsewhere(*symbol.snap, symbol.name, places, changed);
+    for (const auto k : std::views::reverse(elsewhere)) {
+        const auto at = sites.begin() + static_cast<std::ptrdiff_t>(site[k]);
+        if (!at->declaration && own_use(own, at->text.uri, at->span.begin) == nullptr) {
+            sites.erase(at);
         }
     }
 }

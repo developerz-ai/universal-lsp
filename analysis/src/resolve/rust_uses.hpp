@@ -55,6 +55,14 @@ struct RustUse {
 std::vector<RustUse> read_rust_use(std::string_view tree,
                                    std::vector<std::vector<std::uint32_t>>* places = nullptr);
 
+/// Those of import `row` of a file; of `extern crate a as b;` too, whose path begins as `::a` does,
+/// or, where `a` is `self`, with `crate`.
+std::vector<RustUse> read_rust_import(const extract::FileFacts& facts, std::uint32_t row,
+                                      std::vector<std::vector<std::uint32_t>>* places = nullptr);
+
+/// `std`, `core`: a crate that comes with the compiler, and that no manifest names.
+bool rust_sysroot(std::string_view name) noexcept;
+
 /// The uses of one file.
 struct RustUses {
     RustUses(StringPool& strings, const extract::FileFacts& facts);

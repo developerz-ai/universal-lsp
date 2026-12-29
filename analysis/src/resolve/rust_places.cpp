@@ -103,11 +103,7 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
 }
 
 bool RustPaths::Query::may_be_crate(const RustSpace& from, std::string_view name) {
-    static constexpr std::array sysroot{std::string_view{"alloc"}, std::string_view{"core"},
-                                        std::string_view{"proc_macro"}, std::string_view{"std"},
-                                        std::string_view{"test"}};
-    if (std::ranges::find(sysroot, name) != sysroot.end() ||
-        !ws_.cargo.packaged(ws_.files.path(from.file))) {
+    if (rust_sysroot(name) || !ws_.cargo.packaged(ws_.files.path(from.file))) {
         return true;
     }
     const auto crate = crate_named(from, name);

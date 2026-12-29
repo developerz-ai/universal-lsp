@@ -80,6 +80,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     }
     // C has no methods: `s->get(s)` calls what the field `get` points to.
     const bool pointer = member && context == RefContext::call && self_.language == "c";
+    const bool value = value_read_ && self_.language != "php";
     bool certain = true;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
@@ -87,7 +88,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         const bool here = !e.global && member && e.ref.file == file_ &&
                           visible_from(facts_.defs.parent[e.ref.def], enclosing);
         if (e.family != self_.family || !(e.global || here) || !reachable(e) ||
-            !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
+            !(pointer ? e.kind == DefKind::field : accepts(context, e.kind, value)) ||
+            !same_language(e)) {
             continue;
         }
         if (self_.language == "csharp" &&

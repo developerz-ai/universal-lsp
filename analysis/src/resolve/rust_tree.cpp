@@ -1,9 +1,9 @@
 #include "rust_tree.hpp"
 
+#include "analysis/extract/rust_macro_names.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
-#include <string>
 
 namespace ulsp::analysis::resolve {
 
@@ -19,6 +19,29 @@ constexpr int most = 64;
 bool root_name(std::string_view base) {
     return base == "lib.rs" || base == "main.rs";
 }
+
+/// The innermost module around each place of a file, given in the order they stand in.
+class ModulesAround {
+public:
+    explicit ModulesAround(const extract::Defs& defs) : defs_(defs) {}
+
+    std::uint32_t at(std::uint32_t place) {
+        for (; next_ < defs_.size() && defs_.range[next_].bytes.begin <= place; ++next_) {
+            if (defs_.kind[next_] == DefKind::module) {
+                open_.push_back(next_);
+            }
+        }
+        while (!open_.empty() && defs_.range[open_.back()].bytes.end <= place) {
+            open_.pop_back();
+        }
+        return open_.empty() ? kNone : open_.back();
+    }
+
+private:
+    const extract::Defs& defs_; // in document order too
+    std::vector<std::uint32_t> open_;
+    std::uint32_t next_ = 0;
+};
 
 } // namespace
 
@@ -108,16 +131,32 @@ bool RustTree::inside(RustItem module, RustItem around) {
     return false;
 }
 
-/// The modules of file `by` that have a `mod till;` for `file`.
-std::set<RustItem> RustTree::declaring(FileId file, FileId by) {
-    std::set<RustItem> out;
-    const auto* const facts = by == file ? nullptr : files_.facts(by);
+const RustTree::Declared& RustTree::declared_in(FileId file) {
+    const auto [known, fresh] = declared_.try_emplace(file);
+    const auto* const facts = fresh ? files_.facts(file) : nullptr;
     for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
-        if (rust_out_of_line(*facts, d) && files_of(by, d).contains({file, kNone})) {
-            out.emplace(by, facts->defs.parent[d]);
+        if (!rust_out_of_line(*facts, d)) {
+            continue;
+        }
+        for (const auto [each, _] : files_of(file, d)) {
+            if (each != file) {
+                known->second[each].emplace(file, facts->defs.parent[d]);
+            }
         }
     }
-    return out;
+    return known->second;
+}
+
+const RustTree::Declared& RustTree::declared_for(std::string_view dir, bool beside) {
+    const auto [known, fresh] = folders_.try_emplace({std::string(dir), beside});
+    if (fresh) {
+        for (const auto by : beside ? files_.crates().sources_in(dir) : owners_in(dir)) {
+            for (const auto& [file, modules] : declared_in(by)) {
+                known->second[file].insert(modules.begin(), modules.end());
+            }
+        }
+    }
+    return known->second;
 }
 
 /// The modules that a `mod till;` for the file is in.
@@ -127,22 +166,23 @@ const std::set<RustItem>& RustTree::parents_of(FileId file) {
         return known->second;
     }
     auto& out = known->second;
+    const auto look = [&](const Declared& declared) {
+        if (const auto found = declared.find(file); found != declared.end()) {
+            out = found->second;
+        }
+    };
     const auto path = files_.path(file);
     const auto here = paths::dirname(path);
     auto dir = paths::basename(path) == "mod.rs" ? paths::dirname(here) : here;
     for (int i = 0; i < most && out.empty(); ++i) { // `mod a { mod till; }` is in a/till.rs
-        for (const auto owner : owners_in(dir)) {
-            out.merge(declaring(file, owner));
-        }
+        look(declared_for(dir, false));
         if (dir.empty()) {
             break;
         }
         dir = paths::dirname(dir);
     }
     if (out.empty()) { // `#[path = "till_tests.rs"] mod tests;`
-        for (const auto beside : files_.crates().sources_in(here)) {
-            out.merge(declaring(file, beside));
-        }
+        look(declared_for(here, true));
     }
     return out;
 }
@@ -180,22 +220,59 @@ const std::vector<std::uint32_t>& RustTree::modules_of(FileId file) {
     if (facts == nullptr) {
         return known->second;
     }
-    const auto& defs = facts->defs;
-    std::vector<std::uint32_t> open; // both tables are in document order
-    std::uint32_t next = 0;
+    ModulesAround modules(facts->defs);
     for (const auto& range : facts->imports.range) {
-        const auto at = range.bytes.begin;
-        for (; next < defs.size() && defs.range[next].bytes.begin <= at; ++next) {
-            if (defs.kind[next] == DefKind::module) {
-                open.push_back(next);
-            }
-        }
-        while (!open.empty() && defs.range[open.back()].bytes.end <= at) {
-            open.pop_back();
-        }
-        known->second.push_back(open.empty() ? kNone : open.back());
+        known->second.push_back(modules.at(range.bytes.begin));
     }
     return known->second;
+}
+
+bool RustTree::in_a_block(const FileFacts& facts, RustItem in, std::uint32_t row) {
+    const auto seen = facts.imports.visible[row];
+    return !seen.empty() &&
+           seen.end != (in.second == kNone ? 0 : facts.defs.range[in.second].bytes.end);
+}
+
+std::vector<std::uint32_t> RustTree::uses_in(RustItem in, bool outside) {
+    std::vector<std::uint32_t> out;
+    const auto& modules = modules_of(in.first);
+    const auto* const facts = files_.facts(in.first);
+    for (std::uint32_t i = 0; facts != nullptr && i < modules.size(); ++i) {
+        if (modules[i] == in.second && !in_a_block(*facts, in, i) &&
+            (!outside || facts->imports.reexport[i] != 0 ||
+             facts->imports.restriction[i].length != 0)) {
+            out.push_back(i);
+        }
+    }
+    return out;
+}
+
+bool RustTree::writes_items(RustItem module) {
+    const auto [known, fresh] = writers_.try_emplace(module.first);
+    const auto* const facts = fresh ? files_.facts(module.first) : nullptr;
+    if (facts != nullptr) {
+        // As every one of its name in the project does, or nearly every crate's.
+        const auto inert = [&](std::string_view name) {
+            const auto macros = files_.macros(name);
+            return std::ranges::all_of(macros,
+                                       [&](const SymRef& macro) {
+                                           const auto how =
+                                               files_.facts(macro.file)->defs.modifiers[macro.def];
+                                           return (how & extract::modifier::inert) != 0;
+                                       }) &&
+                   (!macros.empty() || extract::rust_known_macro(name));
+        };
+        ModulesAround modules(facts->defs);
+        for (std::size_t i = 0; i < facts->macro_blocks.size(); ++i) {
+            const auto at = facts->macro_blocks[i];
+            const auto in = at.empty() ? modules.at(at.begin) : kNone; // else in a function
+            if (at.empty() && !known->second.contains(in) &&
+                !inert(facts->str(facts->macro_names[i]))) {
+                known->second.insert(in);
+            }
+        }
+    }
+    return known->second.contains(module.second);
 }
 
 } // namespace ulsp::analysis::resolve

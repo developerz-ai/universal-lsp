@@ -20,13 +20,16 @@ using Files = std::vector<std::pair<std::string, std::string>>;
 
 class NameUses : public IndexFixture {
 protected:
+    /// What load() asks: a suite that saves files afterwards has one that hears of it.
+    virtual std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() { return open(); }
+
     void load(const Files& files) {
         fs::remove_all(repo());
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
         clock_.pass(std::chrono::hours{1});
-        index_ = open();
+        index_ = index_to_ask();
         snap_ = index_->settle().snapshot;
     }
 

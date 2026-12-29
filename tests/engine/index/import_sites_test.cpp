@@ -1,7 +1,8 @@
 // A file that uses a symbol may import another of its name: `a.f()` beside `import { f } from
 // './hub'`. A rename writes that statement where what it takes is proven to be the symbol, and it
 // is not for want of anybody who knows of another: what a hub hands on may be generated and in no
-// index.
+// index. What a module on the way calls otherwise is proven too, and no rename writes it
+// (renamed_names_test.cpp).
 #include "engine/index/reference_sites.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -31,14 +32,14 @@ struct Import {
     std::string what;
     std::string statement;
     Files files;          // beside a/mod.ts and use.ts, or in place of the first
-    std::string expected; // "proven", "open", or "another": a rename leaves it alone
+    std::string expected; // "proven", "open", or "another": not told
 
     friend void PrintTo(const Import& c, std::ostream* out) { *out << c.what; }
 };
 
 class ScriptImport : public ImportSites, public testing::WithParamInterface<Import> {};
 
-TEST_P(ScriptImport, IsWrittenWhereWhatItTakesIsProven) {
+TEST_P(ScriptImport, IsCertainWhereWhatItTakesIsProven) {
     const auto& c = GetParam();
     Files files{{"a/mod.ts", "export function f() {}\n"}};
     files.insert(files.end(), c.files.begin(), c.files.end());

@@ -163,6 +163,34 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
         << reply.message();
 }
 
+/// Two modules may each have a class of one name with a method of one name.
+class LspRivalRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/a.ts", till_);
+        spit(repo() / "till/b.ts", till_);
+        spit(repo() / "till/use.ts", use_);
+        LspNavigation::SetUp();
+    }
+
+    std::string till_ = "export class Till { shut() {} }\n";
+    std::string use_ = "import * as A from './a';\nimport * as B from './b';\n"
+                       "export function go(a: A.Till, b: B.Till) {\n  a.shut();\n  b.shut();\n}\n";
+};
+
+TEST_F(LspRivalRename, LeavesWhatIsProvenToBeTheOthers) {
+    const auto here = uri("till/a.ts");
+    open(here, till_, "typescript");
+    const auto reply =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                           position(0, 20) + R"(,"newName":"dock"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    std::string used = use_;
+    used.replace(used.find("a.shut"), 6, "a.dock");
+    EXPECT_EQ(edited(reply, uri("till/use.ts"), use_), used);
+    EXPECT_FALSE(reply.result().require("changes").field(uri("till/b.ts")).present());
+}
+
 /// What runs an operator is not found, so a rename of one would leave it behind.
 class LspOperatorRename : public LspNavigation {
 protected:
@@ -292,6 +320,20 @@ TEST_F(LspFamilyRename, WhatHandsTheNameOnIsWritten) {
     const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
     ASSERT_EQ(reply.error(), 0) << reply.message();
     EXPECT_EQ(edited(reply, uri("gate/index.ts"), index_), "export { Fresh } from './fake';\n");
+}
+
+// `export { low as Fake }` is a name that the hub chose: it stays, and so does who has it from
+// there.
+TEST_F(LspFamilyRename, WhatAModuleCallsSoAgainStays) {
+    const std::string hub = "import { Fake as low } from './fake';\nexport { low as Fake };\n";
+    const std::string use = "import { Fake } from './hub';\nexport const one = () => new Fake();\n";
+    spit(repo() / "gate/hub.ts", hub);
+    spit(repo() / "gate/use.ts", use);
+    settle_index();
+    const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/hub.ts"), hub), with(hub, "Fake as", "Fresh as"));
+    EXPECT_FALSE(reply.result().require("changes").field(uri("gate/use.ts")).present());
 }
 
 TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {

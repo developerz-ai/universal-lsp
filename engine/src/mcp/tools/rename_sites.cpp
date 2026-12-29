@@ -3,9 +3,11 @@
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "index/proven_elsewhere.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <utility>
 
 namespace ulsp::mcp::detail {
@@ -87,6 +89,45 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
         }
     }
     return out;
+}
+
+std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,
+                                               std::string_view name, const Keep& keep,
+                                               std::vector<RenameSite>& sites) {
+    std::vector<indexer::SitePlace> written;
+    std::vector<std::size_t> of; // each one's index among the sites
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        if (sites[i].kind == Kind::proven ||
+            !keep.covers(snap.files()[sites[i].file]->path, sites[i].line)) {
+            written.push_back({sites[i].file, sites[i].begin});
+            of.push_back(i);
+        }
+    }
+    std::vector<RenameSite> out;
+    std::vector<RenameSite> left;
+    const auto elsewhere = indexer::proven_elsewhere(snap, name, written);
+    auto next = elsewhere.begin();
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        const bool leave = next != elsewhere.end() && of[*next] == i;
+        (leave ? out : left).push_back(std::move(sites[i]));
+        next += leave ? 1 : 0;
+    }
+    sites = std::move(left);
+    return out;
+}
+
+std::string elsewhere_lines(const indexer::IndexSnapshot& snap,
+                            const std::vector<RenameSite>& sites) {
+    std::string out;
+    for (const RenameSite& site : std::span(sites).first(std::min(sites.size(), listed))) {
+        out += "- " + place_of(snap, site) + "\n";
+    }
+    if (sites.size() > listed) {
+        out += "- +" + std::to_string(sites.size() - listed) + " more\n";
+    }
+    return out.empty() ? out
+                       : "left as they are, proven to mean another symbol of the name (" +
+                             std::to_string(sites.size()) + "):\n" + out;
 }
 
 edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,

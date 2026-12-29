@@ -136,8 +136,8 @@ describe('bin/qa renames', () => {
   });
 
   it('says nothing of an import that the index could not follow', () => {
-    const text = "import { open } from '~/a';\nopen();\nconst shut = 1;";
-    const [first, second, third] = text.split('\n') as [string, string, string];
+    const text = "import { open } from '~/a';\nopen();\nconst shut = 1;\nz.open();";
+    const [first, second, third, last] = text.split('\n') as [string, string, string, string];
     const shut = { line: 2, character: third.indexOf('shut'), end: third.indexOf('shut') + 4 };
     const documents = [
       {
@@ -147,11 +147,23 @@ describe('bin/qa renames', () => {
           occurrence(0, first, 'local 1', 1),
           occurrence(1, second, 'local 1'),
           { ...shut, symbol: 'local 2', roles: 1 },
+          occurrence(3, last, 'local 3'),
         ],
       },
     ];
     const found = linesOf({ documents }, new Map([['lost.ts', text]]));
     expect([...found.keys()]).toEqual(['lost.ts:3']);
+  });
+
+  it('says nothing of the key of an object, whatever type that is written for', () => {
+    const text = 'const o = { open: 1 };\nb.open();';
+    const [first, second] = text.split('\n') as [string, string];
+    const occurrences = [
+      occurrence(0, first, 'p hub.ts/open0:', 1),
+      occurrence(1, second, 'p b.ts/open().', 0),
+    ];
+    const documents = [{ path: 'hub.ts', encoding: 'utf-16' as const, occurrences }];
+    expect([...linesOf({ documents }, new Map([['hub.ts', text]])).keys()]).toEqual(['hub.ts:2']);
   });
 
   it('takes what overrides it for it, and has no opinion where the index has none', () => {

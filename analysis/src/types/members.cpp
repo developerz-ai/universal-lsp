@@ -338,14 +338,16 @@ bool Solver::owner_args(Sym klass, std::span<const TermId> args, Sym owner, int 
 
 bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index) {
     // `x.run = (at) => ..`, with a `run(at: Place)` in this file: a path would be another type
-    // beside the one that the assignment gives `at`.
+    // beside the one that the assignment gives `at`. What has no type here, `(row: Row) => void`
+    // or one of two, and all of `...rows: Row[]` the resolver reads as they are written.
     const auto [method, place] = extract::taken(store_.name(c.member));
     const auto name = method.empty() ? kNoId : store_.intern(std::string(method));
     bool local = false;
     Sym owner = kNoId;
     const auto found =
         name == kNoId ? kNoId : find_member(real(store_.term(obj).name), name, 0, local, owner);
-    if (found != kNoId && owner != kNoId && classes_[owner].params.empty()) {
+    if (found != kNoId && owner != kNoId && classes_[owner].params.empty() &&
+        !classes_[owner].uncounted.contains(name)) {
         const Term function = store_.term(store_.shallow(found));
         if (function.kind == TermKind::var && !final_) {
             return false;
@@ -353,8 +355,10 @@ bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index
         if (function.kind == TermKind::function && function.name == 0 &&
             place + 1 < function.count) {
             const auto type = store_.shallow(store_.args(store_.shallow(found))[place]);
-            const auto kind = store_.term(type).kind;
-            if (kind != TermKind::var && kind != TermKind::function) {
+            const auto one = parts(type).rest; // but for what is null
+            const auto kind = one.size() == 1 ? store_.term(one.front()).kind : TermKind::unknown;
+            if (kind != TermKind::function && kind != TermKind::unknown &&
+                store_.term(type).kind != TermKind::var) {
                 unify(c.b, seen_on(obj, type), index);
                 return true;
             }

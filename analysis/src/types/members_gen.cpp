@@ -162,6 +162,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
         }
+        if (!last_arity_.known && script()) {
+            solver_.klass(klass).uncounted.insert(member);
+        }
     }
     for (const auto c :
          index_.property_parameters() ? named(field(m, r->parameters)) : std::vector<TSNode>{}) {

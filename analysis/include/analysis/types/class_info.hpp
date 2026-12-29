@@ -46,6 +46,8 @@ struct ClassInfo {
     /// Type parameters, in order: a member read through `C<A, B>` sees them
     /// replaced by A and B. Unknown for a bounded one.
     std::vector<TermId> params;
+    /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
+    FlatSet<Sym> uncounted;
 };
 
 inline constexpr int kMaxBaseDepth = 8;

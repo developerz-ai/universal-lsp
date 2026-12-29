@@ -736,7 +736,15 @@ Then:
   itself is certain, and so are the members of an `extends z.Day`.
 - **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
   signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
-  many arguments the call passes, which is what chooses between them.
+  many arguments the call passes, which is what chooses between them. In one file those are told
+  apart by their number; two that take as many are not, so `found` of `const found = await
+  detect(at, on)` has no type where one gives a `Found` and the other a promise of it. That needs
+  every signature kept with the types of its parameters, and the arguments compared with them.
+  1.5.2 took the first, right or wrong. Pinned: `KeptTypes`.
+- **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
+  nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
+  method of the class: a guess, by the name. A parameter or a variable whose type is written keeps
+  it. Python loses that one too.
 - **TypeScript, JavaScript: a condition with an empty list, and a variable that is null later.** The
   element of `x ? [] : this.rows` is of no known type, nor is `row` after `let row = new Row();` and
   `row = null`. What a function returns in two places is told (`if (x) return []; return this.rows;`).

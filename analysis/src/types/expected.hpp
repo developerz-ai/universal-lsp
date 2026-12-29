@@ -40,7 +40,8 @@ private:
     /// That type, or kNoId where the code around the literal, `around` others deep, says none.
     TermId written_for(TSNode literal, int depth, int around = 0);
     TermId look_around(TSNode literal, int depth, int around);
-    /// What `of` has at `step` of a member path, without null.
+    /// What `of` has at `step` of a member path, and that without null.
+    TermId as_said(TermId of, std::string_view step, TSNode at);
     TermId read(TermId of, std::string_view step, TSNode at);
     TermId present(TermId type, TSNode at);
     /// The type of what is assigned to, `app.clock` or `this.clock`, or kNoId.

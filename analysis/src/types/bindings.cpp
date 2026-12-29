@@ -272,8 +272,11 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         } else if (value != kNoId) {
             equal(x, value, target, "binding");
         }
-        const Binding b{
-            .type = x, .annotated = annotated != kNoId, .scheme = std::nullopt, .arity = kNoId};
+        const Binding b{.type = x,
+                        .annotated = annotated != kNoId,
+                        .scheme = std::nullopt,
+                        .arity = kNoId,
+                        .copied = script() ? as_written(store_, annotated) : kNoId};
         if (declare_it || !global) {
             declare(name, b);
         } else {

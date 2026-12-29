@@ -34,8 +34,11 @@ struct Doubts {
     std::vector<TermId> told;
     /// Parameters a call may give anything, whatever the calls of this file give.
     std::vector<VarId> open;
-    /// TypeScript's `held;`, that nothing in the file writes: anything too.
+    /// TypeScript's `held;`: anything too, where nothing in the file writes it.
     FlatSet<VarId> bare;
+    /// The members that are written. A constructor's write is often solved before the declaration
+    /// behind it is read.
+    FlatSet<VarId> written;
     /// Members with a type of their own: a value written there does not change it.
     FlatSet<VarId> declared;
     /// The language writes the type of a function (TypeScript), which says what its

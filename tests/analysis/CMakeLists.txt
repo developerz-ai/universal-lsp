@@ -205,7 +205,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
             resolve_callbacks_test.cpp resolve_types_in_place_test.cpp resolve_global_types_test.cpp
             resolve_this_types_test.cpp resolve_flows_test.cpp resolve_own_methods_test.cpp
-            members_apart_test.cpp
+            members_apart_test.cpp resolve_kept_types_test.cpp
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp

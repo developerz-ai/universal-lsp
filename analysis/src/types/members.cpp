@@ -405,7 +405,9 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     const Term term = store_.term(obj);
     const auto written = [&](TermId to) {
         doubts_.told[index] = to;
-        doubts_.bare.erase(store_.term(to).name);
+        if (doubts_.dynamic) {
+            doubts_.written.insert(store_.term(to).name);
+        }
         doubts_.open_member(to, term.kind == TermKind::table ? kNoId : real(term.name), c.member);
         if (c.first != 0) {
             declare_member(to); // Python `self.count: int = 0`

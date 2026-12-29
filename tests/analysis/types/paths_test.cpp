@@ -82,8 +82,8 @@ TEST(TypesPaths, ABareReturnGivesNull) {
                  "class Repo {}\nfunction make(b: boolean) { if (b) return; return new Repo(); }\n"
                  "const x = make(true);\n",
                  "x ="),
-              "<none>")
-        << "as `return undefined` would: no longer Repo alone";
+              "Repo | undefined")
+        << "as the compiler says it: no longer Repo alone";
 }
 
 TEST(TypesPaths, AFunctionThatRunsOffItsEndGivesNull) {

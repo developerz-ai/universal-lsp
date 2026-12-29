@@ -21,7 +21,7 @@ def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 type=held:.DATABASE_URL;os . e
 def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
   def field User.__tablename__ @13:5-13:28 name@13:5-13:18 sig="__tablename__ = \"users\""
-  def method User.display @15:5-16:25 name@15:9-15:16 type=User name sig="def display(self):"
+  def method User.display @15:5-16:25 name@15:9-15:16 type=self name sig="def display(self):"
 def route GET /users/{user_id} @19:1-19:32 name@19:14-19:30 sig="@router.get(\"/users/{user_id}\")"
 def function show_user @20:1-21:25 name@20:11-20:20 mods=async sig="async def show_user(user_id: int) -> User:"
 def function load @24:1-25:18 name@24:5-24:9 type=User . __new__()~. sig="def load(user_id):"

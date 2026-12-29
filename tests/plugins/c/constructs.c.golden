@@ -132,7 +132,7 @@ ref read LIMIT @59:25-59:30 in=registry
 ref type shape_t @62:25-62:32 in=shape_area
 ref type shape @66:47-66:52 in=square_area recv=struct
 ref call SQUARE @67:12-67:18 in=square_area
-ref read dims @67:25-67:29 in=square_area recv=self
+ref read dims @67:25-67:29 in=square_area recv=self rtype=struct:shape
 ref read side @67:30-67:34 in=square_area recv=dims
 ref type shape_t @70:25-70:32 in=shape_area
 ref read area @71:19-71:23 in=shape_area recv=shape
@@ -263,7 +263,7 @@ constructs.c:shape_new -writes[resolved]-> constructs.c:shop_count
 constructs.c:shape_new -writes_candidate[heuristic of 1]-> constructs.c:shape.dims.side
 constructs.c:shop_count -defines[resolved]-> constructs.c:shop_count
 constructs.c:square_area -calls[resolved]-> constructs.c:SQUARE
-constructs.c:square_area -reads_candidate[heuristic of 1]-> constructs.c:shape.dims
+constructs.c:square_area -reads[resolved]-> constructs.c:shape.dims
 constructs.c:square_area -reads_candidate[heuristic of 1]-> constructs.c:shape.dims.side
 constructs.c:square_area -references[resolved]-> constructs.c:shape
 constructs.c:total -calls[resolved]-> constructs.c:shape_area

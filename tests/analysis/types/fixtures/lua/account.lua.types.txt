@@ -33,18 +33,18 @@ types lua
 12:10-12:14 name self: Account
 12:15-12:22 member balance: number  <- member@12:10 member.write@11:3
 12:15-12:22 receiver balance: Account
-15:7-15:10 name acc: Account  <- binding@15:7 call@15:13 binding@5:9
-15:7-15:10 def acc: Account  <- binding@15:7 call@15:13 binding@5:9
-15:7-15:10 declared acc: Account  <- binding@15:7 call@15:13 binding@5:9
+15:7-15:10 name acc: Account  <- binding@15:7 call@15:13 return@7:3 binding@5:9
+15:7-15:10 def acc: Account  <- binding@15:7 call@15:13 return@7:3 binding@5:9
+15:7-15:10 declared acc: Account  <- binding@15:7 call@15:13 return@7:3 binding@5:9
 15:13-15:20 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
 15:21-15:24 member new: fun(number): Account  <- member@15:13 function@4:10
 15:21-15:24 receiver new: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
-16:7-16:12 name after: number  <- binding@16:7 call@16:15 member.write@11:3
-16:7-16:12 def after: number  <- binding@16:7 call@16:15 member.write@11:3
-16:7-16:12 declared after: number  <- binding@16:7 call@16:15 member.write@11:3
-16:15-16:18 name acc: Account  <- binding@15:7 call@15:13 binding@5:9
+16:7-16:12 name after: number  <- binding@16:7 call@16:15 return@12:3 member@12:10 member.write@11:3
+16:7-16:12 def after: number  <- binding@16:7 call@16:15 return@12:3 member@12:10 member.write@11:3
+16:7-16:12 declared after: number  <- binding@16:7 call@16:15 return@12:3 member@12:10 member.write@11:3
+16:15-16:18 name acc: Account  <- binding@15:7 call@15:13 return@7:3 binding@5:9
 16:19-16:26 member deposit: fun(Account, number): number  <- member@16:15 function@10:10
-16:19-16:26 receiver deposit: Account  <- binding@15:7 call@15:13 binding@5:9
+16:19-16:26 receiver deposit: Account  <- binding@15:7 call@15:13 return@7:3 binding@5:9
 18:7-18:13 name config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
 18:7-18:13 def config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
 18:7-18:13 declared config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7

@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_SRC_INDEX_INDEX_LAYOUT_HPP
 
 #include "analysis/resolve/project_config.hpp"
+#include "analysis/resolve/rust_crates.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/core/once.hpp"
 #include "engine/index/file_record.hpp"
@@ -64,6 +65,9 @@ public:
     const analysis::resolve::ProjectConfig& project(std::span<const RecordPtr> files,
                                                     const std::filesystem::path& root);
 
+    /// The crates that its Cargo.toml files make.
+    const analysis::resolve::RustCrates& rust_crates(std::span<const RecordPtr> files);
+
 private:
     struct Words {
         core::Once read;
@@ -76,6 +80,8 @@ private:
     std::map<std::string, Words> words_; // by group; where each is, it stays
     core::Once project_read_;
     std::unique_ptr<const analysis::resolve::ProjectConfig> project_;
+    core::Once rust_crates_read_;
+    std::unique_ptr<const analysis::resolve::RustCrates> rust_crates_;
 };
 
 } // namespace ulsp::indexer

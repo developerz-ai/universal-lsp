@@ -398,6 +398,9 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         if (language_->id() == "go" && !any) {
             return plain(subject, place, begin); // `map[int]string{key: "a"}` reads `key`
         }
+        if (const auto import = import_of_key(begin, end)) {
+            return by_import(subject, *import);
+        }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
     case Place::Kind::label:
@@ -419,32 +422,6 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         return by_import(subject, *import);
     }
     return plain(subject, place, begin);
-}
-
-bool FileNames::from_its_file(const NameSubject& subject, std::string_view name,
-                              std::string_view there, std::uint32_t begin) {
-    const auto rows = binding(name, begin);
-    if (rows.size() != 1) {
-        return false;
-    }
-    const auto import = rows.front();
-    const auto& imports = facts_->imports;
-    const auto& files = targets(import, true);
-    const bool its = files.size() == 1 && subject.in_file(files.front());
-    for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
-        const auto at = imports.first_bound[import] + k;
-        if (facts_->str(imports.bound_names[at]) != name) {
-            continue;
-        }
-        if (is_script(language_->id())) { // through whatever hands it on
-            const auto& found = exported(import, at);
-            return found.size() == 1 && subject.in_file(found.begin()->file) &&
-                   found.begin()->name == (there.empty() ? analysis::extract::kWholeModule : there);
-        }
-        const auto item = facts_->str(imports.exported_names[at]);
-        return its && (there.empty() || item.empty() || item == there); // `import open as run`
-    }
-    return its;
 }
 
 /// Whether the place can be nothing but the symbol: the name is brought in from its

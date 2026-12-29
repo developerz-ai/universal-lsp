@@ -159,19 +159,19 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
                                            : std::string{};
 }
 
-namespace {
-
-/// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
-/// what is written before its name, and in no definition of another kind is anything read there.
-bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint32_t def) {
+std::string_view assigned_to(const analysis::extract::FileFacts& facts, std::uint32_t def) {
     const auto begin = facts.defs.range[def].bytes.begin;
     const auto end = facts.defs.name_range[def].bytes.begin;
-    return std::ranges::any_of(facts.refs.range, [&](const analysis::extract::Range& r) {
-        return begin <= r.bytes.begin && r.bytes.begin < end;
-    });
+    // In no definition of another kind is anything read before the name.
+    const auto first =
+        std::ranges::find_if(facts.refs.range, [&](const analysis::extract::Range& r) {
+            return begin <= r.bytes.begin && r.bytes.begin < end;
+        });
+    return first == facts.refs.range.end()
+               ? std::string_view{}
+               : facts.str(
+                     facts.refs.name[static_cast<std::size_t>(first - facts.refs.range.begin())]);
 }
-
-} // namespace
 
 NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
                                       std::string_view group) {
@@ -229,7 +229,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         owner = std::string(owner_part(t.qualified_name(row)));
     }
     if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
-        nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
+        nested = !assigned_to(all_parts.facts(snap.row_file(row)), snap.row_def(row)).empty();
     }
     if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
         quoted = row;

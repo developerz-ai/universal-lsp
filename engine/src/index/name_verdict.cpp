@@ -443,6 +443,9 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
+    if (const auto ours = by_use(subject, place, begin, end)) {
+        return *ours ? NameVerdict::taken : NameVerdict::explained;
+    }
     // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
     const bool pattern = place.kind == Place::Kind::key || place.shorthand;
     if (!subject.member && !subject.nested && pattern && !place.receiver.empty() &&
@@ -454,7 +457,8 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
         const auto has = takes(subject, place, begin, end);
         // A path may name a module that is no file: `use shop::till::Open`.
         verdict = has == Has::subject ? NameVerdict::taken
-                  : has == Has::another && files_are_modules(language_->id())
+                  : has == Has::another &&
+                          (files_are_modules(language_->id()) || links_exactly(language_->id()))
                       ? NameVerdict::explained
                       : NameVerdict::open;
     }

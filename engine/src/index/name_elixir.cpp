@@ -40,13 +40,12 @@ std::string_view struct_written(const FileFacts& facts, std::uint32_t ref) {
     return !type.empty() ? type : module_written(receiver) ? receiver : std::string_view{};
 }
 
-std::string FileNames::module_named(std::string_view written, std::uint32_t ref) const {
+std::string FileNames::module_named(std::string_view written, std::uint32_t at) const {
     const auto& defs = facts_->defs;
-    const auto at = facts_->refs.range[ref].bytes.begin;
     const auto first = first_segment(written);
     const auto rest = std::string(written.substr(first.size()));
     if (first == own_module) {
-        auto around = facts_->refs.enclosing[ref];
+        auto around = enclosing(at);
         while (around != kNone && defs.kind[around] != DefKind::module) {
             // In a macro's `quote` it is the module the macro is used in.
             around = defs.kind[around] == DefKind::macro ? kNone : defs.parent[around];
@@ -80,6 +79,21 @@ std::string FileNames::module_named(std::string_view written, std::uint32_t ref)
     return plain ? std::string(spec) + rest : std::string{};
 }
 
+std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin,
+                                                      std::uint32_t end) const {
+    const auto import = language_->id() == "elixir" ? import_at(begin, end) : std::nullopt;
+    if (!import ||
+        !text_.substr(facts_->imports.range[*import].bytes.begin).starts_with("import")) {
+        return std::nullopt; // `use Shop.Till, open: 1` gives a macro its options
+    }
+    const auto behind = text_.substr(end);
+    const auto value =
+        behind.starts_with(':') ? behind.find_first_not_of(" \t\r\n", 1) : std::string_view::npos;
+    const bool arity = value != std::string_view::npos && behind[value] >= '0' &&
+                       behind[value] <= '9'; // and not `only: [...]`
+    return arity ? import : std::nullopt;
+}
+
 std::optional<SiteMeaning> FileNames::elixir_meaning(const NameSubject& subject,
                                                      std::uint32_t ref) const {
     const auto& refs = facts_->refs;
@@ -99,7 +113,8 @@ std::optional<SiteMeaning> FileNames::elixir_meaning(const NameSubject& subject,
                             !module_written(facts_->str(refs.receiver[ref])))) {
         return std::nullopt; // no function a module is named for
     }
-    const auto whole = written.empty() ? std::string{} : module_named(written, ref);
+    const auto whole =
+        written.empty() ? std::string{} : module_named(written, refs.range[ref].bytes.begin);
     if (whole.empty() || subject.qualified.size() <= subject.name.size()) {
         return SiteMeaning::open;
     }

@@ -651,7 +651,7 @@ What each construct is: [kinds.md](../plugins/kinds.md).
 
 ## In an editor
 
-What a request about one place leaves out. Each answers less, never something wrong.
+What a request about one place leaves out. Each answers less and nothing wrong, but where it says so.
 
 - **Completion behind `x.` lists what `x`'s type declares in its own file**, in the
   package's files where the language has packages or namespaces (Go, Java, Kotlin,
@@ -660,6 +660,9 @@ What a request about one place leaves out. Each answers less, never something wr
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
+  Behind a call of a method that gives what a type of another file gives, `make() { return
+  this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and
+  not of what `find` returns. That one is wrong, and definition and references of it are right.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
@@ -717,6 +720,17 @@ Then:
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
   `() => this`) is the object it is read of in the same file, and a guess in another. A
   `static make() { return new this(); }` gives no type.
+- **TypeScript, JavaScript: what an imported value gives.** After `import { repo } from "./repo"`,
+  where `export const repo = new Repo()`, `repo.find()` is certain and `repo.find().run()` a guess,
+  as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
+  file that imports the name does not know that it holds an object. Of an imported function
+  (`make().run()`) and an imported class it does.
+- **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
+  signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
+  many arguments the call passes, which is what chooses between them.
+- **TypeScript, JavaScript: a condition with an empty list, and a variable that is null later.** The
+  element of `x ? [] : this.rows` is of no known type, nor is `row` after `let row = new Row();` and
+  `row = null`. What a function returns in two places is told (`if (x) return []; return this.rows;`).
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a

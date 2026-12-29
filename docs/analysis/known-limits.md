@@ -184,6 +184,10 @@ the behaviour changes, so that change updates it and this page.
   A rename reads the labels, and leaves that call out of the first and asks of it for the second.
   With the same labels, `open(_: Int)` and `open(_: String)`, a rename of the first writes
   `big.open("x")` too: types are not compared. Pinned: `PassedOver`, `EngineMcpPassedOver`.
+- **TypeScript, JavaScript: `this` in a member without a name is of either side.** `[Symbol.iterator]()
+  { this.open(); }` is of an instance and `static { this.open(); }` of the class, and the index has
+  neither. Where a class has an `open` on each side, or inherits one, both are guesses; where one side
+  alone has it the call is certain. Pinned: `MemberSides`.
 - **Swift: an extension does not know the type parameters of its type.** With `struct Box<T>`, the `T` in
   `extension Box { func run(s: T) }` is taken for a class `T` of the module where there is one, and a
   call on `s` is certain and wrong. Pinned: `TypesWhereWritten`.

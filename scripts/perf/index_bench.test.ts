@@ -35,8 +35,9 @@ describe('index bench readers', () => {
 
   // Where nothing has the name, `ulsp impact` ends with 1 in 70% of the time (ripgrep).
   it('times no command that failed or had no answer', () => {
-    expect(run(['sh', '-c', 'echo found'], {}).stdout).toBe('found\n');
-    expect(() => run(['sh', '-c', 'echo no symbol matches >&2; exit 1'], {})).toThrow(
+    const bun = (code: string) => run([process.execPath, '-e', code], {}).stdout;
+    expect(bun('console.log("found")')).toBe('found\n');
+    expect(() => bun('console.error("no symbol matches"); process.exit(1)')).toThrow(
       /exited 1: no symbol matches/,
     );
   });

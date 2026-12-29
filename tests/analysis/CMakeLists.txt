@@ -212,6 +212,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
             resolve_python_uses_test.cpp resolve_python_instances_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
+            resolve_python_stars_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

@@ -12,6 +12,7 @@ namespace ulsp::analysis::types::detail {
 TermId slot(Solver& solver, Sym klass, Sym member, bool is_static) {
     auto& info = solver.klass(klass);
     auto& slots = is_static ? info.statics : info.members;
+    info.of_objects.erase(member); // its body declares it
     if (const auto it = slots.find(member); it != slots.end()) {
         return it->second;
     }

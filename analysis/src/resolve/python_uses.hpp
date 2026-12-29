@@ -38,6 +38,11 @@ public:
     Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                         extract::RefContext context, std::uint32_t enclosing);
 
+    /// `o`, what `name` means here, where an `import *` below what binds it at the top of the file
+    /// may bind it again (extract::stars_over): what the module has by the name then.
+    Outcome or_starred(Outcome o, std::string_view name, extract::RefContext context,
+                       std::uint32_t enclosing);
+
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.

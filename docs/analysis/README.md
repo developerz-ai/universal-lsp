@@ -476,6 +476,11 @@ count as changed.
   of Python's library. A folder that is a package itself is no start, so `import json` in
   `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
   `jobs/run.py`).
+- **`import *` binds a name again** (`extract/python_names.hpp`). A Python module has by a name what
+  the last statement gave it, so `from .impl import *` below `def run()` leaves both `run`
+  candidates, and `from lib import *`, whose names nobody here knows, a guess of the one. What
+  stands below the star and is not indented (`if`, `try`) is certain. The same rule holds in the file
+  itself, for what a package hands on, for the jump from an import and for a rename.
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
   decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`
@@ -498,7 +503,9 @@ count as changed.
   is what a parameter is handed: `row = self.find()` and then `row = Other()` says nothing of
   `find()`, `self.show(row)` and `self.show(other)` nothing of `row`. A function that returns
   nothing gives no type, whatever a variable that holds its result is given later. `self` beside
-  another object of its class is one of the class (`Solver::beside_self`).
+  another object of its class is one of the class (`Solver::beside_self`). In TypeScript a list comes
+  with an element of its own (`Solver::apart`): a caller that gives its variable a list of another
+  class says nothing of the function's.
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is

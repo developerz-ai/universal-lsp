@@ -3,8 +3,10 @@
 #include "lookup.hpp"
 #include "python_super.hpp"
 #include "quoted_programs.hpp"
+#include "records.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <optional>
 
@@ -80,6 +82,37 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
     both.insert(both.end(), o.targets.begin(), o.targets.end());
     auto either = Outcome::of(std::move(both), graph::Provenance::heuristic);
     return either.found() ? either : o; // more than are listed: the import's alone
+}
+
+Outcome PythonUses::or_starred(Outcome o, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
+    if (!o.certain() || o.targets.front().def == extract::kNone) {
+        return o;
+    }
+    const auto target = o.targets.front();
+    const auto& facts = in_.self_.surface();
+    const auto sid = in_.consult(name);
+    const auto stars = stars_over(in_.self_, sid, name);
+    const bool at_top = target.file != in_.file_ || facts.defs.parent[target.def] == extract::kNone;
+    std::vector<std::uint32_t> held;
+    if (stars.empty() || !at_top ||
+        std::ranges::any_of(in_.imports_in_view(sid, enclosing, held), [&](std::uint32_t i) {
+            return !facts.imports.visible[i].empty(); // a function's own
+        })) {
+        return o;
+    }
+    // What stands above it at the top of the file runs before it, a class's body too.
+    auto around = enclosing;
+    while (around != extract::kNone && extract::names_type(facts.defs.kind[around])) {
+        around = facts.defs.parent[around];
+    }
+    if (around == extract::kNone && in_.at_ < facts.imports.range[stars.front()].bytes.begin) {
+        return o;
+    }
+    const auto kind = in_.rec(target.file).surface().defs.kind[target.def];
+    auto all = in_.in_exports(std::array{in_.file_}, name,
+                              accepts(context, kind) ? context : RefContext::read);
+    return all.found() ? all : o;
 }
 
 std::optional<SymRef> PythonUses::constructor(SymRef cls, std::string_view keyword) {

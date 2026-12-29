@@ -66,6 +66,11 @@ public:
         late_ = true;
         for (int pass = 0; late_; ++pass) {
             late_ = false;
+            for (const auto& [element, own] : doubts_.parts) {
+                auto worth = of(element); // and what the function put there since
+                worth.doubtful = worth.doubtful || store_.shallow(element) == store_.unknown();
+                give(own, worth);
+            }
             for (std::uint32_t i = 0; i < solver_.log_.size(); ++i) {
                 if (pass >= kFree && !solver_.step()) {
                     return; // exhausted: every type is unknown

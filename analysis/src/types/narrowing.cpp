@@ -145,7 +145,7 @@ bool Solver::lacks(TermId value, std::string_view member) const {
     const auto* info = t.kind == TermKind::nominal ? find_class(real(t.name)) : nullptr;
     const auto is_it = [&](const auto& has) {
         const auto name = store_.name(has.first);
-        return name == member || name == "__getattr__";
+        return name == member || name == "__getattr__" || name == "__getattribute__";
     };
     return info != nullptr && info->bases.empty() && std::ranges::none_of(info->members, is_it) &&
            std::ranges::none_of(info->statics, is_it);

@@ -143,7 +143,10 @@ struct Workspace {
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
         std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
-        bool guessed = false;               // through a `default` taken for its name
+        /// Through a `default` taken for its name, or where an `import *` whose module nobody here
+        /// sees may bring another.
+        bool guessed = false;
+        bool outside = false; // a statement on the way named no file
     };
 
     /// (files, name) -> its walk, for the same batch.

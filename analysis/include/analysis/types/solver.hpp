@@ -329,10 +329,11 @@ private:
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
-    /// Python's `Low.far`: what an instance of the class would read, but for a method.
-    bool read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
+    /// Python's `Low.far`: what an instance of the class would read, but for a method and for what
+    /// objects alone are given.
+    bool read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index);
     /// The member is another file's to know: the path to it, with what it is
     /// when that file has none.
     void read_elsewhere(TermId object, const Constraint& c, std::uint32_t index);
@@ -378,6 +379,8 @@ private:
     TermId seen_on(TermId object, TermId result, int& left);
     /// Equates the call `index` with what it gives, the function's `result`; false: not told yet.
     bool give(const Constraint& c, std::uint32_t index, TermId result);
+    /// `list` with an element of its own (Doubts::parts), where that of the function is known.
+    TermId apart(TermId list);
     /// The variable whose type the constraint `reason` copied, or kNoId.
     VarId copy_of(std::uint32_t reason) const;
     /// `from` is the class, or one above it that this file has.

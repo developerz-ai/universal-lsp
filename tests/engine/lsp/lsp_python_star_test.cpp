@@ -13,9 +13,9 @@ namespace {
 class LspPythonStar : public LspNavigation {
 protected:
     void SetUp() override {
-        spit(repo() / "shop/__init__.py", "from .tills import *\n"
-                                          "from .deep import *\n"
-                                          "from lib import *\n");
+        spit(repo() / "shop/__init__.py", "from lib import *\n"
+                                          "from .tills import *\n"
+                                          "from .deep import *\n");
         spit(repo() / "shop/tills.py", "class Till:\n    pass\ndef mint():\n    pass\n"
                                        "def _low():\n    pass\n");
         spit(repo() / "shop/deep/__init__.py", "from .er import *\nfrom shop import *\n");
@@ -154,6 +154,51 @@ TEST_F(LspPythonStar, AnAliasIsNoNameToRenameTheDefinitionBy) {
     EXPECT_NE(renamed.error(), 0) << dump(renamed);
     EXPECT_NE(renamed.message().find("`Base` is what an import calls `Till`"), std::string::npos)
         << renamed.message();
+}
+
+/// `mine` has a `run` and then takes all of a file with another; the one `late` takes a library may
+/// bring again; and that of `ours` stands below its star.
+class LspPythonStarBelow : public LspPythonStar {
+protected:
+    void SetUp() override {
+        const std::string run = "def run():\n    pass\n";
+        spit(repo() / "mine/__init__.py", run + "from .impl import *\n");
+        spit(repo() / "mine/impl.py", run);
+        spit(repo() / "late/__init__.py", "from .impl import *\nfrom lib import *\n");
+        spit(repo() / "late/impl.py", run);
+        spit(repo() / "ours/__init__.py", "from .impl import *\n" + run);
+        spit(repo() / "ours/impl.py", run);
+        spit(repo() / "below.py", "from mine import run as one\nfrom late import run as two\n"
+                                  "from ours import run as three\none()\ntwo()\nthree()\n");
+        LspPythonStar::SetUp();
+        use_ = uri("below.py");
+        open(use_, slurp(repo() / "below.py"), "python");
+    }
+};
+
+TEST_F(LspPythonStarBelow, TheOneThatRunsLastIsMeant) {
+    for (const auto& [line, character] : {std::pair{0U, 18U}, {0U, 26U}, {3U, 1U}}) {
+        EXPECT_EQ(definition(line, character),
+                  (std::vector<Loc>{{"mine/__init__.py", 0, 4}, {"mine/impl.py", 0, 4}}))
+            << line << ":" << character;
+        EXPECT_NE(hover(line, character).find("not proven"), std::string::npos)
+            << hover(line, character);
+    }
+    for (const auto& [line, character] : {std::pair{2U, 18U}, {2U, 26U}, {5U, 1U}}) {
+        EXPECT_EQ(definition(line, character), (std::vector<Loc>{{"ours/__init__.py", 1, 4}}))
+            << line << ":" << character;
+        EXPECT_EQ(hover(line, character).find("not proven"), std::string::npos)
+            << hover(line, character);
+    }
+}
+
+TEST_F(LspPythonStarBelow, WhatALibraryMayBringAgainIsNotProven) {
+    for (const auto& [line, character] : {std::pair{1U, 18U}, {1U, 26U}, {4U, 1U}}) {
+        EXPECT_EQ(definition(line, character), (std::vector<Loc>{{"late/impl.py", 0, 4}}))
+            << line << ":" << character;
+        EXPECT_NE(hover(line, character).find("not proven"), std::string::npos)
+            << hover(line, character);
+    }
 }
 
 class LspPythonRebound : public LspPythonStar {

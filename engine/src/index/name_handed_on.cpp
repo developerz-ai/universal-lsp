@@ -3,6 +3,7 @@
 // `from .a import *` in a package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where
 // the file does nothing else with the name, and the statement is a use all the same: a rename has
 // to write it.
+#include "analysis/extract/python_names.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -58,6 +59,13 @@ enum class Has : std::uint8_t {
     another, // a definition of the name that is not the subject's
 };
 
+/// What the `import *` of a Python module may give it by the subject's name, over what else does.
+enum class Starred : std::uint8_t {
+    nothing,
+    one,    // of a file here, whichever definition that is
+    unseen, // of a module that is not here
+};
+
 /// What two that have a say both say; `first`: nothing where it has none yet.
 Has both(std::optional<Has> first, Has second) {
     return !first || *first == second ? second : Has::untold;
@@ -105,26 +113,86 @@ public:
                 }
             }
         }
+        const auto over = starred(facts, file, hops);
         if (by_name) {
             // `try: from other import Open`, `except ImportError: class Open`: either.
-            if (ours || other || (for_itself && !handed_too(facts, file, *by_name, hops))) {
+            if (ours || other || over == Starred::unseen ||
+                (for_itself && !handed_too(facts, file, *by_name, over, hops))) {
                 return Has::untold;
             }
             return *by_name;
         }
         if (ours || other) {
-            return ours && other ? Has::untold : ours ? Has::subject : Has::another;
+            return (ours && other) || over != Starred::nothing ? Has::untold
+                   : ours                                      ? Has::subject
+                                                               : Has::another;
         }
-        return hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
+        return hops == 0 || over == Starred::unseen ? Has::untold : by_star(facts, file, hops - 1);
     }
 
 private:
     /// Whether what `file` imports by the name, `has`, is what it hands on by it. A script may
     /// import one and `export * from './b'` another; in Python a later `*` binds it again.
-    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, int hops) {
+    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, Starred over, int hops) {
+        if (facts.language == "python" && over == Starred::nothing) {
+            return true;
+        }
         const auto starred = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
         return starred == has ||
-               (starred == Has::untold && (has == Has::subject || facts.language == "python"));
+               (starred == Has::untold && has == Has::subject && facts.language != "python");
+    }
+
+    /// The files that `import` of `file` names, of what the graph has it import.
+    std::vector<std::uint32_t> files_of(const FileFacts& facts, std::uint32_t file,
+                                        std::uint32_t import) const {
+        std::vector<std::uint32_t> out;
+        const auto spec = facts.str(facts.imports.spec[import]);
+        for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file))) {
+            const NodeRef& to = snap_.graph().ref(e.node);
+            if (e.kind == EdgeKind::imports && to.row == kNoIndex &&
+                spec_names(spec, snap_.files()[to.file]->path)) {
+                out.push_back(to.file);
+            }
+        }
+        return out;
+    }
+
+    Starred starred(const FileFacts& facts, std::uint32_t file, int hops) {
+        auto out = Starred::nothing;
+        if (hops == 0) {
+            return out;
+        }
+        for (const auto i : analysis::extract::stars_over(facts, subject_.name)) {
+            const auto files = files_of(facts, file, i);
+            auto one = files.empty() ? Starred::unseen : Starred::nothing;
+            for (const auto to : files) {
+                one = std::max(one, top_of(to, hops - 1));
+            }
+            // One below that has it and runs whatever else does takes it from the one not seen.
+            if (one != Starred::nothing && (one == Starred::unseen || out == Starred::nothing ||
+                                            analysis::extract::runs_for_good(facts, i))) {
+                out = one;
+            }
+        }
+        return out;
+    }
+
+    /// The same of all that `file` may have at its top level by the name.
+    Starred top_of(std::uint32_t file, int hops) {
+        const auto [known, fresh] = tops_.try_emplace({file, hops}, Starred::nothing);
+        const auto& record = snap_.files()[file];
+        if (!fresh || record->is_config()) {
+            return known->second;
+        }
+        const FileFacts& facts = record->extracted->surface();
+        const auto& imports = facts.imports;
+        bool has = subject_.in_file(file) || std::ranges::binary_search(others_, file);
+        for (std::uint32_t at = 0; !has && at < imports.bound_names.size(); ++at) {
+            has = facts.str(imports.bound_names[at]) == subject_.name &&
+                  imports.bound_visible[at].empty();
+        }
+        const auto over = starred(facts, file, hops);
+        return known->second = over == Starred::nothing && has ? Starred::one : over;
     }
 
     Has gives(std::uint32_t file, int hops) {
@@ -192,6 +260,7 @@ private:
     const NameSubject& subject_;
     std::vector<std::uint32_t> others_; // the files with another definition of the name, sorted
     std::map<std::pair<std::uint32_t, int>, Has> known_;
+    std::map<std::pair<std::uint32_t, int>, Starred> tops_;
 };
 
 } // namespace

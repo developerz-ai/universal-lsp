@@ -95,6 +95,32 @@ INSTANTIATE_TEST_SUITE_P(
                  "a.ts:Store.run",
                  "certain"}));
 
+/// `go` runs the first of what `make` gives; `mix` has it too, and then `other`.
+EdgeCase list(const char* what, const std::string& make, const std::string& other,
+              const std::string& go = "this.make()[0].run();",
+              const std::string& expected = "certain") {
+    return page(what, "a.ts",
+                "  make(x) { " + make + " }\n  mix() { let y = this.make(new Store()); y = " +
+                    other + "; return y; }\n  go() { " + go + " }\n}\nclass Low extends Store {\n",
+                expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfOneThatGivesAList, CallResults,
+    ::testing::Values(list("a list, and one caller another too", "return [new Store()];",
+                           "[new Other()]"),
+                      list("a list of a class below", "return [new Store()];", "[new Low()]"),
+                      list("an empty one", "return [new Store()];", "[]"),
+                      list("one after the other", "return [new Store()];", "[new Low()]",
+                           "for (const each of this.make()) each.run();"),
+                      list("a list in a list", "return [[new Store()]];", "[[new Low()]]",
+                           "this.make()[0][0].run();"),
+                      // What the function says of it holds for every caller.
+                      list("of what it is given", "return [x];", "[]",
+                           "this.make(new Other())[0].run();", "candidate"),
+                      list("of one or another", "return [x ? new Store() : new Other()];", "[]",
+                           "this.make(1)[0].run();", "candidate")));
+
 /// `go` in a Page with a Store and a list of them, whose `find` returns `returns`.
 EdgeCase several(const char* what, const std::string& file, const std::string& returns,
                  const std::string& go, const std::string& expected = "certain") {

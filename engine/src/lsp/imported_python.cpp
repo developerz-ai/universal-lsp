@@ -1,5 +1,6 @@
 #include "lsp/imported_python.hpp"
 
+#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
@@ -84,17 +85,8 @@ std::vector<Taken> brought(const FileFacts& facts, std::string_view name, const 
     return out;
 }
 
-/// The modules that a file hands on whole: `.tills` of `from .tills import *`.
-std::vector<std::string_view> starred(const FileFacts& facts) {
-    const auto& imports = facts.imports;
-    std::vector<std::string_view> out;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        if (imports.bound_count[i] == 1 &&
-            facts.str(imports.bound_names[imports.first_bound[i]]) == "*") {
-            out.push_back(facts.str(imports.spec[i]));
-        }
-    }
-    return out;
+void doubt(std::vector<Symbol>& all) {
+    std::ranges::for_each(all, [](Symbol& each) { each.certain = false; });
 }
 
 /// The modules that the files of a snapshot import, by the words of the statement.
@@ -167,7 +159,11 @@ private:
             return module ? std::vector{whole(ctx, *module)} : std::vector<Symbol>{};
         }
         if (module) {
-            if (auto has = held(service, ctx, *module, what.item, asked, depth)) {
+            bool unseen = false;
+            if (auto has = held(service, ctx, *module, what.item, asked, depth, unseen)) {
+                if (unseen) {
+                    doubt(*has);
+                }
                 return std::move(*has);
             }
         }
@@ -176,11 +172,12 @@ private:
         return beside ? std::vector{whole(ctx, *beside)} : std::vector<Symbol>{};
     }
 
-    /// What `module` calls `item`: what it defines, what it imports by the name, and then what it
-    /// takes whole from others. nullopt: nothing that it says.
+    /// What `module` calls `item`: what it defines, or else what it imports by the name; and what
+    /// it takes whole from others below that (extract::stars_over). nullopt: nothing that it says.
+    /// `unseen`: it may be another's, of a module that is not here.
     std::optional<std::vector<Symbol>> held(Service& service, const Context& ctx,
                                             std::uint32_t module, const std::string& item,
-                                            Asked& asked, int depth) const {
+                                            Asked& asked, int depth, bool& unseen) const {
         if (snap_.files()[module]->is_config() || depth == most ||
             !asked.emplace(module, item).second) {
             return std::nullopt;
@@ -193,7 +190,8 @@ private:
                 out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop_));
             }
         }
-        if (!out.empty()) {
+        const auto stars = analysis::extract::stars_over(facts, item);
+        if (!out.empty() && stars.empty()) {
             return out;
         }
         // What a function or a class of it imports is no name of the module.
@@ -202,25 +200,32 @@ private:
         // `from . import coins`, of the package that `coins` is in: the file.
         const bool itself = handed.size() == 1 && handed.front().item == item &&
                             named(module, handed.front().spec) == module;
-        if (!handed.empty() && !itself) {
-            return handed.size() == 1
-                       ? taken(service, ctx, module, handed.front(), asked, depth + 1)
-                       : std::vector<Symbol>{};
+        if (out.empty() && !handed.empty() && !itself) {
+            if (handed.size() > 1) {
+                return out;
+            }
+            out = taken(service, ctx, module, handed.front(), asked, depth + 1);
+            if (out.empty() || stars.empty()) {
+                return out;
+            }
         }
-        if (item.starts_with('_')) {
-            return std::nullopt; // `*` has it only where an `__all__` says so
-        }
-        std::size_t told = 0;
-        for (const auto spec : starred(facts)) {
-            const auto there = named(module, spec);
-            if (auto some =
-                    there ? held(service, ctx, *there, item, asked, depth + 1) : std::nullopt) {
+        std::size_t told = out.empty() ? 0 : 1;
+        bool open = false; // a module that is not here may be what gives it
+        for (const auto star : stars) {
+            const auto there = named(module, facts.str(facts.imports.spec[star]));
+            bool beyond = !there;
+            auto some =
+                there ? held(service, ctx, *there, item, asked, depth + 1, beyond) : std::nullopt;
+            // One below that has it and runs whatever else does takes it from that module's.
+            open = beyond || (open && !(some && analysis::extract::runs_for_good(facts, star)));
+            if (some) {
                 std::ranges::move(*some, std::back_inserter(out));
                 ++told;
             }
         }
+        unseen = unseen || open;
         if (told > 1) { // the statement that runs last has it: `try` and `except` do not tell
-            std::ranges::for_each(out, [](Symbol& each) { each.certain = false; });
+            doubt(out);
         }
         return told == 0 ? std::nullopt : std::optional(std::move(out));
     }

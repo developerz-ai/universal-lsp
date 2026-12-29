@@ -136,6 +136,25 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.py:go",
                  "db.py:run",
                  "certain"},
+        EdgeCase{"a stand-in that answers any name it lacks",
+                 {{"far.py", "class Far:\n    def run(self):\n        return 0\n"},
+                  {"db.py", "def run():\n    return 0\n"},
+                  {"use.py", "try:\n    import db\nexcept ImportError:\n\n    class _Db:\n"
+                             "        def __getattr__(self, name):\n            return print\n\n"
+                             "    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "db.py:run",
+                 "candidate"},
+        EdgeCase{
+            "a stand-in that answers any name",
+            {{"far.py", "class Far:\n    def run(self):\n        return 0\n"},
+             {"db.py", "def run():\n    return 0\n"},
+             {"use.py", "try:\n    import db\nexcept ImportError:\n\n    class _Db:\n"
+                        "        def __getattribute__(self, name):\n            return print\n\n"
+                        "    db = _Db()\n\n\ndef go():\n    db.run()\n"}},
+            "use.py:go",
+            "db.py:run",
+            "candidate"},
         EdgeCase{"a stand-in of a class that is not here",
                  {{"db.py", "def run():\n    return 0\n"},
                   {"use.py", "import lib\n\ntry:\n    import db\nexcept ImportError:\n\n"
@@ -144,6 +163,41 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.py:go",
                  "db.py:run",
                  "candidate"}));
+
+const std::string kChild = "class Child(Base):\n    def __init__(self):\n"
+                           "        self.store = Other()\n";
+const std::string kBase = "class Base:\n    store = Store()\n\n\n";
+const std::string kOfClass = "\n\ndef go():\n    Child.store.run()\n";
+
+// `Child.store` is no object's: the one that `__init__` gives to each is not found there.
+INSTANTIATE_TEST_SUITE_P(
+    OfTheClassItself, PythonInstances,
+    ::testing::Values(uses("not what an object is given", "", kImports + kBase + kChild + kOfClass,
+                           "candidate"),
+                      uses("nor beside a base of another file", kImports + kBase,
+                           kImports + "from db import Base\n\n\n" + kChild + kOfClass, "candidate"),
+                      uses("nor by a class below", "",
+                           kImports + kBase + kChild +
+                               "\n\nclass Low(Child):\n    pass\n\n\n"
+                               "def go():\n    Low.store.run()\n",
+                           "candidate"),
+                      uses("nor in a class method", "",
+                           kImports + kBase + kChild +
+                               "\n    @classmethod\n    def go(cls):\n"
+                               "        cls.store.run()\n",
+                           "candidate", "Child.go"),
+                      uses("the object has it", "",
+                           kImports + kBase + kChild + "\n\ndef go():\n    Child().store.run()\n",
+                           "certain", "go", "Other.run"),
+                      uses("where the body says it too, below", "",
+                           kImports + kBase + kChild + "\n    store = Other()\n" + kOfClass,
+                           "certain", "go", "Other.run"),
+                      uses("where a class method gives it too", "",
+                           kImports + kBase + kChild +
+                               "\n    @classmethod\n    def fill(cls):\n"
+                               "        cls.store = Other()\n" +
+                               kOfClass,
+                           "certain", "go", "Other.run")));
 
 /// A class that keeps a Store, and `method`, a use of it in there.
 EdgeCase keeps(const char* what, const std::string& method, const std::string& expected = "certain",

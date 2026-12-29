@@ -240,6 +240,12 @@ std::string_view owner_part(std::string_view qualified);
 bool holds_anything(std::string_view language);
 /// Languages in which a file is a module: what an import takes is another file's.
 bool files_are_modules(std::string_view language);
+/// Languages whose imports say a definition by its whole name (`com.shop.Till`, `App\Till`),
+/// whatever file that is in.
+bool says_whole_names(std::string_view language);
+/// The definitions called `name` that `spec` of such an import says: overloads are several.
+std::vector<analysis::index::Row> named_whole(const IndexSnapshot& snap, std::string_view name,
+                                              std::string_view language, std::string_view spec);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

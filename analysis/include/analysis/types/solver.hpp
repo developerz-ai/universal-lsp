@@ -329,10 +329,11 @@ private:
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
-    /// Python's `Low.far`: what an instance of the class would read, but for a method.
-    bool read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
+    /// Python's `Low.far`: what an instance of the class would read, but for a method and for what
+    /// objects alone are given.
+    bool read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index);
     /// The member is another file's to know: the path to it, with what it is
     /// when that file has none.
     void read_elsewhere(TermId object, const Constraint& c, std::uint32_t index);

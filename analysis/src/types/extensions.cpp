@@ -1,6 +1,6 @@
 // What a member read gives when the type has no such member: an extension seen
 // where it is read (Kotlin), what a scope function returns (`apply`), or a
-// parameter of the class header (C#).
+// parameter of the class header (C#). And what a class has itself (Python).
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -252,6 +252,25 @@ void Solver::read_missing(TermId object, const Constraint& c, std::uint32_t inde
         return;
     }
     read_elsewhere(object, c, index); // Kotlin: another file's extension may be the one
+}
+
+bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index) {
+    if (!final_) {
+        return false; // a method further down may assign it
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    const auto found = find_member(klass, c.member, 0, local, owner);
+    if (found == kNoId) {
+        return true;
+    }
+    // A base of another file may have it; and what an object is given, one here: the resolver says.
+    if (owner == kNoId || classes_[owner].of_objects.contains(c.member)) {
+        unify(c.b, foreign(foreign_class(klass), c.member), index);
+    } else if (store_.term(store_.shallow(found)).kind != TermKind::function) {
+        unify(c.b, found, index);
+    }
+    return true;
 }
 
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {

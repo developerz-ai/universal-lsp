@@ -164,6 +164,41 @@ INSTANTIATE_TEST_SUITE_P(
                  "db.py:run",
                  "candidate"}));
 
+const std::string kChild = "class Child(Base):\n    def __init__(self):\n"
+                           "        self.store = Other()\n";
+const std::string kBase = "class Base:\n    store = Store()\n\n\n";
+const std::string kOfClass = "\n\ndef go():\n    Child.store.run()\n";
+
+// `Child.store` is no object's: the one that `__init__` gives to each is not found there.
+INSTANTIATE_TEST_SUITE_P(
+    OfTheClassItself, PythonInstances,
+    ::testing::Values(uses("not what an object is given", "", kImports + kBase + kChild + kOfClass,
+                           "candidate"),
+                      uses("nor beside a base of another file", kImports + kBase,
+                           kImports + "from db import Base\n\n\n" + kChild + kOfClass, "candidate"),
+                      uses("nor by a class below", "",
+                           kImports + kBase + kChild +
+                               "\n\nclass Low(Child):\n    pass\n\n\n"
+                               "def go():\n    Low.store.run()\n",
+                           "candidate"),
+                      uses("nor in a class method", "",
+                           kImports + kBase + kChild +
+                               "\n    @classmethod\n    def go(cls):\n"
+                               "        cls.store.run()\n",
+                           "candidate", "Child.go"),
+                      uses("the object has it", "",
+                           kImports + kBase + kChild + "\n\ndef go():\n    Child().store.run()\n",
+                           "certain", "go", "Other.run"),
+                      uses("where the body says it too, below", "",
+                           kImports + kBase + kChild + "\n    store = Other()\n" + kOfClass,
+                           "certain", "go", "Other.run"),
+                      uses("where a class method gives it too", "",
+                           kImports + kBase + kChild +
+                               "\n    @classmethod\n    def fill(cls):\n"
+                               "        cls.store = Other()\n" +
+                               kOfClass,
+                           "certain", "go", "Other.run")));
+
 /// A class that keeps a Store, and `method`, a use of it in there.
 EdgeCase keeps(const char* what, const std::string& method, const std::string& expected = "certain",
                const std::string& to = "Store.run") {

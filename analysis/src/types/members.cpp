@@ -240,21 +240,6 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     return true;
 }
 
-bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index) {
-    if (!final_) {
-        return false; // a method further down may assign it
-    }
-    bool local = false;
-    Sym owner = kNoId;
-    const auto found = find_member(klass, c.member, 0, local, owner);
-    if (found != kNoId && owner == kNoId) { // a base of another file may have it
-        unify(c.b, foreign(foreign_class(klass), c.member), index);
-    } else if (found != kNoId && store_.term(store_.shallow(found)).kind != TermKind::function) {
-        unify(c.b, found, index);
-    }
-    return true;
-}
-
 TermId Solver::foreign_class(Sym name) {
     return store_.foreign(store_.intern(kClassItself), store_.nominal(name));
 }
@@ -465,6 +450,9 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
                     return false;
                 }
                 if (*adds) {
+                    if (builtins_.python_mro && !it->second.members.contains(c.member)) {
+                        it->second.of_objects.insert(c.member);
+                    }
                     slot(it->second.members, it->second.table == kNoId);
                 }
             }
@@ -477,6 +465,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
                 return false;
             }
             if (*adds) { // `cls.far = Store()`: an instance has it too, in Python
+                it->second.of_objects.erase(c.member);
                 slot(builtins_.python_mro ? it->second.members : it->second.statics,
                      it->second.table == kNoId);
             }

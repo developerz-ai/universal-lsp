@@ -133,6 +133,30 @@ TEST_F(NameImports, AUseOfANameThatALibraryMayBindAgainIsNotProven) {
     }
 }
 
+// `from shop import models, views`: what `models` is the package says, and not views.py.
+TEST_F(NameImports, TheOtherNamesOfAStatementSayNothingOfOne) {
+    const std::string till = "class Till:\n    pass\n";
+    load({{"shop/__init__.py", ""},
+          {"shop/models.py", till},
+          {"shop/views.py", "from accounts import models\n"},
+          {"accounts/__init__.py", ""},
+          {"accounts/models.py", till},
+          {"use.py", "from shop import models, views\n\nmodels.Till()\n"}});
+    EXPECT_EQ(sites("shop/models.py:Till"), Lines{"use.py:3"});
+    EXPECT_EQ(sites("accounts/models.py:Till"), Lines{});
+}
+
+// An annotation is looked up once the module is there, a base and a call where they stand.
+TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEnd) {
+    const std::string till = "class Till:\n    pass\n";
+    load({{"kit.py", till},
+          {"use.py", "from kit import Till\n\n\ndef line(till: Till):\n    return till\n\n\n"
+                     "class Drawer(Till):\n    pass\n\n\n" +
+                         till}});
+    EXPECT_EQ(sites("use.py:Till"), Lines{"use.py:4"});
+    EXPECT_EQ(sites("kit.py:Till"), (Lines{"use.py:1", "use.py:8"}));
+}
+
 // Which of the two runs the file does not say, and what a function of it imports it has not.
 TEST_F(NameImports, OfTwoImportsOfOneNameNeitherIsProven) {
     load({{"bank/__init__.py", "try:\n    from .fast import run\nexcept ImportError:\n"

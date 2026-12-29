@@ -178,9 +178,9 @@ bool Comparison::files() {
                  cpp_a, arity, literals, tests, routes, bindings_a, code_spans, macro_blocks,
                  macro_names, given, snippets, snippet_languages, partial, syntax_errors, unparsed,
                  preproc_sensitive, skip] = a;
-    // Literals and Markdown code spans are searched, never resolved.
+    // Markdown code spans are searched, never resolved, and so are literals but for what those of
+    // Python say of a module (extract::says_of_a_module).
     static_cast<void>(strings); // through every StrRef
-    static_cast<void>(literals);
     static_cast<void>(code_spans);
     const auto& [owner, param_name, param_span, keyword] = params;
     const auto& [directive, statement, scope, scope_kind] = *directives;
@@ -193,7 +193,9 @@ bool Comparison::files() {
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip &&
            (language != "python" ||
-            (columns(defs_a.range, b.defs.range) && columns(imports_a.range, b.imports.range))) &&
+            (columns(defs_a.range, b.defs.range) && columns(imports_a.range, b.imports.range) &&
+             same(literals.label, b.literals.label) && same(literals.value, b.literals.value) &&
+             moved(literals.range, b.literals.range))) &&
            defs(defs_a, b.defs) && moved(macro_blocks, b.macro_blocks) &&
            same(macro_names, b.macro_names) && moved(given_text, b.given->text) &&
            same(given_macro, b.given->macro) && same(given_outer, b.given->outer) &&

@@ -270,7 +270,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (exported == extract::kWholeModule) { // no export of it, whatever one is called
                 return Outcome::park();
             }
-            const auto from = exporters(i, exported);
+            const auto from = exporters(i);
             const bool said = takes_default(self_.surface(), i, exported) && says_default(from);
             const bool by_default = exported == kDefaultExport && !said;
             auto o = in_exports(from,

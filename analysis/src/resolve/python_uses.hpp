@@ -39,14 +39,26 @@ public:
     Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                         extract::RefContext context, std::uint32_t enclosing);
 
-    /// `o`, what `name` means here, where several statements at the top of the file bind it: what
-    /// those give that can be the last at this place (python_bound.hpp).
+    /// `o`, what `name` means here by what its file has of it, or, where more than one statement
+    /// may bind it or the module it is taken from has more to say, what those give that can be the
+    /// last at this place (python_bound.hpp).
     Outcome as_bound(Outcome o, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
 
-    /// `o`, a member of what the file calls `receiver`, found by an import or a class of that name
-    /// alone: no proof where another statement may bind it last.
-    Outcome held(Outcome o, std::string_view receiver, std::uint32_t enclosing);
+    /// The same of `name`, a member of what the file calls `receiver`. `o`: found by an import or a
+    /// class of that name alone.
+    Outcome member(Outcome o, std::string_view receiver, std::string_view name,
+                   extract::RefContext context, std::uint32_t enclosing);
+
+    /// `o`, a member of the class called `receiver`, wherever that is: a guess unless that is what
+    /// the file calls so. `receiver` may be the last name of a chain, and then says no more.
+    Outcome held(Outcome o, std::string_view receiver, extract::RefContext context,
+                 std::uint32_t enclosing);
+
+    /// `o`, the class that a type is spelled as. An annotation means what the module has in the
+    /// end, and `Till()` what it has there; which of them `name` was read from is not told, so at
+    /// the top of a module both have to be the one.
+    Outcome as_type(Outcome o, std::string_view name, std::uint32_t enclosing);
 
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
@@ -56,9 +68,25 @@ public:
 private:
     /// `self.x = 1` in a method of its class makes `member`.
     bool assigned(SymRef member) const;
-    /// What the module has by `name` for code that runs at `at`; null where no more than one
-    /// statement binds it, or a function around the code does.
-    const Workspace::ExportWalk* bound_again(Sid name, std::uint32_t at, std::uint32_t enclosing);
+    /// What `name` is bound to for code of `context` here; null where the lookups by the name say
+    /// all there is to it.
+    const Workspace::ExportWalk* bound(Sid name, extract::RefContext context,
+                                       std::uint32_t enclosing);
+    const Workspace::ExportWalk* bound_by(Sid name, std::span<const std::uint32_t> rows);
+    /// `name` of a module for code that runs at `at` here: python_read().
+    const Workspace::ExportWalk& attribute(FileId module, Sid name, std::uint32_t at);
+    Outcome read(FileId module, std::string_view name, extract::RefContext context,
+                 std::uint32_t at);
+    /// The file that `path`, `shop.tills`, leads to from what its first name is; none where a step
+    /// may lead elsewhere.
+    std::vector<FileId> modules_at(const Workspace::ExportWalk& first, std::string_view path,
+                                   std::uint32_t at);
+    /// The file that the first import of `name` at the top binds it to.
+    std::optional<FileId> module_called(Sid name);
+    /// Import `row` gives the name what one lookup in the module finds.
+    bool plainly_taken(Sid name, std::uint32_t row);
+    /// One value for all the code between the same two statements.
+    std::uint32_t between(Sid name, std::uint32_t at) const;
 
     Lookup& in_;
 };

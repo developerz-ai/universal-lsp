@@ -29,6 +29,11 @@ const std::vector<std::pair<std::string, std::string>> kStatements{
     {"a star without the name", "from .bare import *\n"},
     {"a library's star", "from lib import *\n"},
     {"a list of names", "__all__ = [\"run\"]\n"},
+    {"a list without it", "__all__ = [\"LIMIT\"]\n"},
+    {"a function's import, for all", "def put():\n    global run\n    from .impl import run\n"},
+    {"one of several values", "run, LIMIT = both()\n"},
+    {"a type and no value", "run: object\n"},
+    {"one that takes it back", "from .back import *\n"},
 };
 
 class PythonSaves : public testing::TestWithParam<std::size_t> {};
@@ -42,6 +47,7 @@ TEST_P(PythonSaves, LeaveWhatAFreshGraphSays) {
             {"pkg/whole.py", kRun},
             {"pkg/bare.py", "LIMIT = 3\n"},
             {"pkg/run.py", "def open():\n    return 1\n"},
+            {"pkg/back.py", "from . import run\n\n\ndef go():\n    run()\n"},
             {"use.py", "from pkg import run\n\n\ndef go():\n    run()\n    run.open()\n"},
             {"over.py", kRun + "from pkg import *\n\n\ndef go():\n    run()\n"},
             {"far.py", "from over import run\n\n\ndef go():\n    run()\n"}};
@@ -72,6 +78,63 @@ TEST_P(PythonSaves, LeaveWhatAFreshGraphSays) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(OfTwoStatements, PythonSaves, testing::Range<std::size_t>(0, 12));
+INSTANTIATE_TEST_SUITE_P(OfTwoStatements, PythonSaves,
+                         testing::Range(std::size_t{0}, kStatements.size()));
+
+/// What another file runs, or has by then, or a file that comes or goes.
+class PythonSave : public testing::TestWithParam<test::Save> {};
+
+TEST_P(PythonSave, LeavesWhatAFreshGraphSays) {
+    for (const auto start : {test::Start::extracted, test::Start::restored}) {
+        test::leaves_what_a_fresh_graph_says(GetParam(), start);
+    }
+}
+
+const std::string kGo = "\n\ndef go():\n    run()\n";
+const std::string kOpen = "\n\ndef go():\n    tools.open()\n";
+const std::string kTools = "def open():\n    return 1\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAModuleBetween, PythonSave,
+    testing::Values(
+        test::Save{"a nearer package of the module's name comes",
+                   {{"shop/app/models.py", kRun},
+                    {"shop/tests/hub.py", "from app.models import run\n"},
+                    {"shop/tests/use.py", "from hub import run\n" + kGo}},
+                   {{"app/__init__.py", "LIMIT = 3\n"}}},
+        test::Save{"a file beside a package that has the name",
+                   {{"pkg/__init__.py", "from lib import tools\n"},
+                    {"use.py", "from pkg import tools\n" + kOpen}},
+                   {{"pkg/tools.py", kTools}}},
+        test::Save{"such a file goes",
+                   {{"pkg/__init__.py", "from lib import tools\n"},
+                    {"pkg/tools.py", kTools},
+                    {"hub.py", "from pkg import *\n"},
+                    {"use.py", "from hub import tools\n" + kOpen}},
+                   {{"pkg/tools.py", ""}}},
+        test::Save{"what a star takes is listed otherwise",
+                   {{"pkg/__init__.py", "from .impl import *\n"},
+                    {"pkg/impl.py", "__all__ = [\"run\"]\n\n\n" + kRun},
+                    {"use.py", "from pkg import run\n" + kGo}},
+                   {{"pkg/impl.py", "__all__ = [\"LIMIT\"]\nLIMIT = 3\n\n\n" + kRun}}},
+        test::Save{"a list that no more says all",
+                   {{"pkg/__init__.py", kRun + "from .impl import *\n"},
+                    {"pkg/impl.py", "__all__ = [\"LIMIT\"]\nLIMIT = 3\n"},
+                    {"use.py", "from pkg import run\n" + kGo}},
+                   {{"pkg/impl.py", "__all__ = [\"LIMIT\"]\n__all__ += more()\nLIMIT = 3\n"}}},
+        test::Save{"two modules import each other from now on",
+                   {{"app/__init__.py", "from lib import run\nfrom .far import LIMIT\n\n\n" + kRun},
+                    {"app/far.py", "LIMIT = 3\n"},
+                    {"views.py", "from app import run\n" + kGo}},
+                   {{"app/far.py", "import views\n\nLIMIT = 3\n"}}},
+        test::Save{"and they do by a file that comes",
+                   {{"app/__init__.py", "from lib import run\nfrom .far import LIMIT\n\n\n" + kRun},
+                    {"app/far.py", "from .near import LIMIT\n"},
+                    {"views.py", "from app import run\n" + kGo}},
+                   {{"app/near.py", "import views\n\nLIMIT = 3\n"}}},
+        test::Save{"an import that is read further down",
+                   {{"app/__init__.py", "import views\nfrom lib import run\n\n\n" + kRun},
+                    {"views.py", "from app import run\n" + kGo}},
+                   {{"app/__init__.py", "from lib import run\nimport views\n\n\n" + kRun}}}));
 
 } // namespace

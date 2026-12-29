@@ -1,5 +1,6 @@
 #include "analysis/resolve/facts_source.hpp"
 
+#include "analysis/extract/python_names.hpp"
 #include "autoload.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
@@ -74,7 +75,8 @@ void reduce_to_surface(extract::FileFacts& f) {
     f.defs.doc = {}; // text to show, no part of any lookup (shifted_facts.cpp)
     kept.clear();
     for (std::uint32_t k = 0; k < f.literals.size(); ++k) {
-        if (Autoload::sets(f.str(f.literals.label[k]))) {
+        if (const auto label = f.str(f.literals.label[k]);
+            Autoload::sets(label) || extract::says_of_a_module(label)) {
             kept.push_back(k);
         }
     }

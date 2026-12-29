@@ -204,6 +204,7 @@ private:
                        extract::RefContext context);
     /// All that they have by it, whatever a use can mean of that; `at`: see python_exports().
     const Workspace::ExportWalk& exported(std::span<const FileId> of, Sid name, std::uint32_t at);
+    const Workspace::ExportWalk& asked(const Workspace::ExportWalk& walk); // from here
     Outcome of_walk(const Workspace::ExportWalk& walk, extract::RefContext context);
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
@@ -331,10 +332,8 @@ private:
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
     bool binds_module(std::uint32_t row, std::string_view bound) const;
-    /// The files import `row` may take `item` from; `submodule`, when given, gets the one
-    /// that is `item` itself (Python's `from pkg import mod`).
-    std::vector<FileId> exporters(std::uint32_t row, std::string_view item,
-                                  std::optional<FileId>* submodule = nullptr) const;
+    /// The files of the module that import `row` names.
+    std::vector<FileId> exporters(std::uint32_t row) const;
     /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
     std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
     /// `name` of the module this file's import binds to `module`, or to the start of it.

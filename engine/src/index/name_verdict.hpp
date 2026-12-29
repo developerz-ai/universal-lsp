@@ -13,6 +13,7 @@
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/python_files.hpp"
 #include "index/asked_name.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
@@ -285,6 +286,8 @@ private:
     /// name_handed_on.cpp. Python: what `name` means at `begin` may be of no file of the subject,
     /// by what else the top of this module or of another binds it to.
     bool bound_elsewhere(const NameSubject& subject, std::string_view name, std::uint32_t begin);
+    /// Null in another language.
+    PythonFiles* python();
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
@@ -403,6 +406,7 @@ private:
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
     NamedFiles files_;
+    std::unique_ptr<PythonFiles> python_;
     std::map<std::uint32_t, std::set<Exported>> exported_; // by the name that is bound
     std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
     std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of

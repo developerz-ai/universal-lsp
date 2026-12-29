@@ -1,14 +1,19 @@
 // What a Python module has by a name: what the statements give that can be the last to bind it
 // (extract::TopBinding), each followed into the module that it takes the name from. The one rule
-// for everybody who asks, the resolver and the index alike: one thing, and nothing that no file
-// here says, is what the name means; of anything else it is a guess.
+// for everybody who asks, the resolver, the index and the editor alike: one thing, and nothing that
+// no file here says, is what the name means; of anything else it is a guess. It is held to what
+// Python itself does by `bin/qa python-names`.
 #ifndef ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 #define ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 
 #include "analysis/extract/python_names.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -16,16 +21,35 @@
 
 namespace ulsp::analysis::resolve {
 
-/// The modules of who asks: where an import leads, and what a file binds.
+/// The modules of who asks: which file is where, and what one binds.
 class PythonModules {
 public:
-    /// What `from pkg import coins` names.
-    struct Named {
-        std::vector<FileId> module; // `pkg`; none: it is not here
-        std::vector<FileId> beside; // the file of it that is called `coins`
+    /// What was asked of the files already. Good until one of them changes, comes or goes.
+    struct Known {
+        std::map<FileId, extract::TopNames> names;
+        // By file << 32 | import.
+        FlatMap<std::uint64_t, std::vector<FileId>> named;
+        FlatMap<std::uint64_t, std::vector<FileId>> run;
+
+        /// The files that an import may run, but for the one it stands in, sorted; `more`: these
+        /// and others.
+        struct Reached {
+            std::vector<FileId> files;
+            bool more = false;
+        };
+
+        std::map<std::uint64_t, Reached> reached;
+        /// All that the imports of a file may run, and itself.
+        std::map<FileId, std::vector<FileId>> around;
+
+        void clear() { *this = {}; }
     };
 
-    PythonModules() = default;
+    /// With a Known of its own, or one that others of these share.
+    PythonModules() : own_(std::make_unique<Known>()), known_(*own_) {}
+
+    explicit PythonModules(Known& known) : known_(known) {}
+
     PythonModules(const PythonModules&) = delete;
     PythonModules& operator=(const PythonModules&) = delete;
     PythonModules(PythonModules&&) = delete;
@@ -34,24 +58,70 @@ public:
 
     /// Null: nobody here says what `file` binds.
     virtual const extract::FileFacts* facts(FileId file) = 0;
-    /// extract::top_bindings() of a file that has facts.
+    virtual std::string_view path(FileId file) = 0;
+    virtual std::optional<FileId> at(std::string_view path) = 0;
+
+    /// extract::TopNames::of() and lists() of a file that has facts.
     virtual std::vector<extract::TopBinding> bindings(FileId file, std::string_view name);
-    /// What import `row` of `file` names; `item`: what it takes of the module, "" for all of it.
-    virtual Named named(FileId file, std::uint32_t row, std::string_view item) = 0;
+    virtual extract::Listed lists(FileId file, std::string_view name);
+
+    /// The files of module `spec`, as `file` calls it: none where it is not here.
+    std::vector<FileId> called(FileId file, std::string_view spec);
+    /// Those of the module that import `row` of `file` names; what it takes of a package may be a
+    /// file as well, and is none of them.
+    std::vector<FileId> named(FileId file, std::uint32_t row);
+    /// `file` is the `__init__.py` of a package.
+    bool is_package(FileId file);
+    /// The file of the package whose `__init__.py` is `file` that is called `name`.
+    std::vector<FileId> beside(FileId file, std::string_view name);
+    /// The files that import `row` of `file` runs, had none run before: the packages on the way,
+    /// the module, and what it takes of a package that is a file.
+    std::vector<FileId> run_by(FileId file, std::uint32_t row);
+    /// Two modules may import each other. The first to be read is then taken from before it is read
+    /// to its end: the places of `module` where `reader` may do so, each the import that led there.
+    std::vector<std::uint32_t> halts(FileId module, FileId reader);
+
+protected:
+    /// An answer depends on what each of `files` runs, and where. Said each time anew, whatever is
+    /// Known.
+    virtual void imports_asked(const std::vector<FileId>& files) { static_cast<void>(files); }
+
+private:
+    const Known::Reached& reached(FileId file, std::uint32_t row);
+    const std::vector<FileId>& around(FileId file);
+    /// Whether import `row` of `file` may run `to`, itself or by what it runs.
+    bool leads(FileId file, std::uint32_t row, FileId to);
+    std::vector<FileId> files_beside(FileId file, std::string_view name);
+    const extract::TopNames* names_of(FileId file);
+
+    std::unique_ptr<Known> own_;
+    Known& known_;
 };
+
+/// More than one statement of `all`, the bindings of a name, gives it, and different things.
+bool differs(const std::vector<extract::TopBinding>& all);
 
 struct PythonBound {
     std::vector<SymRef> defs;    // by file and row
     std::vector<FileId> modules; // `from . import coins`: the name is the file
-    /// Those of one name in one file are one thing: which of them is not told here.
+    /// What the definitions are: those of one name in one file are one thing, and which of them is
+    /// not told here.
     std::uint32_t things = 0;
-    bool unseen = false; // it may be what a module that is not here has
-    bool sure = false;   // some statement binds it, whatever else runs
+    std::uint32_t folders = 0; // `import shop.tills` of a `shop` with no `__init__.py`
+    bool unseen =
+        false;         // it may be what a module that is not here has, or a value of no definition
+    bool sure = false; // some statement binds it, whatever else runs
     /// The imports (file, row) that another file may lead elsewhere when it comes or goes.
     std::vector<std::pair<FileId, std::uint32_t>> open;
 
     /// It is the one thing that it names.
-    bool one() const { return things == 1 && !unseen; }
+    bool one() const { return things + folders + modules.size() == 1 && !unseen; }
+
+    /// The same of what is called, or stands for a type: a module cannot be.
+    bool one_definition() const { return things == 1 && !unseen; }
+
+    /// No statement gives it anything.
+    bool nothing() const { return things + folders + modules.size() == 0 && !unseen; }
 };
 
 /// What `files`, the ones of a module, have by `name`. `at`: for code that runs at that place of
@@ -62,6 +132,11 @@ PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
 /// What import `row` of `file` takes by `item`, as its module calls it; "": the module itself.
 PythonBound python_taken(PythonModules& modules, FileId file, std::uint32_t row,
                          std::string_view item);
+
+/// What `name` of `module` is for code of `file` that runs at `at`: `module.name`, or as an import
+/// there takes it. Of two modules that import each other one may be read to its half only by then.
+PythonBound python_read(PythonModules& modules, FileId file, FileId module, std::string_view name,
+                        std::uint32_t at);
 
 } // namespace ulsp::analysis::resolve
 

@@ -44,6 +44,12 @@ def both(t: a.Till, x: lib.Till):
 
 def other(t: Till):
     t.<~undock~>()
+)"},
+          {"own.py", R"(from lib import Base
+
+
+class Till(Base):
+    pass
 )"}}},
         {"OutsideJava",
          {{"a/Till.java", R"(package a;
@@ -58,6 +64,10 @@ class Use {
     t.<<undock>>();
     x.<~undock~>();
   }
+}
+)"},
+          {"b/Till.java", R"(package b;
+public class Till extends lib.Base {
 }
 )"}}},
         {"OutsideGo",

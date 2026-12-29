@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/name_subject.hpp"
 
 #include <algorithm>
 #include <array>
@@ -100,13 +101,15 @@ private:
     }
 
     /// The definitions that may be of one type with `type`: a partial class names its bases in
-    /// any of them.
+    /// any of them. What another module calls the same is another, and its bases are not here.
     std::vector<Row> parts(Row type) const {
         const auto& t = snap_.symbols();
-        std::vector<Row> out;
+        const bool alone = files_are_modules(t.language(type));
+        std::vector<Row> out{type};
         for (const Row row : snap_.exact(t.name(type))) {
-            if (t.qualified_name(row) == t.qualified_name(type) &&
-                t.language(row) == t.language(type) && analysis::graph::names_type(t.kind[row])) {
+            if (row != type && analysis::graph::names_type(t.kind[row]) &&
+                (!alone || snap_.row_file(row) == snap_.row_file(type)) &&
+                SymbolParts::possible(snap_, type, row)) {
                 out.push_back(row);
             }
         }
@@ -115,8 +118,7 @@ private:
 
     const Named& named_by(Row type) {
         const auto& t = snap_.symbols();
-        const auto [known, fresh] =
-            named_.try_emplace({t.qname_sid[type], t.language(type)}); // as parts() has them
+        const auto [known, fresh] = named_.try_emplace(type);
         Named& out = known->second;
         for (const Row part : fresh ? parts(type) : std::vector<Row>{}) {
             std::set<std::string_view> found;
@@ -162,8 +164,8 @@ private:
     }
 
     const IndexSnapshot& snap_;
-    std::map<std::pair<std::uint32_t, std::string_view>, Named> named_; // by full name, language
-    std::map<std::uint32_t, Written> written_;                          // by file
+    std::map<Row, Named> named_;               // by type
+    std::map<std::uint32_t, Written> written_; // by file
 };
 
 /// Whether `node`'s definition has the word `override`.

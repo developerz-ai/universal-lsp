@@ -111,6 +111,29 @@ TEST(ScriptImports, AModuleHandedOnUnderAName) {
     expect(found, "u.ts:f -calls[resolved]-> pow.ts:wrapped");
 }
 
+// `export { f } from` goes before an `f` that an `export * from` of the module has, also where it
+// is of no file here.
+TEST(ScriptImports, WhatAModuleNamesGoesBeforeItsStars) {
+    const auto found =
+        edges({{"pow.ts", "export function open() {}\n"},
+               {"b.ts", "export * as till from './pow';\nexport function same() {}\n"
+                        "export function far() {}\n"},
+               {"a.ts", "export function same() {}\nexport class Till { static open() {} }\n"},
+               {"index.ts", "export { same, Till as till } from './a';\nexport * from './b';\n"},
+               {"outside.ts", "export { same } from 'lib';\nexport * from './b';\n"},
+               {"u.ts", "import { till, same, far } from './index';\n"
+                        "import { same as other, far as away } from './outside';\n"
+                        "function a() { till.open(); }\nfunction b() { same(); }\n"
+                        "function c() { far(); }\nfunction d() { other(); }\n"
+                        "function e() { away(); }\n"}});
+    expect(found, "u.ts:a -calls[resolved]-> a.ts:Till.open");
+    expect_no(found, "u.ts:a -calls[resolved]-> pow.ts:open");
+    expect(found, "u.ts:b -calls[resolved]-> a.ts:same");
+    expect(found, "u.ts:c -calls[resolved]-> b.ts:far");
+    expect_no(found, "u.ts:d -calls[resolved]");
+    expect(found, "u.ts:e -calls[resolved]-> b.ts:far");
+}
+
 // The definition that `export default` names is what others import without a name for it.
 TEST(ScriptImports, ADefaultIsTheDefinitionItsModuleSays) {
     const Files files{

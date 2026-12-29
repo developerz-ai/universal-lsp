@@ -294,6 +294,18 @@ const std::vector<Save> kSaves{
       {"mid.ts", "export function make(): Item {\n  return undefined;\n}\n"}},
      {{"mid.ts", "import { Item } from './x';\nexport function make(): Item {\n  return "
                  "undefined;\n}\n"}}},
+    // What a module names goes before its `export *`, which are read once it names it no more.
+    {"TypeScriptAModuleNamesItNoMore",
+     {{"a.ts", "export function hit() {}\n"},
+      {"b.ts", "export function hit() {}\n"},
+      {"low.ts", "import { hit } from './mid';\nhit();\n"},
+      {"mid.ts", "export { hit } from './a';\nexport * from './b';\n"}},
+     {{"mid.ts", "export * from './b';\n"}}},
+    {"TypeScriptTheFileOfWhatAModuleNamesComes",
+     {{"b.ts", "export function hit() {}\n"},
+      {"low.ts", "import { hit } from './mid';\nhit();\n"},
+      {"mid.ts", "export { hit } from './a';\nexport * from './b';\n"}},
+     {{"a.ts", "export function hit() {}\n"}}},
     // A method written out of its class, in a file that includes nothing.
     {"CppASourceIncludesTheBaseNoMore",
      {{"x.hpp", "struct Base { void hit(); };\n"},

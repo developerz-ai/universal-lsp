@@ -25,9 +25,9 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
-import { run } from '../lib/cmd.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
+import { plainGit } from './lib/checkout.ts';
 import { corpusDir, REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { QaError } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
@@ -200,11 +200,7 @@ function shift(root: string, paths: Iterable<string>): number {
 }
 const NEWLINE = Buffer.from('\n');
 
-async function git(root: string, ...args: string[]): Promise<string> {
-  const res = await run(['git', '-C', root, ...args]);
-  if (res.code !== 0) throw new QaError(`git ${args.join(' ')} in ${root}: ${res.stderr.trim()}`);
-  return res.stdout;
-}
+const git = (root: string, ...args: string[]) => plainGit(['-C', root, ...args]);
 
 /** The two commits of `p` and no other, kept in the corpus cache. */
 async function fetched(p: PullProject): Promise<string> {

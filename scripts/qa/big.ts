@@ -7,13 +7,13 @@
  * The clones stay in the corpus cache (5 GB for all of them) and nothing is written to them. A
  * run writes every answer to `tmp/qa/<date>/big/<binary>/<project>/`, to be read.
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
-import { run } from '../lib/cmd.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { type LostFile, lost, lostText, type Symbols, symbolsOf } from './big-lost.ts';
 import { parseArgs } from './lib/args.ts';
+import { plainGit } from './lib/checkout.ts';
 import { corpusDir, REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { type Timed, timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
@@ -134,15 +134,14 @@ async function clone(p: BigProject): Promise<string> {
   step(`${p.name}: fetching ${p.commit.slice(0, 12)}`);
   mkdirSync(dirname(dir), { recursive: true });
   const part = `${dir}.part-${process.pid}`; // whole, or not there
-  for (const argv of [
-    ['git', 'init', '--quiet', part],
-    ['git', '-C', part, 'fetch', '--quiet', '--depth', '1', p.url, p.commit],
-    ['git', '-C', part, 'checkout', '--quiet', '--detach', 'FETCH_HEAD'],
-  ]) {
-    const res = await run(argv);
-    if (res.code !== 0) throw new QaError(`${p.name}: \`${argv.join(' ')}\`: ${res.stderr.trim()}`);
+  try {
+    await plainGit(['init', '--quiet', part]);
+    await plainGit(['-C', part, 'fetch', '--quiet', '--depth', '1', p.url, p.commit]);
+    await plainGit(['-C', part, 'checkout', '--quiet', '--detach', 'FETCH_HEAD']);
+    renameSync(part, dir);
+  } finally {
+    rmSync(part, { recursive: true, force: true });
   }
-  renameSync(part, dir);
   return dir;
 }
 

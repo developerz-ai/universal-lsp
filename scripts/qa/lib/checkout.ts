@@ -21,17 +21,22 @@ export function scipGitOverrides(env: Record<string, string | undefined>) {
 }
 
 /**
+ * What `git` prints, without the settings of this machine: a filter of git-lfs goes and fetches what
+ * no check reads, and `core.autocrlf` changes every file.
+ */
+export async function plainGit(args: string[], env = process.env): Promise<string> {
+  const r = await run(['git', ...args], undefined, { ...env, ...scipGitOverrides(env) });
+  if (r.code !== 0) throw new QaError(`\`git ${args.join(' ')}\`: ${r.stderr.trim()}`);
+  return r.stdout;
+}
+
+/**
  * Makes `root` a checkout that tracks every file in it. A copy without git has only its .gitignore,
  * and a project may track what that names: Zod's packages/zod/package.json, without which nobody
  * finds what `import * as z from "zod/v4"` gives. ulsp and CodeGraph then answered for a project
  * that no user has.
  */
 export async function trackAll(root: string, env = process.env): Promise<void> {
-  for (const argv of [
-    ['git', 'init', '-q', '--template='],
-    ['git', 'add', '-A', '-f'],
-  ]) {
-    const r = await run(argv, root, { ...env, ...scipGitOverrides(env) });
-    if (r.code !== 0) throw new QaError(`\`${argv.join(' ')}\` failed: ${r.stderr.trim()}`);
-  }
+  await plainGit(['-C', root, 'init', '-q', '--template='], env);
+  await plainGit(['-C', root, 'add', '-A', '-f'], env);
 }

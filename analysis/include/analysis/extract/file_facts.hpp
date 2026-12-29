@@ -390,6 +390,12 @@ struct FileFacts {
     /// Defs::block of `def`: empty when the whole of its parent sees it.
     Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
 
+    /// The name that reference `ref` writes: `Till` of PHP's `B\Till`, which is one reference.
+    std::string_view written(std::uint32_t ref) const {
+        const auto name = str(refs.name[ref]);
+        return language == "php" ? name.substr(name.rfind('\\') + 1) : name; // npos + 1 is 0
+    }
+
     /// Defs::receiver of `def`: empty when it names none.
     std::string_view receiver_of(std::uint32_t def) const {
         return defs.receiver.empty() ? std::string_view{} : str(defs.receiver[def]);

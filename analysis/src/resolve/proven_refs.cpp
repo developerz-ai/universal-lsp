@@ -1,6 +1,7 @@
 #include "proven_refs.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -25,11 +26,22 @@ constexpr auto by_place = [](SymRef at) { return std::pair(at.file, at.def); };
 } // namespace
 
 ProvenRefs::ProvenRefs(Workspace& ws, const extract::FileFacts& facts)
-    : ws_(ws), facts_(facts), meant_(facts.refs.size()) {}
+    : ws_(ws), facts_(facts), meant_(facts.refs.size()) {
+    const auto rows = std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(meant_.size()));
+    if (facts.language == "php" && std::ranges::any_of(rows, [&](std::uint32_t r) {
+            return facts.written(r).size() != facts.refs.name[r].length;
+        })) {
+        for (const auto r : rows) {
+            behind_path_.try_emplace(facts.written(r), facts.refs.name[r].offset);
+        }
+    }
+}
 
 std::uint64_t ProvenRefs::key(std::uint32_t ref) const {
     // A name is in the file's strings once (extract::FileFacts).
-    return std::uint64_t{facts_.refs.enclosing[ref]} << 32U | facts_.refs.name[ref].offset;
+    const auto at = behind_path_.find(facts_.written(ref));
+    const auto name = at == behind_path_.end() ? facts_.refs.name[ref].offset : at->second;
+    return std::uint64_t{facts_.refs.enclosing[ref]} << 32U | name;
 }
 
 bool ProvenRefs::same(SymRef a, SymRef b) const {
@@ -59,7 +71,7 @@ void ProvenRefs::add(std::uint32_t ref, const Outcome& o) {
     if (group.last == kNone || !same(meant_[group.last].to, to)) {
         group.apart = group.last != kNone;
         for (const SymRef each : o.targets) {
-            note_unsaid(facts_.refs.enclosing[ref], facts_.str(facts_.refs.name[ref]), each);
+            note_unsaid(facts_.refs.enclosing[ref], facts_.written(ref), each);
         }
     }
     add_to_group(ref, group);
@@ -97,12 +109,13 @@ void ProvenRefs::join_unsaid() {
     }
     const auto& refs = facts_.refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if ((lengths >> (refs.name[r].length % 64) & 1U) == 0) {
+        const auto written = facts_.written(r);
+        if ((lengths >> (written.size() % 64) & 1U) == 0) {
             continue;
         }
-        const auto here = std::ranges::equal_range(
-            unsaid_, std::pair(facts_.str(refs.name[r]), refs.enclosing[r]), {},
-            [](const Unsaid& u) { return std::pair(u.name, u.scope); });
+        const auto here =
+            std::ranges::equal_range(unsaid_, std::pair(written, refs.enclosing[r]), {},
+                                     [](const Unsaid& u) { return std::pair(u.name, u.scope); });
         if (here.empty()) {
             continue;
         }

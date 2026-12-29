@@ -280,8 +280,8 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         // A property that a parameter declares: `this.store` is one too.
         const auto owner = local->shared ? facts.defs.parent[local->def] : kNone;
         for (std::uint32_t r = 0; owner != kNone && r < facts.refs.size(); ++r) {
-            if (facts.str(facts.refs.name[r]) == cursor->name &&
-                within(facts, facts.refs.enclosing[r], owner) && on_itself(facts, r)) {
+            if (facts.written(r) == cursor->name && within(facts, facts.refs.enclosing[r], owner) &&
+                on_itself(facts, r)) {
                 add(identifier_in(view->text(), facts.refs.range[r].bytes, cursor->name),
                     facts.refs.context[r] == analysis::extract::RefContext::write ? 3 : 2);
             }
@@ -302,7 +302,7 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         }
     }
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.str(facts.refs.name[r]) != cursor->name) {
+        if (facts.written(r) != cursor->name) {
             continue;
         }
         const auto span = identifier_in(view->text(), facts.refs.range[r].bytes, cursor->name);

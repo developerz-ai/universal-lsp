@@ -144,7 +144,7 @@ uses_in(Service& service, Places& places, const Node& n, std::uint32_t source, c
             ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
         for (std::uint32_t i = 0; i < live.refs.size(); ++i) {
             if (live.refs.keyword_owner(i) == nullptr && live.refs.enclosing[i] == scope &&
-                live.str(live.refs.name[i]) == name) {
+                live.written(i) == name) {
                 spans.push_back(identifier_in(open->text(), live.refs.range[i].bytes, name));
             }
         }

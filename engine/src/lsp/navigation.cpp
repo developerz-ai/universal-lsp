@@ -117,7 +117,7 @@ std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std
     }
     best += around_a_type ? 1 : 0;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        const std::string_view name = facts.str(facts.refs.name[r]);
+        const std::string_view name = facts.written(r);
         const Span ident = identifier_in(view.text(), facts.refs.range[r].bytes, name);
         // `class Low(n: Int) : Box(n)`: the call stands at its `(`, and behind it is `n`.
         const bool touches = offset < ident.end ||

@@ -109,9 +109,9 @@ Text PythonDeclarations::declared(TSNode body, Text name) {
     return found == at->second.end() ? Text{} : found->second;
 }
 
-Text PythonDeclarations::given(TSNode name) {
+Text PythonDeclarations::given(TSNode name, bool inside) {
     constexpr Text python = "python";
-    if (visible_span(name, python, *this, {}).end == 0) {
+    if (!inside && visible_span(name, python, *this, {}).end == 0) {
         return kGivenValue;
     }
     if (!any_) {

@@ -27,8 +27,9 @@ public:
     std::string_view declared(TSNode body, std::string_view name);
 
     /// What a value given to `name` says of the module: kGivenValue, kGivenLater, or "" where the
-    /// name is a function's or a class's own.
-    std::string_view given(TSNode name);
+    /// name is a function's or a class's own. `inside`: it stands in the body of one, else that is
+    /// looked for.
+    std::string_view given(TSNode name, bool inside);
 
 private:
     using Names = std::unordered_map<std::string_view, std::string_view>;

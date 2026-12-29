@@ -119,7 +119,8 @@ private:
     }
 
     void doubt_parameters() {
-        doubts_.open.insert(doubts_.open.end(), doubts_.bare.begin(), doubts_.bare.end());
+        std::ranges::copy_if(doubts_.bare, std::back_inserter(doubts_.open),
+                             [&](VarId member) { return !doubts_.written.contains(member); });
         if (doubts_.wanted.empty()) {
             for (const auto parameter : doubts_.open) {
                 doubts_.found[parameter] = Doubts::kDoubtful;

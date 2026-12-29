@@ -252,7 +252,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
             return SiteMeaning::other;
         }
-        if (certain && reach(subject, refs.enclosing[*ref]).ways <= 1 &&
+        // A buffer that is not what was indexed has it of all that the scope writes.
+        if (certain && (as_indexed() || reach(subject, refs.enclosing[*ref]).ways <= 1) &&
             (refs.receiver[*ref].length != 0 || !bound_elsewhere(subject, subject.name, begin))) {
             return SiteMeaning::listed;
         }

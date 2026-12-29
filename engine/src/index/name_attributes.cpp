@@ -52,7 +52,7 @@ std::optional<NameVerdict> FileNames::attribute_by_facts(const NameSubject& subj
     }
     const auto scope = refs.enclosing[ref];
     const Reach there = reach_of(subject, ref);
-    if (there.subject) {
+    if (there.listed) {
         return NameVerdict::known;
     }
     std::set<WrittenWay> ways;

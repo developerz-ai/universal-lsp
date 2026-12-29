@@ -180,6 +180,7 @@ private:
 
     struct Reach {
         bool subject = false;
+        bool listed = false;    // the scope has an edge to it: its places are listed
         bool along = false;     // the subject by another definition (NameVerdict::along)
         bool again = false;     // a definition that may be the subject's
         bool guessed = false;   // edges to others that are not certain
@@ -191,6 +192,10 @@ private:
     };
 
     void extract();
+
+    /// Whether the text is what was indexed: its references are those that the index has.
+    bool as_indexed() const { return content_ == snap_.files()[file_]->content; }
+
     NameSyntax& syntax();
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;

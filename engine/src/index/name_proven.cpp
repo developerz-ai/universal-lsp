@@ -100,6 +100,7 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
             }
         }
     }
+    out.listed = out.subject;
     out.others = others.size();
     out.proven += out.others;
     out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
@@ -117,7 +118,7 @@ FileNames::Reach FileNames::reach_of(const NameSubject& subject, std::uint32_t r
     for (const Row to : *alone) {
         add_edge(out, others, subject, to, true);
     }
-    out.subject = scope.subject; // whose edge tells of this place too
+    out.listed = scope.listed;
     out.others = others.size();
     out.proven += out.others;
     out.ways = 1;
@@ -126,8 +127,8 @@ FileNames::Reach FileNames::reach_of(const NameSubject& subject, std::uint32_t r
 }
 
 std::optional<std::vector<Row>> FileNames::proven_alone(std::uint32_t ref) const {
-    if (content_ != snap_.files()[file_]->content) {
-        return std::nullopt; // its references are not those the index has
+    if (!as_indexed()) {
+        return std::nullopt;
     }
     const auto kept = proven_ref(snap_, file_, ref);
     if (kept.empty()) {

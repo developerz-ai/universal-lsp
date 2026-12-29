@@ -432,17 +432,17 @@ bool FileNames::used_through(const NameSubject& subject, std::uint32_t import, b
                                 [&](std::string_view type) { return related(type, subject); })) {
             continue;
         }
-        const Reach& scope = reach(subject, refs.enclosing[ref]);
-        if (scope.unsure || scope.ways > 1) {
+        const Reach there = reach_of(subject, ref);
+        if (there.unsure || (there.single ? there.proven == 0 : there.ways > 1 && !as_indexed())) {
             if (either) {
                 return false; // it may be the other one's
             }
             continue;
         }
-        if (scope.others != 0) {
+        if (there.others != 0) {
             return false; // `import static shop.Low.open` is of each `open` that Low has
         }
-        ours = ours || scope.subject || scope.along;
+        ours = ours || there.subject || there.along;
     }
     return ours;
 }

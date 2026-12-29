@@ -1,6 +1,7 @@
 #include "engine/index/name_family.hpp"
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
@@ -363,27 +364,36 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
            (written != "super" || !std::ranges::binary_search(family.together, site.source));
 }
 
-bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
-    const auto& record = *snap_.files()[file];
-    if (record.is_config() || record.language() != "ruby") {
-        return false;
+const SharedWords::Words& SharedWords::of(std::uint32_t file) {
+    const auto [known, fresh] = files_.try_emplace(file);
+    if (!fresh) {
+        return known->second;
     }
-    const auto [known, fresh] = begins_.try_emplace(file);
-    if (fresh) {
-        const auto& facts = record.extracted->facts();
-        const auto& refs = facts.refs;
-        for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            const auto at = refs.range[r].bytes.begin;
-            const auto def = refs.enclosing[r];
-            const bool names_its_class = refs.context[r] == RefContext::association &&
-                                         def != analysis::extract::kNone &&
-                                         facts.defs.name_range[def].bytes.begin == at;
-            if (names_its_class || hands_on(facts, r)) {
-                known->second.insert(at);
-            }
+    const auto& facts = snap_.files()[file]->extracted->facts();
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        const auto at = refs.range[r].bytes.begin;
+        const auto def = refs.enclosing[r];
+        const bool names_its_class = refs.context[r] == RefContext::association &&
+                                     def != analysis::extract::kNone &&
+                                     facts.defs.name_range[def].bytes.begin == at;
+        if (names_its_class || hands_on(facts, r)) {
+            known->second.two.insert(at);
+        }
+        if (facts.str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
+            known->second.run.emplace(at, facts.str(refs.name[r]));
         }
     }
-    return known->second.contains(begin);
+    return known->second;
+}
+
+bool SharedWords::has(std::uint32_t file, std::uint32_t begin) {
+    const auto& record = *snap_.files()[file];
+    return !record.is_config() && record.language() == "ruby" && of(file).two.contains(begin);
+}
+
+bool SharedWords::runs(std::uint32_t file, std::uint32_t begin, std::string_view name) {
+    return of(file).run.contains({begin, name});
 }
 
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {

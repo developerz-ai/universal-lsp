@@ -1,7 +1,6 @@
 #include "engine/index/reference_sites.hpp"
 
 #include "analysis/extract/code_words.hpp"
-#include "analysis/extract/type_hints.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
 
@@ -38,18 +37,6 @@ analysis::extract::Span identifier_in(std::string_view text, analysis::extract::
     }
     const auto begin = span.begin + static_cast<std::uint32_t>(at);
     return {begin, begin + static_cast<std::uint32_t>(name.size())};
-}
-
-bool run_for(const analysis::extract::FileFacts& facts, std::string_view name,
-             std::uint32_t begin) {
-    const auto& refs = facts.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.range[r].bytes.begin == begin && facts.str(refs.name[r]) == name &&
-            facts.str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref) {

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -133,15 +134,32 @@ TSNode called(TSNode node) {
 }
 
 /// The factory that `call` asks for, `association :keeper, factory: :user` that of a `:user`: its
-/// name, or what else stands there.
+/// name, or what else stands there. A null node where `**options` behind it may say another.
 TSNode needed(TSNode call, std::string_view source) {
+    auto out = first_argument(call);
     for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
-        if (is(argument, "pair") && key_of(argument, source) == "factory") {
+        if (is(argument, "hash_splat_argument")) {
+            out = TSNode{};
+        } else if (is(argument, "pair") && key_of(argument, source) == "factory") {
             const auto value = field(argument, "value"); // `[:user, :admin]`: with a trait
-            return is_list(value) ? ts_node_named_child(value, 0) : value;
+            out = is_list(value) ? ts_node_named_child(value, 0) : value;
         }
     }
-    return first_argument(call);
+    return out;
+}
+
+/// The options of `call` that hold whatever a `**options` gives: what stands before it may be said
+/// otherwise there.
+std::vector<TSNode> sure_options(TSNode call) {
+    std::vector<TSNode> out;
+    for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
+        if (is(argument, "hash_splat_argument")) {
+            out.clear();
+        } else if (is(argument, "pair")) {
+            out.push_back(argument);
+        }
+    }
+    return out;
 }
 
 /// What the options of factory `call` say that it makes, "" where that is not known; nullopt where
@@ -233,8 +251,8 @@ void Collector::find_factories(const FileFacts& f) {
         if (!told && ts_node_is_null(factory_around(call, source_))) {
             name_it(name, RefContext::association, false);
         }
-        for (const TSNode option : parse::named_children(field(call, "arguments"))) {
-            const auto key = is(option, "pair") ? key_of(option, source_) : std::string_view{};
+        for (const TSNode option : sure_options(call)) {
+            const auto key = key_of(option, source_);
             const auto value = field(option, "value");
             if (key == "aliases") {
                 if (is_symbol(value)) {

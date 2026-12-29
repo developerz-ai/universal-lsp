@@ -145,8 +145,8 @@ public:
         request.apply = p_.apply;
         request.again = again();
         request.notes = std::move(notes);
-        for (auto& [file, plan] : plans(open)) {
-            request.files.push_back(std::move(plan));
+        for (auto& [file, edits] : edits_of(open)) {
+            request.files.push_back({file, texts_.at(file), std::move(edits)});
         }
         f = detail::commit(env_, request);
         if (blocked && f.status == "preview") {
@@ -278,8 +278,10 @@ private:
         return &it->second;
     }
 
-    std::map<std::uint32_t, detail::FilePlan> plans(const detail::OpenSites& open) {
-        std::map<std::uint32_t, detail::FilePlan> out;
+    /// By file. A plan has a copy of the text too, which no place may ask for: that is the file's
+    /// length for each of them.
+    std::map<std::uint32_t, std::vector<edit::TextEdit>> edits_of(const detail::OpenSites& open) {
+        std::map<std::uint32_t, std::vector<edit::TextEdit>> out;
         detail::OpenSites renamed;
         std::vector<indexer::SitePlace> places;
         for (const Site& s : sites_) {
@@ -297,11 +299,8 @@ private:
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
-            auto& plan = out[s.file];
-            plan.file = s.file;
-            plan.before = texts_.at(s.file);
-            plan.edits.push_back(detail::name_edit(
-                snap_.files()[s.file]->path, plan.before, s.begin, old_name_,
+            out[s.file].push_back(detail::name_edit(
+                snap_.files()[s.file]->path, texts_.at(s.file), s.begin, old_name_,
                 keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i]));
         }
         return out;

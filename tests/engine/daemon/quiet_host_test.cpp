@@ -74,15 +74,22 @@ public:
             const std::uint64_t cost = reads - std::exchange(reads_, reads);
             alike_ = cost == cost_ ? alike_ + 1 : 0;
             cost_ = cost;
+            if (asked_) {
+                clock_.advance(1h);
+            }
         }
         counted_.notify_all();
     }
 
-    /// How often a tick reads the clock, once twenty in a row did it as often.
+    /// How often a tick reads the clock, once twenty in a row did it as often. Time goes on with
+    /// each: where a change overtakes the index being saved, that is put off, and a tick asks the
+    /// clock once more until it is due.
     std::uint64_t cost() {
         std::unique_lock lock(mutex_);
         alike_ = 0;
+        asked_ = true;
         EXPECT_TRUE(counted_.wait_for(lock, deadline, [this] { return alike_ >= 20; }));
+        asked_ = false;
         return cost_;
     }
 
@@ -93,6 +100,7 @@ private:
     std::uint64_t reads_ = 0;
     std::uint64_t cost_ = 0;
     int alike_ = 0;
+    bool asked_ = false;
 };
 
 /// Is asked once a tick what happened.
@@ -138,7 +146,6 @@ protected:
     std::uint64_t tick_at_rest(const session::Lease& lease) {
         looks_.fetch_add(1);
         EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);
-        clock_.advance(1h); // a checkpoint is due
         return ticks_.cost();
     }
 

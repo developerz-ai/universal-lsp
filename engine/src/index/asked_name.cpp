@@ -82,7 +82,10 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
             add_found(by_node_, snap_.row_node(type), out);
             add_found(by_qualified_, t.qname_sid[type], out);
         }
-        if (!place.definition) {
+        // Swift: a link says a method of the name, and nobody asked for the labels
+        // (told_by_labels).
+        const bool nearest = t.language(row) == "swift" && analysis::graph::callable(t.kind[row]);
+        if (!place.definition && !nearest) {
             continue;
         }
         // What overrides a method answers for it, and the other way round.

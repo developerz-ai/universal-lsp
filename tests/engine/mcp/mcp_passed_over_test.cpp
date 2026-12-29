@@ -137,6 +137,21 @@ func use(a: Allocator) {
   a.buffer(1, 2, last: true)
 }
 )"}}},
+        {"InheritedLabelsSwift", {{"Till.swift", R"(class Till {
+  func <!open!>(with s: String) {}
+}
+class Big: Till {
+  func <~open~>(by n: Int) {}
+  func go() { self.<~open~>(with: "x") }
+  func ho() { <~open~>(with: "x") }
+  func no() { self.open(by: 1) }
+}
+func f(b: Big, t: Till) {
+  b.<~open~>(with: "k")
+  b.open(by: 2)
+  t.<<open>>(with: "k")
+}
+)"}}},
         {"LabelsOfAnInheritedSwift", {{"Till.swift", R"(class Till {
   func <~open~>(with s: String) {}
 }

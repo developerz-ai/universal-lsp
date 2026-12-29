@@ -202,23 +202,26 @@ const std::string kClient =
     "    def send(self):\n        return 1\n";
 
 /// `text` uses the `Client` of a library that compat.py hands on, and not the one of other.py.
-EdgeCase handed_on(const char* what, const std::string& text, const std::string& to) {
+EdgeCase handed_on(const char* what, const std::string& text, const std::string& to,
+                   const std::string& expected = "none") {
     return {what,
             {{"compat.py", "from redis import Client\n"},
              {"other.py", kClient},
              {"use.py", "from compat import Client\nimport compat\n\n\n" + text}},
             "use.py:go",
             "other.py:Client." + to,
-            "none"};
+            expected};
 }
 
 INSTANTIATE_TEST_SUITE_P(
     ALibrarysClassByAModuleHere, PythonValues,
-    ::testing::Values(handed_on("a method of the class", "def go():\n    Client.make()\n", "make"),
-                      handed_on("one of an object", "def go():\n    Client().send()\n", "send"),
-                      handed_on("of a variable", "def go():\n    c = Client()\n    c.send()\n",
-                                "send"),
-                      handed_on("of a parameter", "def go(c: Client):\n    c.send()\n", "send")));
+    ::testing::Values(
+        handed_on("a method of the class", "def go():\n    Client.make()\n", "make"),
+        handed_on("one of an object", "def go():\n    Client().send()\n", "send"),
+        // What a call gives that is not read here may be anything, as `c = redis.Client()` is.
+        handed_on("of a variable", "def go():\n    c = Client()\n    c.send()\n", "send",
+                  "candidate"),
+        handed_on("of a parameter", "def go(c: Client):\n    c.send()\n", "send")));
 
 /// `go` of `text` calls `run()`, and a.py has one.
 EdgeCase in_function(const char* what, const std::string& text, const std::string& from,

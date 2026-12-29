@@ -88,13 +88,12 @@ INSTANTIATE_TEST_SUITE_P(
                  "far/json.py:loads",
                  "certain"}));
 
-/// `store.Row().run()` of app/main.py, which has `imports`, beside an app/store.py.
+/// The class that `store.Row()` of app/main.py makes, which has `imports`, beside an app/store.py.
 EdgeCase beside(const char* what, const std::string& imports, const std::string& expected) {
     return {what,
-            {{"app/store.py", kRow},
-             {"app/main.py", imports + "\n\ndef go():\n    store.Row().run()\n"}},
+            {{"app/store.py", kRow}, {"app/main.py", imports + "\n\ndef go():\n    store.Row()\n"}},
             "app/main.py:go",
-            "app/store.py:Row.run",
+            "app/store.py:Row",
             expected};
 }
 

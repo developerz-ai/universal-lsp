@@ -123,7 +123,10 @@ public:
     }
 
     Work after(const std::string& path, const std::string& text) {
-        fs::create_directories((root() / path).parent_path());
+        const auto folder = fs::path(path).parent_path();
+        if (fs::create_directories(root() / folder)) {
+            kernel_.subtree(folder.generic_string() + "/"); // nobody watches in there yet
+        }
         std::ofstream(root() / path, std::ios::binary) << text;
         return integrate(path);
     }

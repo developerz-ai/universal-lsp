@@ -422,10 +422,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o = members(std::move(o));
         }
         ClosedSets(*this).of_path(o);
-        if (self_.language == "python") {
+        if (self_.language == "python") { // which knows what a star brings, too
             o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
-        }
-        if (own || !imported_too) {
+        } else if (own || !imported_too) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {

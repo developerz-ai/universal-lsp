@@ -56,6 +56,9 @@ The coordinator puts those lines in a file as they are and runs `bin/dev prove <
 ([how](dev-loop.md#sharing-a-machine-and-a-checkout)): each on a GitHub runner of its own, from its commit and
 not from a checkout that is being written. What has to run here takes turns over all worktrees by itself.
 
+A workstream that hangs is said to be running like any other: one stood two hours in one call. Look when it wrote
+last, its commits or the file of its output. Stopped and sent a message, it goes on with all it knows.
+
 **One checkout keeps a configured tree until the end**, best the integration worktree
 (`cmake --preset dev && cmake --build build/dev --target ulsp_generated`): `bin/dev parse` and
 `bin/dev tidy --files` in all the others take their flags from it.
@@ -90,7 +93,8 @@ thing to be proven a line `PROVE <branch> <full sha> [--preset <p>] <command>` w
 fix also `PROVE ! <branch> <sha of the test alone> …`, which has to fail. The result comes back as a message.
 
 Scratch files in <dir>; a private `XDG_CACHE_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` (mode 700) for every ulsp you
-run. Wall time is noise here: count instructions or work, before and after.
+run, and `timeout 60` in front of it: a call that hangs is one that nobody sees. Wall time is noise here: count
+instructions or work, before and after.
 
 One-way doors (LSP surface, MCP names and arguments, `--json` fields, `graph-lite.h`, the persistence
 format): adding is allowed, with its doc and contract test. If one has to change, stop that part and

@@ -313,7 +313,10 @@ TEST(RustMacroBlocks, OneOfTheWorkspaceThatIsCalledAsAKnownOneIsReadAsAnyOther) 
         {"writes one in some build",
          {{{"src/lib.rs", "#[cfg(unix)]\n" + item + "#[cfg(not(unix))]\n" + nothing + body}},
           maybe}},
-        {"below its use", {{{"src/lib.rs", body + nothing}}, maybe}},
+        {"a crate's is meant, for ours is below",
+         {{{"src/lib.rs", "#[macro_use]\nextern crate other;\n" + body + nothing}}, maybe}},
+        {"ours is below, and a path finds it",
+         {{{"src/lib.rs", "use crate::debug;\n" + body + "#[macro_export]\n" + nothing}}, certain}},
         {"another crate's is meant",
          {{{"src/lib.rs", "mod m;\nuse other::debug;\n" + body}, {"src/m.rs", nothing}}, maybe}}};
     for (const auto& [name, world] : worlds) {

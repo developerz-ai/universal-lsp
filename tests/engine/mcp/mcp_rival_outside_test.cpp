@@ -136,6 +136,19 @@ class Use {
   o.<~undock~>();
 }
 )"}}},
+        // A name that is a word of the language elsewhere.
+        {"WordOfTheLanguageKotlin", {{"a.kt", R"(package a
+class Till { fun <!value!>() = 1 }
+fun f(p: lib.Pier) = p.crane.<~value~>()
+)"}}},
+        {"WordOfTheLanguageCSharp",
+         {{"a.cs", R"(public class Till { public int <!from!>() { return 1; } }
+class Use { int F(Lib.Pier p) { return p.Crane.<~from~>(); } }
+)"}}},
+        {"WordOfTheLanguageSwift",
+         {{"a.swift", R"(class Till { func <!lazy!>() -> Int { return 1 } }
+func f(p: Pier) -> Int { return p.crane.<~lazy~>() }
+)"}}},
     };
     return kCases;
 }

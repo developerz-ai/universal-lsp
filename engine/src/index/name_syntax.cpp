@@ -313,13 +313,22 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     using Kind = NamePlace::Kind;
     const std::string_view name = text_.substr(begin, end - begin);
     const auto& rules = tree.language->rules().receivers;
-    const TSNode node =
-        ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
+    TSNode node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
     if (ts_node_is_null(node)) {
         return {};
     }
+    const auto spans = [&](TSNode at) {
+        return ts_node_start_byte(at) == begin && ts_node_end_byte(at) == end;
+    };
+    const bool exact = spans(node);
+    // Kotlin's `door.open()`, C#'s `row.value`: a word of the language that is a name there stands
+    // in the node of one.
+    if (const TSNode name_node = analysis::parse::parent_of(node);
+        exact && !ts_node_is_named(node) && !ts_node_is_null(name_node) && spans(name_node) &&
+        analysis::parse::type_of(name_node).ends_with("identifier")) {
+        node = name_node;
+    }
     const std::string_view type = ts_node_type(node);
-    const bool exact = ts_node_start_byte(node) == begin && ts_node_end_byte(node) == end;
     if (is_prose(node, tree.quotes_lost)) {
         if (const auto read = read_by_a_string(tree, node, begin, name)) {
             return *read;

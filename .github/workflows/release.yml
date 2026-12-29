@@ -612,6 +612,20 @@ jobs:
           listed "$(spec_of "${meta[0]}")" || sleep 300
           publish "${meta[0]}"
 
+  # The official MCP registry lists a stable release once npm has it: it reads the npm
+  # package to see that the name is ours. Last of its line, so a registry that is down
+  # holds back nothing.
+  mcp-registry:
+    name: List in the MCP registry
+    needs: npm
+    if: ${{ !cancelled() && needs.npm.result == 'success' && !contains(github.ref_name, '-') }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/mcp-registry.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and
   # succeeds. The token needs contents:write on the tap repository only.
   homebrew:

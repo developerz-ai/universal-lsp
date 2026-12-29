@@ -41,7 +41,13 @@ interface Workflow {
   jobs: Record<string, Job>;
 }
 
-const WORKFLOWS = ['ci.yml', 'release.yml', 'release-build.yml', 'images.yml'] as const;
+const WORKFLOWS = [
+  'ci.yml',
+  'release.yml',
+  'release-build.yml',
+  'images.yml',
+  'mcp-registry.yml',
+] as const;
 type WorkflowFile = (typeof WORKFLOWS)[number];
 
 const text = {} as Record<WorkflowFile, string>;
@@ -52,7 +58,7 @@ for (const file of WORKFLOWS) {
   for (const job of Object.values(parsed[file].jobs)) job.steps ??= [];
 }
 /** What runs with a release's rights or makes its files. */
-const RELEASE = ['release.yml', 'release-build.yml', 'images.yml'] as const;
+const RELEASE = ['release.yml', 'release-build.yml', 'images.yml', 'mcp-registry.yml'] as const;
 const jobsOf = (file: WorkflowFile) => Object.entries(parsed[file].jobs);
 
 /** Every workflow file, discovered: a new one is held to the pin rule without being listed. */
@@ -144,7 +150,12 @@ describe('release + image workflows', () => {
     expect(jobsOf('release-build.yml').filter(([, job]) => job.permissions)).toEqual([]);
     expect(jobsWith('release.yml', 'contents')).toEqual(['publish']);
     // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
-    expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
+    // mcp-registry: the registry's login, handed on to mcp-registry.yml.
+    expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm', 'mcp-registry']);
+    expect(jobsWith('mcp-registry.yml', 'id-token')).toEqual(['publish']);
+    for (const scope of ['contents', 'packages', 'attestations']) {
+      expect(jobsWith('mcp-registry.yml', scope)).toEqual([]);
+    }
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
     expect(jobsWith('release.yml', 'packages')).toEqual(['image']);
 
@@ -166,7 +177,7 @@ describe('release + image workflows', () => {
       'actions/setup-node',
     ];
     const offenders: string[] = [];
-    for (const file of ['release.yml', 'images.yml'] as const) {
+    for (const file of ['release.yml', 'images.yml', 'mcp-registry.yml'] as const) {
       for (const [id, job] of jobsOf(file)) {
         if (job.permissions?.['id-token'] !== 'write') continue;
         for (const step of job.steps) {
@@ -262,7 +273,9 @@ describe('release + image workflows', () => {
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     // A whole workflow may upload one too, unless it only starts when the release is public.
-    const called = (job: Job) => job.uses && !needsOf(job).includes('publish');
+    const isPublic = (job: Job | undefined): boolean =>
+      needsOf(job).some((id) => id === 'publish' || isPublic(release[id]));
+    const called = (job: Job) => job.uses && !isPublic(job);
     const producers = Object.entries(release)
       .filter(([id, job]) => id !== 'sign' && (uploads(job) || called(job)))
       .map(([id]) => id);

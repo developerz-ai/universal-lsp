@@ -284,6 +284,8 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
 }
 
 std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
+    // Of what is named, `Door.open()`, where it is not asked for `this`.
+    const OfSide of(side_, side_ == MemberSide::either ? MemberSide::statics : side_);
     if (const auto row = constant_beside(rec(owner.file), owner.def); row && of_value(context)) {
         const SymRef constant{owner.file, *row};
         if (auto held = held_member(Outcome::of({constant}, Provenance::resolved), name, context);

@@ -156,6 +156,54 @@ impl Default for Till {
     }
 }
 )"}}},
+        {"AnInstancesTypeScript", {{"a.ts", R"(export class Till {
+  <!undock!>(): number { return 1; }
+}
+export class Door extends Till {
+  static <~undock~>(): string { return 'x'; }
+  go(): number {
+    return this.<<undock>>() + super.<<undock>>();
+  }
+  static all(): string {
+    return this.undock() + Door.undock();
+  }
+}
+export function go(d: Door): number {
+  return d.<<undock>>() + new Door().<<undock>>();
+}
+)"}}},
+        {"TheClasssTypeScript",
+         {{"a.ts", R"(export class Till {
+  static <!undock!>(): number { return 1; }
+}
+export class Door extends Till {
+  <~undock~>(): string { return 'x'; }
+  static go(): number {
+    return this.<<undock>>() + super.<<undock>>();
+  }
+  go(): string {
+    return this.undock();
+  }
+}
+)"},
+          {"use.ts", R"(import { Door } from './a';
+export function go(d: Door): string {
+  return d.undock();
+}
+export const all = Door.<<undock>>();
+)"}}},
+        {"AnInstancesJavaScript", {{"a.js", R"(class Till {
+  <!undock!>() { return 1; }
+}
+class Door extends Till {
+  static <~undock~>() { return 'x'; }
+  go() {
+    return this.<<undock>>();
+  }
+}
+exports.go = () => new Door().<<undock>>();
+exports.all = () => Door.undock();
+)"}}},
     };
     return kCases;
 }

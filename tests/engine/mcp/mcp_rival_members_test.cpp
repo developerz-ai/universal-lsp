@@ -98,13 +98,13 @@ public:
   static undock() {}
   <!undock!>() {}
   inside() {
-    this.<~undock~>();
-    Till.<~undock~>();
+    this.<<undock>>();
+    Till.undock();
   }
 }
 export function both(t: Till) {
-  t.<~undock~>();
-  Till.<~undock~>();
+  t.<<undock>>();
+  Till.undock();
 }
 )"}}},
         {"StaticAndInstanceRuby",

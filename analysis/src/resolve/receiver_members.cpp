@@ -289,7 +289,8 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         if (e.family != o.family || !wanted(e.kind) ||
             (e.ref.file != owner.file && ws_.file_local(e)) ||
             constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
-            (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
+            (static_only && !rec(e.ref.file).is_static(e.ref.def)) ||
+            of_the_other_side(rec(e.ref.file), e.ref.def, side_)) {
             continue;
         }
         if (e.ref.file == owner.file && of_a_namesake(o, owner.def, e.ref.def)) {

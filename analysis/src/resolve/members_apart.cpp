@@ -134,7 +134,11 @@ Outcome Lookup::of_this(SymRef owner, bool super, std::string_view name,
     // class: neither has a name, and nothing says which of them it is.
     auto o = on(MemberSide::instances);
     auto statics = on(MemberSide::statics);
-    if (!o.found() || !statics.found()) {
+    const bool of_the_class = std::ranges::any_of(statics.targets, [&](SymRef member) {
+        const auto& there = rec(member.file); // an interface's are of its objects alone
+        return there.is_static(member_around(there.surface().defs, member.def));
+    });
+    if (!o.found() || !of_the_class) {
         return o.found() ? o : statics;
     }
     o.targets.insert(o.targets.end(), statics.targets.begin(), statics.targets.end());

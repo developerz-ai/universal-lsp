@@ -58,6 +58,10 @@ INSTANTIATE_TEST_SUITE_P(
              "  static kept = 1;\n  static { "
              "this.kept; }\n",
              "", "Door", "Door.kept"),
+        door("in one, of what an interface has too", "",
+             "interface Shut { lock(): void }\nclass Gate implements Shut {\n  lock() {}\n"
+             "  [Symbol.dispose]() { this.lock(); }\n}\n",
+             "Gate", "Gate.lock"),
         door("super in a member without a name", "",
              "class Gate extends Till { [Symbol.iterator]() { return super.open(); } }\n", "Gate",
              "Till.open"),

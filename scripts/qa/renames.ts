@@ -29,6 +29,7 @@ import type { ScipIndex } from './scip-decode.ts';
 import { symbolKind } from './scip-score.ts';
 
 const DEFINITION = 0x1;
+const OBJECT_KEY = /\d+:$/;
 const TIMEOUT_MS = 10 * 60_000;
 
 export interface Subject {
@@ -44,7 +45,8 @@ export interface Subject {
 /**
  * Whose names stand where: `path:line` to name to symbols. Not what the index could not follow: an
  * import by an alias of an example's own config, `z.NEVER` through two modules that hand it on. It
- * has a symbol of that file alone there, which nothing defines.
+ * has a symbol of that file alone there, which nothing defines. Nor the key of an object, `kind0:`:
+ * it has one of its own at each object, and which type the object is written for is not said.
  */
 export type Lines = Map<string, Map<string, Set<string>>>;
 
@@ -64,6 +66,7 @@ export function linesOf(idx: ScipIndex, source: ReadonlyMap<string, string>): Li
     for (const { line, character, end, symbol } of occurrences) {
       if (lines[line] === undefined || end === null) continue;
       if (symbol.startsWith('local ') && !known.has(symbol)) continue;
+      if (OBJECT_KEY.test(symbol)) continue;
       const key = `${path}:${line + 1}`;
       const names = out.get(key) ?? new Map<string, Set<string>>();
       const name = (lines[line] as string).slice(character, end);

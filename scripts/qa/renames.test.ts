@@ -155,6 +155,17 @@ describe('bin/qa renames', () => {
     expect([...found.keys()]).toEqual(['lost.ts:3']);
   });
 
+  it('says nothing of the key of an object, whatever type that is written for', () => {
+    const text = 'const o = { open: 1 };\nb.open();';
+    const [first, second] = text.split('\n') as [string, string];
+    const occurrences = [
+      occurrence(0, first, 'p hub.ts/open0:', 1),
+      occurrence(1, second, 'p b.ts/open().', 0),
+    ];
+    const documents = [{ path: 'hub.ts', encoding: 'utf-16' as const, occurrences }];
+    expect([...linesOf({ documents }, new Map([['hub.ts', text]])).keys()]).toEqual(['hub.ts:2']);
+  });
+
   it('takes what overrides it for it, and has no opinion where the index has none', () => {
     expect(judged(['a.ts:1', 'use.ts:1', 'use.ts:2', 'use.ts:4', 'use.ts:5'])?.wrong).toEqual([]);
   });

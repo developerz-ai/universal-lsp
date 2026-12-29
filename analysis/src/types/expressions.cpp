@@ -194,7 +194,7 @@ TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
         hand_on(*b);
     }
     site(n, SiteKind::name, b->type);
-    return b->scheme ? solver_.instantiate(*b->scheme) : b->copied != kNoId ? b->copied : b->type;
+    return b->scheme ? solver_.instantiate(*b->scheme) : b->read();
 }
 
 TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,

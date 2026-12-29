@@ -165,10 +165,12 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                         write(type, annotated == kNoId ? store_.unknown() : annotated, each,
                               "parameter");
                     }
-                    declare(text(each), {.type = type,
-                                         .annotated = annotated != kNoId,
-                                         .scheme = std::nullopt,
-                                         .arity = kNoId});
+                    declare(text(each),
+                            {.type = type,
+                             .annotated = annotated != kNoId,
+                             .scheme = std::nullopt,
+                             .arity = kNoId,
+                             .copied = script() ? as_written(store_, annotated) : kNoId});
                     site(each, SiteKind::name, type);
                 } else if (index_.patterns() && i == 0) { // `State(repo): State<Repo>`
                     bind_pattern(each, p, depth + 1);

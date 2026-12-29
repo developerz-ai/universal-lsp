@@ -46,13 +46,22 @@ struct Binding {
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
     bool hoisted = false;
-    /// Python's `self`: what a value of it is, where that is no longer this variable. Whatever
-    /// else a name is given that held it says nothing of `self`.
+    /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
+    /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
+    /// it says nothing of it.
     TermId copied = kNoId;
+
+    TermId read() const noexcept { return copied != kNoId ? copied : type; }
 
     /// A function by declaration, and no variable that may hold one.
     bool function() const noexcept { return arity != kNoId || overloaded || hoisted; }
 };
+
+/// Binding::copied of a name whose type is written: a class or an interface, one that may be null.
+inline TermId as_written(const TypeStore& store, TermId annotated) {
+    const auto kind = annotated == kNoId ? TermKind::unknown : store.term(annotated).kind;
+    return kind == TermKind::nominal || kind == TermKind::union_ ? annotated : kNoId;
+}
 
 struct Scope {
     StringMap<Binding> names;

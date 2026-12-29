@@ -39,6 +39,8 @@ struct Doubts {
     /// The members that are written. A constructor's write is often solved before the declaration
     /// behind it is read.
     FlatSet<VarId> written;
+    /// TypeScript's `held: Row;`, not read yet: what is written to it waits for its type.
+    FlatSet<VarId> below;
     /// Members with a type of their own: a value written there does not change it.
     FlatSet<VarId> declared;
     /// The language writes the type of a function (TypeScript), which says what its

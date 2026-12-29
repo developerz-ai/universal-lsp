@@ -5,7 +5,6 @@
 #include "rust_uses.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <map>
 #include <set>
 #include <span>
@@ -80,7 +79,7 @@ struct Where {
 /// What is asked of a module, an enum, or a block of a function.
 struct Question {
     RustItem in;
-    std::uint32_t block; // where it begins; kNone: of `in` itself
+    std::uint32_t block; // of RustTree::blocks_of(); kNone: of `in` itself
     std::string name;
     bool way;     // for what has items in turn
     bool outside; // by who is not in there, and sees what is public alone
@@ -176,18 +175,14 @@ private:
                                                            : kNone};
     }
 
-    /// Whether a function around byte `at` has a `name` of its own.
-    static bool of_a_function(const FileFacts& facts, std::uint32_t at, std::string_view name) {
-        const auto& defs = facts.defs;
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+    /// Whether a function around byte `at` of a file has a `name` of its own.
+    bool of_a_function(FileId file, std::uint32_t at, std::string_view name) {
+        const auto& defs = files_.facts(file)->defs;
+        return std::ranges::any_of(tree_.called(file, name), [&](std::uint32_t d) {
             const auto up = defs.parent[d];
-            if (up != kNone && extract::callable(defs.kind[up]) &&
-                facts.str(defs.name[d]) == name && defs.range[up].bytes.begin <= at &&
-                at < defs.range[up].bytes.end) {
-                return true;
-            }
-        }
-        return false;
+            return up != kNone && extract::callable(defs.kind[up]) &&
+                   defs.range[up].bytes.begin <= at && at < defs.range[up].bytes.end;
+        });
     }
 
     /// The items that `path` leads to from there. `way`: that have items in turn, as each has on
@@ -256,29 +251,15 @@ private:
         const auto crate = files_.crates().named(place, roots, name);
         Items out = whole(files(crate.roots));
         // With no manifest the edition is not known, which says where a path starts.
-        const bool here_too =
-            crate.roots.empty() && (files_.crates().packaged(place) ? crate_of_root(roots, name)
-                                                                    : !at_root().defs.empty());
+        const auto named = [&](FileId root) { return tree_.names_a_crate(root, name); };
+        const bool here_too = crate.roots.empty() &&
+                              (files_.crates().packaged(place) ? std::ranges::any_of(roots, named)
+                                                               : !at_root().defs.empty());
         // What nobody knows to be a crate may be a module of a macro's, or of a glob's.
         out.outside =
             crate.roots.empty() && !here_too && !crate.doubt && (crate.known || rust_sysroot(name));
         out.untold = crate.doubt || (crate.roots.empty() && !out.outside);
         return out;
-    }
-
-    /// Whether a root has `extern crate kit as name;`, which names it for all of the crate.
-    bool crate_of_root(const std::vector<FileId>& roots, std::string_view name) {
-        for (const auto root : roots) {
-            const auto* const facts = files_.facts(root);
-            for (std::uint32_t i = 0; facts != nullptr && i < facts->imports.size(); ++i) {
-                if (facts->imports.project_wide[i] != 0 &&
-                    std::ranges::any_of(read_rust_import(*facts, i),
-                                        [&](const RustUse& use) { return use.bound == name; })) {
-                    return true;
-                }
-            }
-        }
-        return false;
     }
 
     template <class Work>
@@ -295,28 +276,24 @@ private:
     /// What `name` is where that is written: in the blocks around, the nearest first, or else in
     /// its module.
     Items around(const Where& from, const std::string& name, int depth, bool way) {
+        if (from.at == kNone) {
+            return item(from.module, name, depth, way);
+        }
         const auto& facts = *files_.facts(from.module.first);
-        if (from.at != kNone && of_a_function(facts, from.at, name)) {
+        if (of_a_function(from.module.first, from.at, name)) {
             Items out;
             out.bound = true;
             out.untold = true; // from where in it, and which of two
             return out;
         }
-        std::map<std::uint32_t, std::vector<std::uint32_t>, std::greater<>> blocks; // by begin
-        const auto& modules = tree_.modules_of(from.module.first);
-        for (std::uint32_t i = 0; from.at != kNone && i < facts.imports.size(); ++i) {
-            const auto seen = facts.imports.visible[i];
-            if (seen.begin <= from.at && from.at < seen.end && modules[i] == from.module.second &&
-                RustTree::in_a_block(facts, from.module, i)) {
-                blocks[seen.begin].push_back(i);
-            }
-        }
-        for (const auto& [begin, rows] : blocks) {
-            Items out = ask({from.module, begin, name, way, false}, depth, [&, &uses = rows] {
+        const auto& blocks = tree_.blocks_of(from.module.first);
+        for (const auto block : tree_.blocks_around(from.module, from.at)) {
+            const auto& uses = blocks[block].uses;
+            Items out = ask({from.module, block, name, way, false}, depth, [&] {
                 Items found;
-                const auto globs = add_named(found, facts, from.module, uses, name, depth, way);
+                add_named(found, facts, from.module, uses.of(name), depth, way);
                 if (found.defs.empty() && !found.bound) {
-                    add_globs(found, facts, from.module, globs, name, depth, way);
+                    add_globs(found, facts, from.module, uses.globs, name, depth, way);
                 }
                 return found;
             });
@@ -342,7 +319,8 @@ private:
         if (!out.defs.empty() && way) { // no other module or type has the name
             return out;
         }
-        const auto globs = add_named(out, facts, in, tree_.uses_in(in, outside), name, depth, way);
+        const auto& uses = tree_.uses_in(in, outside);
+        add_named(out, facts, in, uses.of(name), depth, way);
         const bool root = in.second == kNone && tree_.is_root(in.first);
         for (const auto& macro :
              out.defs.empty() && !way && root ? files_.macros(name) : std::vector<SymRef>{}) {
@@ -354,7 +332,7 @@ private:
             }
         }
         if (out.defs.empty() && !out.bound) { // what a module names goes before what its globs have
-            add_globs(out, facts, in, globs, name, depth, way);
+            add_globs(out, facts, in, uses.globs, name, depth, way);
             if (out.defs.empty() && tree_.writes_items(in)) {
                 out.untold = true;
             }
@@ -367,40 +345,29 @@ private:
         return out;
     }
 
-    /// Adds what the `use`s `rows` of `in`, or of a block there, give the name. Their globs.
-    std::vector<std::pair<RustUse, std::uint32_t>> add_named(Items& out, const FileFacts& facts,
-                                                             RustItem in,
-                                                             const std::vector<std::uint32_t>& rows,
-                                                             const std::string& name, int depth,
-                                                             bool way) {
+    /// Adds what `uses` of `in`, or of a block there, give the name that they all bind.
+    void add_named(Items& out, const FileFacts& facts, RustItem in,
+                   std::span<const RustTree::Use> uses, int depth, bool way) {
         const bool own = !out.defs.empty();
-        std::vector<std::pair<RustUse, std::uint32_t>> globs;
-        for (const auto row : rows) {
-            for (auto& use : read_rust_import(facts, row)) {
-                if (use.glob) {
-                    globs.emplace_back(std::move(use), row);
-                    continue;
-                }
-                const bool itself = !use.path.empty() && use.path.front() == name;
-                if (use.bound != name || use.path.empty() ||
-                    (own && itself && use.path.size() == 1)) { // `use till;`, a macro here
-                    continue;
-                }
-                auto those = follow(of_use(facts, in, row), use.path, depth + 1, way);
-                if (those.defs.empty() && !those.outside && itself && way) {
-                    continue; // `use till::till` of a function: `till` is what it starts from
-                }
-                out.add(as(name, use.path.back(), std::move(those)));
-                // An `#[cfg]` may leave it out, and what a glob brings is meant.
-                out.bound = out.bound || facts.imports.conditional[row] == 0;
+        for (const auto& [use, row] : uses) {
+            const bool itself = !use.path.empty() && use.path.front() == use.bound;
+            if (use.path.empty() ||
+                (own && itself && use.path.size() == 1)) { // `use till;`, a macro here
+                continue;
             }
+            auto those = follow(of_use(facts, in, row), use.path, depth + 1, way);
+            if (those.defs.empty() && !those.outside && itself && way) {
+                continue; // `use till::till` of a function: `till` is what it starts from
+            }
+            out.add(as(use.bound, use.path.back(), std::move(those)));
+            // An `#[cfg]` may leave it out, and what a glob brings is meant.
+            out.bound = out.bound || facts.imports.conditional[row] == 0;
         }
-        return globs;
     }
 
     void add_globs(Items& out, const FileFacts& facts, RustItem in,
-                   const std::vector<std::pair<RustUse, std::uint32_t>>& globs,
-                   const std::string& name, int depth, bool way) {
+                   std::span<const RustTree::Use> globs, const std::string& name, int depth,
+                   bool way) {
         Items all;
         for (const auto& [use, row] : globs) {
             const auto those = follow(of_use(facts, in, row), use.path, depth + 1, true);
@@ -430,7 +397,7 @@ private:
             in.second == kNone
                 ? std::string(name)
                 : std::string(facts.str(defs.qualified_name[in.second])).append("::").append(name);
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        for (const auto d : tree_.called(in.first, name)) {
             // An `impl` is no definition: what it has is qualified by the type, `impl T for &U` by
             // nothing.
             const bool of_an_impl =

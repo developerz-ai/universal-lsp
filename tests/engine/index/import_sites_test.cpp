@@ -130,6 +130,11 @@ INSTANTIATE_TEST_SUITE_P(
     OfItself, ScriptImport,
     testing::Values(Import{"from its file", "import { f } from './a/mod';", {}, "proven"},
                     Import{"by a star", kF, {{"hub.ts", "export * from './a/mod';\n"}}, "proven"},
+                    Import{
+                        "by a star beside a default of the name",
+                        kF,
+                        {{"hub.ts", "export * from './a/mod';\nexport default function f() {}\n"}},
+                        "proven"},
                     Import{"by one of two stars",
                            kF,
                            {{"hub.ts", "export * from './gen';\nexport * from './a/mod';\n"}},

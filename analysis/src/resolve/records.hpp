@@ -83,6 +83,11 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
 /// Such an import exports every name of its module (`export * from`, `from a import *`).
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
 
+/// ECMAScript: the names of definitions that no word and no clause exports, while the module hands
+/// on what others have by that name, or may: `export * from './a'` beside `function open()`. An
+/// import takes that one. Sorted; `r` has all else that build_record() gives it.
+std::vector<Sid> kept_inside(StringPool& strings, const FileRecord& r);
+
 inline constexpr std::string_view kDefaultExport = "default";
 
 /// What the module calls the name import `i` of `r` binds as `bound`; empty when it is the

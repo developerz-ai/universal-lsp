@@ -305,6 +305,11 @@ struct FileRecord : Resolved {
     /// Some statement hands on what is another's (`export * from`), or by another name:
     /// exports is not all.
     bool reexports = false;
+    /// Those of exports that no import takes (kept_inside), sorted.
+    std::vector<Sid> kept;
+
+    bool keeps(Sid name) const { return std::ranges::binary_search(kept, name); }
+
     /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are
     /// not ascending).
     Index bindings;

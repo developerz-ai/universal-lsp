@@ -133,6 +133,7 @@ ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
             resolve_python_saves_test.cpp resolve_python_circles_test.cpp
+            resolve_exports_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -422,6 +423,7 @@ if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_resolve_steps_test
         SOURCES barrel_steps_test.cpp change_steps_test.cpp csharp_projects_steps_test.cpp
                 kotlin_extensions_steps_test.cpp rust_modules_steps_test.cpp
+                rust_links_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis UNCOUNTED src/extract src/parse)
 

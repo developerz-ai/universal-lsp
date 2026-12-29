@@ -128,6 +128,7 @@ bool ScriptExports::taken(const Step& step, bool handed_on) {
 ScriptExports::Own ScriptExports::own_of(std::uint32_t file, std::string_view name) const {
     const FileFacts& its = facts(file);
     const auto& defs = its.defs;
+    const auto defaults = its.declared_defaults();
     Own out;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         if (its.str(defs.name[d]) != name || its.ambient_module(d) != kNone) {
@@ -140,7 +141,8 @@ ScriptExports::Own ScriptExports::own_of(std::uint32_t file, std::string_view na
             continue;
         }
         const bool said =
-            up != kNone || (defs.modifiers[d] & analysis::extract::modifier::exported) != 0;
+            up != kNone || ((defs.modifiers[d] & analysis::extract::modifier::exported) != 0 &&
+                            !std::ranges::binary_search(defaults, d));
         (said ? out.handed : out.at_top).push_back(d);
     }
     if (out.at_top.size() > 1) { // `function open() {}` beside `api.open = function () {}`

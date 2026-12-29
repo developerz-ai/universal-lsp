@@ -377,6 +377,10 @@ struct FileFacts {
     /// file, but of the module that an import calls so. kNone for none.
     std::uint32_t ambient_module(std::uint32_t def) const;
 
+    /// What an `export default` of TypeScript and JavaScript declares where it stands, ascending:
+    /// of `export default function open() {}` a module hands out its default, and no `open`.
+    std::vector<std::uint32_t> declared_defaults() const;
+
     /// Defs::block of `def`: empty when the whole of its parent sees it.
     Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
 

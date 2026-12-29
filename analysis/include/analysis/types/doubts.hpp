@@ -54,6 +54,8 @@ struct Doubts {
     /// `xs.append(x)`, `fill(xs)`.
     FlatSet<VarId> elements;
     std::vector<TermId> handed;
+    /// The element of a list that a function gives -> of the list that one call has of it.
+    std::vector<std::pair<TermId, TermId>> parts;
     static constexpr std::uint8_t kDoubtful = 1;
     static constexpr std::uint8_t kRead = 2; // the walk that marks them has asked for it
     /// By VarId, once Solver::find_doubts() ran: empty before, no doubt is known.

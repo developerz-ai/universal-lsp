@@ -503,7 +503,9 @@ count as changed.
   is what a parameter is handed: `row = self.find()` and then `row = Other()` says nothing of
   `find()`, `self.show(row)` and `self.show(other)` nothing of `row`. A function that returns
   nothing gives no type, whatever a variable that holds its result is given later. `self` beside
-  another object of its class is one of the class (`Solver::beside_self`).
+  another object of its class is one of the class (`Solver::beside_self`). In TypeScript a list comes
+  with an element of its own (`Solver::apart`): a caller that gives its variable a list of another
+  class says nothing of the function's.
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is

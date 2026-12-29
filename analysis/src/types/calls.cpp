@@ -3,6 +3,7 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 
 namespace ulsp::analysis::types {
@@ -109,6 +110,26 @@ bool Solver::open(TermId result) const {
             t.count == 1 && open(store_.args(shape).front()));
 }
 
+TermId Solver::apart(TermId list) {
+    const Term t = store_.term(list);
+    if (t.kind != TermKind::nominal || t.name != builtins_.array || t.count != 1) {
+        return list;
+    }
+    const auto element = store_.args(list).front();
+    const Term held = store_.term(element);
+    const auto shape = store_.shallow(element);
+    // Of one that holds anything a read says nothing (Doubts::elements); one with no shape yet gets
+    // it from whoever has one.
+    if (held.kind != TermKind::var || doubts_.elements.contains(held.name) ||
+        shape == store_.unknown() || store_.term(shape).kind == TermKind::var) {
+        return list;
+    }
+    const auto own = store_.fresh_var(level_);
+    bind(store_.term(own).name, apart(shape), store_.var(store_.find(held.name)).reason);
+    doubts_.parts.emplace_back(element, own);
+    return store_.with_args(list, std::array{own});
+}
+
 bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {
     // A copy: what else the variable is given that holds it, `row = self.find()` and then
     // `row = Row()`, is no type of the function, nor of what another caller has of it.
@@ -121,7 +142,7 @@ bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {
         !own && on != receivers_.end() && late_self(on->second, result, index)) {
         return false;
     }
-    const auto copy = copied ? store_.shallow(result) : result;
+    const auto copy = copied ? apart(store_.shallow(result)) : result;
     const auto given = own ? copy : seen_from(index, copy);
     unify(c.b, given, index);
     if (given != result) {

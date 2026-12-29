@@ -379,6 +379,8 @@ private:
     TermId seen_on(TermId object, TermId result, int& left);
     /// Equates the call `index` with what it gives, the function's `result`; false: not told yet.
     bool give(const Constraint& c, std::uint32_t index, TermId result);
+    /// `list` with an element of its own (Doubts::parts), where that of the function is known.
+    TermId apart(TermId list);
     /// The variable whose type the constraint `reason` copied, or kNoId.
     VarId copy_of(std::uint32_t reason) const;
     /// `from` is the class, or one above it that this file has.

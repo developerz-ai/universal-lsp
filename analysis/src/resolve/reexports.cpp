@@ -302,10 +302,15 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         if (depth == max_reexport_depth) {
             continue;
         }
+        bool named = false;
         for (const auto k : r.bound.find(sid)) {
             if (const auto i = import_of(im, k); exports_import(r.surface(), i)) {
                 pass_on(i, name, sid);
+                named = true;
             }
+        }
+        if (named && r.unseen_names == extract::UnseenNames::es_module) {
+            continue; // before any of its `export * from`, also where no file has it
         }
         // `export * from`: every name; Python's `import *`: none with a leading `_`.
         if (r.language != "python" || !name.starts_with('_')) {

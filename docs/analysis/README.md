@@ -280,7 +280,8 @@ count as changed.
   most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
-  re-exports) and through a clause with no source (`export { f as run }`, of the module's own
+  re-exports, and what an ES module names what its `export * from` have, also where that is of no
+  file here) and through a clause with no source (`export { f as run }`, of the module's own
   `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`

@@ -134,6 +134,25 @@ describe('bin/qa renames', () => {
     expect(family('p hub.ts/o.')).not.toBe(family('p hub.ts/key.'));
   });
 
+  it('says nothing of an import that the index could not follow', () => {
+    const text = "import { open } from '~/a';\nopen();\nconst shut = 1;";
+    const [first, second, third] = text.split('\n') as [string, string, string];
+    const shut = { line: 2, character: third.indexOf('shut'), end: third.indexOf('shut') + 4 };
+    const documents = [
+      {
+        path: 'lost.ts',
+        encoding: 'utf-16' as const,
+        occurrences: [
+          occurrence(0, first, 'local 1', 1),
+          occurrence(1, second, 'local 1'),
+          { ...shut, symbol: 'local 2', roles: 1 },
+        ],
+      },
+    ];
+    const found = linesOf({ documents }, new Map([['lost.ts', text]]));
+    expect([...found.keys()]).toEqual(['lost.ts:3']);
+  });
+
   it('takes what overrides it for it, and has no opinion where the index has none', () => {
     expect(judged(['a.ts:1', 'use.ts:1', 'use.ts:2', 'use.ts:4', 'use.ts:5'])?.wrong).toEqual([]);
   });

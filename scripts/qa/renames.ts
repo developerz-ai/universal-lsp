@@ -41,15 +41,27 @@ export interface Subject {
   own: Set<string>;
 }
 
-/** Whose names stand where: `path:line` to name to symbols. */
+/**
+ * Whose names stand where: `path:line` to name to symbols. Not what an import binds that the index
+ * could not follow, an alias of an example's own config: it has a symbol of that file alone.
+ */
 export type Lines = Map<string, Map<string, Set<string>>>;
 
 export function linesOf(idx: ScipIndex, source: ReadonlyMap<string, string>): Lines {
   const out: Lines = new Map();
   for (const { path, occurrences } of idx.documents) {
-    const lines = (source.get(path) ?? '').split('\n');
+    const text = source.get(path) ?? '';
+    const lines = text.split('\n');
+    const starts = lineStarts(text);
+    const { imported } = path.endsWith('.py') ? { imported: new Set() } : tsNames(path, text);
+    const lost = new Set(
+      occurrences
+        .filter(({ line, end }) => imported.has((starts[line] ?? Number.NaN) + (end ?? Number.NaN)))
+        .map(({ symbol }) => symbol)
+        .filter((symbol) => symbol.startsWith('local ')),
+    );
     for (const { line, character, end, symbol } of occurrences) {
-      if (lines[line] === undefined || end === null) continue;
+      if (lines[line] === undefined || end === null || lost.has(symbol)) continue;
       const key = `${path}:${line + 1}`;
       const names = out.get(key) ?? new Map<string, Set<string>>();
       const name = (lines[line] as string).slice(character, end);

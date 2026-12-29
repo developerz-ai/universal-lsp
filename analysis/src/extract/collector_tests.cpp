@@ -1,5 +1,6 @@
 // The tests of a file, and the definitions that they are by their titles
 // (docs/plugins/authoring.md: `@test`, `@test.title`, `@test.fixture`).
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/time_limit.hpp"
@@ -24,7 +25,7 @@ namespace {
 TSNode body_around(TSNode node) {
     for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
         node = up;
-        if (!ts_node_is_null(ts_node_child_by_field_name(up, "body", 4))) {
+        if (!ts_node_is_null(parse::field(up, "body"))) {
             break;
         }
     }
@@ -114,7 +115,7 @@ void Collector::title_tests() {
 TSNode Collector::decorated_by(TSNode node) {
     for (auto up = node, below = TSNode{}; !ts_node_is_null(up);
          below = up, up = parse::parent_of(up)) {
-        const auto on = ts_node_child_by_field_name(up, "definition", 10);
+        const auto on = parse::field(up, "definition");
         if (!ts_node_is_null(on)) {
             return ts_node_eq(on, below) ? TSNode{} : on;
         }

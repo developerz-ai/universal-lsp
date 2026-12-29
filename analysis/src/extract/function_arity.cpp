@@ -1,6 +1,7 @@
 #include "function_arity.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -32,21 +33,11 @@ std::optional<Takes> takes_of(const FileFacts& facts, std::uint32_t def) {
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-}
-
-TSNode field_of(TSNode node, std::string_view field) {
-    return ts_node_is_null(node)
-               ? node
-               : ts_node_child_by_field_name(node, field.data(),
-                                             static_cast<std::uint32_t>(field.size()));
-}
+using parse::type_of;
 
 /// "" where there is no such field: `f(g(X))` of Erlang has a `call` in it without a `target`.
 std::string_view text_of(TSNode node, std::string_view field, std::string_view source) {
-    const TSNode found = field_of(node, field);
-    return ts_node_is_null(found) ? std::string_view{} : parse::node_text(found, source);
+    return parse::node_text(parse::field(node, field), source);
 }
 
 /// The first child of that type, a token too; null when there is none.
@@ -92,11 +83,11 @@ std::optional<unsigned> count(TSNode list, std::string_view source) {
 }
 
 std::string elixir_takes(TSNode node, std::string_view source) {
-    const TSNode call = type_of(node) == "unary_operator" ? field_of(node, "operand") : node;
+    const TSNode call = type_of(node) == "unary_operator" ? parse::field(node, "operand") : node;
     TSNode head = ts_node_named_child(child_of_type(call, "arguments"), 0);
     while (type_of(head) == "binary_operator" &&
            (has_token(head, "when") || has_token(head, "::"))) {
-        head = field_of(head, "left");
+        head = parse::field(head, "left");
     }
     if (type_of(head) == "identifier") {
         return "0-0";
@@ -163,7 +154,7 @@ std::optional<unsigned> elixir_passes(TSNode name, std::string_view source) {
     if (type_of(around) != "binary_operator") {
         return passed;
     }
-    if (same(field_of(around, "right"), whole)) {
+    if (same(parse::field(around, "right"), whole)) {
         // A library's `~>` may do what `|>` does.
         return has_token(around, "~>") || has_token(around, "~>>")
                    ? std::nullopt
@@ -188,7 +179,7 @@ std::string function_takes(std::string_view language, DefKind kind, TSNode node,
                                                         : std::string{};
     }
     if (type_of(node) == "fun_decl") { // Erlang's
-        const auto takes = count(field_of(field_of(node, "clause"), "args"), source);
+        const auto takes = count(parse::field(parse::field(node, "clause"), "args"), source);
         return takes ? std::to_string(*takes) + "-" + std::to_string(*takes) : std::string{};
     }
     return {};
@@ -199,7 +190,7 @@ std::uint8_t arguments_passed(std::string_view language, TSNode name, std::strin
         return 0;
     }
     const auto passed = language == "erlang"
-                            ? count(field_of(parse::parent_of(name), "args"), source)
+                            ? count(parse::field(parse::parent_of(name), "args"), source)
                             : elixir_passes(name, source);
     return passed && *passed < std::numeric_limits<std::uint8_t>::max()
                ? static_cast<std::uint8_t>(*passed + 1)

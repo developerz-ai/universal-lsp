@@ -1,5 +1,6 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
 #include "associations.hpp"
@@ -96,9 +97,7 @@ namespace {
 /// for one of these.
 bool implicit_member(TSNode name, std::string_view source) {
     const auto at = ts_node_start_byte(name);
-    const auto type = [](TSNode n) {
-        return ts_node_is_null(n) ? std::string_view{} : std::string_view(ts_node_type(n));
-    };
+    const auto type = [](TSNode n) { return parse::type_of(n); };
     auto around = parse::parent_of(name);
     if (at == 0 || source[at - 1] != '.' || type(around) == "navigation_suffix") {
         return false;

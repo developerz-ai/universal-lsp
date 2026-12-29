@@ -2,6 +2,7 @@
 
 #include "analysis/extract/rules.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
@@ -17,12 +18,10 @@ namespace {
 /// A list longer than this is not kept: nobody tells two methods apart by it.
 constexpr std::size_t kLongestList = 512;
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 std::string_view text_of(TSNode node, std::string_view source) {
-    return ts_node_is_null(node) ? std::string_view{} : parse::node_text(node, source);
+    return parse::node_text(node, source);
 }
 
 bool word(char c) {

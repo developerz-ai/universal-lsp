@@ -1,6 +1,7 @@
 // Where a typed name is visible inside its function: `r Router` of a closure
 // says nothing about the `r` outside it.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 
@@ -47,9 +48,7 @@ Span bytes_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
 
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 // `var r`, JavaScript's: the whole function has it. C#'s `var` is a node of
 // another type.
@@ -96,7 +95,7 @@ Declared pattern_regions(TSNode instance, Span block) {
     for (; !ts_node_is_null(up); node = up, up = parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
         const auto sign = field(up, "operator");
-        const std::string_view op = ts_node_is_null(sign) ? "" : ts_node_type(sign);
+        const std::string_view op = parse::type_of(sign);
         if (type == "unary_expression" && op == "!") {
             std::swap(when_true, when_false);
             direct = false;
@@ -108,7 +107,7 @@ Declared pattern_regions(TSNode instance, Span block) {
         }
         proven.end = direct ? ts_node_end_byte(up) : proven.end;
     }
-    const std::string_view type = ts_node_is_null(up) ? "" : ts_node_type(up);
+    const std::string_view type = parse::type_of(up);
     const bool branches = type == "if_statement" || type == "ternary_expression";
     const auto then = ts_node_is_null(up) ? up : field(up, branches ? "consequence" : "body");
     if (ts_node_is_null(then) || ts_node_start_byte(then) < begin ||

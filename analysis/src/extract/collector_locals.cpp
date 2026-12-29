@@ -1,6 +1,7 @@
 // Uses that a local variable of the same name takes (`@reference.local`):
 // after `const run = pick()`, `run()` calls nothing the index knows.
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "collector.hpp"
@@ -226,7 +227,7 @@ private:
             up = parse::parent_of(up);
         }
         return !ts_node_is_null(up) && std::string_view(ts_node_type(up)) == "call_expression" &&
-               ts_node_eq(ts_node_child_by_field_name(up, "function", 8), callee);
+               ts_node_eq(parse::field(up, "function"), callee);
     }
 
     const Suspensions& suspensions(TSNode function) {

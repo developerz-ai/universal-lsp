@@ -1,5 +1,6 @@
 #include "lsp/navigation.hpp"
 
+#include "analysis/parse/node_parts.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -51,10 +52,6 @@ bool proven(const indexer::QueryEdge& edge) noexcept {
            edge.provenance == Provenance::resolved;
 }
 
-} // namespace
-
-namespace {
-
 TSNode cursor_node(const analysis::parse::TreeHandle& tree, const Cursor& cursor) {
     return tree ? ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
                                                           cursor.begin, cursor.end)
@@ -66,8 +63,8 @@ bool python_attribute_selector(TSNode name) {
         return false;
     }
     const TSNode parent = ts_node_parent(name);
-    return !ts_node_is_null(parent) && std::string_view(ts_node_type(parent)) == "attribute" &&
-           ts_node_eq(name, ts_node_child_by_field_name(parent, "attribute", 9));
+    return analysis::parse::type_of(parent) == "attribute" &&
+           ts_node_eq(name, analysis::parse::field(parent, "attribute"));
 }
 
 /// True when definition `def`'s scope (its parent) contains `at` (a def index or kNone).

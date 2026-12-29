@@ -1,6 +1,7 @@
 #include "cpp_macro_use.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "cpp_declarators.hpp"
@@ -12,10 +13,8 @@
 namespace ulsp::analysis::extract::detail {
 
 bool cpp_macro_use(TSNode name, std::string_view source) {
-    const auto type = [](TSNode n) { return std::string_view(ts_node_type(n)); };
-    const auto field = [](TSNode n, std::string_view of) {
-        return ts_node_child_by_field_name(n, of.data(), static_cast<std::uint32_t>(of.size()));
-    };
+    using parse::field;
+    const auto type = [](TSNode n) { return parse::type_of(n); };
     const auto declarator = type(name) == "identifier" ? parse::parent_of(name) : TSNode{};
     if (ts_node_is_null(declarator) || type(declarator) != "function_declarator" ||
         type(parse::last_named_child(declarator)) == "trailing_return_type") {

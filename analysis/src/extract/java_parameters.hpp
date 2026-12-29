@@ -2,6 +2,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_JAVA_PARAMETERS_HPP
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <string>
@@ -27,10 +28,10 @@ inline bool append_type(std::string& out, TSNode node, std::string_view source) 
     }
     const std::string_view kind = ts_node_type(node);
     if (kind == "array_type") {
-        if (!append_type(out, ts_node_child_by_field_name(node, "element", 7), source)) {
+        if (!append_type(out, parse::field(node, "element"), source)) {
             return false;
         }
-        append_dimensions(out, ts_node_child_by_field_name(node, "dimensions", 10));
+        append_dimensions(out, parse::field(node, "dimensions"));
         return true;
     }
     if (kind == "generic_type") {
@@ -66,9 +67,9 @@ inline bool append_type(std::string& out, TSNode node, std::string_view source) 
 /// Erased parameter spellings. Generic methods can bind type variables with
 /// different bounds, so leave their signatures unproven.
 inline std::string java_parameters(TSNode method, std::string_view source) {
-    const auto parameters = ts_node_child_by_field_name(method, "parameters", 10);
+    const auto parameters = parse::field(method, "parameters");
     if (ts_node_is_null(parameters) || ts_node_has_error(parameters) ||
-        !ts_node_is_null(ts_node_child_by_field_name(method, "type_parameters", 15))) {
+        !ts_node_is_null(parse::field(method, "type_parameters"))) {
         return {};
     }
     std::string out("(");
@@ -81,11 +82,10 @@ inline std::string java_parameters(TSNode method, std::string_view source) {
             out += ',';
         }
         if (kind == "formal_parameter") {
-            if (!java::append_type(out, ts_node_child_by_field_name(parameter, "type", 4),
-                                   source)) {
+            if (!java::append_type(out, parse::field(parameter, "type"), source)) {
                 return {};
             }
-            java::append_dimensions(out, ts_node_child_by_field_name(parameter, "dimensions", 10));
+            java::append_dimensions(out, parse::field(parameter, "dimensions"));
         } else if (kind == "spread_parameter") {
             TSNode type{};
             for (const TSNode part : parse::named_children(parameter)) {

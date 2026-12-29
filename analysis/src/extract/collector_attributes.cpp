@@ -4,6 +4,7 @@
 // with a base, is that base's where its body declares it, and that may be in another file:
 // modifier::handed leaves it to the resolver (Lookup::find_member).
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
@@ -46,8 +47,7 @@ Home home_of(TSNode node) {
 
 /// Whether a base may declare the attribute: any but `object`.
 bool has_base(TSNode cls, std::string_view source) {
-    for (const TSNode base :
-         parse::named_children(ts_node_child_by_field_name(cls, "superclasses", 12))) {
+    for (const TSNode base : parse::named_children(parse::field(cls, "superclasses"))) {
         if (std::string_view(ts_node_type(base)) != "keyword_argument" && !ts_node_is_extra(base) &&
             parse::node_text(base, source) != "object") {
             return true;
@@ -64,7 +64,7 @@ bool attribute_name(TSNode name) {
 
 /// `self.side: int = 1`, `self.side: int`.
 bool says_type(TSNode assignment) {
-    return !ts_node_is_null(ts_node_child_by_field_name(assignment, "type", 4));
+    return !ts_node_is_null(parse::field(assignment, "type"));
 }
 
 /// `__own`, which Python calls `_Till__own`: no other class's.
@@ -106,7 +106,7 @@ void Collector::keep_attributes() {
         if (ts_node_is_null(home.cls) || ts_node_is_null(home.method)) {
             return {};
         }
-        const auto method = ts_node_child_by_field_name(home.method, "name", 4);
+        const auto method = parse::field(home.method, "name");
         return {{home.cls.id, parse::node_text(d.name, source_)},
                 {beside_a_base(home.cls) && !says_type(d.node),
                  parse::node_text(method, source_) != "__init__", ts_node_start_byte(d.name)}};

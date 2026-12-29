@@ -1,6 +1,7 @@
 #include "type_parameters.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "collector.hpp"
@@ -47,9 +48,7 @@ void names_of(TSNode parameter, const Add& add) {
     }
 }
 
-TSNode field(TSNode node, Text name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
+using parse::field;
 
 /// The first named child of `node` that is no comment: `(/* receiver */ b Box[T])`.
 TSNode first_named(TSNode node) {

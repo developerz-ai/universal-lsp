@@ -125,7 +125,7 @@ std::vector<std::uint32_t> Lookup::bindings_around(Sid name, std::uint32_t enclo
     return out;
 }
 
-std::optional<TypeIn> Lookup::type_of(SymRef target) {
+std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     if (target.def == extract::kNone) {
         return std::nullopt;
     }
@@ -160,10 +160,18 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
-    const auto in = Wrappers::read(
+    auto in = Wrappers::read(
         type, self_.language == "c"
                   ? TypeIn{.type = {}, .file = file_, .at = c_place(target)}
                   : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
+    if (object != nullptr && in.type == extract::kSelfType) {
+        in = *object;
+        in.itself = false;
+    } else if (object != nullptr && in.argument == extract::kSelfType) { // `Promise<this>`
+        in.argument = object->type;
+        in.argument_in =
+            TypeIn::Place{.file = object->file, .enclosing = object->enclosing, .at = object->at};
+    }
     const auto first = extract::first_step(type);
     if (first == type.size()) {
         if (!type.ends_with("()")) {
@@ -334,13 +342,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
-    if (const auto& facts = rec(target.file).surface();
-        facts.str(facts.defs.type[target.def]) == extract::kSelfType) {
-        auto same = in;
-        same.itself = false;
-        return same;
-    }
-    return type_of(target);
+    return type_of(target, &in);
 }
 
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,

@@ -321,10 +321,10 @@ void Solver::solve() {
         // Stuck: a value flowing into a still-unknown slot gives it its type.
         const auto forced = forced_flows();
         for (const auto i : forced) {
-            // Python: a copy, as Solver::give() has it. A variable handed to a parameter keeps its
-            // type, whatever else is handed there.
+            // A copy, as Solver::give() has it: a variable handed to a parameter keeps its type,
+            // whatever else is handed there.
             const auto value = log_[i].a;
-            unify(builtins_.python_mro ? store_.shallow(value) : value, log_[i].b, i);
+            unify(builtins_.copies ? store_.shallow(value) : value, log_[i].b, i);
         }
         if (forced.empty()) {
             break;

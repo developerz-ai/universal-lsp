@@ -713,6 +713,9 @@ Then:
   `kind = Store` with an imported `Store`.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
+- **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
+  `() => this`) is the object it is read of in the same file, and a guess in another. A
+  `static make() { return new this(); }` gives no type.
 - **Python: two values of one variable take the type of what it was read from.** After `row =
   self.row` and `row = Other()` nothing knows whose `self.row.run()` is, and after `two = one` and
   `two = Other()` nobody knows `one.run()`: a guess, by the name. The result of a call and what a

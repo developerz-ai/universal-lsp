@@ -123,6 +123,10 @@ public:
 
     bool is_self(Sym name) const { return self_types_.contains(name); }
 
+    /// `t`, or what a promise of it holds, is `self` or another object of its class (wider).
+    /// Asked once find_doubts() ran.
+    bool either(TermId t) const;
+
     /// Resolve bindings already equated during a walk without deciding member
     /// reads or calls before the rest of the class declarations are known.
     void solve_equalities();
@@ -215,7 +219,7 @@ public:
     bool null_like(TermId t) const;
     /// Python: `Store()` and an annotation `Store`, of a class that another file has.
     bool same_class(TermId a, TermId b) const;
-    /// Python: an object of the class, for `self` beside another object of it; else kNoId.
+    /// An object of the class, for `self` beside another object of it; else kNoId.
     TermId wider(TermId a, TermId b);
     /// `value` is of a class of this file with no base, and that has no `member`.
     bool lacks(TermId value, std::string_view member) const;
@@ -364,13 +368,14 @@ private:
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
     TermId seen_on(TermId object, TermId result);
+    TermId seen_on(TermId object, TermId result, int& left);
     /// Equates the call `index` with what it gives, the function's `result`; false: not told yet.
     bool give(const Constraint& c, std::uint32_t index, TermId result);
     /// The variable whose type the constraint `reason` copied, or kNoId.
     VarId copy_of(std::uint32_t reason) const;
     /// `from` is the class, or one above it that this file has.
     bool descends(Sym klass, Sym from, int depth);
-    /// Not told yet: it, or what a `Coroutine` of Python is of. None there: more may be told.
+    /// Not told yet: it, or what a promise is of. None in Python: more may be told.
     bool open(TermId result) const;
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);

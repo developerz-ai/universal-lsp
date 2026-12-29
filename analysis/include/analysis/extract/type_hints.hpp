@@ -107,7 +107,8 @@ inline constexpr std::string_view kSeveral = "[]";
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";
-/// The `Defs::type` of a method that returns the object it is called on.
+/// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
+/// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";
 /// In front of a C type named by its tag: `struct:node` is `struct node`, or the union or
 /// the enum of that tag, the three being one name space. `node` alone is the typedef.

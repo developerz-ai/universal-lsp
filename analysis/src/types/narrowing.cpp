@@ -75,13 +75,22 @@ bool Solver::same_class(TermId a, TermId b) const {
 TermId Solver::wider(TermId a, TermId b) {
     const Term x = store_.term(a);
     const Term y = store_.term(b);
-    if (!builtins_.python_mro || x.kind != TermKind::nominal || y.kind != TermKind::nominal ||
+    if (!builtins_.own_self || x.kind != TermKind::nominal || y.kind != TermKind::nominal ||
         x.name == y.name || real(x.name) != real(y.name) ||
         !std::ranges::equal(store_.args(a), store_.args(b))) {
         return kNoId;
     }
     const auto args = store_.args(a);
     return store_.nominal(real(x.name), std::vector<TermId>(args.begin(), args.end()));
+}
+
+bool Solver::either(TermId t) const {
+    const auto is_it = [&](TermId each) {
+        const Term& term = store_.term(each);
+        return term.kind == TermKind::var && doubts_.widened.contains(store_.find_const(term.name));
+    };
+    return is_it(t) ||
+           (store_.term(t).kind == TermKind::nominal && std::ranges::any_of(store_.args(t), is_it));
 }
 
 bool Solver::lacks(TermId value, std::string_view member) const {
@@ -219,8 +228,9 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
         // `{ rows = [] }` is a list of whatever `rows` holds; a function or a number is no object.
         const bool object = other.kind == TermKind::external || other.kind == TermKind::foreign ||
                             (other.kind == TermKind::nominal && other.name != builtins_.array);
-        const bool same = held == value || (was.kind == TermKind::nominal &&
-                                            other.kind == was.kind && other.name == was.name);
+        const bool same =
+            held == value || (was.kind == TermKind::nominal && other.kind == was.kind &&
+                              (other.name == was.name || real(other.name) == was.name));
         unify(c.b, object && !same ? store_.unknown() : held, index);
         return true;
     }

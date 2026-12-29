@@ -256,6 +256,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     auto& d = facts.defs;
     const bool c = facts.language == "c";
     const bool python = types.rules().style == Style::python;
+    const bool script = types.rules().style == Style::typescript;
     const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;
     for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
@@ -266,8 +267,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     std::ranges::sort(providers);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
-        if (it == defs.end() || types.null_answers(it->second->type)) {
-            continue; // what is called on it may be nil's
+        if (it == defs.end() || types.null_answers(it->second->type) ||
+            (script && types.self_or_other(it->second->origin))) {
+            continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.
         const bool once =
@@ -285,13 +287,13 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                 d.type[row] = add(held(site, std::move(hint)));
             }
         };
-        // Python: `box.held`, where a Repo wrote `box.held = self`, is of no Box.
+        // `box.held`, where a Repo wrote `box.held = self`, is of no Box.
         const auto self = types.self_of(type);
-        const auto around = d.parent[i];
-        if (!self.empty() && !once &&
-            (!python || (around != extract::kNone && facts.str(d.name[around]) == self))) {
-            d.type[i] = add(extract::kSelfType);
-        } else if (auto name = types.hint(type); !name.empty()) {
+        const auto around =
+            d.parent[i] == extract::kNone ? std::string_view{} : facts.str(d.name[d.parent[i]]);
+        if (!self.empty() && (script || !once) && (!(python || script) || around == self)) {
+            say(i, *it->second, std::string(extract::kSelfType));
+        } else if (auto name = types.hint(type, around); !name.empty()) {
             say(i, *it->second, seen(std::move(name)));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
@@ -302,6 +304,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             // `store = Store()` with an imported class, `store = make()` with an imported function;
             // `return Store()` of what nobody calls.
             d.type[i] = add(held(*it->second, std::string(callee) + "()"));
+        } else if (const auto of = types.self_of(types.foreign_base(type));
+                   (python || script) && !of.empty() && of == around) {
+            // `this.me()`, where a base in another file has `me`: of whom this one is read of.
+            say(i, *it->second, types.foreign_path(type, false, std::string(extract::kSelfType)));
         } else if (auto path = elsewhere(type); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));

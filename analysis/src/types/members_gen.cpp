@@ -221,6 +221,8 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
     // `store = new Store()` declares a `Store` where a class lists its members.
     if (annotated || (rules_.closed_classes && !ts_node_is_null(value))) {
         solver_.declare_member(slot);
+    } else if (rules_.closed_classes) {
+        solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);

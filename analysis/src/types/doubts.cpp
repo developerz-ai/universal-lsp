@@ -52,7 +52,7 @@ public:
         doubts_.found.assign(store_.var_count(), 0);
         doubts_.rests.assign(doubts_.open_members ? store_.var_count() : 0, 0);
         for (const auto v : solver_.widened_) {
-            widened_.insert(store_.find(v));
+            doubts_.widened.insert(store_.find(v));
         }
         doubt_parameters();
         doubt_lists();
@@ -119,6 +119,7 @@ private:
     }
 
     void doubt_parameters() {
+        doubts_.open.insert(doubts_.open.end(), doubts_.bare.begin(), doubts_.bare.end());
         if (doubts_.wanted.empty()) {
             for (const auto parameter : doubts_.open) {
                 doubts_.found[parameter] = Doubts::kDoubtful;
@@ -295,7 +296,7 @@ private:
         const Term now = store_.term(store_.shallow(told));
         const auto on = solver_.receivers_.find(index);
         if (now.kind != TermKind::nominal || on == solver_.receivers_.end() ||
-            !widened_.contains(store_.find(held.name))) {
+            !doubts_.widened.contains(store_.find(held.name))) {
             return now.kind == TermKind::unknown;
         }
         const Term& object = store_.term(solver_.subject(on->second));
@@ -348,7 +349,6 @@ private:
     /// Members that no other file can write (in_reach).
     std::vector<OpenMember> closed_;
     std::vector<OpenMember> by_name_;
-    FlatSet<VarId> widened_; ///< the roots of Solver::widened_
     /// A variable was marked after it had been read.
     bool late_ = false;
 };

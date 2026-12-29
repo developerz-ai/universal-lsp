@@ -6,32 +6,49 @@
 
 namespace ulsp::analysis::types {
 
+/// As many types with parts of their own are looked into for a `self`, of one that is read: two
+/// parts that are one type, twenty deep, are a million.
+constexpr int kMostSeen = 64;
+
 TermId Solver::seen_from(std::uint32_t call, TermId result) {
     const auto on = receivers_.find(call);
     return on == receivers_.end() ? result : seen_on(on->second, result);
 }
 
 TermId Solver::seen_on(TermId object, TermId result) {
+    int left = kMostSeen;
+    return seen_on(object, result, left);
+}
+
+TermId Solver::seen_on(TermId object, TermId result, int& left) {
     const auto shape = store_.shallow(result);
     const Term self = store_.term(shape);
     const bool nominal = self.kind == TermKind::nominal;
-    // `?static`, and what an `async` function of Python gives.
-    if (self.kind == TermKind::union_ ||
-        (builtins_.python_mro && nominal && self.name == builtins_.promise)) {
+    if (!nominal || !is_self(self.name)) {
+        // `?static`; what an `async` function gives, `[this]`, `{ it: this }`, `() => this`, and
+        // `this.me()` where a base in another file has `me`. A function's scheme is seen at its
+        // call.
+        const bool holds = nominal || self.kind == TermKind::record ||
+                           self.kind == TermKind::foreign ||
+                           (self.kind == TermKind::function && self.name == 0);
+        if (self.count == 0 || (self.kind != TermKind::union_ && !(builtins_.own_self && holds))) {
+            return result;
+        }
+        if (left-- <= 0) {
+            return store_.unknown(); // it may hold one, and of whom is not told
+        }
         const auto args = store_.args(shape);
         std::vector<TermId> members(args.begin(), args.end());
         bool changed = false;
         for (auto& m : members) {
-            const auto seen = seen_on(object, m);
+            if (!step()) {
+                return store_.unknown();
+            }
+            const auto seen = seen_on(object, m, left);
             changed = changed || seen != m;
             m = seen;
         }
-        return !changed  ? result
-               : nominal ? store_.nominal(self.name, members)
-                         : store_.union_of(members);
-    }
-    if (!nominal || !is_self(self.name)) {
-        return result;
+        return changed ? store_.with_args(shape, members) : result;
     }
     const auto on = subject(object);
     const Term receiver = store_.term(on);
@@ -41,7 +58,7 @@ TermId Solver::seen_on(TermId object, TermId result) {
     if (receiver.kind != TermKind::nominal) {
         return store_.unknown();
     }
-    if (builtins_.python_mro && !descends(real(receiver.name), real(self.name), 0)) {
+    if (builtins_.own_self && !descends(real(receiver.name), real(self.name), 0)) {
         const auto args = store_.args(shape); // `box.held`, where a Repo wrote `box.held = self`
         return store_.nominal(real(self.name), std::vector<TermId>(args.begin(), args.end()));
     }
@@ -51,16 +68,15 @@ TermId Solver::seen_on(TermId object, TermId result) {
 bool Solver::open(TermId result) const {
     const auto shape = store_.shallow_const(result);
     const Term& t = store_.term(shape);
-    return t.kind == TermKind::var ||
-           (builtins_.python_mro &&
-            (null_like(shape) || (t.kind == TermKind::nominal && t.name == builtins_.promise &&
-                                  t.count == 1 && open(store_.args(shape).front()))));
+    return t.kind == TermKind::var || (builtins_.python_mro && null_like(shape)) ||
+           (builtins_.copies && t.kind == TermKind::nominal && t.name == builtins_.promise &&
+            t.count == 1 && open(store_.args(shape).front()));
 }
 
 bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {
-    // Python: a copy. What else the variable is given that holds it, `row = self.find()` and then
+    // A copy: what else the variable is given that holds it, `row = self.find()` and then
     // `row = Row()`, is no type of the function, nor of what another caller has of it.
-    const bool copied = builtins_.python_mro;
+    const bool copied = builtins_.copies;
     if (open(result) && !generic_reads_ && (copied || receivers_.contains(index))) {
         return false; // it may be `self`: what it is decides what the call gives
     }
@@ -184,7 +200,7 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
                         store_.name(shape.name).starts_with(extract::kModuleType);
     if (builtins_.then != kNoId && !module) {
         const bool own = shape.kind == TermKind::nominal &&
-                         member_owner(shape.name, builtins_.then, false) != kNoId;
+                         member_owner(real(shape.name), builtins_.then, false) != kNoId;
         const bool maybe_thenable =
             own || (shape.kind == TermKind::nominal &&
                     std::ranges::any_of(searched_, [&](const auto& entry) {
@@ -342,7 +358,8 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                 return false;
             }
             if (value != store_.unknown()) {
-                unify(c.b, value, index);
+                unify(c.b, store_.shallow(value), index); // a copy, as in give()
+                doubts_.told[index] = value;
             }
         } else if (term.kind == TermKind::nominal && term.name == builtins_.promise &&
                    term.count == 1) {

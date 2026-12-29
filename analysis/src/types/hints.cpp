@@ -71,7 +71,7 @@ std::string FileTypes::argument_path(TermId type) const {
     return path;
 }
 
-std::string FileTypes::hint(TermId type, int depth) const {
+std::string FileTypes::hint(TermId type, std::string_view within, int depth) const {
     auto out = nominal_name(type);
     const auto t = present(type);
     const auto args = store_.args(t);
@@ -91,12 +91,15 @@ std::string FileTypes::hint(TermId type, int depth) const {
         return out;
     }
     const auto& given = store_.term(store_.shallow_const(args[at - 1]));
-    if (given.kind == TermKind::nominal && solver_.is_self(given.name)) {
+    const auto self = self_of(args[at - 1]);
+    if (!self.empty() && rules_.style != Style::typescript) {
         return out; // a trait's `Option<Self>`: of the type it is called on, which no name says
     }
-    auto inner = given.kind == TermKind::prim && store_.name(given.name) == extract::kGivenArgument
-                     ? std::string(extract::kGivenArgument)
-                     : hint(args[at - 1], depth + 1);
+    auto inner =
+        !self.empty() && self == within ? std::string(extract::kSelfType)
+        : given.kind == TermKind::prim && store_.name(given.name) == extract::kGivenArgument
+            ? std::string(extract::kGivenArgument)
+            : hint(args[at - 1], within, depth + 1);
     if (inner.empty()) {
         inner = argument_path(args[at - 1]);
     }

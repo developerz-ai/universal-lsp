@@ -34,6 +34,10 @@ TermId UnnamedTypes::read(TSNode n, int depth) {
     if (kind == "function_type") {
         of_function(n, depth);
     }
+    if (kind == "this_type") {
+        const auto self = walk_->named_type("this", depth);
+        return self == kNoId ? walk_->store_.unknown() : self;
+    }
     return kind == "object_type"   ? in_place(n, depth)
            : kind == "lookup_type" ? member_of(n, depth)
                                    : walk_->store_.unknown();

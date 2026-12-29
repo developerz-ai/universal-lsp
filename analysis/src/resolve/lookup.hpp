@@ -265,8 +265,8 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives, a callee's declared type or a class's instance.
-    std::optional<TypeIn> type_of(SymRef target);
+    /// What `target` gives, a callee's type or a class's instance; `object`: `self` in it.
+    std::optional<TypeIn> type_of(SymRef target, const TypeIn* object = nullptr);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
     Outcome callee_of(std::string_view name, std::uint32_t enclosing);
     /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).

@@ -137,11 +137,13 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         const auto klass = real(term.name);
         wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
+        // `this.me()`, where a base in another file has `me`: it stays the object's (seen_on).
+        const auto whole = builtins_.own_self && is_self(term.name) ? obj : store_.nominal(klass);
         if (found != kNoId && owner == kNoId) { // Python: a base of another file comes first
             if (!final_) {
                 return false; // this file may still give the class one of its own
             }
-            read_elsewhere(store_.nominal(klass), c, index);
+            read_elsewhere(whole, c, index);
             return true;
         }
         if (found == kNoId && !local) {
@@ -155,7 +157,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
                 return false; // a class of this file may still gain the member
             }
             if (!searched_whole()) { // a base's of another file comes first
-                read_elsewhere(store_.nominal(klass), c, index);
+                read_elsewhere(whole, c, index);
             } else if (const auto extension = seen_extension(c); extension != kNoId) {
                 unify(c.b, extension, index);
             } else {
@@ -169,10 +171,16 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {
             return true; // its own `apply`, or the standard one: the arguments decide
         }
+        // `new B().far`, a getter of the class above that gives `this.near`: whose, once it is
+        // known. For `this` in its own class it is the same.
+        if (builtins_.own_self && !builtins_.python_mro && !generic_reads_ && open(found) &&
+            !(is_self(term.name) && klass == owner)) {
+            return false;
+        }
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
         }
-        const auto seen = builtins_.python_mro ? seen_on(obj, found) : found;
+        const auto seen = builtins_.own_self ? seen_on(obj, found) : found;
         unify(c.b, seen, index);
         if (seen != found) {
             doubts_.told[index] = found;
@@ -327,9 +335,14 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
     const auto args = store_.args(obj);
     const auto klass = real(store_.term(obj).name);
     const bool own = klass == owner;
-    if (own && std::ranges::equal(args, params)) {
-        unify(c.b, found, index); // `this.value` inside `Box<T>`: T itself
+    // The copy, or whose it is, says nothing of what the member rests on.
+    const auto copied = [&](TermId copy) {
+        unify(c.b, builtins_.own_self ? seen_on(obj, copy) : copy, index);
+        doubts_.told[index] = found;
         return true;
+    };
+    if (own && std::ranges::equal(args, params)) {
+        return copied(found); // `this.value` inside `Box<T>`: T itself
     }
     if (!generic_reads_) {
         return false; // the member's type is copied once it is complete
@@ -345,9 +358,7 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
         store_.term(f).kind == TermKind::var && !replace.contains(store_.term(f).name)) {
         return true; // a member nothing typed: unknown, never a shared variable
     }
-    unify(c.b, instantiate_at(found, replace, 0), index);
-    doubts_.told[index] = found; // the copy says nothing of what the member rests on
-    return true;
+    return copied(instantiate_at(found, replace, 0));
 }
 
 bool Solver::write_member(const Constraint& c, std::uint32_t index) {
@@ -355,6 +366,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     const Term term = store_.term(obj);
     const auto written = [&](TermId to) {
         doubts_.told[index] = to;
+        doubts_.bare.erase(store_.term(to).name);
         doubts_.open_member(to, term.kind == TermKind::table ? kNoId : real(term.name), c.member);
         if (c.first != 0) {
             declare_member(to); // Python `self.count: int = 0`

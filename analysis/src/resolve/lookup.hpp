@@ -70,8 +70,7 @@ public:
     /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
-    /// The files each `use` of this Rust file goes through, set in `imports`, this
-    /// file's (rust_names.cpp).
+    /// The same of each `use` of this Rust file (rust_names.cpp).
     void rust_imports(std::vector<ImportResolution>& imports);
 
     /// A type name resolved to exactly one class-like definition, or nullopt.
@@ -110,8 +109,7 @@ private:
     /// What the scopes have of a bare name, macros aside.
     Outcome cpp_in_scope(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing, std::uint32_t call);
-    /// A name no scope shows: what the workspace has under it, and in C the one
-    /// function the linker finds.
+    /// A name no scope shows: what the workspace has of it, and in C what the linker finds.
     Outcome cpp_out_of_sight(std::string_view text, extract::RefContext context,
                              std::uint32_t enclosing);
     /// The macros called `text` of other files, none of which this one is seen to read.
@@ -119,8 +117,7 @@ private:
     /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     // cpp_given.cpp
-    /// Reference `ref`, or where it starts an argument of a macro (CppFacts::given), what
-    /// the macro makes of it.
+    /// Reference `ref`, or what a macro makes of the argument it starts (CppFacts::given).
     Outcome cpp_given(std::uint32_t ref);
     /// What the macros called that at `at_` make of argument `index`; empty: not known.
     std::optional<extract::MacroArgument> cpp_makes(Sid macro, std::uint32_t index, int depth = 0);
@@ -284,7 +281,11 @@ private:
                                   int depth, bool static_only = false);
     /// member_of; where a call finds no method there, the field that may hold what it calls.
     std::vector<SymRef> called_on(SymRef owner, std::string_view name, extract::RefContext context);
-
+    /// Member `name` of what `this`, or `super`, is in `enclosing`, inside of `owner`.
+    Outcome of_this(SymRef owner, bool super, std::string_view name, extract::RefContext context,
+                    std::uint32_t enclosing);
+    /// The member `name` of its nearest base that has one, where each up to there is proven.
+    std::vector<SymRef> above(SymRef owner, std::string_view name, extract::RefContext context);
     /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
                                std::span<const SymRef> inherited) const;
@@ -400,8 +401,7 @@ private:
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
     RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
-    /// Where the innermost block of the module around `at` begins that calls a macro
-    /// which may write items into it.
+    /// Where the innermost block around `at` begins whose macros may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
     RustOpaqueBlocks rust_opaque_blocks();
     bool rust_macro_renamed(Sid name); // a standard one may be another in this file
@@ -420,8 +420,7 @@ private:
     bool rust_impl_of(SymRef member, SymRef type);
     /// Of one type's methods of a name, its own and not a trait's, where rustc takes that.
     void prefer_inherent(std::vector<SymRef>& found) const;
-    /// The type the `impl` around definition `def` of this file is for, whose qualified
-    /// name is `name`.
+    /// The type that the `impl` around `def` of this file is for, qualified as `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
     /// What `value.name` may be, whatever the value's type: a method where it is called,
     /// else a field this module sees.

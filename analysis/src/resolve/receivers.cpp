@@ -222,33 +222,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     };
     if (is_self(receiver)) {
         if (const auto owner = owner_of(enclosing)) {
-            const OfSide of(side_, side_of_this(self_, owner->def, enclosing));
-            std::vector<SymRef> found;
-            if (receiver != "super") {
-                found = called_on(*owner, name, context);
-            } else {
-                const auto& o = rec(owner->file);
-                Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
-                const auto parents = o.bases.find(owner->def);
-                for (const auto r : parents) {
-                    const auto base = there.proven_base(r);
-                    if (!base) {
-                        break;
-                    }
-                    auto inherited = find_member(*base, name, context, 1);
-                    if (!inherited) {
-                        break;
-                    }
-                    if (!inherited->empty()) {
-                        if (ordered_python_member(o.language, parents.size(), *base, *inherited)) {
-                            found = std::move(*inherited);
-                        }
-                        break;
-                    }
-                }
-            }
-            if (!found.empty()) {
-                auto o = with(std::move(found), Provenance::resolved);
+            if (auto o = of_this(*owner, receiver == "super", name, context, enclosing);
+                o.found()) {
                 ClosedSets(*this).of_members(o, *owner);
                 const bool is_enum =
                     rec(owner->file).surface().defs.kind[owner->def] == DefKind::enum_;

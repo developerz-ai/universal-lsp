@@ -138,7 +138,8 @@ bool passed_over(Workspace& ws, SymRef member, MemberSide side, FileId of);
 /// in JavaScript that `Till.open()` is not of an instance.
 Outcome or_other_side(Workspace& ws, Outcome o, std::string_view name);
 
-/// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`.
+/// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`: `either`
+/// in what has no name there.
 MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing);
 
 /// `member` is in a type `called` of another file, and no import of that name in `file` is of its

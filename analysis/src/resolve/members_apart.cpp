@@ -90,9 +90,57 @@ MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t 
     while (at != extract::kNone && at != owner && defs.parent[at] != owner) {
         at = defs.parent[at];
     }
-    // In no member of its own: `static { this.open(); }`.
-    return at == extract::kNone || at == owner || r.is_static(at) ? MemberSide::statics
-                                                                  : MemberSide::instances;
+    if (at == owner) {
+        return MemberSide::either;
+    }
+    return at == extract::kNone || r.is_static(at) ? MemberSide::statics : MemberSide::instances;
+}
+
+std::vector<SymRef> Lookup::above(SymRef owner, std::string_view name,
+                                  extract::RefContext context) {
+    const auto& o = rec(owner.file);
+    Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
+    const auto parents = o.bases.find(owner.def);
+    for (const auto r : parents) {
+        const auto base = there.proven_base(r);
+        if (!base) {
+            break;
+        }
+        auto inherited = find_member(*base, name, context, 1);
+        if (!inherited) {
+            break;
+        }
+        if (!inherited->empty()) {
+            return ordered_python_member(o.language, parents.size(), *base, *inherited)
+                       ? std::move(*inherited)
+                       : std::vector<SymRef>{};
+        }
+    }
+    return {};
+}
+
+Outcome Lookup::of_this(SymRef owner, bool super, std::string_view name,
+                        extract::RefContext context, std::uint32_t enclosing) {
+    const auto on = [&](MemberSide side) {
+        const OfSide of(side_, side);
+        return Outcome::of(super ? above(owner, name, context) : called_on(owner, name, context),
+                           graph::Provenance::resolved);
+    };
+    const auto side = side_of_this(self_, owner.def, enclosing);
+    if (side != MemberSide::either || self_.unseen_names != extract::UnseenNames::es_module) {
+        return on(side);
+    }
+    // `[Symbol.iterator]() { this.open(); }` is of an instance and `static { this.open(); }` of the
+    // class: neither has a name, and nothing says which of them it is.
+    auto o = on(MemberSide::instances);
+    auto statics = on(MemberSide::statics);
+    if (!o.found() || !statics.found()) {
+        return o.found() ? o : statics;
+    }
+    o.targets.insert(o.targets.end(), statics.targets.begin(), statics.targets.end());
+    o = Outcome::of(std::move(o.targets), graph::Provenance::resolved);
+    o.demote();
+    return o;
 }
 
 bool of_another_package(Workspace& ws, FileId file, SymRef member, Sid called) {

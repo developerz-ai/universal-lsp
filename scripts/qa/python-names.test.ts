@@ -40,6 +40,12 @@ describe('the projects of bin/qa python-names', () => {
       /^run\d+: object$/m,
       /^ {4}global run\d+$/m,
       /^for run\d+ in /m,
+      /^run\d+ = \(lambda: "w/m,
+      /^run\d+ = None$/m,
+      /^ {4}run\d+ = lambda: /m,
+      /^ {4}run\d+ = _Stand\d+x\d+\(\)$/m,
+      /^import pkg\.run\d+$/m,
+      /got = pkg\.run\d+\._open\d+\(\)$/m,
     ])
       expect(text).toMatch(form);
   });

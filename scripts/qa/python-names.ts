@@ -47,6 +47,7 @@ const VALUES = [
   'try:\n    from lib import run\nexcept ImportError:\n    run = lambda: "value"',
   'run, _rest = (lambda: "value"), 1',
   'for run in [lambda: "value"]:\n    pass',
+  'def _set():\n    global run\n    run = lambda: "value"',
 ];
 
 type Draw = <T>(from: readonly T[]) => T;
@@ -56,7 +57,6 @@ class Module {
   lines: string[] = [];
   /** How the code here calls a module as a whole, once it imports one so. */
   whole = '';
-  assigned = new Set<string>();
   constructor(
     readonly path: string,
     readonly n: number,
@@ -70,6 +70,15 @@ class Module {
   /** What a definition that starts `below` lines further down returns when it is called. */
   mark(below = 0): string {
     return `"w${this.n}/${this.path}:${this.lines.length + 1 + below}"`;
+  }
+
+  /** `run = _Stand()`, which has the function `_open` or not. */
+  standIn(name: string) {
+    const cls = `_Stand${this.n}x${this.lines.length}`;
+    this.add(`except ImportError:\n    class ${cls}:\n        limit = 1`);
+    if (this.draw([true, false]))
+      this.add(`\n        def _open${this.n}(self):\n            return ${this.mark(1)}`);
+    this.add(`\n    ${name} = ${cls}()`);
   }
 
   /** As code of this file may call `module`. */
@@ -125,13 +134,17 @@ class Module {
         'more',
         'typed',
         'value',
+        'plain',
+        'none',
+        'stand-in',
+        'stand-in',
         'global',
       ],
     ]);
     if (kind === 'def') this.defined(name);
     if (kind === 'import') this.imported();
     if (kind === 'whole') {
-      const module = draw(['pkg', 'pkg', 'pkg.a', 'pkg.b', 'kit']);
+      const module = draw(['pkg', 'pkg', 'pkg.a', 'pkg.b', `pkg.run${n}`, `pkg.run${n}`, 'kit']);
       const alias = draw([`_whole${n}`, '']);
       this.add(`import ${module}${alias && ` as ${alias}`}`);
       this.whole = alias || module;
@@ -139,6 +152,11 @@ class Module {
     if (kind.startsWith('if')) this.add('if FLAG:');
     if (kind === 'if def') this.defined(name, '    ');
     if (kind === 'if import') this.imported('    ');
+    if (kind === 'stand-in') {
+      this.add('try:');
+      this.imported('    ');
+      this.standIn(name);
+    }
     if (kind.startsWith('try')) {
       this.add(`try:\n    from lib import ${name}\nexcept ImportError:`);
       if (kind === 'try') this.add('    pass');
@@ -150,12 +168,11 @@ class Module {
     }
     if (kind === 'more') this.add(`__all__ = []\n__all__ += ["${name}"]`);
     if (kind === 'value') {
-      const line = this.lines.indexOf(`${name}: object`) + 1; // the variable's own definition
-      const mark = line === 0 ? 'value' : `w${n}/${this.path}:${line}`;
-      this.add(draw(VALUES).replaceAll('run', name).replaceAll('value', mark));
-      this.assigned.add(name);
+      this.add(draw(VALUES).replaceAll('run', name).replaceAll('value', `value of ${name}`));
     }
-    if (kind === 'typed' && !this.assigned.has(name)) this.add(`${name}: object`);
+    if (kind === 'plain') this.add(`${name} = (lambda: ${this.mark()})`);
+    if (kind === 'none') this.add(`${name} = None`);
+    if (kind === 'typed') this.add(`${name}: object`);
     if (kind === 'global') {
       this.add(`def _set${this.lines.length}():\n    global ${name}`);
       this.imported('    ');
@@ -167,7 +184,10 @@ class Module {
     const uses = {
       [`_at${at}_${this.n}`]: `run${this.n}()`,
       [`_open${at}_${this.n}`]: `run${this.n}._open${this.n}()`,
-      ...(this.whole && { [`_whole${at}_${this.n}`]: `${this.whole}.run${this.n}()` }),
+      ...(this.whole && {
+        [`_whole${at}_${this.n}`]: `${this.whole}.run${this.n}()`,
+        [`_deep${at}_${this.n}`]: `${this.whole.replace(/[.]run.*/, '')}.run${this.n}._open${this.n}()`,
+      }),
     };
     for (const [probe, use] of Object.entries(uses)) {
       if (at === 'Later') this.add(`\n\ndef ${probe}():\n    return ${use}`);
@@ -189,7 +209,16 @@ class Module {
       this.probed(String(i));
     }
     this.probed('Later');
-    return `${this.lines.join('\n').trimEnd()}\n`;
+    // A value is by the variable's own definition, the first of the file, where it has one.
+    const text = this.lines.map((line) =>
+      line.replace(/value of (\w+)/, (_, name) => {
+        const own = this.lines.findIndex(
+          (l) => l.startsWith(`${name}: `) || l.startsWith(`${name} = `),
+        );
+        return own < 0 ? 'value' : `w${this.n}/${this.path}:${own + 1}`;
+      }),
+    );
+    return `${text.join('\n').trimEnd()}\n`;
   }
 }
 
@@ -251,7 +280,7 @@ def world(n, first, has, flag):
     def later():
         for m in ours:
             for name, value in list(vars(m).items()):
-                if name.startswith(("_atLater", "_openLater", "_wholeLater")) and value.__module__ == m.__name__:
+                if name.startswith(("_atLater", "_openLater", "_wholeLater", "_deepLater")) and value.__module__ == m.__name__:
                     note(n, m, name, told(value))
     later()
     for m in ours:
@@ -284,7 +313,7 @@ export function edgesOf(jsonl: string): Edges {
       !from ||
       !to ||
       !row.kind.startsWith('calls') ||
-      !/^_(at|open|whole)\w+_\d+$/.test(from.name)
+      !/^_(at|open|whole|deep)\w+_\d+$/.test(from.name)
     )
       continue;
     const probe = `${from.path} ${from.name}`;

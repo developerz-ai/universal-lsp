@@ -223,6 +223,45 @@ INSTANTIATE_TEST_SUITE_P(
                   "candidate"),
         handed_on("of a parameter", "def go(c: Client):\n    c.send()\n", "send")));
 
+const std::string kOpen = "def open():\n    return 1\n";
+const std::string kDb = "class _Db:\n    def open(self):\n        return 1\n\n\n";
+const std::string kOr = "try:\n    from lib import db\nexcept ImportError:\n    db = ";
+const std::string kOpens = "\n\n\ndef go():\n    db.open()\n";
+
+/// `go` of a.py, whose text that is, calls `db.open()`; far.py and compat.py have an `open` too.
+EdgeCase stands_in(const char* what, const std::string& text, const std::string& to,
+                   const std::string& expected) {
+    return {what,
+            {{"far.py", "class Far:\n    def open(self):\n        return 1\n"},
+             {"compat.py", kDb + "if FAST:\n    db = _Db()\n"},
+             {"a.py", text + kOpens}},
+            "a.py:go",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WhatStandsInForALibrarys, PythonValues,
+    ::testing::Values(
+        stands_in("one of a class here", kDb + kOr + "_Db()", "a.py:_Db.open", "candidate"),
+        stands_in("which no other file has a say in", kDb + kOr + "_Db()", "far.py:Far.open",
+                  "none"),
+        stands_in("below a function of the name", "def db():\n    pass\n\n\n" + kDb + kOr + "_Db()",
+                  "a.py:_Db.open", "candidate"),
+        stands_in("None", kDb + kOr + "None", "a.py:_Db.open", "none"),
+        stands_in("what nobody here knows", kOr + "other()", "far.py:Far.open", "none"),
+        stands_in("one of another module, below the library's",
+                  "from lib import db\nfrom compat import db", "compat.py:_Db.open", "candidate"),
+        stands_in("and by a star", "from lib import db\nfrom compat import *", "compat.py:_Db.open",
+                  "candidate"),
+        EdgeCase{"beside a function and a file of the name",
+                 {{"shop/__init__.py",
+                   "def db():\n    pass\n\n\n" + kDb + "if FAST:\n    db = _Db()" + kOpens},
+                  {"shop/db.py", kOpen}},
+                 "shop/__init__.py:go",
+                 "shop/__init__.py:_Db.open",
+                 "candidate"}));
+
 /// `go` of `text` calls `run()`, and a.py has one.
 EdgeCase in_function(const char* what, const std::string& text, const std::string& from,
                      const std::string& to, const std::string& expected) {
@@ -259,7 +298,6 @@ INSTANTIATE_TEST_SUITE_P(
                     "certain")));
 
 const std::string kStatic = "    @staticmethod\n    def open():\n        return 1\n";
-const std::string kOpen = "def open():\n    return 1\n";
 
 INSTANTIATE_TEST_SUITE_P(
     ByAPath, PythonValues,

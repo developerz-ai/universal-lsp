@@ -536,7 +536,8 @@ count as changed.
   value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
   (`PythonUses::or_assigned`), but where the statements at the top of the module leave one of the two
   (`class Api` below the import). A member that the class of the other, written in this file, does
-  not have is the import's (`Solver::lacks`, `extract::kOthersLack`).
+  not have is the import's (`Solver::lacks`, `extract::kOthersLack`). Where the import is a library's,
+  what the classes of the file have is listed alone (`PythonUses::of_stand_in`).
 - **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
   one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
   object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.

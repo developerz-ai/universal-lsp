@@ -331,14 +331,23 @@ export interface Verdict {
   wrong: string[];
   /** No edge, and some run reached one of the project's. */
   none: string[];
+  /** The same of a member in a file that declares the name an `object`, which has none. */
+  declared: string[];
   /** One that a run reached is not among those that are listed. */
   unlisted: string[];
   /** Every run reached the one, and it is listed as a guess. */
   unproven: string[];
 }
 
-export function judged(truth: Truth, edges: Edges): Verdict {
-  const out: Verdict = { probes: 0, wrong: [], none: [], unlisted: [], unproven: [] };
+/** The files that say `run7: object`. ulsp believes them, as a type checker does, whatever value the
+ *  name is given (docs/analysis/known-limits.md). */
+export function declaring(files: Files): string[] {
+  return Object.keys(files).filter((path) => /^run\d+: object$/m.test(files[path] ?? ''));
+}
+
+/** `believed`: those of declaring(). */
+export function judged(truth: Truth, edges: Edges, believed: ReadonlySet<string>): Verdict {
+  const out: Verdict = { probes: 0, wrong: [], none: [], declared: [], unlisted: [], unproven: [] };
   for (const [probe, reached] of Object.entries(truth)) {
     out.probes++;
     const said = edges.get(probe) ?? new Map<string, boolean>();
@@ -348,8 +357,11 @@ export function judged(truth: Truth, edges: Edges): Verdict {
       [...said].map(([target, certain]) => target + (certain ? '!' : '?')).join(', ') || 'nothing'
     }`;
     if (sure.some((target) => reached.some((r) => r !== target))) out.wrong.push(what);
-    else if (ours.length && !said.size) out.none.push(what);
-    else if (ours.some((r) => !said.has(r))) out.unlisted.push(what);
+    else if (ours.length && !said.size) {
+      const [path = '', name] = probe.split(' ');
+      const member = name?.startsWith('_open') && believed.has(path);
+      (member ? out.declared : out.none).push(what);
+    } else if (ours.some((r) => !said.has(r))) out.unlisted.push(what);
     else if (reached.length === 1 && ours.length === 1 && !sure.length) out.unproven.push(what);
   }
   return out;
@@ -364,12 +376,16 @@ export async function pythonNamesMain(args: string[]): Promise<number> {
   using scratch = new Scratch('python-names');
   const root = join(scratch.dir, 'worlds');
   step(`drawing ${worlds} projects from seed ${seed}`);
-  for (let n = 0; n < worlds; n++)
-    for (const [path, text] of Object.entries(worldOf(n, seed))) {
+  const believed = new Set<string>();
+  for (let n = 0; n < worlds; n++) {
+    const files = worldOf(n, seed);
+    for (const path of declaring(files)) believed.add(`w${n}/${path}`);
+    for (const [path, text] of Object.entries(files)) {
       const file = join(root, `w${n}`, path);
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, text);
     }
+  }
 
   const must = async (what: string, argv: string[], env = {}) => {
     const done = await run(argv, scratch.dir, { ...process.env, ...env });
@@ -390,9 +406,10 @@ export async function pythonNamesMain(args: string[]): Promise<number> {
     await must('ulsp export', [bin, 'export', '-', '--jsonl', '--root', root], env),
   );
 
-  const verdict = judged(truth, edges);
+  const verdict = judged(truth, edges, believed);
   const failures = { 'certain and wrong': verdict.wrong, 'nothing at all': verdict.none };
   const notes = {
+    'nothing of what is declared an object': verdict.declared,
     'not among those listed': verdict.unlisted,
     'one, and a guess': verdict.unproven,
   };

@@ -87,6 +87,9 @@ public:
     bool defines(FileId module, Sid name);
 
 private:
+    /// What the classes of this file have by `name`: one of them may make the value that stands in
+    /// for a module or a library's object, `except ImportError: db = _Db()`.
+    std::vector<SymRef> of_stand_in(std::string_view name, extract::RefContext context) const;
     /// Asks again when the statements of the package `module` bind the name otherwise, or a file
     /// comes beside it that is called so.
     void watch(FileId module, Sid name);

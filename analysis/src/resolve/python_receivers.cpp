@@ -17,6 +17,24 @@ namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 
+std::vector<SymRef> PythonUses::of_stand_in(std::string_view name, RefContext context) const {
+    std::vector<SymRef> found;
+    const auto sid = in_.ws_.strings.find(name); // of this file alone: nothing to wait for
+    const auto rows = sid ? in_.self_.by_name.find(*sid) : std::span<const std::uint32_t>{};
+    if (rows.size() > kCandidateCap) {
+        return found;
+    }
+    const auto& defs = in_.facts_.defs;
+    for (const auto row : rows) {
+        const auto owner = defs.parent[row];
+        if (owner != extract::kNone && extract::names_type(defs.kind[owner]) &&
+            accepts(context, defs.kind[row])) {
+            found.push_back({in_.file_, row});
+        }
+    }
+    return found;
+}
+
 Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::string_view name,
                                 RefContext context, std::uint32_t enclosing) {
     const auto first = receiver.substr(0, receiver.find('.'));
@@ -43,7 +61,13 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
                          ? in_.type_named(facts.str(facts.bindings.type[*made]), enclosing, certain)
                          : std::optional<SymRef>{};
     if (!cls && o.kind == Outcome::Kind::external) {
-        return o; // `json = other()`: whichever `loads` the workspace has says nothing of it
+        // `json = other()`: whichever `loads` the workspace has says nothing of it, but that of a
+        // class right here, `db = _Db()`.
+        auto here =
+            Outcome::of(first == receiver ? of_stand_in(name, context) : std::vector<SymRef>{},
+                        graph::Provenance::heuristic);
+        here.demote();
+        return here.found() ? here : o;
     }
     auto both = cls ? in_.member_of(*cls, name, context, 0)
                     : in_.global(in_.consult(name), context, true, false, enclosing).targets;
@@ -217,6 +241,10 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
         }
         has = &statements(sid, context, enclosing);
     }
+    if (has == &untold()) {
+        o.demote();
+        return o;
+    }
     const auto at = context == RefContext::type
                         ? extract::kNone
                         : extract::runs_at(in_.self_.surface(), in_.at_, enclosing);
@@ -239,10 +267,19 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
     for (const auto module : on.modules) {
         take(read(module, name, context, at));
     }
+    const bool valued = dot == std::string_view::npos && has->valued;
+    const bool here = valued && given_a_value(in_.self_, sid);
+    if (here && !lacks && !all.empty()) { // `run = _Stand()` beside the file run.py
+        take(Outcome::of(of_stand_in(name, context), graph::Provenance::heuristic));
+    }
     if (all.empty()) {
         if (on.outside) { // whichever has the name here
             o = {};
             o.kind = Outcome::Kind::external;
+        } else if (valued && !here && o.kind == Outcome::Kind::external) {
+            // `from lib import run`, and below it the value that a module here gives `run`.
+            o = in_.global(in_.consult(name), context, true, false, enclosing);
+            o.demote();
         } else if (o.found()) {
             o.demote();
         }

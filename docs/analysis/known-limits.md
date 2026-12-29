@@ -770,6 +770,12 @@ Then:
   condition (`if fast: run = quick.run`). In ten projects (29,900 files) that is 333 of 1,074,000
   uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71 in Django.
   Pinned: `PythonNames`; held to Python by `bin/qa python-names`.
+- **Python: what stands in for a library's object is a guess.** After `except ImportError: db =
+  _Db()`, `db.open()` lists the `open` of the classes of the file; after `db = other()` it lists
+  nothing, as whichever `open` the workspace has says nothing of it. Where the name is a value of
+  another file and a function or a file here too, the value's `open` is not listed. `db: object` is
+  believed, whatever `db` is given: `db.open()` calls nothing. `bin/qa python-names` counts the last
+  two, and passes. Pinned: `PythonValues`.
 - **Python: a name that more than 128 statements of its module bind is told by none of them**: a use
   of it is a guess or none, as one of a name with that many definitions, or each call of a generated
   module would go through them all. Pinned: `PythonSteps`.

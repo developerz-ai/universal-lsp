@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { edgesOf, judged, worldOf } from './python-names.ts';
+import { declaring, edgesOf, judged, worldOf } from './python-names.ts';
 
 describe('the projects of bin/qa python-names', () => {
   it('are the same for a number and a seed, and others for another', () => {
@@ -82,8 +82,9 @@ describe('what bin/qa python-names holds an index to', () => {
     ]);
   });
 
-  const asked = (reached: string[], said: Array<[string, boolean]>) => {
-    const { probes, ...rows } = judged({ p: reached }, new Map([['p', new Map(said)]]));
+  const asked = (reached: string[], said: Array<[string, boolean]>, probe = 'a _open0_7') => {
+    const edges = new Map([[probe, new Map(said)]]);
+    const { probes, ...rows } = judged({ [probe]: reached }, edges, new Set(['kit/a']));
     expect(probes).toBe(1);
     return Object.entries(rows)
       .filter(([, all]) => all.length > 0)
@@ -102,5 +103,17 @@ describe('what bin/qa python-names holds an index to', () => {
     expect(asked(['lib'], [])).toEqual([]);
     expect(asked(['a:1', 'b:1'], [['a:1', false]])).toEqual(['unlisted']);
     expect(asked(['a:1'], [['a:1', false]])).toEqual(['unproven']);
+  });
+
+  it('allows none for a member of a name that the file itself declares an object', () => {
+    expect(asked(['a:1'], [], 'kit/a _open0_7')).toEqual(['declared']);
+    expect(asked(['a:1'], [], 'kit/a _at0_7')).toEqual(['none']);
+    expect(asked(['a:1'], [['b:1', true]], 'kit/a _open0_7')).toEqual(['wrong']);
+    const files = {
+      'a.py': 'run7: object\n',
+      'b.py': 'go7: object\n',
+      'c.py': '    run7: object\n',
+    };
+    expect(declaring(files)).toEqual(['a.py']);
   });
 });

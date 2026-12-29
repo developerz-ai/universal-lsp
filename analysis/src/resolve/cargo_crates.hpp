@@ -35,6 +35,8 @@ struct CargoCrate {
     std::vector<std::string> awaited;
     /// A manifest has the name: with no root, the crate is outside.
     bool known = false;
+    /// But for what is not read here: the manifest of its path, or the workspace's that says more.
+    bool lost = false;
     /// `[patch]`, or two dependencies of one name, decide which one it is.
     bool doubt = false;
 };

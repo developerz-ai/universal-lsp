@@ -397,6 +397,36 @@ TEST_F(ImportedDefinition, OfRustMayBeOfACrateThatIsNotHere) {
     }
 }
 
+// A path that starts at nothing the file has was taken for one of a crate that is not here, and its
+// uses vanished from a rename. It may start at a `use` of the function, at a module that a macro
+// writes, or at a crate whose manifest somebody is in the middle of writing.
+TEST_F(ImportedDefinition, OfRustIsToldWhereNobodyKnowsTheStart) {
+    const std::string package = "[package]\nversion = \"0.1.0\"\nedition = \"2021\"\nname = ";
+    load({{"Cargo.toml", "[workspace]\nmembers = [\"app\", \"kit\"]\n"},
+          {"kit/Cargo.toml", "[package\nname = \"kit\"\n"},
+          {"kit/src/lib.rs", "pub struct Till;\n"},
+          {"app/Cargo.toml", package + "\"app\"\n[dependencies]\nkit = { path = \"../kit\" }\n"
+                                       "libc = \"0.2\"\ncfg-if = \"1\"\n"},
+          {"app/src/lib.rs", "pub mod shop;\npub mod sys;\npub mod user;\n"},
+          {"app/src/shop.rs", "pub fn open() {}\npub fn shut() {}\n"},
+          {"app/src/sys/mod.rs", "pub use libc::*;\ncfg_if::cfg_if! {\n    if #[cfg(unix)] {\n"
+                                 "        mod unix;\n        pub use self::unix::*;\n    }\n}\n"},
+          {"app/src/sys/unix.rs", "pub fn undock() {}\n"},
+          {"app/src/user.rs", "use crate::sys::undock;\nuse kit::Till;\n\npub fn one() {\n"
+                              "    use crate::shop;\n    use shop::{open, shut};\n    undock();\n"
+                              "    open();\n}\n"}});
+    const auto told = [&](const std::string& path, const std::string& name, int line) {
+        const auto lines = told_as(exact(path, name));
+        const auto at = "app/src/user.rs:" + std::to_string(line);
+        return lines.contains(at) ? "proven" : lines.contains(at + "?") ? "open" : "";
+    };
+    EXPECT_STREQ(told("app/src/shop.rs", "open", 6), "proven");
+    EXPECT_STRNE(told("app/src/shop.rs", "open", 8), "");
+    EXPECT_STREQ(told("app/src/sys/unix.rs", "undock", 1), "open");
+    EXPECT_STREQ(told("app/src/sys/unix.rs", "undock", 7), "open");
+    EXPECT_STREQ(told("kit/src/lib.rs", "Till", 2), "open");
+}
+
 // The functions that an `import` of Elixir takes are the keys of a list, and none was told.
 TEST_F(ImportedDefinition, OfElixirIsAKeyOfTheImport) {
     load(

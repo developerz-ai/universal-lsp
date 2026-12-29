@@ -28,7 +28,10 @@ public:
 
     struct Named {
         std::vector<FileId> roots; // of the library, where the workspace has it
-        bool doubt = false;        // two dependencies of the name, or `[patch]`
+        /// A manifest has the name, and nothing that would say more is missing: with no root the
+        /// crate is outside of the workspace.
+        bool known = false;
+        bool doubt = false; // two dependencies of the name, or `[patch]`
     };
 
     RustCrates(std::span<const Source> sources, std::span<const Manifest> manifests);

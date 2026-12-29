@@ -3,6 +3,7 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <utility>
 
@@ -151,6 +152,36 @@ std::vector<RustUse> read_rust_use(std::string_view tree,
     std::vector<RustUse> out;
     UseReader(tree, out, places).tree({}, {}, 0);
     return out;
+}
+
+std::vector<RustUse> read_rust_import(const extract::FileFacts& facts, std::uint32_t row,
+                                      std::vector<std::vector<std::uint32_t>>* places) {
+    const auto& imports = facts.imports;
+    auto out = read_rust_use(facts.str(imports.spec[row]), places);
+    for (auto& use : out) {
+        if (imports.project_wide[row] == 0) {
+            continue;
+        }
+        use.bound = imports.bound_count[row] == 0
+                        ? std::string{}
+                        : std::string(facts.str(imports.bound_names[imports.first_bound[row]]));
+        if (use.path != std::vector<std::string>{"self"}) {
+            use.path.insert(use.path.begin(), std::string{});
+            if (places != nullptr) {
+                places->front().insert(places->front().begin(), 0);
+            }
+        } else {
+            use.path.front() = "crate";
+        }
+    }
+    return out;
+}
+
+bool rust_sysroot(std::string_view name) noexcept {
+    static constexpr std::array crates{std::string_view{"alloc"}, std::string_view{"core"},
+                                       std::string_view{"proc_macro"}, std::string_view{"std"},
+                                       std::string_view{"test"}};
+    return std::ranges::find(crates, name) != crates.end();
 }
 
 RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {

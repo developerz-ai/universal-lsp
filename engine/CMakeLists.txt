@@ -359,6 +359,7 @@ add_library(ulsp_index
     src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_layout.cpp
+    src/index/indexed_rust.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp

@@ -812,9 +812,14 @@ count as changed.
   last module on its path that is certain.
 - **What a `use` takes, asked of an index** (`resolve/rust_taken.hpp`): a rename has the facts of
   each file and no workspace of the resolver's, so it asks a walk of its own, which gives the
-  definitions a path leads to, what is another crate's (`std`, a registry's) and what nobody says.
-  Of two that an `#[cfg]` picks from it gives both. A test holds it to what the resolver says of
-  the same files.
+  definitions a path leads to, what is another crate's and what nobody says. A path in a function
+  starts at the `use`s of its blocks. Another crate's is what starts at `std` and its like, or at a
+  dependency whose manifest, and the workspace's where that says more, reads here: any other name
+  that nothing has may be a module that a macro writes, and nobody says. So it is beside a glob of
+  another crate where a macro is called among the items (`cfg_if!`, `include!`). Of two that an
+  `#[cfg]` picks from it gives both. A test holds it to what the resolver says of the same files.
+  What it has worked out is kept for as long as the files are the same (`RustLinks`): a hub is read
+  once for all who import from it.
 - <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
   item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a
   candidate beside it, another item of the name, a glob, an outer module. Where a path can mean

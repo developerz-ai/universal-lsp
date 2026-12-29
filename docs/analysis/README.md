@@ -939,7 +939,7 @@ count as changed.
   `ulsp::cache::f`; the whole path is the receiver, `a::b` in `a::b::f()` or
   a field typed `a::b::T`, and never a same-named variable); a type name →
   static member. What is given to an object in TypeScript and JavaScript (`kit.open = () => 1`) says so in `Defs::receiver`,
-  and no bare `open` means it (`extract::given_to`). C++17 `namespace a::b {` is a
+  and no bare `open` means it (`extract::given_to`). Rust's `<T as Trait>::m` is `Trait::m`. C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
   Which spellings a language has (`->`, `Foo(...)` as a construction,

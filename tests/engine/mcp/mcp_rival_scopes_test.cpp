@@ -116,6 +116,46 @@ function go(n) {
 }
 exports.go = go;
 )"}}},
+        {"TheTypesOwnRust", {{"src/lib.rs", R"(pub trait Door {
+    fn <~undock~>(&self) -> u8 { 1 }
+}
+pub struct Till;
+impl Till {
+    pub fn <!undock!>(&self) -> u8 {
+        <Self as Door>::undock(self)
+    }
+}
+impl Door for Till {}
+pub fn go(t: &Till) -> u8 {
+    t.<<undock>>() + <Till as Door>::undock(t)
+}
+)"}}},
+        {"TheTraitsRust", {{"src/lib.rs", R"(pub trait Door {
+    fn <!undock!>(&self) -> u8 { 1 }
+}
+pub struct Till;
+impl Till {
+    pub fn <~undock~>(&self) -> u8 {
+        <Self as Door>::<<undock>>(self)
+    }
+}
+impl Door for Till {}
+pub fn go(t: &Till) -> u8 {
+    <Till as Door>::<<undock>>(t) + t.undock()
+}
+)"}}},
+        {"ALibrarysTraitRust", {{"src/lib.rs", R"(pub struct Till;
+impl Till {
+    pub fn <!default!>() -> Till {
+        <Self as Default>::<~default~>()
+    }
+}
+impl Default for Till {
+    fn default() -> Till {
+        Till
+    }
+}
+)"}}},
     };
     return kCases;
 }

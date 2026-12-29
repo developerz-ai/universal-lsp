@@ -244,7 +244,10 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                                                    : graph::edge_kind(facts.refs.context[r]);
             if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
                 if (rec.language != "ruby") {
-                    continue; // an inherit outside any type is Rust's bare `impl Foo`: no base
+                    // Outside any type it is Rust's bare `impl Foo`: no base, but as proven a use
+                    // of the name as the `impl Default for Foo` beside it.
+                    proven.add(r, lookup.resolve(r));
+                    continue;
                 }
                 kind = EdgeKind::references; // the includer has no name: the file names the module
             }

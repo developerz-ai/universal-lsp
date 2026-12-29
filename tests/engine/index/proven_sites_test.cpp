@@ -98,6 +98,16 @@ TEST_F(ProvenSites, FollowEachSave) {
     EXPECT_EQ(kept(*snap_), fresh());
 }
 
+// `impl Till` has no edge. Not told of, it was in doubt wherever a trait's `impl` stands beside it,
+// and the whole file was parsed to say of it what the index knew.
+TEST_F(ProvenSites, ABareImplIsAUseAsTheOthersBesideIt) {
+    load({{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", "pub struct Till;\nimpl Till {\n    pub fn open(&self) {}\n}\n"
+                         "impl Default for Till {\n    fn default() -> Till {\n        Till\n"
+                         "    }\n}\n"}});
+    EXPECT_EQ(kept(*snap_), Kept{});
+}
+
 TEST_F(ProvenSites, AreInTheCache) {
     load({{"till.ts", kTill},
           {"use.ts", kUse},

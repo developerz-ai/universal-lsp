@@ -451,7 +451,7 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     }
     auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::open) {
-        const auto has = handed(subject, place, begin, end);
+        const auto has = takes(subject, place, begin, end);
         // A path may name a module that is no file: `use shop::till::Open`.
         verdict = has == Has::subject ? NameVerdict::taken
                   : has == Has::another && files_are_modules(language_->id())

@@ -384,6 +384,7 @@ add_library(ulsp_index
     src/index/name_syntax.cpp
     src/index/name_tokens.cpp
     src/index/named_files.cpp
+    src/index/script_exports.cpp
     src/index/name_types.cpp
     src/index/name_elixir.cpp
     src/index/name_uses.cpp

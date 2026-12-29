@@ -242,6 +242,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         if (self_.language == "python") {
             if (receiver == "super") {
                 o.demote(); // Python refuses the order of its classes, or one is not here
+                if (const auto owner = owner_of(enclosing); owner && !o.found()) {
+                    return PythonUses(*this).or_above(std::move(o), *owner, called, context);
+                }
             } else if (!o.found()) {
                 return PythonUses(*this).or_inherited(
                     std::move(o),

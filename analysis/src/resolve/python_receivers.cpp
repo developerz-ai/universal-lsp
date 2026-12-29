@@ -110,13 +110,24 @@ Outcome PythonUses::or_typed(Outcome typed, const Outcome& named) {
 
 Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_view name,
                                  RefContext context, std::uint32_t enclosing) {
-    constexpr std::size_t most = 32; // classes; more are no list of candidates
     auto proven = graph::Provenance::resolved;
     const auto cls = in_.type_named(type, enclosing, proven);
     if (!cls || proven != graph::Provenance::resolved) {
         return o;
     }
-    std::vector<SymRef> classes{*cls};
+    auto either = of_guessed_bases(*cls, false, name, context);
+    return either.found() ? either : o;
+}
+
+Outcome PythonUses::or_above(Outcome o, SymRef owner, std::string_view name, RefContext context) {
+    auto either = of_guessed_bases(owner, true, name, context);
+    return either.found() ? either : o;
+}
+
+Outcome PythonUses::of_guessed_bases(SymRef cls, bool above, std::string_view name,
+                                     RefContext context) {
+    constexpr std::size_t most = 32; // classes; more are no list of candidates
+    std::vector<SymRef> classes{cls};
     std::vector<SymRef> found;
     const auto add = [](std::vector<SymRef>& all, SymRef each) {
         if (std::ranges::find(all, each) == all.end()) {
@@ -125,7 +136,8 @@ Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_v
     };
     for (std::size_t next = 0; next < classes.size() && next < most; ++next) {
         const auto each = classes[next];
-        const auto own = in_.direct_members(each, name, context, false);
+        const auto own = above && next == 0 ? std::vector<SymRef>{}
+                                            : in_.direct_members(each, name, context, false);
         std::ranges::for_each(own, [&](SymRef member) { add(found, member); });
         if (!own.empty()) {
             continue; // which hides those above
@@ -153,7 +165,7 @@ Outcome PythonUses::or_inherited(Outcome o, std::string_view type, std::string_v
     }
     auto either = Outcome::of(std::move(found), graph::Provenance::heuristic);
     either.demote();
-    return either.found() ? either : o;
+    return either;
 }
 
 const Workspace::ExportWalk& PythonUses::attribute(FileId module, Sid name, std::uint32_t at) {

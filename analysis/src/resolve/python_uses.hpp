@@ -52,6 +52,8 @@ public:
     /// that is a guess (`except ImportError: Till = object`), if anything.
     Outcome or_inherited(Outcome o, std::string_view type, std::string_view name,
                          extract::RefContext context, std::uint32_t enclosing);
+    /// The same of `super().name` in a method of `owner`.
+    Outcome or_above(Outcome o, SymRef owner, std::string_view name, extract::RefContext context);
 
     /// `o`, what `name` means here by what its file has of it, or, where more than one statement
     /// may bind it or the module it is taken from has more to say, what those give that can be the
@@ -90,6 +92,10 @@ private:
     /// What the classes of this file have by `name`: one of them may make the value that stands in
     /// for a module or a library's object, `except ImportError: db = _Db()`.
     std::vector<SymRef> of_stand_in(std::string_view name, extract::RefContext context) const;
+    /// Each member `name` that `cls`, or only what is `above` it, may have by its bases, as far as
+    /// those are told: a guess.
+    Outcome of_guessed_bases(SymRef cls, bool above, std::string_view name,
+                             extract::RefContext context);
     /// What `module` says of the name. If it is a package this asks again when its statements bind
     /// the name otherwise, or a file comes beside it that is called so.
     const PythonName& watched(FileId module, Sid name);

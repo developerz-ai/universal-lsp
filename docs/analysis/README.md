@@ -453,6 +453,13 @@ count as changed.
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.
+- **A method written in another file than its class** (`resolve/members_apart.cpp`): Go's
+  `func (r *Repo) Find()`, Swift's `extension Repo`, C++'s `void Till::open() {}`. It is of the class
+  that the name means there, not of whichever has the name: Go's of its package, Swift's of its module
+  or of one it imports, C++'s of the class that its file includes or is included by. An alias of the
+  name (`type Repo = a.Repo`) hands them on. What stands in a constant or a function (`const Kit = {
+  gone() {} }`) is no class's where a file sees of another what it imports. Where several classes have
+  the name and the method's file shows none of them, it is a guess.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.

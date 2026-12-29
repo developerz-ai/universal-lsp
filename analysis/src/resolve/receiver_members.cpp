@@ -318,17 +318,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (!local.empty()) {
         return local;
     }
-    // A member belongs to its own class declaration even when qualified names coincide.
-    std::erase_if(out_of_line, [&](SymRef member) {
-        const auto& target = rec(member.file);
-        const auto& facts = target.surface();
-        return std::ranges::any_of(target.by_name.find(o.def_name[owner.def]),
-                                   [&](std::uint32_t row) {
-                                       ++ws_.candidates_examined;
-                                       return extract::owns_members(facts.defs.kind[row]) &&
-                                              target.def_qname[row] == o.def_qname[owner.def];
-                                   });
-    });
+    drop_of_another(out_of_line, owner);
     return out_of_line;
 }
 

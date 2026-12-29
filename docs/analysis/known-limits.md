@@ -565,6 +565,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
   `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+- **Lua and Luau: a module's table without the function, called by it, is another one's of its name.**
+  `local Kit = require("kit")`, then `Kit.far()`, which kit.lua does not have: certainly the
+  `Kit.far` of a file beside it that calls its table `Kit` too. A module that returns another one's
+  table, `return require("./pkg/real")`, is found that way alone, and is right.
 - **Lua: a module's table under another name is a guess**, but for a call of the only function
   of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
   `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,

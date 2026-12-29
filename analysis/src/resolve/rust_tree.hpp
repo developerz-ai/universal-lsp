@@ -1,14 +1,17 @@
-// The tree of modules that the `mod`s of a crate make of its files (RustTree), for RustLinks: read
-// from the facts as it is asked, each file once, and nothing that no `mod` says.
+// The tree of modules that the `mod`s of a crate make of its files (RustTree), and what each of
+// those has by a name, for RustLinks: read from the facts as it is asked, each file once, and
+// nothing that no `mod` says.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_RUST_TREE_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_RUST_TREE_HPP
 
 #include "analysis/resolve/rust_taken.hpp"
+#include "rust_uses.hpp"
 
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +24,25 @@ using RustItem = std::pair<FileId, std::uint32_t>;
 
 class RustTree {
 public:
+    /// One name or glob of a statement, and its row.
+    using Use = std::pair<RustUse, std::uint32_t>;
+
+    /// Statements that are seen from the same places.
+    struct Uses {
+        std::vector<Use> named; // by RustUse::bound
+        std::vector<Use> globs;
+
+        std::span<const Use> of(std::string_view name) const;
+    };
+
+    /// A block of a function that has some.
+    struct Block {
+        extract::Span span;
+        std::uint32_t module; // the innermost around it
+        std::uint32_t outer;  // the innermost such block around it, by place; kNone: none
+        Uses uses;
+    };
+
     explicit RustTree(RustFiles& files) : files_(files) {}
 
     /// The roots of the crates that `file` may be of; none where nothing says.
@@ -36,9 +58,17 @@ public:
     const std::vector<std::uint32_t>& modules_of(FileId file);
     /// Whether `use` row `row`, in module `in`, stands in a block of a function there.
     static bool in_a_block(const extract::FileFacts& facts, RustItem in, std::uint32_t row);
+    /// The definitions of `file` that are called `name`, wherever in it.
+    std::span<const std::uint32_t> called(FileId file, std::string_view name);
     /// The `use`s among the items of module `in`, not those in a block. `outside`: that somebody
     /// who is not in there sees.
-    std::vector<std::uint32_t> uses_in(RustItem in, bool outside);
+    const Uses& uses_in(RustItem in, bool outside);
+    /// The blocks of `file`, an outer one before those in it.
+    const std::vector<Block>& blocks_of(FileId file);
+    /// Those around byte `at` in module `in`, by place, the nearest first.
+    std::vector<std::uint32_t> blocks_around(RustItem in, std::uint32_t at);
+    /// Whether root `root` has `extern crate kit as name;`, which names it for all of the crate.
+    bool names_a_crate(FileId root, std::string_view name);
     /// Whether a macro called among the items of `module` may write any item there: `cfg_if!`.
     bool writes_items(RustItem module);
 
@@ -53,6 +83,8 @@ private:
     const Declared& declared_for(std::string_view dir, bool beside);
     std::vector<FileId> owners_in(std::string_view dir);
     std::optional<FileId> at(std::string_view dir, std::string_view base);
+    /// Those of a file's statements, `rows`.
+    static Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
 
     RustFiles& files_;
     std::map<FileId, std::vector<FileId>> roots_;
@@ -61,6 +93,10 @@ private:
     std::map<std::pair<std::string, bool>, Declared> folders_; // declared_for()
     std::map<FileId, std::vector<std::uint32_t>> around_;      // modules_of()
     std::map<FileId, std::set<std::uint32_t>> writers_;        // writes_items()
+    std::map<FileId, std::vector<std::uint32_t>> by_name_;     // called(): the rows, by name
+    std::map<std::pair<RustItem, bool>, Uses> uses_;           // uses_in()
+    std::map<FileId, std::vector<Block>> blocks_;              // blocks_of()
+    std::map<FileId, Uses> crates_;                            // names_a_crate()
 };
 
 /// `mod till;`, whose items are in a file.

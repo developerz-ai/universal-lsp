@@ -4,6 +4,8 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <numeric>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 
@@ -233,18 +235,117 @@ bool RustTree::in_a_block(const FileFacts& facts, RustItem in, std::uint32_t row
            seen.end != (in.second == kNone ? 0 : facts.defs.range[in.second].bytes.end);
 }
 
-std::vector<std::uint32_t> RustTree::uses_in(RustItem in, bool outside) {
+std::span<const std::uint32_t> RustTree::called(FileId file, std::string_view name) {
+    const auto* const facts = files_.facts(file);
+    if (facts == nullptr) {
+        return {};
+    }
+    const auto its_name = [&](std::uint32_t def) { return facts->str(facts->defs.name[def]); };
+    const auto [known, fresh] = by_name_.try_emplace(file);
+    auto& rows = known->second;
+    if (fresh) {
+        rows.resize(facts->defs.size());
+        std::iota(rows.begin(), rows.end(), 0U);
+        std::ranges::stable_sort(rows, {}, its_name);
+    }
+    const auto [first, last] = std::ranges::equal_range(rows, name, {}, its_name);
+    return {first, last};
+}
+
+std::span<const RustTree::Use> RustTree::Uses::of(std::string_view name) const {
+    const auto [first, last] = std::ranges::equal_range(
+        named, name, {}, [](const Use& use) { return std::string_view(use.first.bound); });
+    return {first, last};
+}
+
+RustTree::Uses RustTree::read(const FileFacts& facts, std::span<const std::uint32_t> rows) {
+    Uses out;
+    for (const auto row : rows) {
+        for (auto& use : read_rust_import(facts, row)) {
+            (use.glob ? out.globs : out.named).emplace_back(std::move(use), row);
+        }
+    }
+    std::ranges::stable_sort(out.named, {},
+                             [](const Use& use) { return std::string_view(use.first.bound); });
+    return out;
+}
+
+const RustTree::Uses& RustTree::uses_in(RustItem in, bool outside) {
+    const auto [known, fresh] = uses_.try_emplace({in, outside});
+    const auto* const facts = fresh ? files_.facts(in.first) : nullptr;
+    if (facts != nullptr) {
+        const auto& modules = modules_of(in.first);
+        std::vector<std::uint32_t> rows;
+        for (std::uint32_t i = 0; i < modules.size(); ++i) {
+            if (modules[i] == in.second && !in_a_block(*facts, in, i) &&
+                (!outside || facts->imports.reexport[i] != 0 ||
+                 facts->imports.restriction[i].length != 0)) {
+                rows.push_back(i);
+            }
+        }
+        known->second = read(*facts, rows);
+    }
+    return known->second;
+}
+
+const std::vector<RustTree::Block>& RustTree::blocks_of(FileId file) {
+    const auto [known, fresh] = blocks_.try_emplace(file);
+    const auto* const facts = fresh ? files_.facts(file) : nullptr;
+    if (facts == nullptr) {
+        return known->second;
+    }
+    const auto& modules = modules_of(file);
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::uint32_t>> rows;
+    for (std::uint32_t i = 0; i < modules.size(); ++i) {
+        if (in_a_block(*facts, {file, modules[i]}, i)) {
+            const auto seen = facts->imports.visible[i];
+            rows[{seen.begin, ~seen.end}].push_back(i); // an outer one first
+        }
+    }
+    auto& out = known->second;
+    auto around = kNone;
+    for (const auto& [at, uses] : rows) {
+        const extract::Span span{at.first, ~at.second};
+        while (around != kNone && out[around].span.end <= span.begin) {
+            around = out[around].outer;
+        }
+        out.push_back({.span = span,
+                       .module = modules[uses.front()],
+                       .outer = around,
+                       .uses = read(*facts, uses)});
+        around = static_cast<std::uint32_t>(out.size() - 1);
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> RustTree::blocks_around(RustItem in, std::uint32_t at) {
     std::vector<std::uint32_t> out;
-    const auto& modules = modules_of(in.first);
-    const auto* const facts = files_.facts(in.first);
-    for (std::uint32_t i = 0; facts != nullptr && i < modules.size(); ++i) {
-        if (modules[i] == in.second && !in_a_block(*facts, in, i) &&
-            (!outside || facts->imports.reexport[i] != 0 ||
-             facts->imports.restriction[i].length != 0)) {
-            out.push_back(i);
+    const auto& blocks = blocks_of(in.first);
+    const auto after = std::ranges::upper_bound(
+        blocks, at, {}, [](const Block& block) { return block.span.begin; });
+    auto each =
+        after == blocks.begin() ? kNone : static_cast<std::uint32_t>(after - blocks.begin()) - 1U;
+    for (; each != kNone; each = blocks[each].outer) {
+        if (at < blocks[each].span.end && blocks[each].module == in.second) {
+            out.push_back(each);
         }
     }
     return out;
+}
+
+bool RustTree::names_a_crate(FileId root, std::string_view name) {
+    const auto [known, fresh] = crates_.try_emplace(root);
+    const auto* const facts = fresh ? files_.facts(root) : nullptr;
+    if (facts != nullptr) {
+        std::vector<std::uint32_t> rows;
+        for (std::uint32_t i = 0; i < facts->imports.size(); ++i) {
+            if (facts->imports.project_wide[i] != 0) {
+                rows.push_back(i);
+            }
+        }
+        known->second = read(*facts, rows);
+    }
+    return !known->second.of(name).empty();
 }
 
 bool RustTree::writes_items(RustItem module) {

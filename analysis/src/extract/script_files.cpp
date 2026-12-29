@@ -1,5 +1,6 @@
 // Which files of TypeScript and JavaScript are modules, whose names nobody sees without an import,
 // and which definitions are of a module that is no file.
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/file_facts.hpp"
 
 #include <algorithm>
@@ -22,7 +23,7 @@ std::vector<std::uint32_t> FileFacts::declared_defaults() const {
     std::vector<std::uint32_t> out;
     const auto& aliases = *namespace_aliases;
     for (std::size_t a = 0; a < aliases.size(); ++a) {
-        if (str(aliases.name[a]) != "default") {
+        if (str(aliases.name[a]) != "default" || !made_of(str(aliases.target[a])).empty()) {
             continue;
         }
         const auto [begin, end] = aliases.statement[a];
@@ -64,7 +65,9 @@ bool FileFacts::is_script() const {
             return false;
         }
     }
-    return namespace_aliases->size() == 0;
+    // What CommonJS hands on, `module.exports = new Till()`, says nothing of its other names.
+    return std::ranges::all_of(namespace_aliases->name,
+                               [&](StrRef name) { return str(name) == kExports; });
 }
 
 } // namespace ulsp::analysis::extract

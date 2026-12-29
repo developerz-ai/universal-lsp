@@ -28,6 +28,13 @@
 ; `export default till`, `export default class Till {}`: what the module calls its default.
 (export_statement "default" @import.name value: (identifier)) @import.reexport
 (export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
+; `export default new Till()`, `module.exports = new kit.Till()`: what is made there has no name.
+(export_statement "default" @import.name
+  value: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+((assignment_expression
+  left: (member_expression property: (property_identifier) @import.name) @_exports
+  right: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+  (#eq? @_exports "module.exports"))
 (export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration

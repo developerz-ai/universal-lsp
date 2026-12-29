@@ -82,6 +82,28 @@ exports.other = (x) => x.<~undock~>(1);
   });
 });
 )"}}},
+        {"MadeByItsModuleJavaScript",
+         {{"a.js", R"(class Till {
+  <!undock!>() { return 1; }
+  static undock() { return 'x'; }
+}
+export default new Till();
+)"},
+          {"face.js", "export { default as till } from './a';\n"},
+          {"use.js", R"(import Till from './a';
+import { till } from './face';
+export const go = () => Till.<<undock>>() + till.<<undock>>();
+)"}}},
+        // A guess, but `Till` is the class for certain, and no other `undock` could be meant.
+        {"OfAnInstanceAloneJavaScript",
+         {{"a.js", R"(export class Till {
+  <!undock!>() { return 1; }
+}
+)"},
+          {"use.js", R"(import { Till } from './a';
+export const go = () => Till.<<undock>>();
+export const all = () => new Till().<<undock>>();
+)"}}},
         {"NamedInItselfJavaScript",
          {{"a.js", "export function <!undock!>() { return 1; }\n"},
           {"use.js", R"(import { <<undock>> } from './a';

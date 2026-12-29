@@ -263,7 +263,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
                 break; // what the file or a target is called, no definition of it
             }
-            if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
+            if (!extract::made_of(r.surface().str(aliases.target[i])).empty()) {
+                r.made = i;
+            } else if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);
             }
         }

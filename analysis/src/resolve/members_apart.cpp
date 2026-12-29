@@ -8,6 +8,7 @@
 #include "provided_as.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -38,15 +39,46 @@ std::uint32_t member_around(const extract::Defs& defs, std::uint32_t def) {
 
 } // namespace
 
-bool of_the_other_side(const FileRecord& r, std::uint32_t member, MemberSide side) {
-    if (side == MemberSide::either || r.unseen_names != extract::UnseenNames::es_module) {
+bool passed_over(Workspace& ws, SymRef member, MemberSide side, FileId of) {
+    if (side == MemberSide::either ||
+        ws.records[member.file].unseen_names != extract::UnseenNames::es_module) {
         return false;
     }
+    const auto& r = ws.records[member.file];
     const auto& defs = r.surface().defs;
-    const auto at = member_around(defs, member);
-    const auto of = defs.parent[at];
-    return of != extract::kNone && defs.kind[of] == extract::DefKind::class_ &&
-           r.is_static(at) != (side == MemberSide::statics);
+    const auto at = member_around(defs, member.def);
+    const auto owner = defs.parent[at];
+    if (owner == extract::kNone || defs.kind[owner] != extract::DefKind::class_ ||
+        r.is_static(at) == (side == MemberSide::statics)) {
+        return false;
+    }
+    if (member.file == of) { // else most likely of another class that is called so
+        ws.other_side.push_back(member);
+    }
+    return true;
+}
+
+Outcome or_other_side(Workspace& ws, Outcome o, std::string_view name) {
+    if (o.found() || ws.other_side.empty()) {
+        return o;
+    }
+    auto members = std::exchange(ws.other_side, {});
+    const auto called = ws.strings.find(name);
+    std::erase_if(members, [&](SymRef m) { // of a step on the way there
+        return !called || ws.records[m.file].def_name[m.def] != *called;
+    });
+    if (members.empty()) {
+        return o;
+    }
+    const auto owner = [&](SymRef m) {
+        const auto& defs = ws.records[m.file].surface().defs;
+        return SymRef{m.file, defs.parent[member_around(defs, m.def)]};
+    };
+    const auto nearest = owner(members.front()); // which hides those of its bases
+    std::erase_if(members, [&](SymRef m) { return owner(m) != nearest; });
+    o = Outcome::of(std::move(members), graph::Provenance::heuristic);
+    o.demote();
+    return o;
 }
 
 MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing) {

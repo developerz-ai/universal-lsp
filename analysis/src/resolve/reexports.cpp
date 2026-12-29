@@ -1,5 +1,6 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
+#include "analysis/extract/block_scopes.hpp"
 #include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -296,6 +297,11 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t 
                 const bool said = says_default(targets);
                 out.guessed = out.guessed || !said;
                 out.names.push_back(ws_.strings.intern(kDefaultExport));
+                out.names.push_back(ws_.strings.intern(extract::kExports));
+                std::ranges::copy_if(targets, std::back_inserter(out.made), [&](FileId module) {
+                    return !said && rec(module).made != extract::kNone &&
+                           std::ranges::find(out.made, module) == out.made.end();
+                });
                 there = said ? kDefaultExport : called;
             }
             there = there.empty() ? called : there;
@@ -428,9 +434,17 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     const auto targets = exporters(row);
     // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
     const auto type = in_exports(targets, item, extract::RefContext::type);
+    const WalkAsked key{.files = targets, .name = consult(item), .at = extract::kNone};
+    // `export { default as api } from './api'` of what that one makes.
+    if (const auto walk = ws_.export_walks.find(key);
+        walk != ws_.export_walks.end() && !walk->second.made.empty()) {
+        const auto made = walk->second.made; // a copy: the next lookup may add a walk
+        if (auto o = of_made(made, true, name, context); o.found()) {
+            return o;
+        }
+    }
     // `export * as shapes from './shapes'` there: a member of that module.
-    if (const auto walk = ws_.export_walks.find(
-            WalkAsked{.files = targets, .name = consult(item), .at = extract::kNone});
+    if (const auto walk = ws_.export_walks.find(key);
         walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
         const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
         const bool one = walk->second.one_module();

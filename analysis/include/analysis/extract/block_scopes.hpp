@@ -69,8 +69,12 @@ std::string_view given_alone(const FileFacts& facts, std::uint32_t def);
 /// In front of the object in Defs::receiver where a variable of the name has the function too.
 inline constexpr char kVariableToo = '=';
 
-/// The `exports` that given_to() says of `module.exports` too.
+/// The `exports` that given_to() says of `module.exports` too, and NamespaceAliases::name.
 inline constexpr std::string_view kExports = "exports";
+
+/// `Till` of a NamespaceAliases::target `new Till`: `export default new Till(1)` hands on what it
+/// makes, which has no name. Empty for a target that is one.
+std::string_view made_of(std::string_view target);
 
 } // namespace ulsp::analysis::extract
 

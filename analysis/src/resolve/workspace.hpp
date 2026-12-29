@@ -135,6 +135,8 @@ struct Workspace {
     EditedFiles edited;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
+    /// The members that the reference being resolved passed over for the side they are of.
+    std::vector<SymRef> other_side;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
     /// for one Resolver::resolve() batch: no facts or config change inside one.
     FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;
@@ -147,6 +149,7 @@ struct Workspace {
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
         std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, each once
+        std::vector<FileId> made;           // whose default that is, FileRecord::made, each once
         /// Through a `default` taken for its name, or where a Python module that is not here may
         /// have it.
         bool guessed = false;

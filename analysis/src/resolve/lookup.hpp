@@ -177,8 +177,7 @@ private:
     /// the ones it imports; false when this file sees none of them.
     bool prefer_swift_module(std::vector<SymRef>& refs) const;
     bool swift_imports(SymRef ref) const; // an import of this file shows it
-    /// Whether this file may name `ref`, by its access level.
-    Reach swift_sees(SymRef ref) const;
+    Reach swift_sees(SymRef ref) const;   // whether its access level lets this file name it
     /// `o` without what this file may not name; a candidate where it is not sure.
     void limit_to_seen(Outcome& o) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
@@ -331,8 +330,7 @@ private:
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
     bool binds_module(std::uint32_t row, std::string_view bound) const;
-    /// The files of the module that import `row` names.
-    std::vector<FileId> exporters(std::uint32_t row) const;
+    std::vector<FileId> exporters(std::uint32_t row) const; // the files of the module it names
     /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
     std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
     /// `name` of the module this file's import binds to `module`, or to the start of it.
@@ -342,6 +340,9 @@ private:
     /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);
+    /// Member `name` of what one of `files` makes and hands on (extract::made_of); parked: untold.
+    Outcome of_made(std::span<const FileId> files, bool by_default, std::string_view name,
+                    extract::RefContext context);
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
@@ -350,8 +351,7 @@ private:
     /// The imports of `name` in the innermost scope around `enclosing` that has one, in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
-    /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
-    std::uint32_t place(std::uint32_t enclosing) const;
+    std::uint32_t place(std::uint32_t enclosing) const; // of a lookup there: at_, unless elsewhere
     // cpp_receivers.cpp, cpp_bases.cpp
     struct CppValue;
     /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; none: class unproven.

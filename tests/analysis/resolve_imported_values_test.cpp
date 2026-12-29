@@ -67,7 +67,7 @@ INSTANTIATE_TEST_SUITE_P(
                   {"use.js", "import own from './store.js';\nfunction run() { own.get(1); }\n"}},
                  "use.js:run",
                  "store.js:Store.get",
-                 "candidate"},
+                 "certain"},
         js("a parameter of the name",
            "import { shared } from './store.js';\nfunction run(shared) { shared.get(1); }\n",
            "candidate"),
@@ -87,6 +87,62 @@ INSTANTIATE_TEST_SUITE_P(
            "function run(require) {\n  const { Store } = require('./store.js');\n"
            "  new Store().get(1);\n}\n",
            "candidate")));
+
+/// What store.js makes and hands on without a name, `call`ed in use.js: an edge to `to`.
+EdgeCase made(const char* what, const std::string& store, const std::string& use,
+              const std::string& to = "Store.get", const std::string& expected = "certain") {
+    const std::string kinds =
+        "class Base { put(k) { return k; } }\n"
+        "class Store extends Base {\n  get(k) { return k; }\n  static get(k) { return k; }\n"
+        "  static all() { return []; }\n  load = (k) => k;\n}\n"
+        "class Cache { get(k) { return k; } put(k) { return k; } }\n";
+    return {what,
+            {{"store.js", kinds + store},
+             {"face.js", "export { default as own, default } from './store.js';\n"},
+             {"use.js", use}},
+            "use.js:run",
+            "store.js:" + to,
+            expected};
+}
+
+const std::string kMade = "export default new Store({ size: 1 });\n";
+const std::string kGiven = "module.exports = new Store();\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    MadeWithoutAName, ImportedValues,
+    ::testing::Values(
+        made("under the name of its class", kMade,
+             "import Store from './store.js';\nfunction run() { Store.get(1); }\n"),
+        made("what its class inherits", kMade,
+             "import Store from './store.js';\nfunction run() { Store.put(1); }\n", "Base.put"),
+        made("a function in a field", kMade,
+             "import own from './store.js';\nfunction run() { own.load(1); }\n", "Store.load"),
+        made("taken as `default`", kMade,
+             "import { default as own } from './store.js';\nfunction run() { own.get(1); }\n"),
+        made("handed on under a name", kMade,
+             "import { own } from './face.js';\nfunction run() { own.get(1); }\n"),
+        made("handed on as the default", kMade,
+             "import own from './face.js';\nfunction run() { own.get(1); }\n"),
+        made("by CommonJS", kGiven,
+             "const own = require('./store.js');\nfunction run() { own.get(1); }\n"),
+        made("by CommonJS, under the name of its class", kGiven,
+             "const Store = require('./store.js');\nfunction run() { Store.put(1); }\n",
+             "Base.put"),
+        made("by CommonJS, and imported", kGiven,
+             "import own from './store.js';\nfunction run() { own.get(1); }\n"),
+        made("what CommonJS adds to it", kGiven + "module.exports.open = function () {};\n",
+             "const own = require('./store.js');\nfunction run() { own.open(); }\n", "open"),
+        // The class's own is none of what is made: only a guess where nothing else has the name.
+        made("a static of its class", kMade,
+             "import Store from './store.js';\nfunction run() { Store.all(); }\n", "Store.all",
+             "candidate"),
+        made("the class itself", "export default Store;\n",
+             "import own from './store.js';\nfunction run() { own.all(); }\n", "Store.all"),
+        made("what the module exports beside it", kMade + "export function open() {}\n",
+             "import own from './store.js';\nfunction run() { own.open(); }\n", "open",
+             "candidate"),
+        made("not what `require` gives", kMade + "export function all() {}\n",
+             "const own = require('./store.js');\nfunction run() { own.all(); }\n", "all")));
 
 /// A function of the module behind a parameter of the module's name.
 INSTANTIATE_TEST_SUITE_P(

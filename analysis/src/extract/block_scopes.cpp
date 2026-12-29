@@ -111,6 +111,14 @@ std::string_view given_alone(const FileFacts& facts, std::uint32_t def) {
                                                             : given_to(facts, def);
 }
 
+std::string_view made_of(std::string_view target) {
+    constexpr std::string_view word = "new";
+    const auto type = target.starts_with(word) ? target.find_first_not_of(" \t\r\n", word.size())
+                                               : std::string_view::npos;
+    return type == std::string_view::npos || type == word.size() ? std::string_view{}
+                                                                 : target.substr(type);
+}
+
 bool free_method(const FileFacts& facts, std::uint32_t def) {
     const auto& defs = facts.defs;
     // `def self.f` is of the one object, and `def till.f` of another: that one's qualified name

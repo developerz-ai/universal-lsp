@@ -101,16 +101,22 @@ std::string Collector::import_spec(TSNode prefix, TSNode source) const {
 }
 
 bool Collector::exports_own(TSNode statement) {
-    return std::string_view(ts_node_type(statement)) == "export_statement" &&
-           ts_node_is_null(parse::field(statement, "source"));
+    const std::string_view type = ts_node_type(statement);
+    return type == "assignment_expression" ||
+           (type == "export_statement" && ts_node_is_null(parse::field(statement, "source")));
 }
 
 /// `export { make, make as open };`: no import. What it bound from `first` on are names
-/// other files know the module's own by, and those it imports.
+/// other files know the module's own by, and those it imports. `module.exports = new Till()`
+/// says what it makes.
 void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first) {
     auto& im = f.imports;
     const auto at = range_of(statement).bytes;
-    const bool top = std::string_view(ts_node_type(parse::parent_of(statement))) == "program";
+    auto around = parse::parent_of(statement);
+    if (parse::type_of(around) == "expression_statement") {
+        around = parse::parent_of(around);
+    }
+    const bool top = parse::type_of(around) == "program";
     for (auto k = first; top && k < im.bound_names.size(); ++k) {
         f.namespace_aliases.edit().name.push_back(im.bound_names[k]);
         f.namespace_aliases.edit().target.push_back(im.exported_names[k]);

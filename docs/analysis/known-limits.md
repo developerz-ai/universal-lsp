@@ -531,12 +531,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
   is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.
   Pinned: `PythonAttributes`.
-- **JavaScript: a member of a default export that has no name, of an exported `let` and of
-  `require("./store").shared` is a guess.** `import store from './store'` after
-  `export default new Store()`: the facts hold no name for it. After `export default store` or
-  `export default class Store {}` it is certain, whatever it is imported as. A `let` holds what
-  it was given last. An exported `const` with a proven type is certain, by `import` or by
-  `const { shared } = require(...)`. Pinned: `ImportedValues`.
+- **JavaScript: a member of a default export that a call gives, of an exported `let` and of
+  `require("./store").shared` is a guess.** `import store from './store'` after `export default
+  makeStore()`: the facts hold no name for it. After `export default store`, `export default class
+  Store {}`, `export default new Store()` or `module.exports = new Store()` it is certain, whatever
+  it is imported as. A `let` holds what it was given last. An exported `const` with a proven type is
+  certain, by `import` or by `const { shared } = require(...)`. Pinned: `ImportedValues`.
 - **A value taken out of a library type has a type where the plugin lists how it is taken**
   (`types.wrappers`): `rows.first().unwrap()`, `for (var row : rows)`, `(await load()).grade()`.
   Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`); a struct's fields in

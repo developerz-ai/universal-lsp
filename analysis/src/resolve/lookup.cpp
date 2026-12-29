@@ -239,8 +239,12 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         };
         const bool path =
             refs.receiver_is_path[ref] != 0 && !(reading_ == Reading::method && held());
-        auto o = member(receiver, path, called, setter ? RefContext::call : context, enclosing,
-                        {.via = refs.receiver_via[ref], .text = told ? type : extract::kUndecided});
+        const TypeHint hint{.via = refs.receiver_via[ref],
+                            .text = told ? type : extract::kUndecided};
+        ws_.other_side.clear();
+        auto o =
+            member(receiver, path, called, setter ? RefContext::call : context, enclosing, hint);
+        o = or_other_side(ws_, std::move(o), called);
         if (self_.language == "ruby") {
             ruby().class_call(ref, receiver, o);
             ruby().instance_call(o); // `self.f`

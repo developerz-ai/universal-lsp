@@ -3,6 +3,7 @@
 // after `import * as api from "./api"`. One rule in every language where a file sees of
 // another only what it imports: the module's own export, then members of what that is.
 #include "ambient_modules.hpp"
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/types/rules.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -335,6 +336,29 @@ Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefCont
     in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
     auto o = in.member_of_type(*held, name, context);
     return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
+}
+
+Outcome Lookup::of_made(std::span<const FileId> files, bool by_default, std::string_view name,
+                        RefContext context) {
+    consult(extract::kExports); // `default` is consulted where it is asked for
+    if (files.size() != 1 || rec(files.front()).made == extract::kNone || walks_ >= kMaxWalks) {
+        return {};
+    }
+    const auto file = files.front();
+    const auto& facts = rec(file).surface();
+    const auto& aliases = *facts.namespace_aliases;
+    const auto row = rec(file).made;
+    if (!by_default && facts.str(aliases.name[row]) != extract::kExports) {
+        return {}; // what `require` gives has it as its `default`
+    }
+    Lookup there(ws_, file, facts, consulted_, stems_);
+    there.at_ = aliases.statement[row].begin;
+    there.walks_ = static_cast<std::uint8_t>(walks_ + 1);
+    const auto type = extract::made_of(facts.str(aliases.target[row]));
+    auto o =
+        there.typed({.via = extract::TypeVia::type, .text = type}, name, context, extract::kNone);
+    const bool proven = o.closed || (o.certain() && o.provenance == Provenance::resolved);
+    return proven ? o : Outcome::park();
 }
 
 } // namespace ulsp::analysis::resolve

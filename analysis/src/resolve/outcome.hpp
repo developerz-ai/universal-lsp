@@ -130,8 +130,13 @@ enum class Reading : std::uint8_t { either, value, method };
 /// `static open()` hides no `open()` that an instance inherits.
 enum class MemberSide : std::uint8_t { either, instances, statics };
 
-/// `member` of `r` is one of a class, and of the side that is not asked for.
-bool of_the_other_side(const FileRecord& r, std::uint32_t member, MemberSide side);
+/// `member`, found for a class of file `of`, is of the side that is not asked for.
+/// Workspace::other_side has it from then on.
+bool passed_over(Workspace& ws, SymRef member, MemberSide side, FileId of);
+
+/// `o`, or where that has found nothing the member `name` of the other side: a guess. Nobody says
+/// in JavaScript that `Till.open()` is not of an instance.
+Outcome or_other_side(Workspace& ws, Outcome o, std::string_view name);
 
 /// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`.
 MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing);

@@ -302,6 +302,9 @@ struct FileRecord : Resolved {
     /// ECMAScript: names an export clause gives what is not `exports`' of that name, a
     /// definition called otherwise or an import -> rows of facts.namespace_aliases.
     Index exported_as;
+    /// The row of `export default new Till()` or `module.exports = new Till()` in them
+    /// (extract::made_of), which gives no definition a name.
+    std::uint32_t made = extract::kNone;
     /// Some statement hands on what is another's (`export * from`), or by another name:
     /// exports is not all.
     bool reexports = false;

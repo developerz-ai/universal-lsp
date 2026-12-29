@@ -36,8 +36,8 @@ Outcome Lookup::members(Outcome o) const {
     }
     // `Door.open()` is of the class, or of one that it extends.
     const auto side = side_ == MemberSide::either ? MemberSide::statics : side_;
-    if (std::erase_if(o.targets,
-                      [&](SymRef r) { return of_the_other_side(rec(r.file), r.def, side); }) != 0) {
+    if (std::erase_if(o.targets, [&](SymRef r) { return passed_over(ws_, r, side, r.file); }) !=
+        0) {
         return Outcome::of(std::move(o.targets), o.alone);
     }
     if (!self_.members_only) {
@@ -140,6 +140,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return o; // one of the type's overloads, or an extension the value may take
         }
     }
+    // `new Till().open()` is spelled as `Till.open()` is, and a type that is told is an instance's.
+    const bool value = hint.via == extract::TypeVia::type || hint.text.ends_with("~.");
+    const OfSide of_value(side_, value ? MemberSide::instances : side_);
     if (self_.language == "kotlin") {
         KotlinLookup kotlin(*this);
         const bool told = hint.via != extract::TypeVia::none;

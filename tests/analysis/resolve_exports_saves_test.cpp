@@ -53,7 +53,26 @@ Save of_a_crate(std::string name, const std::string& before, const std::string& 
             {{"kit/src/lib.rs", after}}};
 }
 
+const std::string kTill = "class Till {\n  open() {}\n  static open() {}\n}\n";
+/// Users of the hub's default: as it is, and through a barrel.
+const test::Project kOfTheDefault{
+    {"u.ts", "import Till from './hub';\nfunction go() { Till.open(); }\n"},
+    {"face.ts", "export { default as till } from './hub';\n"},
+    {"v.ts", "import { till } from './face';\nfunction go() { till.open(); }\n"}};
+const test::Project kOfTheModule{
+    {"u.js", "const Till = require('./hub');\nfunction go() { Till.open(); }\n"}};
+
 const std::vector<Save> kSaves{
+    of_the_hub("ItMakesItsDefault", kTill + "export default Till;\n",
+               kTill + "export default new Till();\n", kOfTheDefault),
+    of_the_hub("ItMakesItsDefaultNoMore", kTill + "export default new Till();\n",
+               kTill + "export default Till;\n", kOfTheDefault),
+    of_the_hub("ItMakesAnother", kTill + "class Door { open() {} }\nexport default new Till();\n",
+               kTill + "class Door { open() {} }\nexport default new Door();\n", kOfTheDefault),
+    of_the_hub("CommonJsHandsOnWhatItMakes", kTill + "module.exports = Till;\n",
+               kTill + "module.exports = new Till();\n", kOfTheModule),
+    of_the_hub("CommonJsHandsOnTheClass", kTill + "module.exports = new Till();\n",
+               kTill + "module.exports = Till;\n", kOfTheModule),
     of_the_hub("TheWordGoes", kStar + kShown, kStar + kPrivate),
     of_the_hub("TheWordComes", kStar + kPrivate, kStar + kShown),
     of_the_hub("TheClauseGoes", kStar + kPrivate + "export { open };\n", kStar + kPrivate),

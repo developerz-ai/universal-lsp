@@ -71,6 +71,47 @@ INSTANTIATE_TEST_SUITE_P(
         door("the class's own", "", "export function go() { return Door.open(); }\n", "go",
              "Door.open")));
 
+/// Gate has an `open` of its instances alone and Yard, which extends it, a `shut` of its own alone:
+/// where the side that is asked for has none, the other one's may be meant.
+EdgeCase alone(const char* what, const std::string& inside, const std::string& below,
+               const std::string& from, const std::string& to,
+               const std::string& expected = "candidate") {
+    return {what,
+            {{"a.js", "export class Gate {\n  open() { return 1; }\n}\n"
+                      "export class Yard extends Gate {\n  static shut() { return 1; }\n" +
+                          inside + "}\n" + below},
+             {"b.js", "import { Yard } from './a';\nimport * as kit from './a';\n"
+                      "export function named() { return Yard.open(); }\n"
+                      "export function through() { return kit.Yard.open(); }\n"
+                      "export function made() { return new Yard().shut(); }\n"}},
+            from,
+            "a.js:" + to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfOneSideAlone, MemberSides,
+    ::testing::Values(
+        alone("the class by its name", "", "export function go() { return Yard.open(); }\n",
+              "a.js:go", "Gate.open"),
+        alone("made", "", "export function go() { return new Yard().shut(); }\n", "a.js:go",
+              "Yard.shut"),
+        alone("in a method", "  go() { return this.shut(); }\n", "", "a.js:Yard.go", "Yard.shut"),
+        alone("in a static method", "  static go() { return this.open(); }\n", "", "a.js:Yard.go",
+              "Gate.open"),
+        alone("super in a static method", "  static go() { return super.open(); }\n", "",
+              "a.js:Yard.go", "Gate.open"),
+        alone("an imported class", "", "", "b.js:named", "Gate.open"),
+        alone("a class of a module", "", "", "b.js:through", "Gate.open"),
+        alone("made of an imported class", "", "", "b.js:made", "Yard.shut"),
+        alone("the nearest one", "  open() { return 2; }\n", "", "b.js:named", "Yard.open"),
+        alone("not the one that it hides", "  open() { return 2; }\n", "", "b.js:named",
+              "Gate.open", "none"),
+        alone("not where the class has one", "  static open() { return 2; }\n", "", "b.js:named",
+              "Gate.open", "none"),
+        alone("which is the one", "  static open() { return 2; }\n", "", "b.js:named", "Yard.open",
+              "certain")));
+
 INSTANTIATE_TEST_SUITE_P(
     Others, MemberSides,
     ::testing::Values(

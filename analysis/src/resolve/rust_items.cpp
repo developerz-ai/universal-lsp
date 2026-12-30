@@ -206,7 +206,10 @@ RustFound RustPaths::Query::in_each(std::span<const SymRef> modules, bool others
 RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string_view name,
                                     RustNeed need) {
     const RustSpace here{file, use.space};
-    const auto shown = used(here, use, std::nullopt);
+    auto shown = used(here, use, std::nullopt);
+    // Where a build leaves its module out, the `use` is an error: it stands in none of those. A
+    // crate of the name may be what it is of there.
+    shown.absent = shown.absent && shown.external;
     auto out = in_each(shown.refs, shown.refs.size() > 1, name, need, here, true);
     out.external = out.external || shown.external;
     out.follow(shown);

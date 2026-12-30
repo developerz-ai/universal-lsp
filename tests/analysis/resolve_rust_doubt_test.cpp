@@ -204,6 +204,23 @@ TEST(RustDoubtCfg, AGlobOfAConditionalItemHidesNoneFurtherOut) {
            "src/lib.rs:run -calls[resolved]-> src/a.rs:f");
 }
 
+// Where a build has no `a`, `use crate::a::*;` is an error: whoever has the glob has what is in it.
+// In tokio each module stands in a macro that puts it under an `#[cfg]`.
+TEST(RustDoubtCfg, AGlobOfAConditionalModuleHidesWhatIsFurtherOut) {
+    for (const std::string a :
+         {"#[cfg(unix)]\nmod a;\n",
+          "macro_rules! on_unix { ($($i:item)*) => { $(#[cfg(unix)] $i)* } }\n"
+          "on_unix! { mod a; }\n"}) {
+        SCOPED_TRACE(a);
+        const auto found = edges({{"src/lib.rs", a + "mod b;\nuse crate::b::f;\n"
+                                                     "fn run() { use crate::a::*; f(); }\n"},
+                                  {"src/a.rs", kF},
+                                  {"src/b.rs", kF}});
+        expect(found, "src/lib.rs:run -calls[resolved]-> src/a.rs:f");
+        expect_no(found, "-> src/b.rs:f");
+    }
+}
+
 // `use a::f;` below `use crate::b as a;` starts at that one, and no longer at the module's `a`.
 TEST(RustDoubtCfg, AUseThatStartsAtOneOfItsBlockIsNotOfTheModule) {
     for (const std::string attribute : {"", "#[cfg(unix)] "}) {

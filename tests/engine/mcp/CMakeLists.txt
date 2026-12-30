@@ -35,6 +35,10 @@ set(_suites
     known_places
     late
     memory
+    move_paths
+    move_python
+    move_refusals
+    move_script
     naming
     next
     overrides

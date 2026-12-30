@@ -224,6 +224,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             break;
         }
     };
+    const TableReads::For noted(ws.names.reads, file);
     ProvenRefs proven(ws, facts);
     std::uint32_t r = 0;
     try {
@@ -240,6 +241,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 // A label binds a parameter, which is no graph node: no edge.
                 if (const auto target = keyword_argument(lookup, r)) {
                     rec.keyword_targets.push_back(*target);
+                    if (target->callee.file != file) {
+                        ws.labelled[target->callee.file].insert(file);
+                    }
                 }
                 continue;
             }
@@ -299,6 +303,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         rec.over_cap += static_cast<std::uint32_t>(facts.refs.size()) - r;
         cut_short_.push_back(file);
         ws.clear_answers(); // the lookup may have left one half made
+        ws.names.reads.drop(file);
     }
     rec.proven_refs = proven.apart();
     cpp_definition_edges(ws, file, consulted, edges);
@@ -308,6 +313,11 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());
     std::ranges::sort(sorted);
+    if (c_family(rec.language)) {
+        ws.names.reads.drop(file);
+    } else {
+        ws.names.reads.check(file, ws.files.path(file), sorted, ws.strings);
+    }
     ws.reverse.update(file, rec.consulted, sorted);
     rec.consulted = std::move(sorted);
     // Stems of this file's imports and of the re-exports its lookups followed.

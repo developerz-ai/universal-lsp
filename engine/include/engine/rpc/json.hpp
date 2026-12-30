@@ -160,6 +160,8 @@ public:
 
     /// Adds `key: value` to `object` (the key is copied).
     void set(MutVal object, std::string_view key, MutVal value);
+    /// What `set` gave `object` under `key`; null: nothing.
+    static MutVal field(MutVal object, std::string_view key);
     void push(MutVal array, MutVal value);
 
     /// Compact JSON of `root` — one line, no raw newline anywhere.

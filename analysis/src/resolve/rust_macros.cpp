@@ -1,6 +1,7 @@
 // Where a Rust macro name leads. `macro_rules! m` is in scope by its place in the text:
 // below it, in the modules declared below it, and past the end of a `#[macro_use]`
 // module. `#[macro_export]` puts one at the root of its crate too, where paths find it.
+#include "paths.hpp"
 #include "records.hpp"
 #include "rust_query.hpp"
 
@@ -71,6 +72,11 @@ RustFound RustPaths::Query::written(FileId file, std::string_view name, std::uin
         RustFound one{.refs = {{file, row}}, .external = false, .doubt = false};
         if (defs.kind[row] == DefKind::module) {
             const auto space = space_of({file, defs.parent[row]});
+            // Its file may come: a macro there is one of those above.
+            trace_->stems.insert(ws_.strings.intern(record.surface().str(defs.name[row])));
+            if (const auto path = paths_.path_of(space, row)) {
+                trace_->stems.insert(ws_.strings.intern(paths::stem(*path)));
+            }
             one = {};
             for (const auto child :
                  paths_.module_files(space, record.surface().str(defs.name[row]))) {

@@ -1,10 +1,12 @@
 // `rename` (write): which symbol its arguments name, and whether that is one a rename can be of.
-// What is written then, and what stops it: rename_symbol.cpp.
+// What is written then, and what stops it: rename_symbol.cpp. A file or a directory:
+// rename_path.cpp.
 #include "engine/index/callers.hpp"
-#include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_otherwise.hpp"
+#include "mcp/tools/rename_path.hpp"
 #include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -13,7 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
@@ -30,24 +32,10 @@ bool identifier(std::string_view s) {
     });
 }
 
-/// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is
-/// written in. One that only may be is too: the rename lists it.
-bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows) {
-    const auto& snap = *env.snap;
-    auto nodes = snap.graph().entity(snap.row_node(rows.front()));
-    const auto known = [&](indexer::Row r) {
-        return std::ranges::find(nodes, snap.row_node(r)) != nodes.end();
-    };
-    if (!std::ranges::all_of(rows, known)) {
-        for (const auto& part : indexer::other_parts(
-                 snap, rows.front(), detail::name_scan(env, detail::rename_limit))) {
-            nodes.push_back(snap.row_node(part.row));
-        }
-    }
-    return std::ranges::all_of(rows, known);
-}
-
 render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
+    if (auto moved = detail::rename_path(env, {p.spec, p.new_name, p.apply, p.keep})) {
+        return std::move(*moved);
+    }
     const auto& snap = *env.snap;
     render::Frame f;
     // A type and the constructors called what it is are one symbol.
@@ -57,7 +45,7 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     }
     std::ranges::transform(named, named.begin(),
                            [&](indexer::Row r) { return indexer::name_owner(snap, r); });
-    const bool one = !named.empty() && are_one(env, named);
+    const bool one = !named.empty() && detail::are_one(env, named, detail::rename_limit);
     const auto row = one ? std::optional(named.front()) : detail::one_to_write(env, p.spec, f);
     if (!row) {
         return f;
@@ -102,11 +90,11 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
 ToolSpec rename_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "rename",
-        .description = "Renames a symbol at its definition and at every use proved to be of it, a "
-                       "method with its overrides. A use that is not proven stops it and is "
-                       "listed: `keep` leaves it, "
-                       "allow_heuristic renames it. Returns the diff, and writes it only with "
-                       "apply:true. Refuses an edit that adds a parse error.",
+        .description = "Renames a symbol with every proven use of it, a method with its overrides; "
+                       "or moves a file or directory (`handle`, `new_name`: paths) with every "
+                       "import of it. An unproven use stops it and is listed: `keep` leaves it, "
+                       "allow_heuristic renames it. Returns the diff; writes only with "
+                       "apply:true.",
         .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),
                       detail::heuristic_argument("Also rename the uses not proven"),
                       detail::keep_argument(), detail::apply_argument()},

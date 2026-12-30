@@ -204,16 +204,19 @@ std::optional<FileId> Workspace::join_one_with(Sid name) {
 }
 
 std::span<const Inclusion> Workspace::included(Sid family, Sid name) {
+    names.reads.note(name);
     join_those_with(name);
     return names.included(family, name);
 }
 
 std::span<const Inclusion> Workspace::mixed_into(Sid name) {
+    names.reads.note(name);
     join_those_with(name);
     return names.mixed_into(name);
 }
 
 std::span<const SymRef> Workspace::providers(Sid family, Sid name) {
+    names.reads.note(name);
     // Not by the name: every test that is handed a `client` has it, and few files provide one.
     for (const auto file : std::exchange(joins.providing, {})) {
         join(file);
@@ -229,6 +232,7 @@ std::span<const FileId> Workspace::in_package(Sid package) {
 }
 
 std::span<const FileId> Workspace::file_class(Sid name) {
+    names.reads.note(name);
     for (const auto file : taken(joins.of_class, strings.str(name))) {
         join(file);
     }

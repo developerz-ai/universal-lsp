@@ -6,9 +6,11 @@
  *
  *   format        only the given C/C++ sources (dropped when there are none)
  *   ts-lint       only the given files biome reads (dropped when there are none)
- *   script-tests  the given tests, the sibling test of a given script, and
- *                 every script test whose source names a given file — a
- *                 workflow, a doc, a manifest it reads (dropped when none)
+ *   script-tests  the given tests, the sibling test of a given script, every
+ *                 script test whose source names a given file — a workflow, a
+ *                 doc, a manifest it reads — and those that find a file
+ *                 themselves: they grep the tree, or walk what a script
+ *                 imports (dropped when none)
  *   script-test-budget  judges the tests that ran (dropped with script-tests)
  *
  * The repo guards stay whole-tree: their subject is the repo.
@@ -22,13 +24,24 @@
 import { BASELINE as SCIP_BASELINE } from '../qa/scip-score.ts';
 
 import { TRIAGE_DIR } from '../qa/triage.ts';
+import { BUILD_LANE_SCRIPTS } from './affected.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './dz-cutover.ts';
 import type { GateStep } from './gate.ts';
+import { TIDY_DRIVER } from './tidy-scope.ts';
 
 const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
 /** What biome.json's formatter and linter take. */
 export const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html|ya?ml|md)$/;
 const FORMATTED_DIRS = /^(?:graph-lite|engine|analysis|daemon|cli|tests|plugins)\//;
+
+/** A test that greps the tree is about every file in it: what `bin/check --files` is given, too. */
+const GREPS_TREE = /'git',[^\]]{0,80}'grep'|\['grep', /s;
+
+/** Lists of scripts with all that they import, and who holds each: an import is added in one of them. */
+const HELD_IMPORTS: ReadonlyArray<[scripts: readonly string[], tests: string[]]> = [
+  [BUILD_LANE_SCRIPTS, ['scripts/lib/affected.test.ts', 'scripts/ci-portability.test.ts']],
+  [TIDY_DRIVER, ['scripts/lib/tidy-scope.test.ts']],
+];
 
 /** Script tests that cover `files`, sorted. `tests`: test path → its source text. */
 export function scriptTestsFor(
@@ -43,7 +56,11 @@ export function scriptTestsFor(
     ),
   ]);
   const picked = new Set<string>();
+  if (files.length > 0)
+    for (const [test, source] of tests) if (GREPS_TREE.test(source)) picked.add(test);
   for (const file of files) {
+    for (const [scripts, held] of HELD_IMPORTS)
+      if (scripts.includes(file)) for (const test of held) picked.add(test);
     if (file === SCIP_BASELINE) picked.add('scripts/qa/scip.test.ts');
     if (tests.has(file)) picked.add(file);
     if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) picked.add('scripts/ci-parity.test.ts');

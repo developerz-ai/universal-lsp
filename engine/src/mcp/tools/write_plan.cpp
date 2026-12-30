@@ -98,8 +98,8 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
     return f;
 }
 
-/// Whether the edit of one file would break it: its syntax, or a definition the edit is not
-/// about. `f` says so then.
+} // namespace
+
 bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
              std::string_view after_text, render::Frame& f) {
     const auto& languages = env.snap->languages();
@@ -138,15 +138,24 @@ bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& pl
     }
     f.status = "refused";
     f.body = core::visible(edit::unified_diff(path, plan.before, plan.edits)) + f.body;
-    if (env.host != nullptr) {
-        env.host->audit("tool=" + request.tool + " target=" + request.target +
-                        " apply=" + (request.apply ? "true" : "false") + " result=refused_" + why +
-                        " file=" + path);
-    }
+    audit(env, request, "refused_" + why + " file=" + path);
     return true;
 }
 
-} // namespace
+void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result) {
+    if (env.host != nullptr) {
+        env.host->audit("tool=" + request.tool + " target=" + request.target +
+                        " apply=" + (request.apply ? "true" : "false") + " result=" + result);
+    }
+}
+
+void offer_apply(render::Frame& frame, const render::Call& again) {
+    if (auto call = again.with("apply", "true"); render::to_string(call).size() <= max_repeated) {
+        frame.next.push_back(std::move(call));
+    } else {
+        frame.summary += "; the same call with apply:true writes it";
+    }
+}
 
 const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
                                              std::uint32_t file) {
@@ -193,12 +202,9 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         const auto outcome = edit::replace_files(files, request.fault);
         if (outcome.written != files.size()) {
             f = unfinished(request, paths, outcome);
-            if (env.host != nullptr) {
-                env.host->audit("tool=" + request.tool + " target=" + request.target +
-                                " apply=true result=" + f.status +
-                                " written=" + std::to_string(outcome.written) + "/" +
-                                std::to_string(files.size()));
-            }
+            audit(env, request,
+                  f.status + " written=" + std::to_string(outcome.written) + "/" +
+                      std::to_string(files.size()));
             return f;
         }
         f.status = "applied";
@@ -207,18 +213,10 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     } else {
         f.status = "preview";
         f.summary = request.target + ": " + what + " planned; nothing written";
-        if (auto call = request.again.with("apply", "true");
-            render::to_string(call).size() <= max_repeated) {
-            f.next.push_back(std::move(call));
-        } else {
-            f.summary += "; the same call with apply:true writes it";
-        }
+        offer_apply(f, request.again);
     }
     f.body = diff + (request.notes.empty() ? "" : "\n" + request.notes);
-    if (env.host != nullptr) {
-        env.host->audit("tool=" + request.tool + " target=" + request.target + " apply=" +
-                        (request.apply ? "true" : "false") + " result=" + f.status + " " + what);
-    }
+    audit(env, request, f.status + " " + what);
     return f;
 }
 

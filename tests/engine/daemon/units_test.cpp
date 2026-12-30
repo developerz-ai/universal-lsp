@@ -12,6 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <optional>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -113,9 +116,19 @@ TEST(EngineDaemonUnits, BulkOrderHandsOutEveryPendingFileOnceNearestFirst) {
 }
 
 TEST(EngineDaemonUnits, DefaultBudgetIsAQuarterOfRamCappedAtFourGiB) {
-    EXPECT_EQ(session::default_memory_budget(std::uint64_t{8} << 30), std::uint64_t{2} << 30);
-    EXPECT_EQ(session::default_memory_budget(std::uint64_t{64} << 30), std::uint64_t{4} << 30);
+    constexpr std::uint64_t gib = std::uint64_t{1} << 30;
+    EXPECT_EQ(session::default_memory_budget(8 * gib, std::nullopt), 2 * gib);
+    EXPECT_EQ(session::default_memory_budget(64 * gib, std::nullopt), 4 * gib);
     EXPECT_GT(session::memory_budget(nullptr), 0U);
+}
+
+// `docker run -m 1g` on a machine of 64 GiB: a budget of 4 GiB unloads nothing, and the kernel
+// ends the daemon, with every session in it, at one.
+TEST(EngineDaemonUnits, DefaultBudgetIsAtMostHalfOfWhatTheCgroupMayUse) {
+    constexpr std::uint64_t gib = std::uint64_t{1} << 30;
+    EXPECT_EQ(session::default_memory_budget(64 * gib, gib), gib / 2);
+    EXPECT_EQ(session::default_memory_budget(8 * gib, 6 * gib), 2 * gib) << "the RAM is less";
+    EXPECT_EQ(session::default_memory_budget(64 * gib, 32 * gib), 4 * gib);
 }
 
 TEST(EngineDaemonUnits, BudgetParsesBinaryUnitsAndRefusesGarbage) {
@@ -271,6 +284,25 @@ TEST(EngineDaemonUnits, PackageNamesComeFromTheRootManifest) {
     EXPECT_EQ(session::package_name(dir.path() / "js"), "@s/pkg");
     test::write_file(dir.path() / "bad" / "package.json", "{not json");
     EXPECT_EQ(session::package_name(dir.path() / "bad"), std::nullopt);
+}
+
+// The name is shown to whoever asks for federated uses: a repository whose package.json is a link
+// would show that of any other JSON file its user can read.
+TEST(EngineDaemonUnits, PackageNamesAreNotReadThroughALink) {
+    const test::TempDir outside;
+    test::write_file(outside.path() / "package.json", "{\"name\": \"not-yours\"}");
+    test::write_file(outside.path() / "go.mod", "module not.yours/a\n");
+    const test::TempDir dir;
+    std::error_code ec;
+    for (const char* name : {"package.json", "go.mod"}) {
+        std::filesystem::create_symlink(outside.path() / name, dir.path() / name, ec);
+    }
+    if (ec) {
+        GTEST_SKIP() << "this system makes no link for this user: " << ec.message();
+    }
+    EXPECT_EQ(session::package_name(dir.path()), std::nullopt);
+    test::write_file(dir.path() / "Cargo.toml", "[package]\nname = \"mine\"\n");
+    EXPECT_EQ(session::package_name(dir.path()), "mine") << "the next manifest still counts";
 }
 
 TEST(EngineDaemonUnits, ImportsMatchAPackageOrAPathUnderIt) {

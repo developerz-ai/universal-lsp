@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -135,6 +136,8 @@ public:
     /// file when it does not parse; the previous version is dropped either way.
     core::Result<bool> set(std::string_view path, std::string_view content);
     void remove(std::string_view path);
+    /// Has the include directories of each file under the path that `now` gives it.
+    void move_compiled(const std::function<std::string(std::string_view path)>& now);
 
     /// The tsconfig governing `file`: the nearest one in an ancestor directory,
     /// with `extends` applied.

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'bun:test';
+import { posix } from 'node:path';
 
 import { fixture } from '../lib/fixture.ts';
 import { run } from './registered-tests.ts';
 
-const files = async (tree: Record<string, string>) =>
-  (await run((await fixture(tree)).root)).map((f) => f.file);
+/** What is found in `tree`, whose first CMakeLists.txt leads to every other unless it is given. */
+const findings = async (tree: Record<string, string>) => {
+  const lists = Object.keys(tree).filter((path) => path.endsWith('/CMakeLists.txt'));
+  const all = lists.map((path) => `add_subdirectory(${posix.dirname(path)})\n`).join('');
+  return run((await fixture({ 'CMakeLists.txt': all, ...tree })).root);
+};
+const files = async (tree: Record<string, string>) => (await findings(tree)).map((f) => f.file);
 
 describe('registered-tests', () => {
   it('flags a test file that no list names, or only a comment does', async () => {
@@ -91,6 +97,35 @@ describe('registered-tests', () => {
       'tests/types/b_test.cpp': '',
     });
     expect(found).toEqual(['tests/types/b_test.cpp']);
+  });
+
+  it('flags what a CMakeLists.txt builds that no add_subdirectory leads to, and names that one', async () => {
+    const found = await findings({
+      'CMakeLists.txt': 'if(BUILD_TESTS)\n  add_subdirectory(tests)\nendif()\n',
+      'tests/CMakeLists.txt':
+        'foreach(part engine more)\n' +
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  add_subdirectory(${part})\nendforeach()\n# add_subdirectory(late)\n' +
+        'function(more)\n  add_subdirectory(called)\nendfunction()\n',
+      'tests/engine/CMakeLists.txt': 'ulsp_add_test(one SOURCES a_test.cpp)\n',
+      'tests/engine/a_test.cpp': '',
+      'tests/more/CMakeLists.txt': 'ulsp_add_test(four SOURCES d_test.cpp)\n',
+      'tests/more/d_test.cpp': '',
+      'tests/late/CMakeLists.txt': 'ulsp_add_test(two SOURCES b_test.cpp)\n',
+      'tests/late/b_test.cpp': '',
+      'tests/called/CMakeLists.txt': 'ulsp_add_test(three SOURCES c_test.cpp)\n',
+      'tests/called/c_test.cpp': '',
+    });
+    expect(found.map(({ file }) => file)).toEqual([
+      'tests/called/c_test.cpp',
+      'tests/late/b_test.cpp',
+    ]);
+    expect(found[1]?.message).toContain('in tests/late/CMakeLists.txt, which no add_subdirectory');
+  });
+
+  it('is red without a first CMakeLists.txt: every test would be one that nothing builds', async () => {
+    const { root } = await fixture({ 'tests/a_test.cpp': '' });
+    expect((await run(root)).map(({ file }) => file)).toEqual(['CMakeLists.txt']);
   });
 
   it('holds here', async () => {

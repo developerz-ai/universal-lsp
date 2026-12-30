@@ -234,6 +234,12 @@ const std::vector<test::Save> kSaves{
     {"JavaABaseComes",
      {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
      {{"Gone.java", "class Gone { void shut() {} }\n"}}},
+    // `real` is the file beside it until there is one at the root. `a.lua` requires neither anew.
+    {"LuaAnotherFileAddsToAnotherTable",
+     {{"p/a.lua", "local M = require('q.real')\nlocal function run() M.open() end\n"},
+      {"q/b.lua", "local M = require('real')\nfunction M.open() end\n"},
+      {"q/real.lua", "local M = {}\nreturn M\n"}},
+     {{"real.lua", "local M = {}\nreturn M\n"}}},
     {"KotlinAFunctionOutsideComes",
      {{"use.kt", kKotlinUse}, {"more.kt", "class Other\n"}},
      {{"more.kt", "fun kit(): Kot = Kot()\n"}}},

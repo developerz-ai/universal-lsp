@@ -14,6 +14,11 @@
 
 namespace ulsp::analysis::resolve {
 
+bool overloads_by_type(std::string_view language) {
+    return language == "java" || language == "kotlin" || language == "csharp" ||
+           language == "cpp" || language == "swift";
+}
+
 using extract::DefKind;
 using extract::kNone;
 using extract::RefContext;
@@ -95,8 +100,9 @@ bool Overloads::stands_beside(SymRef member, const std::vector<SymRef>& found,
     const auto fits_both = [&](SymRef own) {
         return one_call_fits(in_.rec(own.file), own.def, there, member.def);
     };
-    if (there.language == "swift" && (in_.swift_sees(member) == Lookup::Reach::no ||
-                                      (!told && std::ranges::none_of(found, fits_both)))) {
+    if (there.language == "swift" &&
+        (in_.swift_sees(member) == Lookup::Reach::no ||
+         (!told && !untold_ && std::ranges::none_of(found, fits_both)))) {
         return false;
     }
     return std::ranges::none_of(found, [&](SymRef own) { return overrides(own, member, beside); });
@@ -131,6 +137,36 @@ void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& 
             found.push_back(e.ref);
         }
     }
+}
+
+bool Overloads::constructs(std::string_view language, Sid name) const {
+    const auto* rules = in_.ws_.languages.find(language);
+    return rules != nullptr &&
+           std::ranges::find(rules->constructors(), in_.ws_.strings.str(name)) !=
+               rules->constructors().end();
+}
+
+std::vector<SymRef> Overloads::with_inherited(std::span<const SymRef> targets) const {
+    std::vector<SymRef> found(targets.begin(), targets.end());
+    for (const auto target : targets) {
+        const auto& there = in_.rec(target.file);
+        // C++ hides what a base has of the name.
+        if (target.def == kNone || !overloads_by_type(there.language) || there.language == "cpp" ||
+            !extract::callable(there.surface().defs.kind[target.def])) {
+            continue;
+        }
+        const auto name = there.def_name[target.def];
+        in_.consulted_.insert(name);
+        if (in_.ws_.names.by_name(name).size() <= found.size() || // nothing else is called that
+            constructs(there.language, name)) {
+            continue;
+        }
+        if (const auto cls = class_of(target)) {
+            add_other_parts(target, *cls, found);
+            add_inherited({.cls = *cls}, in_.ws_.strings.str(name), RefContext::call, found);
+        }
+    }
+    return found;
 }
 
 } // namespace ulsp::analysis::resolve

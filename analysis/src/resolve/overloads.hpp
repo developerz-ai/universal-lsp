@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -55,11 +56,22 @@ bool makes_accessor(const FileRecord& there, std::uint32_t def);
 /// `int x()`: written with nothing between its parentheses.
 bool takes_no_arguments(const FileRecord& there, std::uint32_t def);
 
+/// The languages where a class has several methods of a name, which the types of the arguments
+/// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
+/// them, but for a `using`. Swift tells them apart by the labels of the arguments first: one that
+/// the call fits as well stands beside another.
+bool overloads_by_type(std::string_view language);
+
 /// The methods the call of `lookup`, which outlives this, may mean. Says yes to any when it is
 /// resolving none.
 class Overloads {
 public:
-    explicit Overloads(Lookup& lookup) : in_(lookup) {}
+    /// Whether the call that is resolved says what it passes. Untold: any method of the name may
+    /// be meant, `kit` of `u.kit().read()`, whose own call is not the one resolved.
+    enum class Passed : std::uint8_t { told, untold };
+
+    explicit Overloads(Lookup& lookup, Passed passed = Passed::told)
+        : in_(lookup), untold_(passed == Passed::untold) {}
 
     /// Maybe: a method that takes the call as it stands comes first.
     Tri takes(SymRef target) const;
@@ -94,12 +106,17 @@ public:
     /// in another file, and the functions outside it that Kotlin goes on to. Reference `ref` may
     /// mean any of them, and an edge to one is no proof that it means no other.
     void or_passed_over(Outcome& o, std::uint32_t ref) const;
+    /// `targets`, methods of one name, with those that their class has beside them, in its other
+    /// parts and what it is built on.
+    std::vector<SymRef> with_inherited(std::span<const SymRef> targets) const;
 
 private:
     /// `target` is not private, or stands where the call may name it.
     bool in_sight(SymRef target) const;
     /// `o`, or where it is nothing the methods that the call has outgrown, as guesses.
     void or_outgrown(Outcome& o) const;
+    /// Kotlin's `constructor`: no class has those of its base beside its own.
+    bool constructs(std::string_view language, Sid name) const;
     /// The class whose member `target` is; none for what stands in no class.
     std::optional<SymRef> class_of(SymRef target) const;
 
@@ -127,6 +144,7 @@ private:
     void add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const;
 
     Lookup& in_;
+    bool untold_ = false;
 };
 
 } // namespace ulsp::analysis::resolve

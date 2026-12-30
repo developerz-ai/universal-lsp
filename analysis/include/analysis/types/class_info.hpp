@@ -48,6 +48,8 @@ struct ClassInfo {
     std::vector<TermId> params;
     /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
     FlatSet<Sym> uncounted;
+    /// Java, C#, Kotlin, Swift: the names that several of its methods have.
+    FlatSet<Sym> overloaded;
     /// Python: the members that its objects alone are given, `self.api = Api()`: read of the class
     /// itself, `api` is what a base has.
     FlatSet<Sym> of_objects;

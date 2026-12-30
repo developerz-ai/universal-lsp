@@ -42,6 +42,9 @@ struct Binding {
     /// Called, it may be something else of the same name: a function
     /// beside the class (Kotlin), its companion's `invoke`.
     bool overloaded = false;
+    /// Several functions are declared so in the scope: which one a call means, and what it gives,
+    /// the resolver says.
+    bool several = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.

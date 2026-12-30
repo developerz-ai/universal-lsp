@@ -163,6 +163,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         const auto [it, fresh] = checks_.methods.emplace(key, last_arity_);
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
+            if (overloads_functions(rules_.style)) {
+                solver_.klass(klass).overloaded.insert(member);
+            }
         }
         if (!last_arity_.known && script()) {
             solver_.klass(klass).uncounted.insert(member);

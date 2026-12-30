@@ -28,6 +28,13 @@ public:
     std::optional<TypeIn> taken(std::span<const SymRef> targets, std::uint32_t at,
                                 const TypeIn* on = nullptr);
 
+    /// Whether `found` is several functions of one name of which a call means one: whichever, for
+    /// nothing says what the call passes. As sure as one alone is that they are all.
+    bool overloads(const Outcome& found) const;
+    /// What a call gives that means one of `targets`, or what their class inherits beside them:
+    /// the type that each of them gives. `on`: the type whose methods they are; null for none.
+    std::optional<TypeIn> given(std::span<const SymRef> targets, const TypeIn* on = nullptr);
+
     /// What a function of type `type` is called with as its parameter `at`.
     std::optional<TypeIn> called_with(const TypeIn& type, std::uint32_t at) {
         return of(type, at, 0).type;

@@ -45,15 +45,6 @@ bool is_private(const FileRecord& there, std::uint32_t def) {
             defs.kind[owner] != DefKind::interface);
 }
 
-/// The languages where a class has several methods of a name, which the types of the arguments
-/// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
-/// them, but for a `using`. Swift tells them apart by the labels of the arguments first: one that
-/// the call fits as well stands beside another.
-bool overloads_by_type(std::string_view language) {
-    return language == "java" || language == "kotlin" || language == "csharp" ||
-           language == "cpp" || language == "swift";
-}
-
 std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     while (def != kNone && defs.parent[def] != kNone) {
         def = defs.parent[def];
@@ -136,7 +127,7 @@ bool Overloads::in_sight(SymRef target) const {
 }
 
 Tri Overloads::takes(SymRef target) const {
-    if (in_.call_ == nullptr || target.def == kNone) {
+    if (untold_ || in_.call_ == nullptr || target.def == kNone) {
         return Tri::yes;
     }
     if (!in_sight(target)) {
@@ -359,7 +350,7 @@ bool Overloads::inherits(const Asked& of, SymRef member) const {
     if (package_only(there, member.def)) {
         return near && there.package == in_.rec(of.cls.file).package;
     }
-    if (there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
+    if (untold_ || there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
         (there.language == "java" && near)) {
         return true;
     }
@@ -417,12 +408,6 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         in_.reading_ == Reading::value || (o.in_doubt && o.targets.size() > 1)) {
         return; // a guess by the name alone has them all
     }
-    const auto* language = in_.ws_.languages.find(in_.self_.language);
-    // Kotlin's `super(1)`: no class has the constructors of its base beside its own.
-    const auto makes = [&](std::string_view name) {
-        return language != nullptr &&
-               std::ranges::find(language->constructors(), name) != language->constructors().end();
-    };
     auto found = o.targets;
     for (const auto target : o.targets) {
         if (target.def == kNone) {
@@ -433,7 +418,7 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         in_.consulted_.insert(name); // `start()` of an imported `open as start`
         if (!extract::callable(there.surface().defs.kind[target.def]) ||
             in_.ws_.names.by_name(name).size() <= found.size() || // nothing else is called that
-            makes(in_.ws_.strings.str(name))) {
+            constructs(in_.self_.language, name)) {
             continue;
         }
         if (const auto cls = class_of(target)) {

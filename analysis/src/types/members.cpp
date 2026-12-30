@@ -197,7 +197,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             return read_generic(obj, owner, found, c, index);
         }
         const auto seen = builtins_.own_self ? seen_on(obj, found) : found;
-        unify(c.b, seen, index);
+        read_slot(owner, whole, seen, c, index);
         if (seen != found) {
             doubts_.told[index] = found;
         }
@@ -209,7 +209,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         searched_class(klass, c.member);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {
-                unify(c.b, s->second, index);
+                read_slot(klass, foreign_class(klass), s->second, c, index);
                 return true;
             }
         }

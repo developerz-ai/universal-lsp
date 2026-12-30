@@ -322,6 +322,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         });
         return meant ? FunctionTypes(there).taken(o.targets, parameter, &in) : std::nullopt;
     }
+    if (called && FunctionTypes(*this).overloads(o)) {
+        return FunctionTypes(*this).given(o.targets, &in);
+    }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).
     const bool proven =
@@ -361,7 +364,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
-    auto of = type_of(target, &in);
+    auto of = called ? FunctionTypes(*this).given({&target, 1}, &in) : type_of(target, &in);
     if (of && !called && kind == DefKind::class_ &&
         found.unseen_names == extract::UnseenNames::es_module) {
         of->itself = true; // `shop.Api`, of which nothing makes one here

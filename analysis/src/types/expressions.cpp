@@ -412,15 +412,15 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
         return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
     }
-    if (const auto* b = bare ? lookup(text(callee)) : nullptr; b != nullptr && b->overloaded) {
+    const auto* bound = bare ? lookup(text(callee)) : nullptr;
+    if (bound != nullptr && bound->overloaded) {
         for (const auto a : arg_nodes) {
             (void)expr(a, depth + 1);
         }
         return store_.unknown();
     }
-    if (bare && lookup(text(callee)) == nullptr) {
-        // A function this file does not define: what it returns is the
-        // resolver's to find (Defs.type of the target, across files).
+    if (bare && (bound == nullptr || bound->several)) {
+        // Not one function of this file: what it gives (Defs::type) is the resolver's to find.
         const bool runs_on_given =
             rules_.style == Style::kotlin && lambda && arg_nodes.size() == 1 &&
             std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end();

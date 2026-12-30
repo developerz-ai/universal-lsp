@@ -43,10 +43,11 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
         const auto name = taker.empty() ? base.substr(0, base.find("()")) : taker;
         const auto callee = callee_of(name, here.enclosing);
         const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
+        FunctionTypes functions(*this);
         if (!taker.empty() && (certain || callee.closed)) {
-            at = FunctionTypes(*this).taken(callee.targets, parameter);
-        } else if (certain) {
-            at = type_of(callee.targets.front());
+            at = functions.taken(callee.targets, parameter);
+        } else if (certain || (taker.empty() && functions.overloads(callee))) {
+            at = functions.given(callee.targets);
         }
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {

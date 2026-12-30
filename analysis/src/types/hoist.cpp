@@ -242,6 +242,7 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         const bool known = existing != scopes_.back().names.end();
         if (r->role == Role::function && known) {
             existing->second.overloaded = existing->second.overloaded || existing->second.constant;
+            existing->second.several = overloads_functions(rules_.style);
         } else if (r->role == Role::function) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).

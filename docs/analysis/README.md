@@ -662,7 +662,9 @@ count as changed.
   no `using` shows. Where the types of two methods are spelled in two ways, `Int` and `T` or
   `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
   a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
-  instance's method.
+  instance's method. Of a call that the next one is made on, `u.kit(1).read()`, no count is kept: its
+  type is the one that all methods it may mean give, or none (`FunctionTypes::given`); of a class
+  in the same file the types engine hands the question on (`Solver::read_slot`).
 - **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
   `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
   call writes before its arguments says which it means, a block behind the call included. The rules

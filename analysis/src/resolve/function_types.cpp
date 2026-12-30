@@ -2,7 +2,9 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "closed_sets.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -262,6 +264,44 @@ std::optional<TypeIn> FunctionTypes::taken(std::span<const SymRef> targets, std:
         }
     }
     return out.type;
+}
+
+bool FunctionTypes::overloads(const Outcome& found) const {
+    return found.kind == Outcome::Kind::candidates && !found.in_doubt &&
+           (found.closed || found.alone == Provenance::resolved) &&
+           ClosedSets::one_name(in_, found.targets);
+}
+
+std::optional<TypeIn> FunctionTypes::given(std::span<const SymRef> targets, const TypeIn* on) {
+    auto all = Overloads(in_, Overloads::Passed::untold).with_inherited(targets);
+    if (all.size() > 1 && on != nullptr && on->itself) { // `Use.kit()` is none of an object's
+        std::erase_if(all, [&](SymRef t) {
+            const auto& there = in_.rec(t.file);
+            return marks_statics(there.language) && !there.is_static(t.def) &&
+                   extract::is_member(there.surface(), t.def);
+        });
+    }
+    std::optional<TypeIn> out;
+    for (const auto target : all) {
+        auto type = in_.type_of(target, on);
+        if (type && out) {
+            // `String`, in the files of a class and of its base: no type that is here.
+            const bool library = type->file != out->file && type->type == out->type &&
+                                 type->itself == out->itself && !definition(*type) &&
+                                 !definition(*out);
+            if (library) {
+                type->argument = {}; // which `Row` a `List<Row>` holds, each file says
+                type->argument_in.reset();
+            } else {
+                type = same(*out, *type);
+            }
+        }
+        if (!type) {
+            return std::nullopt;
+        }
+        out = type;
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::resolve

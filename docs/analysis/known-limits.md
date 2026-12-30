@@ -613,6 +613,17 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
   is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
+- **What one of several functions of a name gives is told where all of them give one type.** In
+  `u.kit(1).read()` nothing says how many arguments `kit` was passed: `read` is a guess where
+  `kit()` and `kit(int)` give two types, though the count of the call would tell them apart. Those
+  that a class inherits beside its own are asked too (Java, C#, Kotlin, Swift), but not one of a
+  base that is not in the index, nor, in the file of the class, one of a base in another file: its
+  own is taken there. Pinned: `OverloadsGive`, `OverloadsOfABase`,
+  `resolve_overloads_give_test.cpp`.
+- **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
+  here is a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
+  class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
+  certain. Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
   type is told it is of that alone. Pinned: `CppValueNames`,
@@ -770,7 +781,7 @@ Then:
   `const open = function open() { open(); }` writes the call in it, and not the name behind
   `function`, which that call means; nothing is asked. Rename that name by hand.
 - **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
-  signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
+  signatures, `min` is a guess where the two do not give one type. The hint says `string()`, not how
   many arguments the call passes, which is what chooses between them. In one file those are told
   apart by their number; two that take as many are not, so `found` of `const found = await
   detect(at, on)` has no type where one gives a `Found` and the other a promise of it. That needs

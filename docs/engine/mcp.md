@@ -304,6 +304,10 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 | `store.New`, `app.Repo`, `crate::store::New` | the one in that module, or in a file of that package or directory       |
 | `app/repo.py:Repo`, `repo.py:Repo`           | any of these, in the file or files whose path ends so                   |
 
+A call that writes takes `find` as it is spelled, or a handle. Another case or other separators name
+nothing there: the answer is `not_found` with what is near, and offers a preview of that. A delete of
+`load` that is sent twice would else go on to `Load`.
+
 In Ruby the separator before the last name says whose method is meant, as its documentation does:
 `Publish.call` and `Publish::call` the class's own, `Publish#call` an instance's. Where a class has
 only the other one, that one is answered for, and the answer says so first: `"Publish#latest" names

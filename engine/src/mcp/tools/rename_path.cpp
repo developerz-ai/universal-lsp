@@ -388,7 +388,8 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
     }
     // One word is a symbol's name as well as a path in the root: what is there says which.
     const bool word = !slashed && asked.from.find('/') == std::string::npos;
-    const auto symbols = word ? lookup(snap, asked.from) : std::vector<indexer::Row>{};
+    const auto symbols =
+        word ? lookup(snap, asked.from, indexer::Spelling::exact) : std::vector<indexer::Row>{};
     const auto kind = kind_on_disk(env.root / core::path_from_utf8(*from));
     const bool file = snap.file_index(*from).has_value();
     const bool directory = !file && kind == fs::file_type::directory;

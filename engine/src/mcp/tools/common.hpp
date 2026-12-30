@@ -67,7 +67,8 @@ indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::ato
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
 
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
-std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);
+std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec,
+                                 indexer::Spelling spelling = indexer::Spelling::forgiven);
 
 /// How many near misses an answer lists.
 inline constexpr std::size_t nearest_shown = 8;
@@ -83,8 +84,9 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
 
 /// The symbols a `handle | name | [file:]name` spec names, best first, each as its rows
 /// (indexer::named_symbols); empty: not found.
-std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
-                                             std::string_view spec);
+std::vector<std::vector<indexer::Row>>
+named(const indexer::IndexSnapshot& snap, std::string_view spec,
+      indexer::Spelling spelling = indexer::Spelling::forgiven);
 
 /// indexer::meant_symbol of a spec as an agent copies it out of prose or code.
 indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec);
@@ -103,7 +105,8 @@ bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
                          const std::vector<indexer::Row>& rows, render::Frame& frame);
 
 /// The one definition a call that writes is about, its `handle`. It takes nothing for
-/// granted: a second symbol of the name, a test's too, or an overload has it ask.
+/// granted: a second symbol of the name, a test's too, or an overload has it ask, and a name
+/// in another spelling is none (indexer::Spelling).
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
                                          render::Frame& frame);
 

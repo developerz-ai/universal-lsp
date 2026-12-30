@@ -39,7 +39,7 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
     // A type and the constructors called what it is are one symbol.
-    auto named = detail::lookup(snap, p.spec);
+    auto named = detail::lookup(snap, p.spec, indexer::Spelling::exact);
     if (detail::asks_for_other_side(env, p.spec, named, f)) {
         return f;
     }

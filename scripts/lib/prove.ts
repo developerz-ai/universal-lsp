@@ -132,7 +132,7 @@ export async function prove(proofs: Proof[], { remote, log, say }: World): Promi
       out === undefined ? /^\s+its log: (.+)$/m.exec(done.stderr)?.[1] : `${out}/log.txt`;
     const text = path === undefined ? undefined : await log(path);
     const { good, how } = judge(proof, passed, text);
-    const url = passed ? '' : ` ${/https:\/\/\S+/.exec(done.stderr)?.[0] ?? ''}`;
+    const url = passed ? '' : ` ${/^✖ {2}\w+: (https:\/\/\S+)$/m.exec(done.stderr)?.[1] ?? ''}`;
     say(`${good ? '✔' : '✖'}  ${branch} ${sha.slice(0, 9)}  ${command}${how}${url}`);
     if (passed && good) return good;
     for (const line of why(done, text)) say(`   ${line}`);

@@ -25,9 +25,26 @@ describe('scriptTestsFor', () => {
       ),
     ).toEqual([
       'scripts/ci-parity.test.ts',
+      'scripts/ci-portability.test.ts',
       'scripts/dz-cutover.test.ts',
+      'scripts/lib/affected.test.ts',
       'scripts/lib/pool.test.ts',
+      'scripts/lib/tidy-scope.test.ts',
     ]);
+  });
+
+  // Both were green here and red in the whole suite: neither test names the file it was red for.
+  it('picks the tests that find a file themselves: by a grep of the tree, or as an import', async () => {
+    const real = new Map<string, string>();
+    for (const test of new Glob('scripts/**/*.test.ts').scanSync({ cwd: REPO_ROOT }))
+      real.set(test, await Bun.file(`${REPO_ROOT}/${test}`).text());
+    for (const file of ['docs/engine/releasing.md', 'engine/src/core/error.cpp', 'LICENSE'])
+      expect(scriptTestsFor([file], real)).toContain('scripts/public-tree.test.ts');
+    expect(scriptTestsFor(['scripts/ctest.ts'], real)).toContain('scripts/lib/affected.test.ts');
+    expect(scriptTestsFor(['scripts/tidy.ts'], real)).toContain('scripts/lib/tidy-scope.test.ts');
+    expect(scriptTestsFor(['scripts/perf/gate.ts'], real)).toContain(
+      'scripts/perf/index_bench.test.ts',
+    );
   });
 
   it('checks the SCIP baseline through its indirect path dependency', () => {
@@ -64,7 +81,8 @@ describe('narrowToFiles', () => {
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
       'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts README.md',
       'bun run scripts/lint/index.ts',
-      'bun run scripts/script-tests.ts scripts/lib/pool.test.ts --parallel=4 --timeout 60000',
+      'bun run scripts/script-tests.ts scripts/ci-portability.test.ts scripts/lib/affected.test.ts ' +
+        'scripts/lib/pool.test.ts scripts/lib/tidy-scope.test.ts --parallel=4 --timeout 60000',
       'bun run scripts/script-test-budget.ts',
     ]);
   });

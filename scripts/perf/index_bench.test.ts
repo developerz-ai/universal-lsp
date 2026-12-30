@@ -98,6 +98,7 @@ describe('index bench readers', () => {
     const loaded = (await importClosure(REPO_ROOT, scripts)).filter(
       (file) => !file.startsWith('scripts/lib/'),
     );
+    expect(loaded).toEqual(['bench/index_bench.ts', 'scripts/perf/gate.ts']);
     const baselines = env.CORPORA.split(' ').map((corpus) => `bench/baselines/${corpus}.json`);
     expect([...on.pull_request.paths].sort()).toEqual(
       [...loaded, ...baselines, ...sources, '.github/workflows/perf.yml'].sort(),

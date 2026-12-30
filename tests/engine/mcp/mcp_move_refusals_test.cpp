@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -164,12 +165,55 @@ TEST_F(EngineMcpMoveRefusals, AnImportThatIsWrittenAlreadyIsNoReason) {
            {"main.py", "from app.core.till import open\n"},
            {"src/util.ts", "export const a = 1\n"},
            {"src/b.ts", "import { a } from './lib/util'\n"}});
-    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"app/till.py", "app/core/till.py"}, {"src/util.ts", "src/lib/util.ts"}}) {
+    const std::vector<std::array<std::string, 3>> moves{
+        {"app/till.py", "app/core/till.py", "- main.py:1  from app.core.till import open\n"},
+        {"src/util.ts", "src/lib/util.ts", "- src/b.ts:1  import { a } from './lib/util'\n"}};
+    for (const auto& [from, to, told] : moves) {
         const auto r = move(from, to, R"(,"apply":true)");
         EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
         EXPECT_NE(r.text.find("1 file moved, 0 edits in 0 files"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("imports that led nowhere, and will lead to it (1):\n" + told),
+                  std::string::npos)
+            << r.text;
     }
+}
+
+// An answer is cut at its cap, and what is to be decided comes last in it.
+TEST_F(EngineMcpMoveRefusals, ADirectoryThatManyImportIsToldInOneAnswer) {
+    constexpr std::size_t importers = 300;
+    std::map<std::string, std::string> files{{"src/late.ts", "import { a } from './desk/part0'\n"},
+                                             {"src/a.test.ts", "jest.mock('./till/part0')\n"}};
+    for (int i = 0; i < 40; ++i) {
+        files["src/till/part" + std::to_string(i) + ".ts"] = "export const a = 1\n";
+    }
+    for (std::size_t i = 0; i < importers; ++i) {
+        files["src/use/user" + std::to_string(i) + ".ts"] = "import { a } from '../till/part1'\n";
+    }
+    begin(files);
+    for (const std::string apply : {"", R"(,"apply":true)"}) {
+        const auto r = move("src/till", "src/desk", apply);
+        SCOPED_TRACE(r.text);
+        EXPECT_LE(r.text.size(), ulsp::render::max_budget_chars);
+        EXPECT_NE(r.text.find("rename from src/till/\nrename to src/desk/\n40 files in it\n"),
+                  std::string::npos);
+        std::size_t shown = 0;
+        for (auto at = r.text.find("\n--- a/"); at != std::string::npos;
+             at = r.text.find("\n--- a/", at + 1)) {
+            ++shown;
+        }
+        EXPECT_GT(shown, 30U);
+        const auto rest = std::to_string(importers - shown);
+        EXPECT_NE(r.text.find("not shown, for want of room: " + rest + " edits in " + rest +
+                              " files\n- src/use/user"),
+                  std::string::npos);
+        EXPECT_NE(r.text.find("- +" + std::to_string(importers - shown - 30) + " more\n"),
+                  std::string::npos);
+        EXPECT_NE(r.text.find("- src/late.ts:1  import { a } from './desk/part0'\n"),
+                  std::string::npos);
+        EXPECT_NE(r.text.find("- src/a.test.ts:1  jest.mock('./till/part0')\n"), std::string::npos);
+    }
+    EXPECT_EQ(ulsp::test::slurp(repo() / "src/use/user299.ts"),
+              "import { a } from '../desk/part1'\n");
 }
 
 TEST_F(EngineMcpMoveRefusals, AFileThatWouldHideALibrary) {

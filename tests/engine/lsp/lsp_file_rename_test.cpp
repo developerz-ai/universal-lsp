@@ -102,6 +102,22 @@ TEST_F(LspFileRename, WhatCannotBeFollowedIsSaid) {
         << said;
 }
 
+TEST_F(LspFileRename, AnImportThatIsWrittenAlreadyIsSaid) {
+    open(uri("src/config.ts"), "import { log } from './lib/log';\n", "typescript");
+    const auto r = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_FALSE(edits(r).contains("src/config.ts"));
+    const auto said = log_.wait(
+        [](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage";
+        },
+        "a message");
+    EXPECT_NE(said.find("1 import that led nowhere will lead to the moved file: src/config.ts:1"),
+              std::string::npos)
+        << said;
+}
+
 TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {
     const auto filters = init_.result()
                              .require("capabilities")

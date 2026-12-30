@@ -154,6 +154,42 @@ TEST_F(EngineMoveFiles, ASaveOfTheOldFileMeanwhileStays) {
     EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
 }
 
+// The one moment at which its old name has no file: a process killed there has moved everything,
+// and leaves a copy in a directory of a name that no walk enters (workspace/defaults.cpp).
+TEST_F(EngineMoveFiles, AnOldFileGoesByWayOfAStagingDirectory) {
+    std::vector<fs::path> aside;
+    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+        if (path != at("util.ts")) {
+            return;
+        }
+        EXPECT_FALSE(fs::exists(path));
+        EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
+        EXPECT_EQ(slurp(at("b.ts")), "import './lib/deep/util'\n");
+        for (const auto& each : fs::directory_iterator(dir_.path())) {
+            if (each.path().filename().string().starts_with(".ulsp-tmp-")) {
+                EXPECT_TRUE(each.is_directory()) << each.path();
+                EXPECT_EQ(slurp(each.path() / "util.ts"), "import './log'\n");
+                aside.push_back(each.path());
+            }
+        }
+    });
+    EXPECT_EQ(aside.size(), 1U);
+    EXPECT_TRUE(out.left.empty());
+    expect_moved();
+}
+
+TEST_F(EngineMoveFiles, AnOldFileThatCannotBeReadAgainGoesBack) {
+    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+        if (path == at("util.ts")) {
+            throw ulsp::core::IoError("test", "the disk is gone", "none");
+        }
+    });
+    EXPECT_TRUE(out.moved);
+    EXPECT_EQ(out.left, std::vector<fs::path>{at("util.ts")});
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+    EXPECT_EQ(entries(dir_), 4); // a.ts, b.ts, lib, util.ts
+}
+
 TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {
     dir_.write("old/deep/x.ts", "x");
     const std::vector<FileMove> one{{at("old/deep/x.ts"), at("new/deep/x.ts"), "x", "x"}};

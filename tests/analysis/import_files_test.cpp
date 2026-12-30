@@ -53,6 +53,25 @@ TEST(SassPartials, APartialThatComesLater) {
         << found;
 }
 
+// `require` is no function, and half of PHP writes it as one.
+TEST(PhpIncludes, InParenthesesAreImportsToo) {
+    for (const std::string word : {"require", "require_once", "include", "include_once"}) {
+        for (const std::string path :
+             {"('till.php')", " (\"./till.php\")", "(__DIR__ . '/till.php')"}) {
+            const auto found = edges({{"web/index.php", "<?php\n" + word + path + ";\n"},
+                                      {"web/till.php", "<?php\nfunction open_till() {}\n"}});
+            EXPECT_NE(found.find("web/index.php -imports[resolved]-> web/till.php\n"),
+                      std::string::npos)
+                << word << path << "\n"
+                << found;
+        }
+    }
+    EXPECT_EQ(edges({{"web/index.php", "<?php\nrequire($path);\nrequire('till' . $end);\n"},
+                     {"web/till.php", "<?php\nfunction open_till() {}\n"}})
+                  .find("-imports["),
+              std::string::npos);
+}
+
 class ImportFilesTest : public ::testing::Test {
 protected:
     static Paths named(const resolve::ImportFiles& files, std::string_view language,

@@ -207,7 +207,7 @@ TEST_F(ImplicitUses, WhatOneUsesIsItsOwn) {
 
 TEST_F(ImplicitUses, ExploreFindsTheOneAsked) {
     const auto first = [&](const std::string& query) {
-        const auto ranked = indexer::rank_for_explore(*snap_, query, 5);
+        const auto ranked = indexer::rank_for_explore(*snap_, repo(), query, 5);
         return ranked.symbols.empty() ? "" : place(ranked.symbols.front().row);
     };
     EXPECT_EQ(first("Till::operator[]"), "till.hpp:6");

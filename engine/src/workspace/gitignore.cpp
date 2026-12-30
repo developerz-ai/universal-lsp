@@ -141,7 +141,13 @@ Wild match_from(std::string_view p, std::size_t pi, std::string_view t, std::siz
                 if (pi == p.size()) {
                     return Wild::match;
                 }
-                // "**/": zero or more whole directories.
+                // "**/": zero or more whole directories, and so is a run of them: one call, not
+                // each.
+                for (std::size_t end = pi; end != std::string_view::npos && p[end] == '/';) {
+                    pi = end;
+                    end = p.substr(pi, 3) == "/**" ? p.find_first_not_of('*', pi + 1)
+                                                   : std::string_view::npos;
+                }
                 for (std::size_t j = ti; j != std::string_view::npos;) {
                     const Wild rest = match_from(p, pi + 1, t, j);
                     if (rest == Wild::match || rest == Wild::out_of_text) {

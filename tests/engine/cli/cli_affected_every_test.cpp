@@ -125,6 +125,30 @@ TEST_F(CliAffectedEvery, AChangedTestTheIndexDoesNotHaveIsExitOne) {
     }
 }
 
+// What a link leads to is no file of the repository: git tells of the link, and of nothing below
+// one that is a directory. Its name says what it is, and nobody reads what is behind it.
+TEST_F(CliAffectedEvery, AChangedLinkIsJudgedByItsNameAlone) {
+    index(leaf());
+    const auto outside = scratch_.path() / "outside";
+    spit(outside / "test_out.py", "def test_out():\n    assert 1\n");
+    spit(outside / "secret", std::string("\x89PNG\0\0", 6));
+    std::error_code error;
+    fs::create_symlink(outside / "secret", repo() / "tests/test_link.py", error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    fs::create_symlink(outside / "test_out.py", repo() / "tests/linked.unheard");
+    fs::create_directory_symlink(outside, repo() / "tests/there");
+    // A picture is no test, and that it leads to one nobody knows who does not follow it.
+    for (const std::string link : {"tests/test_link.py", "tests/linked.unheard", "tests/there"}) {
+        EXPECT_EQ(field("tests_not_indexed", {link}), link + "\n");
+    }
+    EXPECT_EQ(field("tests_not_indexed", {"tests/there/test_out.py"}), "");
+}
+
 // Nothing printed is "run nothing", which here is not proven.
 TEST_F(CliAffectedEvery, AnEmptyListOfEveryTestIsExitOne) {
     index({{"pkg/leaf.py", "def leaf():\n    return 1\n"},
@@ -364,15 +388,13 @@ TEST_F(CliAffectedEvery, ATemplateTagIsRunByMoreThanWhoImportsItsFile) {
                        "from django.template import Template\n\n\ndef test_page():\n"
                        "    assert Template(\"{% load money %}{{ 1|euro }}\").render()\n");
     index(files);
-    const auto of_line = [&](const std::string& line) {
-        return run({"affected", "--diff", "-"},
-                   "--- a/shop/templatetags/money.py\n+++ b/shop/templatetags/money.py\n@@ -" +
-                       line + " +" + line + " @@\n-x\n+y\n")
-            .out;
+    const auto of_line = [&](int line) {
+        const auto diff = line_diff(repo(), "shop/templatetags/money.py", line);
+        return run({"affected", "--diff", "-"}, diff).out;
     };
-    EXPECT_EQ(of_line("8"), "tests/test_money.py\ntests/test_leaf.py\ntests/test_other.py\n"
-                            "tests/test_page.py\n");
-    EXPECT_EQ(of_line("12"), "tests/test_money.py\n") << "no template can call this one";
+    EXPECT_EQ(of_line(8), "tests/test_money.py\ntests/test_leaf.py\ntests/test_other.py\n"
+                          "tests/test_page.py\n");
+    EXPECT_EQ(of_line(12), "tests/test_money.py\n") << "no template can call this one";
 }
 
 // Most of the tests there are, for guesses alone: somebody who has a minute wants the other list,
@@ -415,7 +437,7 @@ TEST_F(CliAffectedEvery, ATestOfItsOwnDoesNotBoundWhatAFrameworkStarts) {
     files.emplace_back("tests/test_price.py", "from pkg.tasks import price\n\n\n"
                                               "def test_price():\n    assert price()\n");
     index(files);
-    const std::string in_price = "--- a/pkg/tasks.py\n+++ b/pkg/tasks.py\n@@ -6 +6 @@\n-x\n+y\n";
+    const std::string in_price = line_diff(repo(), "pkg/tasks.py", 6);
     const auto r = run({"affected", "--diff", "-"}, in_price);
     EXPECT_EQ(r.out, "tests/test_price.py\ntests/test_leaf.py\ntests/test_other.py\n");
     EXPECT_NE(r.err.find("the change reaches function price (pkg/tasks.py:5), which a request, a "

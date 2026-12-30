@@ -1,5 +1,5 @@
-// Why `ulsp affected` and `impact` with `list: "tests"` name the tests they name, in the same
-// words for both.
+// Why `ulsp affected` and `impact` name the tests, and the changes, that they name: in the same
+// words for all of them.
 #ifndef ULSP_ENGINE_RENDER_AFFECTED_HPP
 #define ULSP_ENGINE_RENDER_AFFECTED_HPP
 
@@ -27,6 +27,10 @@ std::string why_every_test(const indexer::IndexSnapshot& snap,
 /// like it, 20 or more and over half of those there are, when proven edges lead to fewer. "" for
 /// any other. How many of them an answer has, a limit or a page says.
 std::string most_tests(const indexer::AffectedTests& tests);
+
+/// `the lines of the diff are not those of a.py as it is indexed: every definition of it is taken
+/// as changed`, of the `files` of indexer::DiffSeeds::taken_whole; "" for none.
+std::string taken_whole(const std::vector<std::string>& files);
 
 } // namespace ulsp::render
 

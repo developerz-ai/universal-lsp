@@ -41,6 +41,7 @@ set(_suites
     move_python
     move_refusals
     move_script
+    named_file
     naming
     next
     overrides
@@ -61,6 +62,7 @@ set(_suites
     tools
     type_rename
     unfinished
+    unread_file
     unsaid_owner
     verdicts
     whole_answers

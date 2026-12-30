@@ -25,7 +25,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using analysis::extract::FileFacts;
-using analysis::extract::SkipReason;
 
 /// JSON past this size is data (lockfiles, schema snapshots, fixtures), not
 /// code: a file node, never a symbol per key. Measured on dz's own repo:
@@ -192,55 +191,49 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     std::vector<DefDigest> digests;
     Said said;
     std::string docs;
-    if (req.node_only) {
-        facts.language = std::string(language->id());
-        facts.unparsed = true;
-        facts.skip = SkipReason::minified;
-    } else {
-        if (!file) {
-            auto mapped = open();
-            if (!mapped) {
-                return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
-            }
-            file = std::move(mapped).value();
+    if (!file) {
+        auto mapped = open();
+        if (!mapped) {
+            return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
         }
-        const std::string_view bytes = file->view();
-        key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
-        record->content = key.content;
-        try {
-            auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
-                                            trees, counters, fault, said);
-            if (!parsed) {
-                if (parsed.error().code() == core::ErrorCode::cancelled) {
-                    return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
-                }
-                return {ExtractOutcome::Kind::no_language, nullptr, false, parsed.error().what(),
-                        key.content};
+        file = std::move(mapped).value();
+    }
+    const std::string_view bytes = file->view();
+    key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
+    record->content = key.content;
+    try {
+        auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(), trees,
+                                        counters, fault, said);
+        if (!parsed) {
+            if (parsed.error().code() == core::ErrorCode::cancelled) {
+                return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
             }
-            facts = std::move(parsed).value();
-            if (facts.language.empty()) {
-                facts.language = std::string(language->id());
-            }
-            digests = digest(facts, bytes);
-            docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
-        } catch (const core::Cancelled&) {
-            return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
-        } catch (const std::bad_alloc&) {
-            throw; // the process is out of memory, not this file
-        } catch (const core::PluginError&) {
-            throw; // a language's plugin did not load: no fault of this file to record
-        } catch (const std::exception& e) {
-            // The job seam: this file fails alone, a file node with no
-            // definitions and the reason; logged and counted by the caller.
-            FileFacts none;
-            none.language = std::string(language->id());
-            record->extracted = std::make_shared<Extracted>(key, std::move(none),
-                                                            std::vector<DefDigest>{}, e.what());
-            std::string problem = "extraction failed, indexed as a file without symbols: " +
-                                  record->extracted->failure;
-            counters.failed.fetch_add(1, std::memory_order_relaxed);
-            return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
+            return {ExtractOutcome::Kind::no_language, nullptr, false, parsed.error().what(),
+                    key.content};
         }
+        facts = std::move(parsed).value();
+        if (facts.language.empty()) {
+            facts.language = std::string(language->id());
+        }
+        digests = digest(facts, bytes);
+        docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
+    } catch (const core::Cancelled&) {
+        return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
+    } catch (const std::bad_alloc&) {
+        throw; // the process is out of memory, not this file
+    } catch (const core::PluginError&) {
+        throw; // a language's plugin did not load: no fault of this file to record
+    } catch (const std::exception& e) {
+        // The job seam: this file fails alone, a file node with no
+        // definitions and the reason; logged and counted by the caller.
+        FileFacts none;
+        none.language = std::string(language->id());
+        record->extracted =
+            std::make_shared<Extracted>(key, std::move(none), std::vector<DefDigest>{}, e.what());
+        std::string problem =
+            "extraction failed, indexed as a file without symbols: " + record->extracted->failure;
+        counters.failed.fetch_add(1, std::memory_order_relaxed);
+        return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
     }
     record->extracted =
         std::make_shared<Extracted>(key, std::move(facts), std::move(digests), std::string{},

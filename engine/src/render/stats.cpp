@@ -1,6 +1,8 @@
 #include "engine/render/stats.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <span>
 
 namespace ulsp::render {
 
@@ -26,14 +28,19 @@ void set_stats(rpc::MutDoc& doc, rpc::MutVal object, const indexer::IndexStats& 
         doc.set(languages, id, lang);
     }
     doc.set(object, "languages", languages);
-    const auto failures = doc.array();
-    for (const auto& f : stats.failures) {
-        const auto item = doc.object();
-        doc.set(item, "path", doc.string(f.path));
-        doc.set(item, "reason", doc.string(f.reason));
-        doc.push(failures, item);
-    }
-    doc.set(object, "failures", failures);
+    const auto unread = [&](std::string_view key, std::span<const indexer::UnreadFile> files) {
+        const auto list = doc.array();
+        for (const auto& f : files) {
+            const auto item = doc.object();
+            doc.set(item, "path", doc.string(f.path));
+            doc.set(item, "reason", doc.string(f.reason));
+            doc.push(list, item);
+        }
+        doc.set(object, key, list);
+    };
+    constexpr std::size_t listed = 20;
+    unread("failures", stats.failures);
+    unread("unparsed_files", std::span(stats.unread).first(std::min(stats.unread.size(), listed)));
 }
 
 } // namespace ulsp::render

@@ -19,9 +19,14 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
 /// that is said, for the tests of the wrong file look like those of the right one.
 std::vector<std::string> read_paths(const Session& s, const indexer::IndexSnapshot& snap);
 
-/// The changed lines `--diff <from>` names. No diff at all (a file list, an error
+/// What the diff of `--diff <from>` changes. No diff at all (a file list, an error
 /// message piped in) is a usage error, never "nothing changed".
-indexer::LineRanges read_diff(const Session& s, const std::string& from);
+indexer::DiffSeeds read_diff(const Session& s, const indexer::IndexSnapshot& snap,
+                             const std::string& from);
+
+/// Puts indexer::DiffSeeds::taken_whole in the answer's data, and returns the line that tells of
+/// it; "" where the diff fits every file.
+std::string note_taken_whole(Session& s, const std::vector<std::string>& files);
 
 } // namespace ulsp::cli
 

@@ -268,19 +268,20 @@ editor no method of a class with a framework's base could be renamed.
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`              |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                             |
-| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace              |
+| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`                          |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, takenWhole, total, truncated, deeper, uncertain}` |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                                         |
+| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace                          |
 
 A field marked `?` in a result is left out when there is nothing to say: a folder that has no
 index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
 
 `tests` of `ulsp/impact` empty is "none found", never "none": `testsKnown` (`proven`, `possible`,
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
-[`--json`](cli-json.md#impact) does.
+[`--json`](cli-json.md#impact) does. `takenWhole` names the files that do not have the lines of `diff`,
+as they were indexed: every definition of them is taken as changed.
 
 `ulsp/impact` and `ulsp/explore` answer from one folder: `folder` (its URI), else the first. A
 `textDocument` names its own. What another folder lacks takes nothing from the answer.

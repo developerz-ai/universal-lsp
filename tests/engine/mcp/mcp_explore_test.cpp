@@ -138,9 +138,11 @@ TEST_F(EngineMcpExplore, CodeComesBeforeItsDocumentsAndSettings) {
         EXPECT_TRUE(leads(r, "**`app/errors.py`**", "**`config/authentication.yml`**"));
         EXPECT_FALSE(has(r, "- `Authentication` (")) << "nothing calls a heading\n" << r.text;
     }
-    // Asked for by its whole name, the key is what is meant.
-    EXPECT_TRUE(leads(call("explore", R"({"query":"authentication.ttl"})"),
-                      "- `authentication.ttl` (config/authentication.yml:2)", "app/errors.py"));
+    // Asked for by its whole name, the key is what is meant, and code that is called nearly so is
+    // no part of the answer.
+    EXPECT_TRUE(leads_or_stands_alone(call("explore", R"({"query":"authentication.ttl"})"),
+                                      "- `authentication.ttl` (config/authentication.yml:2)",
+                                      "app/errors.py"));
     // Nothing else is called so: then the heading is the answer.
     const auto r = call("explore", R"({"query":"installation"})");
     EXPECT_TRUE(has(r, "status: ok")) << r.text;

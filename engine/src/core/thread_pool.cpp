@@ -248,7 +248,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
         std::jthread ended;
         {
             std::unique_lock lock(mutex_);
-            if (released != release_ && idle_ > 1 && fifo_.empty() && window_.empty()) {
+            if (idle_ > 1 && fifo_.empty() && window_.empty()) {
                 --idle_;
                 free_slots_.push_back(slot); // allocates nothing: all of them were in there
                 return;

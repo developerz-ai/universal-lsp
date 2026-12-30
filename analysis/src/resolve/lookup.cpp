@@ -100,15 +100,13 @@ static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto told = facts_.arity->passes(ref);
-    const auto passed = told ? told : facts_.refs.passed(ref);
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language);
-    Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
+    Call call = call_at(file_, facts_, ref);
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
     reading_ = reading_of(facts_, ref, self_.language);
-    passed_ = counted ? std::nullopt : passed;
+    passed_ = counted ? std::nullopt : call.passed;
     miscounted_.clear();
     QuotedPrograms quoted(*this);
     auto o = quoted.closed(ref)         ? quoted.inside(ref)

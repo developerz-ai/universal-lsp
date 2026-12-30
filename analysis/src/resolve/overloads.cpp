@@ -4,6 +4,7 @@
 #include "cpp_lookup.hpp"
 #include "imports.hpp"
 #include "overrides.hpp"
+#include "quoted_programs.hpp"
 
 #include <algorithm>
 #include <array>
@@ -61,7 +62,36 @@ std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     return def;
 }
 
+/// Whether a call that writes `types`, or none, may mean function `def`, by how many that declares.
+bool types_fit(const FileRecord& there, std::uint32_t def, std::optional<std::uint8_t> types) {
+    namespace shape = extract::type_shape;
+    const auto& arity = *there.surface().arity;
+    const auto at = std::ranges::lower_bound(arity.function, def);
+    if (at == arity.function.end() || *at != def) {
+        return true; // not told, or no function
+    }
+    const auto row = static_cast<std::size_t>(at - arity.function.begin());
+    const auto declared = arity.shape.empty() ? std::uint8_t{0} : arity.shape[row];
+    if ((declared & shape::of_class) != 0) {
+        return true;
+    }
+    return types ? *types == (declared & shape::count) : (declared & shape::written) == 0;
+}
+
 } // namespace
+
+Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref) {
+    const auto told = facts.arity->passes(ref);
+    const auto more = facts.refs.context[ref] == RefContext::call ? facts.refs.mixin[ref] : 0U;
+    Call call{.passed = told ? told : facts.refs.passed(ref),
+              .types = std::nullopt,
+              .file = file,
+              .from = scope_of(facts, ref)};
+    if ((more & extract::kTypesWritten) != 0) {
+        call.types = static_cast<std::uint8_t>(more & extract::type_shape::count);
+    }
+    return call;
+}
 
 std::optional<Counts> counts_of(const FileRecord& there, std::uint32_t def) {
     const auto& arity = *there.surface().arity;
@@ -114,9 +144,13 @@ Tri Overloads::takes(SymRef target) const {
     }
     const auto& there = in_.rec(target.file);
     const auto passed = in_.call_->passed;
+    const bool another = there.language != in_.rec(in_.call_->file).language;
+    if (!another && extract::counts_types(there.language) &&
+        !types_fit(there, target.def, in_.call_->types)) {
+        return Tri::no;
+    }
     // Java calls what Kotlin's class file has: the receiver of an extension is an argument.
-    if (!passed ||
-        (there.language != in_.rec(in_.call_->file).language && there.language != "java")) {
+    if (!passed || (another && there.language != "java")) {
         return Tri::yes;
     }
     const auto counts = counts_of(there, target.def);

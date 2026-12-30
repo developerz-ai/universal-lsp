@@ -470,7 +470,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parameters.push_back(intern(called));
             if (counted && (callable(kind) || record_component(d.node))) {
                 add_function(f.arity.edit(), static_cast<std::uint32_t>(defs.size() - 1), d.node,
-                             f.language == "csharp" && d.extension);
+                             {.language = f.language, .source = source_, .extension = d.extension});
             }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());

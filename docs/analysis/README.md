@@ -653,7 +653,9 @@ count as changed.
   Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
   syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
   method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a
-  function of one tuple. Types are not compared: `open(String)` that a base has beside the class's
+  function of one tuple. A call of C# or Kotlin that writes types, `Get<Row>(1)`, means a method
+  that declares as many, and one of C# that writes none means none whose parameters do not name
+  each type (`T Get<T>(int n)`). Types are not compared: `open(String)` that a base has beside the class's
   own `open(int)` takes the call as well, and so may one in another part of a C# `partial class`, or
   a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
   `till::open` is too. An override leaves nothing beside it, nor does a name in C++ that hides what

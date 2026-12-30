@@ -3,7 +3,8 @@
 // the class is built on is asked next, as the compiler asks it. C and C++: cpp_overloads.cpp.
 // Swift tells its methods apart by labels, which no call here has: overloads_beside.cpp.
 //
-// Only counts are compared, never types. Where a count is not told, any method may be meant.
+// Only counts are compared, never types: of the arguments, and in C# and Kotlin of the types that a
+// call writes. Where a count is not told, any method may be meant.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP
 
@@ -21,6 +22,8 @@ namespace ulsp::analysis::resolve {
 struct Call {
     /// How many arguments it passes; empty: not told.
     std::optional<std::uint8_t> passed;
+    /// C#, Kotlin: how many types it writes, `Get<Row>(1)`; empty for none.
+    std::optional<std::uint8_t> types;
     /// Where it is written: the file, and the definition around it.
     FileId file = 0;
     std::uint32_t from = extract::kNone;
@@ -32,6 +35,8 @@ struct Call {
     /// Set by a lookup: the methods that take it by a default which only what they override says.
     std::vector<SymRef> by_default{};
 };
+
+Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref);
 
 /// How many arguments a method takes: `most` is kAnyArity for any number.
 struct Counts {

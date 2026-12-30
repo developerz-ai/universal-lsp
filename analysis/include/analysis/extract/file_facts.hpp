@@ -123,18 +123,18 @@ struct Refs {
     /// association what the model calls it, `cart` or `lines[]` (kSeveral), via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
-    /// 1 for a base the class may not have: an `include` its body runs under a
-    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
-    /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
-    /// C++: one that names a parameter of a template around the class (`struct D :
-    /// B<T>`), in which a bare name is not looked up.
+    /// 1 for a base the class may not have: an `include` its body runs under a condition (Ruby
+    /// `include M if x`, `@reference.inherit.guarded`), or one of its singleton class (`extend M if
+    /// x`, `@reference.inherit.singleton.guarded`). C++: one that names a parameter of a template
+    /// around the class (`struct D : B<T>`), in which a bare name is not looked up.
     std::vector<std::uint8_t> guarded;
-    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same
-    /// call names another module after it. A base of the singleton class of the class
-    /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
-    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
-    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
-    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate.
+    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same call
+    /// names another module after it. A base of the singleton class of the class around is credited
+    /// to no definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
+    /// in Elixir and Erlang what passed() reads: the arguments and one; in C# and Kotlin the types
+    /// it writes (kTypesWritten). Of a read what behind_colons() does. Of a read and a type in
+    /// Python kReadThere or kReadLate.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
@@ -145,8 +145,9 @@ struct Refs {
     /// How many arguments call `row` passes, in the languages where that says which function of
     /// the name is meant (named_by_arity); nullopt where it is not told.
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
-        const bool told = context[row] == RefContext::call && mixin[row] != 0;
-        return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+        const auto of = mixin[row];
+        const bool told = context[row] == RefContext::call && of != 0 && of < kTypesWritten;
+        return told ? std::optional(static_cast<std::uint8_t>(of - 1)) : std::nullopt;
     }
 
     /// Whether read `row` of Java or Kotlin is the name in `this::size`, `Till::size` or `::size`.

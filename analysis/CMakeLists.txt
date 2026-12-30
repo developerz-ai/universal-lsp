@@ -48,6 +48,7 @@ add_library(ulsp_analysis
     src/extract/collector_routes.cpp
     src/extract/collector_tests.cpp
     src/extract/argument_counts.cpp
+    src/extract/type_counts.cpp
     src/extract/associations.cpp
     src/extract/function_arity.cpp
     src/extract/global_paths.cpp

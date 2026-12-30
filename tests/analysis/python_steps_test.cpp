@@ -39,6 +39,22 @@ TEST_P(PythonSteps, AreNoneForEachStatementOfTheName) {
     EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
 }
 
+TEST_P(PythonSteps, AreNoneForEachStatementInTheFileItself) {
+    const auto cost = [&](int n) {
+        std::string text = "import made\n\n\n";
+        for (int i = 0; i < n; ++i) {
+            text += std::string(GetParam()) + "\n\ndef go" + std::to_string(i) +
+                    "():\n    run()\n    run.open()\n\n\nrun()\n";
+        }
+        return ulsp::test::steps_of([&] {
+            graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+            test::feed(g, "use.py", text);
+            (void)g.settle();
+        });
+    };
+    EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
+}
+
 INSTANTIATE_TEST_SUITE_P(Of, PythonSteps,
                          testing::Values("def run():\n    pass\n", "run = other()\n",
                                          "if FAST:\n    run = other()\n",

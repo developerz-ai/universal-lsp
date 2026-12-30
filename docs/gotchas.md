@@ -214,11 +214,11 @@ _(2026-12)_
 
 ---
 
-### The published Linux binary crashes on input that every test takes
+### The published Linux binary ends on nested input that every test takes
 
-**Cause:** it links musl, whose threads had 128 KiB of stack; those of glibc, which the tests run on,
-have 8 MiB. Found when a list nested 1,000 deep ended `init`, and a daemon's `/proc/<pid>/maps` showed
-132 KiB a thread: all versions up to 1.5.2.
+**Cause:** a walk that recurses, on a stack smaller than that of the tests. The binary links musl, whose
+threads had 128 KiB up to 1.5.2 (`/proc/<pid>/maps` of a daemon); those of glibc, which the tests run
+on, have 8 MiB. Found when a list in a list, 1,000 deep, ended `init` of a build before 1.6.
 **Fix:** `-z stack-size` in `cmake/ReleaseStatic.cmake`, checked by `scripts/release/package.ts`. A walk
 that goes as deep as its input is long still has to be a loop.
 _(2026-12)_

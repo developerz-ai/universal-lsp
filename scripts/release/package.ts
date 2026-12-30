@@ -70,7 +70,7 @@ export async function packageTarget(input: PackageInput): Promise<string[]> {
     if (stack < THREAD_STACK) {
       throw new Error(
         `package: the threads of ${input.binary} get ${stack} bytes of stack, not ${THREAD_STACK}: ` +
-          'code nested deep enough ends the daemon — see -z stack-size in cmake/ReleaseStatic.cmake',
+          'less than a walk over nested code may take — see -z stack-size in cmake/ReleaseStatic.cmake',
       );
     }
   }

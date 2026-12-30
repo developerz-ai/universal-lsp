@@ -20,6 +20,19 @@ namespace {
 
 constexpr std::string_view script_speech = "typescript"; // speech() of JavaScript's family
 
+/// Whether what is called `name` in C or Rust may be a macro: no function that is known here is.
+bool may_be_a_macro(const IndexSnapshot& snap, std::string_view name) {
+    const auto& t = snap.symbols();
+    const auto rows = snap.exact(name);
+    const auto is = [&](Row row, bool macro) {
+        const auto kind = t.kind[row];
+        return t.name(row) == name &&
+               (macro ? kind == analysis::graph::NodeKind::macro : analysis::graph::callable(kind));
+    };
+    return std::ranges::any_of(rows, [&](Row row) { return is(row, true); }) ||
+           std::ranges::none_of(rows, [&](Row row) { return is(row, false); });
+}
+
 } // namespace
 
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
@@ -170,6 +183,9 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         // bare `cash` is a variable or a call.
         const bool key = begin != 0 && (text_[begin - 1] == ':' || text_[begin - 1] == '.');
         return key ? NameVerdict::open : NameVerdict::explained;
+    }
+    if (subject.member && place.given && may_be_a_macro(snap_, place.receiver)) {
+        return NameVerdict::open; // `check!(till, sold)`, `EXPECT_CALL(till, sold())`
     }
     if (subject.member) {
         if (!rules.implicit_self) {

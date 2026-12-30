@@ -54,6 +54,11 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
 std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
                                            std::string_view language);
 
+/// What is called with `name` among what it is given, "" for a macro of Rust: NamePlace::given.
+/// Nothing for any other place.
+std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
+                                           std::string_view language);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
 bool projected(std::string_view text, TSNode name);

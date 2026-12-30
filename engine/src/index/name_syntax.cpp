@@ -217,10 +217,16 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
         place.receiver = taken_out_of(*tree, begin, end);
     }
-    if (tree->tree && tree->language->id() == "csharp") {
+    if (tree->tree) {
         const TSNode node =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
-        place.projected = projected(text_, node);
+        const auto spoken = tree->language->id();
+        place.projected = spoken == "csharp" && projected(text_, node);
+        const bool bare = place.kind == NamePlace::Kind::plain && place.receiver.empty();
+        if (const auto called = bare ? given_bare(text_, node, spoken) : std::nullopt) {
+            place.given = true;
+            place.receiver = *called;
+        }
     }
     return place;
 }

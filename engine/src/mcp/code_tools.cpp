@@ -123,9 +123,10 @@ void name_project(render::Call& call, std::string_view root) {
 ToolSpec status_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "status",
-        .description = "The engine's state: version, uptime, memory, and for each repository it "
-                       "serves: cold, indexing or warm, epoch, files pending, symbols per "
-                       "language, problems. Explains an answer that looks stale or incomplete.",
+        .description =
+            "Explains an answer that looks stale or incomplete: for each repository served its "
+            "state (cold, indexing or warm), epoch, files pending, files not read and why, "
+            "symbols per language, problems. Also version and memory.",
         .arguments = {project_path("Only this repository; default: every one served")},
         .read_only = true,
         .destructive = false,

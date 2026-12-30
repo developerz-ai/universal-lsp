@@ -368,9 +368,9 @@ ToolSpec impact_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "impact",
         .description =
-            "What breaks if this changes, and which tests run it, through other files too. Takes "
-            "#handles or names, a unified diff or file ranges; returns what depends on them, the "
-            "tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+            "What breaks if this changes and which tests run it, directly or through others. "
+            "Takes names, a git diff or file ranges; returns what depends on them, the tests and "
+            "a risk class. Guessed edges are counted; allow_heuristic follows them.",
         .arguments = {arg::list("handles", max_handles, "#handles or names"),
                       arg::text("diff", "Output of git diff", max_diff),
                       arg::list("files_ranges", 500, "path, path:12 or path:12-40"),

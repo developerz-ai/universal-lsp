@@ -2,7 +2,7 @@
   "tools": [
     {
       "name": "explore",
-      "description": "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, names, paths, #handles or a question; returns every use as path:line, the tests and the source. A text search finds a name; this says which definition each use means, or that it is uncertain. What breaks if X changes: `impact`.",
+      "description": "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, names, #handles or a question, with the file if it is known: its text is read for the rest. Returns every use as path:line, the tests and the source. Unlike a text search it says which definition each use means, or that it is uncertain. What breaks if X changes: `impact`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -26,7 +26,7 @@
           "dedup": {
             "type": "boolean",
             "default": false,
-            "description": "Name source already sent this session instead of repeating it"
+            "description": "Source already sent this session is named, not repeated"
           },
           "projectPath": {
             "type": "string",
@@ -140,7 +140,7 @@
           "dedup": {
             "type": "boolean",
             "default": false,
-            "description": "Name source already sent this session instead of repeating it"
+            "description": "Source already sent this session is named, not repeated"
           },
           "federated": {
             "type": "boolean",
@@ -221,7 +221,7 @@
     },
     {
       "name": "impact",
-      "description": "What breaks if this changes, and which tests run it, through other files too. Takes #handles or names, a unified diff or file ranges; returns what depends on them, the tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
+      "description": "What breaks if this changes and which tests run it, directly or through others. Takes names, a git diff or file ranges; returns what depends on them, the tests and a risk class. Guessed edges are counted; allow_heuristic follows them.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -455,7 +455,7 @@
     },
     {
       "name": "status",
-      "description": "The engine's state: version, uptime, memory, and for each repository it serves: cold, indexing or warm, epoch, files pending, symbols per language, problems. Explains an answer that looks stale or incomplete.",
+      "description": "Explains an answer that looks stale or incomplete: for each repository served its state (cold, indexing or warm), epoch, files pending, files not read and why, symbols per language, problems. Also version and memory.",
       "inputSchema": {
         "type": "object",
         "properties": {

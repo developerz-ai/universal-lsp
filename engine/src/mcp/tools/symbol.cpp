@@ -245,8 +245,7 @@ ToolSpec symbol_tool(const ToolContext& ctx) {
         .arguments = {arg::text("handle", "#handle, name, A.b or path:A.b"),
                       arg::text("file", "Only in this file; alone, its outline"),
                       arg::flag("include_code", {}, true), arg::flag("callee_signatures", {}, true),
-                      arg::flag("dedup",
-                                "Name source already sent this session instead of repeating it"),
+                      arg::flag("dedup", "Source already sent this session is named, not repeated"),
                       arg::flag("federated", "Also its uses in the other repositories loaded here "
                                              "that import this one")},
         .read_only = true,

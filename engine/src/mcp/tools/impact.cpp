@@ -259,7 +259,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                        " symbols: every one is taken as changed\n";
         }
     }
-    std::string misfit; // the line that tells of the files that the diff does not fit
+    std::string misfit; // the lines that tell of the files that the diff does not fit, or is cut at
     std::size_t misfits = 0;
     indexer::DiffSeeds changes;
     if (!p.diff.empty()) {
@@ -274,6 +274,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         unknown.insert(unknown.end(), changes.unknown.begin(), changes.unknown.end());
         misfits = changes.taken_whole.size();
         misfit = misfits == 0 ? "" : render::taken_whole(changes.taken_whole) + "\n";
+        misfit += changes.cut.empty() ? "" : render::cut_short(changes.cut) + "\n";
         several += misfit;
     }
     if (!p.ranges.empty()) {
@@ -377,6 +378,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     if (const auto gone = render::gone_count(changes); !gone.empty()) {
         f.summary += "; " + gone;
     }
+    f.summary += changes.cut.empty() ? "" : "; the diff is cut short";
     if (meant != p.handles && !p.offset) {
         f.next.push_back(env.call.with("handles", render::quote(meant)));
     }

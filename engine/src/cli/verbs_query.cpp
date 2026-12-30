@@ -378,7 +378,14 @@ Answer verb_impact(Session& s) {
                 s.doc().integer(static_cast<std::int64_t>(unchecked)));
     r.text += several + note_taken_whole(s, changed.taken_whole);
     note_gone(s, *q.snap, changed, r);
-    return from(r, note_unknown(s, changed.unknown));
+    const auto exit = note_unknown(s, changed.unknown);
+    const auto cut = note_cut(s, changed.cut);
+    if (cut.empty()) {
+        return from(r, exit);
+    }
+    r.text.insert(r.summary.size(), "; " + cut); // the text begins with it
+    r.summary += "; " + cut;
+    return from(r, Exit::verdict_false);
 }
 
 Answer verb_cycles(Session& s) {

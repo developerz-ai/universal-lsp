@@ -43,6 +43,16 @@ std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
     return "";
 }
 
+/// `a.py, b.py, c.py, ...`.
+std::string some_of(const std::vector<std::string>& files) {
+    constexpr std::size_t named = 3;
+    std::string some;
+    for (const auto& file : std::span(files).first(std::min(files.size(), named))) {
+        some += (some.empty() ? "" : ", ") + file;
+    }
+    return some + (files.size() > named ? ", ..." : "");
+}
+
 } // namespace
 
 bool proven(const Doubt& doubt) {
@@ -93,7 +103,6 @@ std::string most_tests(const indexer::AffectedTests& tests) {
 }
 
 std::string taken_whole(const std::vector<std::string>& files) {
-    constexpr std::size_t named = 3;
     if (files.empty()) {
         return {};
     }
@@ -102,13 +111,15 @@ std::string taken_whole(const std::vector<std::string>& files) {
         return head + files.front() +
                " as it is indexed: every definition of it is taken as changed";
     }
-    std::string some;
-    for (const auto& file : std::span(files).first(std::min(files.size(), named))) {
-        some += (some.empty() ? "" : ", ") + file;
-    }
-    return head + core::counted(files.size(), "file") + " as they are indexed (" + some +
-           (files.size() > named ? ", ..." : "") +
+    return head + core::counted(files.size(), "file") + " as they are indexed (" + some_of(files) +
            "): every definition of them is taken as changed";
+}
+
+std::string cut_short(const std::vector<std::string>& files) {
+    return files.empty() ? ""
+                         : "the diff is cut short at " + some_of(files) +
+                               ": it has fewer lines than its header counts, and what came after "
+                               "them is not judged";
 }
 
 } // namespace ulsp::render

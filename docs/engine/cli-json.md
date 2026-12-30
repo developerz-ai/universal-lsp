@@ -253,7 +253,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `impact`
 
-Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer stands.
+Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the answer stands.
 
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -293,6 +293,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `not_indexed[]`            | string                      | a path                                                                                                                 |
 | `taken_whole`              | array                       | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed       |
 | `taken_whole[]`            | string                      | a path                                                                                                                 |
+| `cut`                      | array                       | files at which the diff is cut short: it has fewer lines than its header counts                                        |
+| `cut[]`                    | string                      | a path                                                                                                                 |
 | `gone`                     | array                       | definitions that the diff renames, deletes or leaves behind with a moved file: the index has none of them              |
 | `gone[].name`              | string                      | its qualified name                                                                                                     |
 | `gone[].kind`              | string                      | `function`, `method`, ...                                                                                              |
@@ -312,7 +314,7 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` or
+true, `deeper` is and `all` is not, `tests_not_indexed` or `cut` is not empty, `index.pending_files` or
 `gone_unread` is not 0, or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                                          |
@@ -331,6 +333,8 @@ true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pen
 | `not_indexed[]`       | string            | a path                                                                                                           |
 | `taken_whole`         | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
 | `taken_whole[]`       | string            | a path                                                                                                           |
+| `cut`                 | array             | files at which the diff is cut short: it has fewer lines than its header counts                                  |
+| `cut[]`               | string            | a path                                                                                                           |
 | `gone`                | array             | definitions that the diff takes away, with who still writes their names: as of [`impact`](#impact)               |
 | `gone[].name`         | string            | its qualified name                                                                                               |
 | `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |

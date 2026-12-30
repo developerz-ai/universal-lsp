@@ -141,6 +141,9 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
         }
         const auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
         const auto text = mapped ? mapped.value().view() : std::string_view{};
+        if (cut_short(file, text)) {
+            out.cut.push_back(path);
+        }
         const bool whole = file.whole || (file.hunks.empty() && !file.torn);
         if (whole || !indexed || snap.rows_of_file(*indexed).empty()) {
             if (auto before = whole ? before_whole(file, text) : std::nullopt) {

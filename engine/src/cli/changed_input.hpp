@@ -29,6 +29,10 @@ indexer::DiffSeeds read_diff(const Session& s, const indexer::IndexSnapshot& sna
 /// it; "" where the diff fits every file.
 std::string note_taken_whole(Session& s, const std::vector<std::string>& files);
 
+/// Puts indexer::DiffSeeds::cut in the answer's data, and returns what to say of it; "" for a whole
+/// diff.
+std::string note_cut(Session& s, const std::vector<std::string>& files);
+
 /// Says what the diff takes away in the headline of `r`, under it, and in the answer's data.
 void note_gone(Session& s, const indexer::IndexSnapshot& snap, const indexer::DiffSeeds& changed,
                render::Rendered& r);

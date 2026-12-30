@@ -60,13 +60,22 @@ indexer::DiffSeeds read_diff(const Session& s, const indexer::IndexSnapshot& sna
     return changes;
 }
 
-std::string note_taken_whole(Session& s, const std::vector<std::string>& files) {
+static void set_paths(Session& s, std::string_view field, const std::vector<std::string>& files) {
     auto& d = s.doc();
     const auto list = d.array();
     for (const auto& file : files) {
         d.push(list, d.string(file));
     }
-    d.set(s.data(), "taken_whole", list);
+    d.set(s.data(), field, list);
+}
+
+std::string note_cut(Session& s, const std::vector<std::string>& files) {
+    set_paths(s, "cut", files);
+    return render::cut_short(files);
+}
+
+std::string note_taken_whole(Session& s, const std::vector<std::string>& files) {
+    set_paths(s, "taken_whole", files);
     const auto told = render::taken_whole(files);
     return told.empty() ? "" : told + "\n";
 }

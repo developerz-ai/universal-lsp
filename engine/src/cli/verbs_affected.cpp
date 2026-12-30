@@ -206,6 +206,9 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
+    if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {
+        misses(cut);
+    }
     if (changed.gone_unread != 0) {
         misses("a definition that the diff takes out of one of " +
                core::counted(changed.gone_unread, "file") +

@@ -237,7 +237,8 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "notIndexed", strings(changed.unknown)); // files of the diff, not answered for
     // Those that do not have its lines: every definition of them is among the seeds.
     out.set(answer, "takenWhole", strings(changed.taken_whole));
-    out.set(answer, "gone", gone); // no symbol of the index, so none of `seeds`
+    out.set(answer, "cut", strings(changed.cut)); // what came after is not answered for
+    out.set(answer, "gone", gone);                // no symbol of the index, so none of `seeds`
     out.set(answer, "goneUnread", out.integer(static_cast<std::int64_t>(changed.gone_unread)));
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));

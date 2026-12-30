@@ -389,6 +389,9 @@ are wrong. Where they stand nowhere, or in several places, which definition chan
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
+A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
+counts. What is there is judged, and the summary ends in `the diff is cut short`.
+
 What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
 no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
 and lists it apart, with where code still writes the name:

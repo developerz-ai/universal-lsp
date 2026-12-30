@@ -50,14 +50,20 @@ public:
         }
     }
 
-    /// Whether every hunk has its lines of `side` at the numbers of its header.
+    /// Whether `hunk` has its lines of `side` at the numbers of its header, and `blank` ones after
+    /// them.
+    bool has(const DiffHunk& hunk, Side side, std::size_t blank = 0) const {
+        Lines wanted = lines_of(hunk, side);
+        wanted.resize(wanted.size() + blank);
+        const std::size_t first = span_of(hunk, side).first - 1U;
+        return first <= lines_.size() && wanted.size() <= lines_.size() - first &&
+               std::ranges::equal(wanted, std::span(lines_).subspan(first, wanted.size()));
+    }
+
+    /// The same of every hunk.
     bool has(const DiffFile& diff, Side side) const {
-        return std::ranges::all_of(diff.hunks, [&](const DiffHunk& hunk) {
-            const Lines wanted = lines_of(hunk, side);
-            const std::size_t first = span_of(hunk, side).first - 1U;
-            return first <= lines_.size() && wanted.size() <= lines_.size() - first &&
-                   std::ranges::equal(wanted, std::span(lines_).subspan(first, wanted.size()));
-        });
+        return std::ranges::all_of(diff.hunks,
+                                   [&](const DiffHunk& hunk) { return has(hunk, side); });
     }
 
     /// The first line of the only place that `wanted` has here, 1-based. nullopt: there is none,
@@ -218,6 +224,24 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
 }
 
 } // namespace
+
+bool cut_short(const DiffFile& diff, std::string_view text) {
+    if (diff.cut) {
+        return true;
+    }
+    const auto lacks = [](const DiffHunk& hunk) {
+        return hunk.missing_before != 0 || hunk.missing_after != 0;
+    };
+    if (std::ranges::none_of(diff.hunks, lacks)) {
+        return false;
+    }
+    const TextLines lines(text);
+    return std::ranges::any_of(diff.hunks, [&](const DiffHunk& hunk) {
+        return lacks(hunk) && (hunk.missing_before != hunk.missing_after ||
+                               !(lines.has(hunk, Side::after, hunk.missing_after) ||
+                                 lines.has(hunk, Side::before, hunk.missing_before)));
+    });
+}
 
 EarlierText lines_before(const DiffFile& diff) {
     EarlierText out{.text = {}, .whole = false};

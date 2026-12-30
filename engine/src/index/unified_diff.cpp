@@ -125,7 +125,13 @@ public:
         return true;
     }
 
-    DiffHunk take() && { return std::move(hunk_); }
+    DiffHunk take() && {
+        if (!hunk_.lines.empty()) { // a header alone stands for all its lines
+            hunk_.missing_before = before_left_;
+            hunk_.missing_after = after_left_;
+        }
+        return std::move(hunk_);
+    }
 
 private:
     DiffHunk hunk_;
@@ -148,6 +154,27 @@ std::string same_path(std::string_view sides) {
     return before == after ? after : std::string();
 }
 
+/// Of the sides of a `diff --git a/x b/x` that is cut in the second: the first.
+std::string first_path(std::string_view sides) {
+    std::string before = read_path(sides.substr(0, sides.find(" b/")));
+    std::string after(nowhere);
+    strip_prefixes(before, after);
+    return before;
+}
+
+/// A header without lines stands for all that it covers where the diff has headers alone, and is
+/// where it was cut where others have theirs.
+void find_cut_headers(UnifiedDiff& diff) {
+    const auto bare = [](const DiffHunk& hunk) {
+        return hunk.lines.empty() && hunk.before.count + hunk.after.count != 0;
+    };
+    const bool lines = std::ranges::any_of(
+        diff, [&](const auto& file) { return !std::ranges::all_of(file.second.hunks, bare); });
+    for (auto& [path, file] : diff) {
+        file.cut = file.cut || (lines && std::ranges::any_of(file.hunks, bare));
+    }
+}
+
 /// Whether `rest`, which stands after a line `--- a/x`, goes on as the head of a file does.
 bool heads_a_file(std::string_view rest) {
     const auto nl = rest.find('\n');
@@ -163,6 +190,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
     std::string current;
     std::string headless; // named by `diff --git`, no `+++` line yet
     std::string from;     // of `rename from`
+    std::string unnamed;  // by `diff --git`, whose sides are not the same
     std::optional<OpenHunk> hunk;
     const auto end_hunk = [&] {
         if (hunk) {
@@ -176,9 +204,13 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             out[headless].whole = true;
             out[headless].from = from;
         }
+        if (headless.empty() && current.empty() && !unnamed.empty()) {
+            out[unnamed].whole = out[unnamed].cut = true;
+        }
         headless.clear();
         current.clear();
         from.clear();
+        unnamed.clear();
     };
     while (!diff.empty()) {
         const auto nl = diff.find('\n');
@@ -195,6 +227,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         if (line.starts_with("diff --git ")) {
             end_file();
             headless = same_path(line.substr(11));
+            unnamed = headless.empty() ? first_path(line.substr(11)) : "";
         } else if (line.starts_with("rename to ") || line.starts_with("copy to ")) {
             headless = read_path(line.substr(line.find(" to ") + 4));
         } else if (line.starts_with("rename from ")) {
@@ -222,6 +255,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             // `@@@`: of a merge, whose lines have a mark for each parent.
             if (was && is && !line.starts_with("@@@")) {
                 hunk.emplace(*was, *is);
+                out[current].cut = out[current].cut || line.find(" @@") == std::string_view::npos;
             } else {
                 out[current].torn = true;
             }
@@ -234,6 +268,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
         }
     }
     end_file();
+    find_cut_headers(out);
     return out;
 }
 

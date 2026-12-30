@@ -37,6 +37,11 @@ struct ChangedLines {
 /// What the hunks of `diff` have of the text before it.
 EarlierText lines_before(const DiffFile& diff);
 
+/// Whether `diff` has fewer lines than its headers count, so that it is cut there, or they are
+/// wrong. Not where all it lacks are blank lines at the end of a hunk, as `text` has them there:
+/// they are lost with the space at the end of a text, and changed nothing.
+bool cut_short(const DiffFile& diff, std::string_view text);
+
 /// What `diff` changes in the text of the hash `indexed`: `text`, which is the file as it is now,
 /// or what it was before `diff`. Lines, not hunks: context did not change.
 ///

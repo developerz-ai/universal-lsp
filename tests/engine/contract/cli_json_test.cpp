@@ -190,6 +190,9 @@ void CliJson::question_commands() {
                                 "-def toss():\n+def flip():\n     return 1\n";
     answers("impact", {"impact", "--diff", "-"}, Exit::ok, renames);
     answers("affected", {"affected", "--diff", "-"}, Exit::ok, renames);
+    const std::string cut = renames.substr(0, renames.find("     return")); // `cut`
+    answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
+    answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);

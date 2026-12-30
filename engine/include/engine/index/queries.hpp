@@ -272,6 +272,9 @@ struct DiffSeeds {
     /// Files whose text, as it was indexed, does not have the lines of the diff, or has them in
     /// several places. Which definition changed nobody knows: `nodes` has every one of them.
     std::vector<std::string> taken_whole;
+    /// Files where the diff has fewer lines than its header counts (`| head`, an output limit):
+    /// what there was of it after that is not among `nodes`, of other files neither.
+    std::vector<std::string> cut;
 };
 
 /// How far to look for what a diff takes away.

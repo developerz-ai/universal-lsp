@@ -283,6 +283,19 @@ A frame of `trace_to_symbols` and `ulsp trace` has the path the program was star
 leads into the workspace by symbolic links (`/tmp` and `/var` on macOS, a linked checkout) it is of
 that file and no namesake, also when the file is gone; on Windows links are not followed for it.
 
+A frame's line is one of the text that ran. Where the trace also names the function (`in open`, `at
+Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
+is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
+of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
+JavaScript frame, where V8 makes names up (`_onTimeout`).
+
+A file that the question of `explore` names is found however it is written (`./src//till.py`, an
+absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
+indexed: git ignores `secrets/` (.gitignore) ``, or that there is no such file, that `ulsp.toml` or
+`.gitattributes` leaves it out, its size, that no plugin reads its language, that it is a link. Where
+the question names nothing else that is here the status is `not_found`, and nothing is shown of
+definitions whose names are like the words of the path. No text of such a file is ever shown.
+
 ### Naming a symbol
 
 Wherever a tool takes a `handle` it also takes a name, best fit first
@@ -395,6 +408,21 @@ applied, an index that is behind), and by the one place where a hunk's lines sta
 are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
+
+A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
+counts. What is there is judged, and the summary ends in `the diff is cut short`.
+
+What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
+no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
+and lists it apart, with where code still writes the name:
+
+```text
+gone (1):
+- function Delta (till/till.go:7 before the diff), still written at till/delta_test.go:5
+```
+
+Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
+them to it. `list: "tests"` has them too.
 
 ### What a zero says
 
@@ -1163,9 +1191,10 @@ line, at its new place, with the new key's handle:
 moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
 ```
 
-The pairing is an equal `body_xxh3` — the hash of the whole definition's text —
-between one removed and one added definition of the same kind. A definition moved
-within its file keeps its key and is no change.
+The pairing is an equal `body_xxh3` — the hash of the whole definition's text, with the
+decorators and attributes that stand before it (`@cache`, `#[inline]`) — between one removed and one added definition of the same kind. A definition moved
+within its file keeps its key and is no change. One that gets a decorator, or loses it, is a `body`
+change; a comment before it, or `export`, is none.
 
 A definition renamed — in place or moved too — with its text otherwise intact is one
 line as well, old name to new, old place to new, at the new key's handle (#362):

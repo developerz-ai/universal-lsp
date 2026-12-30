@@ -110,6 +110,7 @@ add_library(ulsp_engine
     src/workspace/verdict.cpp
     src/workspace/stored_names.cpp
     src/workspace/walker.cpp
+    src/workspace/why_left_out.cpp
     src/workspace/workspace.cpp
     src/workspace/workspace_rules.cpp
     src/workspace/worktree.cpp)
@@ -354,6 +355,7 @@ add_library(ulsp_index
     src/index/diff_lines.cpp
     src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
+    src/index/asked_files.cpp
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
     src/index/explore_walk.cpp
@@ -376,6 +378,8 @@ add_library(ulsp_index
     src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
+    src/index/gone_definitions.cpp
+    src/index/gone_uses.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_layout.cpp
@@ -463,6 +467,7 @@ add_library(ulsp_index
     src/index/through_bases.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
+    src/index/trace_function.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
     src/index/use_lines.cpp
@@ -556,6 +561,7 @@ add_library(ulsp_index
     src/render/edge_notes.cpp
     src/render/budget.cpp
     src/render/choices.cpp
+    src/render/gone.cpp
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp

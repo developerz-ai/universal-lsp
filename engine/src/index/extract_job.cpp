@@ -1,5 +1,6 @@
 #include "engine/index/extract_job.hpp"
 
+#include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/doc_heads.hpp"
 #include "analysis/resolve/resolver.hpp"
@@ -55,9 +56,23 @@ std::unique_lock<std::timed_mutex> one_large_at_a_time(std::size_t bytes,
     return lock;
 }
 
-/// What a definition's text hashes to: its whole range, its signature, and its shape (the
-/// range without its own name).
-std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
+/// The decorators and attributes among `heads` as one text; "" for none. A comment changes nothing.
+std::string said_before(const std::vector<analysis::extract::DefHead>& heads,
+                        std::string_view text) {
+    std::string out;
+    for (const auto& head : heads) {
+        if (head.type.find("comment") == std::string_view::npos && head.at.end <= text.size()) {
+            out += text.substr(head.at.begin, head.at.end - head.at.begin);
+            out += '\n';
+        }
+    }
+    return out;
+}
+
+/// What a definition's text hashes to: its whole range with what `heads` has before it, its
+/// signature, and its shape (the range without its own name).
+std::vector<DefDigest> digest(const FileFacts& facts, const analysis::extract::DefExtents& extents,
+                              std::string_view text) {
     const auto hash = [text](analysis::extract::Span s) {
         return core::hash64(s.empty() || s.end > text.size()
                                 ? std::string_view{}
@@ -66,8 +81,13 @@ std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
     std::vector<DefDigest> out;
     out.reserve(facts.defs.size());
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        out.push_back({hash(facts.defs.range[d].bytes), hash(facts.defs.signature[d]),
-                       def_shape(facts, d, text)});
+        auto body = hash(facts.defs.range[d].bytes);
+        if (const auto before =
+                d < extents.heads.size() ? said_before(extents.heads[d], text) : std::string{};
+            !before.empty()) {
+            body = core::hash64(before + std::to_string(body));
+        }
+        out.push_back({body, hash(facts.defs.signature[d]), def_shape(facts, d, text)});
     }
     return out;
 }
@@ -84,10 +104,12 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
     return {ExtractOutcome::Kind::config, std::move(record), false, {}};
 }
 
-/// What an extraction writes down beside the facts, for scans that decode none.
+/// What an extraction writes down beside the facts, for scans that decode none, and what stands
+/// before each definition, for its digest.
 struct Said {
     std::string words;
     std::string prose;
+    analysis::extract::DefExtents extents;
 };
 
 /// Parses and extracts `bytes`, `said` with them. Throws whatever extraction throws; the caller is
@@ -102,7 +124,8 @@ parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& la
                                                     .scratch = scratch,
                                                     .skip = skip_policy_for(language),
                                                     .words = &said.words,
-                                                    .prose = &said.prose};
+                                                    .prose = &said.prose,
+                                                    .extents = &said.extents};
     const auto alone = one_large_at_a_time(bytes.size(), req.stop);
     analysis::parse::TimeLimit limit(req.max_time);
     const auto extract = [&]() -> core::Result<FileFacts> {
@@ -190,6 +213,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     FileFacts facts;
     std::vector<DefDigest> digests;
     Said said;
+    said.extents.types = true;
     std::string docs;
     if (!file) {
         auto mapped = open();
@@ -215,7 +239,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         if (facts.language.empty()) {
             facts.language = std::string(language->id());
         }
-        digests = digest(facts, bytes);
+        digests = digest(facts, said.extents, bytes);
         docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
     } catch (const core::Cancelled&) {
         return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};

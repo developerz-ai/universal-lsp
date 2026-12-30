@@ -167,6 +167,27 @@ TEST_F(EngineMcpAgent, TraceToSymbols) {
     EXPECT_NE(none.text.find("status: not_found"), std::string::npos) << none.text;
 }
 
+// An edit after the crash: `serve` is reported, and not what is at its old line now.
+TEST_F(EngineMcpAgent, ATraceOfATextThatIsNoMoreSaysSo) {
+    const auto r = call("trace_to_symbols",
+                        R"({"trace":"Traceback (most recent call last):\n)"
+                        R"(  File \"/srv/app/pkg/store.py\", line 7, in get\n)"
+                        R"(  File \"/srv/app/pkg/store.py\", line 3, in fetch\n)"
+                        R"(  File \"/srv/app/pkg/store.py\", line 900, in open_store\n"})");
+    EXPECT_NE(r.text.find(", 3 not of its file as it is\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("    not the text that ran: the trace says `get`, and at that line is "
+                          "function open_store (pkg/store.py:6)"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("    in method Store.get (pkg/store.py:2)"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("    the trace says `fetch`, as no definition of this file is called"),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("    not the text that ran: the file has "), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("    in function open_store (pkg/store.py:6)"), std::string::npos)
+        << r.text;
+}
+
 TEST_F(EngineMcpAgent, ArchitectureReportsDeclaredLayerViolations) {
     ulsp::test::spit(repo() / "ulsp.toml", "[layers.app]\n"
                                            "paths = [\"src/main.ts\"]\n"

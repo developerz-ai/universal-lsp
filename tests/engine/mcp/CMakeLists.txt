@@ -26,6 +26,7 @@ set(_suites
     federation
     framework_rename
     fresh
+    given_anew
     guesses
     handed_out_rename
     hostile

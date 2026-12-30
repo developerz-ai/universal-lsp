@@ -42,6 +42,18 @@ std::optional<std::string> joined(std::string_view dir, std::string_view path);
 /// How `path` is said from the directory `dir`: `../b/c.ts`, `c.ts`, and `` for `dir` itself.
 std::string relative_to(std::string_view dir, std::string_view path);
 
+/// The directory of a file as PHP has it, and as the spec of `require __DIR__ . "/till.php"`
+/// begins.
+inline constexpr std::string_view kHere = "__DIR__";
+/// Whether `text` is of such a statement: a string may spell the word too.
+bool is_from_here(const analysis::resolve::ImportText& text);
+/// How PHP is told `path`, which is said from the directory of the file, where `was` stood: it
+/// looks for `../dep.php` where the program was started, and for `dep.php` beside the file too.
+std::string php_path(const analysis::resolve::ImportText& was, const std::string& path);
+
+/// Whether what an import of `language` names is a URL to who reads it.
+bool is_url(std::string_view language) noexcept;
+
 /// The two layouts of the workspace.
 struct Layouts {
     const analysis::parse::LanguageRegistry& languages;

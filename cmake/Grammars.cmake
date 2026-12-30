@@ -132,6 +132,9 @@ void *@symbol@_external_scanner_create(void);
         if(id STREQUAL "swift")
             include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/patches/swift-directive.cmake")
         endif()
+        if(id MATCHES "^(astro|elm|ocaml|svelte)$")
+            include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/patches/nested-text.cmake")
+        endif()
         add_library(ts_grammar_${id}_scanner OBJECT "${_scanner_dir}/scanner.c")
         target_include_directories(ts_grammar_${id}_scanner PRIVATE "${_scanner_dir}" "${src_dir}")
         target_compile_options(ts_grammar_${id}_scanner PRIVATE

@@ -16,6 +16,7 @@
 
 namespace ulsp::analysis::types::detail {
 
+struct Binding;
 class Generator;
 
 class Expected {
@@ -49,6 +50,9 @@ private:
     TermId held_in(TSNode place, int depth = 0);
     /// What the call takes that `n`, in the list `arguments`, is given to.
     TermId taken_by(TSNode arguments, TSNode n);
+    /// The name of what the function `callee` takes as its `parameter`, `run(0)`. `bound`: that
+    /// function where it is one of this file, else null.
+    Sym parameter_of(TSNode callee, Binding* bound, std::ptrdiff_t parameter);
 
     Generator* walk_;
     std::vector<Implemented> implemented_;

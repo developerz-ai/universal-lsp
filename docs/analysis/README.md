@@ -742,9 +742,11 @@ count as changed.
   type is the one that all methods it may mean give, or none (`Signatures::given`, which TypeScript
   asks too, where the arguments first leave out some); of a class in the same file the types engine
   hands the question on (`Solver::read_several`, `Binding::several` for a bare `kit()`). Such a hint
-  is a name, `kit()`, and is given only where the reader sees the function by it that was called
-  (`types/hidden_functions.hpp`). What a framework hands over by its name, a factory or a fixture, is no
-  overload: two of a name say nothing.
+  is a name, `kit()`, and is given only where the reader sees the function by it that was called: the
+  one of the innermost function or callback around (`types/hidden_functions.hpp`). `run(0)` is one too,
+  what `run` takes first: it says whose members the keys are of an object that `run` is called with
+  (`types/expected.hpp`). A key `run` of an object is no function that `run()` calls. What a framework
+  hands over by its name, a factory or a fixture, is no overload: two of a name say nothing.
 - **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
   the languages that have another. Scala asks the classes in their linear order: the last trait
   first, each class behind all that are built on it, one that writes the member (no

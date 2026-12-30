@@ -121,10 +121,13 @@ std::string FileTypes::path_name(Sym name) const {
     if (store_.written_in(name) != kNoId) {
         return std::string(store_.display_name(name)); // `readable` says where it means this type
     }
-    // Persisted receiver facts do not carry a local type's lexical identity.
+    // Persisted receiver facts do not carry a local type's lexical identity. Whether `run(0)` is
+    // of the `run` that is seen where it is read, HiddenFunctions says.
     if (store_.is_scoped(name)) {
         const auto spelled = store_.display_name(name);
-        return std::string(spelled.starts_with(extract::kInPlace) ? spelled : std::string_view{});
+        const bool told =
+            spelled.starts_with(extract::kInPlace) || !extract::taken(spelled).callee.empty();
+        return std::string(told ? spelled : std::string_view{});
     }
     const auto path = store_.name(name);
     if (path == "[]") {
@@ -217,8 +220,14 @@ std::string_view FileTypes::external_callee(TermId type) const {
 
 std::optional<std::uint32_t> FileTypes::callee_seen_at(TermId type) const {
     const auto& t = store_.term(present(type));
-    return exhausted() || t.kind != TermKind::external ? std::nullopt
-                                                       : detail::seen_at(store_.name(t.name));
+    if (exhausted()) {
+        return std::nullopt;
+    }
+    if (t.kind == TermKind::nominal) { // `run(0)`
+        const auto at = store_.declared_at(t.name);
+        return at == kNoId ? std::nullopt : std::optional(at);
+    }
+    return t.kind == TermKind::external ? detail::seen_at(store_.name(t.name)) : std::nullopt;
 }
 
 } // namespace ulsp::analysis::types

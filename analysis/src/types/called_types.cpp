@@ -129,7 +129,7 @@ void CalledTypes::Ways::add(std::string_view way) {
 }
 
 Sym CalledTypes::named(const Term& t, const Ways& ways) {
-    const std::string name(store_.name(t.name));
+    const std::string name(store_.display_name(t.name));
     const auto open = std::min(name.rfind('('), name.size());
     std::string passed;
     if (!ways.told()) {
@@ -142,8 +142,12 @@ Sym CalledTypes::named(const Term& t, const Ways& ways) {
             passed += (&way == &all.front() ? extract::kPasses : extract::kOrPasses) + way;
         }
     }
-    return passed.empty() ? t.name
-                          : store_.intern(name.substr(0, open) + passed + name.substr(open));
+    if (passed.empty()) {
+        return t.name;
+    }
+    const auto said = name.substr(0, open) + passed + name.substr(open);
+    const auto at = store_.declared_at(t.name); // of a function in a function
+    return at == kNoId ? store_.intern(said) : store_.scoped_name(said, at);
 }
 
 CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view array,

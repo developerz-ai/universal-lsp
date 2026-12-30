@@ -202,6 +202,36 @@ TEST_F(EngineMcpCallSites, WhatEveryGuessMayMeanIsSaidOnce) {
     EXPECT_EQ(count(alike, "of 2 fits"), 1U) << alike.text;
 }
 
+// `x.sizzle()` may mean either, so both sections had every line of it. The second one names the
+// symbol under which they stand, for the budget may cut the lines and never that. A few are listed
+// again: saying where they are is no shorter.
+TEST_F(EngineMcpCallSites, AGuessThatMayMeanSeveralOfTheSymbolsIsListedOnce) {
+    write_file("pans/pans.py", "class Wok:\n    def sizzle(self):\n        return 1\n\n"
+                               "    def wash(self):\n        return 1\n\n\n"
+                               "class Pan:\n    def sizzle(self):\n        return 2\n\n"
+                               "    def wash(self):\n        return 2\n\n\n"
+                               "def own():\n    return Pan().sizzle()\n");
+    for (const std::string n : {"1", "2", "3", "4"}) {
+        write_file("pans/cook" + n + ".py", "def cook(x):\n    return x.sizzle()\n");
+    }
+    write_file("pans/sink.py", "def clean(x):\n    x.wash()\n    return x.wash()\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"Wok.sizzle Pan.sizzle"})");
+    EXPECT_TRUE(has(r, "**Uses of `Wok.sizzle`** (4; 4 uncertain, each 1 of 2 fits)\n\n"
+                       "- pans/cook1.py:2 in `cook` (uncertain): `return x.sizzle()`\n"))
+        << r.text;
+    EXPECT_TRUE(has(r, "**Uses of `Pan.sizzle`** (5; 4 uncertain, each 1 of 2 fits)\n\n"
+                       "- pans/pans.py:18 in `own`: `return Pan().sizzle()`\n"
+                       "- 4 of the uncertain uses of `Wok.sizzle`: each may mean this one too\n"
+                       "- that is all 5"))
+        << r.text;
+    EXPECT_EQ(count(r, "pans/cook1.py:2"), 1U) << r.text;
+
+    const auto few = call("explore", R"({"query":"Wok.wash Pan.wash"})");
+    EXPECT_EQ(count(few, "- pans/sink.py:2 in `clean`"), 2U) << few.text;
+    EXPECT_FALSE(has(few, "each may mean this one too")) << few.text;
+}
+
 TEST_F(EngineMcpCallSites, RelationsSaysWhenItsListIsWhole) {
     const auto whole =
         call("relations", R"({"handle":"Lid.seal","direction":"callers","allow_heuristic":true})");

@@ -294,7 +294,8 @@ pending, and a rename, a move or a delete refuses while there are any.
 
 Counted with `strace` on Linux: 3,001 stats and 159 listings for 3,000 files in 159 directories, 20,001
 and 1,051 for 20,000 in 1,051, and no file opened. A call that takes the watcher's word makes about 30
-stats. What another process saves while the call plans is seen in the files it edits, each compared
+stats. The look, the plan and the write are one turn of the workspace, so what another call of the
+daemon writes is seen by the next. What another process saves while the call plans is seen in the files it edits, each compared
 again before it is replaced, and in no other: a use written into a new file in that moment is missed.
 
 Held by `mcp_unseen_write_test.cpp`, with a watcher that says nothing.

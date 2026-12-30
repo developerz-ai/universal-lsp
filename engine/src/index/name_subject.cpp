@@ -162,6 +162,14 @@ bool of_any_type(const IndexSnapshot& snap, std::uint32_t node) {
 
 namespace {
 
+/// Languages in which what a function defines is seen outside it: the statement defines it for all
+/// once it has run, or a macro gives it to whoever calls that.
+bool seen_outside(std::string_view language) {
+    constexpr std::array<std::string_view, 7> names{"bash", "clojure", "cmake", "elixir",
+                                                    "perl", "php",     "ruby"};
+    return std::ranges::find(names, language) != names.end();
+}
+
 /// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.
 PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     const auto kind = t.kind[row];
@@ -375,10 +383,19 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const bool given = !analysis::extract::given_to(facts, snap.row_def(row)).empty();
     nested = nested || given; // and who has the object calls it, wherever it was given
-    if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
-                                          (kind == NodeKind::function || names_type(kind)) &&
-                                          !given && language != "ruby" && language != "php") {
-        if (analysis::graph::callable(t.kind[parent])) {
+    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    const bool lua = speech(language) == speech("lua");
+    if (const Row parent = t.parent[row];
+        parent != analysis::index::SymbolTable::kNoRow && !given &&
+        (kind == NodeKind::function || kind == NodeKind::macro || names_type(kind))) {
+        const bool in_code = analysis::graph::callable(t.kind[parent]);
+        given_out = language == "elixir" && (in_code || t.kind[parent] == NodeKind::macro) &&
+                    !names_type(kind);
+        // `List(u8).Item` of Zig is of the type that the function returns.
+        nested = nested || (language == "zig" && in_code);
+        const bool stays = !seen_outside(language) && language != "zig" &&
+                           (!lua || visibility == analysis::extract::Visibility::private_);
+        if (in_code && stays && kind != NodeKind::macro) {
             enclosing = parent;
         }
     }
@@ -386,7 +403,6 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         !facts.block_of(snap.row_def(row)).empty()) {
         blocked = row;
     }
-    const auto visibility = facts.defs.visibility[snap.row_def(row)];
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:
                 (visibility == analysis::extract::Visibility::private_ && top &&

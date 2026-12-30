@@ -313,6 +313,35 @@ std::string holder(const graph::CodeGraph& g, std::string_view caller) {
     return "none";
 }
 
+// `new kit.Till()` makes one as `new Till()` does, and runs its constructor. What is made may as
+// well be a value that something holds, which is read.
+TEST(MadeThroughAModule, IsAClassOrAValueThatIsRead) {
+    const std::string kit = "export class Till {}\nexport const Made = wrap(Till);\n"
+                            "export class Desk {\n  model = Till;\n"
+                            "  own() { return new this.model(); }\n}\n"
+                            "export function Old() {}\n";
+    const std::string use = "import * as kit from './kit';\n"
+                            "function one() { return new kit.Till(1); }\n"
+                            "function two() { return new kit.Made(); }\n"
+                            "function three() { return new kit.Old(); }\n";
+    for (const std::string end : {".ts", ".js", ".tsx"}) {
+        SCOPED_TRACE(end);
+        graph::CodeGraph g(parse::LanguageRegistry::builtin());
+        test::load(g, {{"kit" + end, kit}, {"use" + end, use}});
+        const auto found = test::reference_edges(g);
+        const auto has = [&](const std::string& from, const std::string& edge,
+                             const std::string& to) {
+            return found.find(from + " -" + edge + "[resolved]-> kit" + end + ":" + to + "\n") !=
+                   std::string::npos;
+        };
+        EXPECT_TRUE(has("use" + end + ":one", "instantiates", "Till")) << found;
+        EXPECT_FALSE(has("use" + end + ":one", "reads", "Till")) << found;
+        EXPECT_TRUE(has("use" + end + ":two", "reads", "Made")) << found;
+        EXPECT_TRUE(has("use" + end + ":three", "reads", "Old")) << found;
+        EXPECT_TRUE(has("kit" + end + ":Desk.own", "reads", "Desk.model")) << found;
+    }
+}
+
 // `Kit.both()` is the constant's, `k.both()` of a `k: Kit` the interface's, and so is `Said.own()`.
 TEST(ConstantBesideAnInterface, IsMeantWhereAValueStands) {
     graph::CodeGraph g(parse::LanguageRegistry::builtin());

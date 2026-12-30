@@ -1,5 +1,7 @@
 #include "engine/index/unread_files.hpp"
 
+#include "engine/workspace/workspace.hpp"
+
 #include <algorithm>
 #include <map>
 #include <set>
@@ -14,6 +16,11 @@ bool records_calls(const analysis::parse::Language& language) {
     const auto& queries = language.sources();
     return queries.tags.find(capture) != std::string_view::npos ||
            queries.facts.find(capture) != std::string_view::npos;
+}
+
+bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path) {
+    const auto* language = languages.detect(path, {});
+    return language != nullptr && records_calls(*language);
 }
 
 bool holds_code(std::span<const RecordPtr> indexed,
@@ -74,6 +81,21 @@ std::vector<UnreadFile> unread_among(const IndexSnapshot& snap,
         out.push_back({path, std::move(reason)});
     }
     return out;
+}
+
+std::shared_ptr<const std::vector<UnreadFile>>
+source_too_large(const workspace::Workspace& workspace,
+                 const analysis::parse::LanguageRegistry& languages) {
+    if (workspace.status().skipped_too_large == 0) {
+        return nullptr;
+    }
+    std::vector<UnreadFile> out;
+    for (const auto& [path, file] : workspace.skipped()) {
+        if (file.kind == workspace::SkipKind::too_large && holds_calls(languages, path)) {
+            out.push_back({path, workspace::skip_reason(file)});
+        }
+    }
+    return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));
 }
 
 std::vector<UnreadKind> unread_kinds(const workspace::FileTable& files,

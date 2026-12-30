@@ -1,3 +1,4 @@
+#include "trace_function.hpp"
 #include "trace_location.hpp"
 
 #include <algorithm>
@@ -365,6 +366,7 @@ std::optional<TraceFrame> java_frame(std::string_view line) {
 std::vector<TraceFrame> parse_trace(std::string_view text) {
     std::vector<TraceFrame> out;
     std::uint32_t number_of_line = 0;
+    std::string_view before;
     while (!text.empty()) {
         const auto nl = text.find('\n');
         std::string_view line = text.substr(0, nl);
@@ -394,8 +396,10 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         }
         if (frame) {
             frame->trace_line = number_of_line;
+            frame->function = trace_detail::function_of(line, before, frame->path);
             out.push_back(std::move(*frame));
         }
+        before = line;
     }
     return out;
 }

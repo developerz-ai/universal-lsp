@@ -23,6 +23,8 @@ namespace fs = std::filesystem;
 
 inline constexpr const char* space_fix = "check the directory is writable and the disk has space";
 inline constexpr const char* replace_fix = "check the file is writable";
+inline constexpr const char* writable_fix =
+    "it is read-only: make it writable first, if it is to be edited";
 
 /// Starts every staging directory's name, so that one a crash left behind is
 /// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.

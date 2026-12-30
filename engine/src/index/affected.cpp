@@ -43,6 +43,9 @@ public:
                 }
             }
         }
+        for (const GoneDefinition& each : ask_.gone) {
+            walk_.start(each);
+        }
         AffectedTests out;
         out.all = ask_.unknown;
         walk(out);

@@ -163,10 +163,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
 
 Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto& refs = facts_.refs;
-    const bool made = refs.context[ref] == RefContext::inherit && refs.base_is_value(ref) &&
-                      refs.receiver[ref].length == 0;
-    // `class A extends B`, beside an `interface B`: as `new B()` means it.
-    const auto context = made ? RefContext::instantiate : refs.context[ref];
+    const auto context = looked_for_as(refs, ref, self_.unseen_names);
     if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
         return {}; // a keyword label binds through keyword_argument only
     }

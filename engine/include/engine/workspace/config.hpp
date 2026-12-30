@@ -55,6 +55,21 @@ enum class Verdict : std::uint8_t {
     left_out,
 };
 
+/// Which of the rules in Config::decide spoke, the first with an opinion.
+enum class DecidedBy : std::uint8_t {
+    nothing, // it is taken for want of any
+    config,  // `[index] exclude`
+    never_source,
+    attributes, // `.gitattributes`
+    name,       // the directory's
+    git,
+};
+
+struct Decision {
+    Verdict verdict = Verdict::take;
+    DecidedBy by = DecidedBy::nothing;
+};
+
 /// What left an entry out, and the `index.exclude` entry that brings it back.
 struct LeftOutRule {
     /// The `.gitattributes` pattern; "" when it was the directory's name.
@@ -98,8 +113,13 @@ public:
     /// an opinion decides: `[index] exclude` (last match wins, `!` re-includes); what is
     /// never source; `.gitattributes`; the directory's name, against what git tracks;
     /// git's ignore rules (`layer`, may be null), which never hide a tracked file.
-    Verdict verdict(const IgnoreLayer* layer, const TrackedFiles& tracked, std::string_view path,
+    Decision decide(const IgnoreLayer* layer, const TrackedFiles& tracked, std::string_view path,
                     bool is_dir) const;
+
+    Verdict verdict(const IgnoreLayer* layer, const TrackedFiles& tracked, std::string_view path,
+                    bool is_dir) const {
+        return decide(layer, tracked, path, is_dir).verdict;
+    }
 
     /// Whether the verdict on a directory above `path` may turn on how much git tracks in
     /// it, and not only on whether it tracks anything.

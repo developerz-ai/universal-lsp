@@ -33,6 +33,14 @@ inline std::vector<edit::Replacement> three_files(const TempDir& dir) {
     return files;
 }
 
+/// What stopped an edit, whether everything could go back or not; null: nothing did.
+inline const edit::ReplaceOutcome::Problem* stopped_by(const edit::ReplaceOutcome& out) {
+    if (out.failed) {
+        return &*out.failed;
+    }
+    return out.blocked.empty() ? nullptr : &out.blocked.front();
+}
+
 /// Saves as most editors do: a new file renamed over the old one.
 inline void save_by_rename(const std::filesystem::path& file, const std::string& text) {
     const std::filesystem::path fresh = file.string() + ".editor";

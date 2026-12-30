@@ -372,9 +372,6 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   that of a function given behind a spread argument, one whose type is a member's in the list itself
   (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
-- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
-  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
-  Pinned: `LspImportDefinition`.
 - **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
   proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
   method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`

@@ -96,7 +96,7 @@ INSTANTIATE_TEST_SUITE_P(
                       in("a call of a function beside one", "Pair", "Pair(1);", "calls function"),
                       in("a read", "Shown", "return [Shown];", "reads constant"),
                       in("a read beside an alias", "Made", "return [Made];", "reads constant"),
-                      in("what is made", "Shown", "return new Shown(1);", "instantiates constant"),
+                      in("what is made", "Shown", "return new Shown(1);", "reads constant"),
                       in("a call through the module", "Shown", "kit.Shown(1);", "calls constant"),
                       in("one beside an alias", "Made", "kit.Made(1);", "calls constant"),
                       in("a read through the module", "Made", "return [kit.Made];",

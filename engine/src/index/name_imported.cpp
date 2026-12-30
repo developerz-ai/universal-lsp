@@ -262,7 +262,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever
         // the edge says.
-        if (const auto told = elixir_meaning(subject, *ref)) {
+        if (const auto told = subject.given_out ? std::nullopt : elixir_meaning(subject, *ref)) {
             return told;
         }
         if (import) {

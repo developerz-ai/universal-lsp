@@ -2,9 +2,10 @@
 // leaves a workspace that works.
 //
 // The new files come first, then each file that names them is written, and the old files go last:
-// in between both are there, and every import finds one of them. A process that is killed half way
-// leaves that state, and the same call again goes on from it, for a new file that already holds
-// the text it is to hold is taken as done. Nothing is ever overwritten.
+// in between both are there, and every import finds one of them. When a file cannot be written,
+// those before it go back and the new files with them. Where one of them cannot, or the process is
+// killed half way, both stay, and the same call again goes on from there, for a new file that
+// already holds the text it is to hold is taken as done. Nothing is ever overwritten.
 //
 // An old file goes in one place (move_files.cpp, take_away) and by one proof: with it out of its
 // directory, the new one is still there, is another file, and holds the text that was planned.
@@ -54,11 +55,13 @@ struct MoveOutcome {
     std::vector<ReplaceOutcome::Problem> blocked;
     /// The new files are there.
     bool moved = false;
-    /// The first `written` edits are done.
+    /// How many edits are done.
     std::size_t written = 0;
-    /// The edit that failed after others were written (ReplaceOutcome::failed). The old files are
-    /// still there, for who was not written needs them.
+    /// The edit that failed where not every other could go back (ReplaceOutcome::failed, `left`):
+    /// `stuck` hold their new text and need the new files, everybody else the old ones, and both
+    /// are there.
     std::optional<ReplaceOutcome::Problem> failed;
+    std::vector<ReplaceOutcome::Problem> stuck;
 
     struct Left {
         std::filesystem::path path;

@@ -217,10 +217,16 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
         place.receiver = taken_out_of(*tree, begin, end);
     }
-    if (tree->tree && tree->language->id() == "csharp") {
+    if (tree->tree) {
         const TSNode node =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
-        place.projected = projected(text_, node);
+        const auto spoken = tree->language->id();
+        place.projected = spoken == "csharp" && projected(text_, node);
+        const bool bare = place.kind == NamePlace::Kind::plain && place.receiver.empty();
+        if (const auto called = bare ? given_bare(text_, node, spoken) : std::nullopt) {
+            place.given = true;
+            place.receiver = *called;
+        }
     }
     return place;
 }
@@ -397,6 +403,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::other_name, {}, false};
         }
     }
+    if (tree.language->id() == "dart" && begin != 0 && cascaded(text_, begin)) {
+        return {Kind::member, "?", false};
+    }
     const std::uint32_t sigil = above == "variable_name" ? 1U : 0U;
     const Accessor accessor = accessor_before(text_, begin - sigil, rules);
     // C++ `auto f() -> run<T>`, `-> run::iterator`: neither a type nor what qualifies one is a
@@ -419,6 +428,10 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
     const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
     if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
+        if (tree.language->id() == "elm" && accessor.begin != 0 &&
+            space(text_[accessor.begin - 1])) {
+            return {Kind::key, {}, false}; // `List.map .run tills`: a function that reads it
+        }
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             // a decorator: `@module.run`

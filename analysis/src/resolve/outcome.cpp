@@ -123,6 +123,19 @@ Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::stri
                : Reading::either;
 }
 
+RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                         extract::UnseenNames unseen_names) {
+    const auto context = refs.context[ref];
+    const bool on_value = refs.receiver[ref].length != 0;
+    if (context == RefContext::inherit && !on_value && refs.base_is_value(ref)) {
+        return RefContext::instantiate;
+    }
+    return context == RefContext::instantiate && on_value &&
+                   unseen_names == extract::UnseenNames::es_module
+               ? RefContext::read
+               : context;
+}
+
 bool of_value(RefContext context) noexcept {
     return context == RefContext::call || context == RefContext::instantiate ||
            context == RefContext::read || context == RefContext::write ||

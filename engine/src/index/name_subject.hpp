@@ -200,10 +200,13 @@ struct NameSubject {
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
+    /// Elixir's `def` in the `quote` of a macro: whoever calls that has it, by a module's name that
+    /// says nothing of where it stands.
+    bool given_out = false;
     /// The type it is declared in: its simple name, "" for none.
     std::string owner;
     /// The function a function or type is declared in, and the only code that can name
-    /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
+    /// it: kNoRow for none, and where a nested one is visible outside (seen_outside).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
     /// Itself, where a block or a callback alone sees it (FileFacts::block_of).
     analysis::index::Row blocked = analysis::index::SymbolTable::kNoRow;

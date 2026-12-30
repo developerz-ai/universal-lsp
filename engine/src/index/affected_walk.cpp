@@ -4,6 +4,7 @@
 #include "index/name_subject.hpp"
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -37,6 +38,44 @@ void AffectedWalk::start(std::uint32_t node) {
     reach(node, 0);
     for (const QueryEdge& e : overriders_of(snap_, node)) {
         reach(e.node, 0);
+    }
+}
+
+/// The type of `file` that `gone` was a member of and that is still there; kNoRow for none.
+static AffectedWalk::Row still_there(const IndexSnapshot& snap, std::uint32_t file,
+                                     const GoneDefinition& gone) {
+    const auto& t = snap.symbols();
+    for (const auto row : snap.rows_of_file(file)) {
+        const std::string_view type = t.qualified_name(row);
+        if (!analysis::graph::names_type(t.kind[row]) || !gone.name.starts_with(type)) {
+            continue;
+        }
+        const auto rest = std::string_view(gone.name).substr(type.size());
+        const auto name = rest.find_first_not_of(".:#\\");
+        if (name != 0 && name != std::string_view::npos &&
+            rest.find_first_of(".:#\\", name) == std::string_view::npos) {
+            return row;
+        }
+    }
+    return SymbolTable::kNoRow;
+}
+
+void AffectedWalk::start(const GoneDefinition& gone) {
+    const auto file = snap_.file_index(gone.path);
+    if (const Row type = file ? still_there(snap_, *file, gone) : SymbolTable::kNoRow;
+        type != SymbolTable::kNoRow && made_.holds(type)) {
+        reach(snap_.row_node(type), 0); // as of a member that is there: had_by_name() says why
+        return;
+    }
+    for (const GoneUse& use : gone.uses) {
+        if (file && use.file != *file) {
+            left_[*file] = true;
+        }
+        if (ask_.depth == 0) {
+            deeper_ = true;
+        } else {
+            reach(use.user, 1);
+        }
     }
 }
 
@@ -255,6 +294,19 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases,
                                    &uses[i].elsewhere, &uses[i].taken}) {
             used_at(asked[i], *places);
+        }
+        for (const auto asked_for : // no edge leads from the class to the type
+             std::span(uses[i].overridden).last(uses[i].by_shape)) {
+            for (const QueryEdge& e : g_.entity_in(asked_for)) {
+                if (is_dependency(e.kind)) {
+                    used_by(asked[i], e.node, seen_[asked[i]]);
+                }
+            }
+        }
+        for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
+            if (const auto at = snap_.file_index(each.path)) {
+                used_at(asked[i], *at, 0);
+            }
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
         // whose methods are looked for by its name alone, and whatever its path is written of:

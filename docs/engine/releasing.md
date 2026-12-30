@@ -55,6 +55,8 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    ```
 
    The title then goes without a `!`, which would be one breaking change more.
+   No line of the changelog names a user of GitHub: release-please makes a link of every `@name` in one, in
+   backticks too, so `pr-title.yml` refuses it. Write the `property` decorator, without its `@`.
 2. **Read the release PR.** After every push to `main`, `release-please.yml`
    opens or refreshes `chore(main): release X.Y.Z` (the engine) and
    `chore(main): release graph-lite X.Y.Z`. Each bumps its version files and

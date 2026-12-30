@@ -718,12 +718,14 @@ Each of these breaks the program, and nothing in the answer says so.
 A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). In Python,
 JavaScript, Lua and Ruby a member that nothing declares has a type for certain only while no other
 file, and no class that may share an object with its own, writes one of that name
-(`resolve/member_writes.hpp`). A list's element has one only while the list is just read by index.
-Then:
+(`resolve/member_writes.hpp`); in Python what is written on an object that nobody knows the class of
+does not count against what a method gives its own. A list's element has one only while the list is
+just read by index. Then:
 
-- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
-  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
-  `local api = make()` of another file counts as a write of the global `api`.
+- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api`, where `box`
+  is known to be a Box, and in the other three languages where it is not, makes every
+  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a `local api = make()` of another
+  file counts as a write of the global `api`.
 - **Python: an object is taken for no module unless something says so.** A module's variable
   (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
   `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
@@ -738,16 +740,24 @@ Then:
   `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
   seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
   function yields, to a `for` or by `@contextmanager` to a `with`.
-- **Python: a class held in an attribute makes nothing.** After `kind = Store` in a class's body, with
-  an imported `Store`, `self.kind()` has no type. Django's `self.client.force_login(user)` is the
-  common case (`client_class = Client`, `cls.client = cls.client_class()`), a guess in 193 places, and
-  the class alone would prove none of them. These stand in the way as well (measured by writing them
-  out of the source, some of them together): `cls.client = ...` declares no attribute; `response.client = self` and `issue.client = user` are writes to an object
-  that nothing types, the second one's class being imported; four test classes give `self.client`
-  another client, which makes it a guess in every other class too; and `SimpleTestCase` has 2,200
-  classes below it, more than the 512 that are looked through (`Relations::reached`), so whatever
-  else has a `client`, a method of the autoreloader too, counts as one of them. With all of them out
-  of the way 165 are certain.
+- **Python: who writes an attribute behind the back of its class is not seen.** After `self.client =
+  Client()` in a method, `self.client` is a Client for certain, though another file has
+  `response.client = self` with a `response` of no known type. Type checkers take it so as well: the
+  class says what its objects hold ([README](README.md), "What an object is given"). It is wrong where
+  such an object is one of the class and is given something else, a test's fake most likely. Django,
+  Spark and Home Assistant have 1,190 such writes to an attribute that some class gives itself. Of 97
+  that were read none was wrong: 91 are to an object of another class or to a mock, four give the
+  object what it has, and two, a mock for what a function of the file makes, say whose object it is
+  and count. In the file of the class they all count, as they do for what its body has (`till =
+  Till()`), where a framework may put another thing into each object, and for a name that more than 64
+  classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
+  the class is not seen.
+- **Python: a class held in an attribute is one class only while nobody below holds another.**
+  `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
+  file, whatever a class beside that one holds. In the class that has the attribute it is a guess once
+  one below has its own, or once there are more than 512 of them (`Relations::reached`): `self.client`
+  of Django is a guess in `SimpleTestCase` itself, and certain in a test class with few below it. What
+  an object gives that is called (`till()` with a `Till.__call__`) has no type.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,

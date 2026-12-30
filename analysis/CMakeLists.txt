@@ -224,6 +224,7 @@ add_library(ulsp_analysis
     src/resolve/qualified_receivers.cpp
     src/resolve/member_paths.cpp
     src/resolve/member_writes.cpp
+    src/resolve/written_elsewhere.cpp
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp

@@ -101,4 +101,30 @@ std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_
     return o;
 }
 
+std::optional<TypeIn> PythonUses::given_by(SymRef callee, const TypeIn* object) {
+    const auto type = in_.type_of(callee, object);
+    const auto& there = in_.rec(callee.file);
+    if (!type || callee.def == extract::kNone || there.language != "python" ||
+        !extract::holds_value(there.surface().defs.kind[callee.def])) {
+        return type;
+    }
+    return type->itself ? in_.step(*type, "__new__()~.") : std::nullopt; // Solver::made_elsewhere
+}
+
+std::optional<ReadOf> PythonUses::read_of(SymRef member, const TypeIn& object) {
+    const auto& there = in_.rec(member.file);
+    const auto declares = there.surface().defs.parent[member.def];
+    if (declares == extract::kNone) {
+        return std::nullopt;
+    }
+    Lookup at(in_.ws_, object.file, in_.rec(object.file).surface(), in_.consulted_, in_.stems_);
+    auto proven = graph::Provenance::resolved;
+    const auto cls = at.type_in(object, proven);
+    if (!cls || proven != graph::Provenance::resolved) {
+        return std::nullopt;
+    }
+    return ReadOf{.declares = there.def_name[declares],
+                  .reads = in_.rec(cls->file).def_name[cls->def]};
+}
+
 } // namespace ulsp::analysis::resolve

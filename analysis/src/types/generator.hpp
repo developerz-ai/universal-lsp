@@ -123,6 +123,8 @@ private:
     bool own_members() const;
     /// What a member is read of: a name nothing here declares may be a type.
     TermId receiver(TSNode n, int depth);
+    /// What a name with no type is given: Python's `kind = Store` may be a class elsewhere.
+    TermId given_value(TSNode value, int depth);
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);

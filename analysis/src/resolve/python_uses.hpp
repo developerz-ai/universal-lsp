@@ -93,6 +93,16 @@ public:
     std::optional<Outcome> of_either_type(const TypeIn& in, std::string_view name,
                                           extract::RefContext context);
 
+    /// What a call of `callee` gives: of a variable or an attribute (`object`: of whom), a Store
+    /// where it holds the class (`kind = Store`). Nothing where it holds anything else, whose
+    /// `__call__` nobody asks for.
+    std::optional<TypeIn> given_by(SymRef callee, const TypeIn* object = nullptr);
+
+    /// Of whom `member` is read where `object` is of a class below the one that declares it:
+    /// `self.client` in one of a thousand tests, another of which gives itself another client.
+    /// None where it is of that class, or nobody knows of which.
+    std::optional<ReadOf> read_of(SymRef member, const TypeIn& object);
+
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.

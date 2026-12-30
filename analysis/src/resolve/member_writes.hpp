@@ -13,6 +13,7 @@
 #include <compare>
 #include <limits>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,12 +25,20 @@ namespace ulsp::analysis::resolve {
 struct FileRecord;
 struct Workspace;
 
+/// Lua's table of the global names, which types/rebinds.cpp says one is a member of.
+constexpr std::string_view kLuaGlobals = "_G";
+
 /// `api` of `x.api = ...`, and the class whose instance `x` is, by its own name.
 struct MemberWrite {
     /// The file does not tell what the object is.
     static constexpr Sid any = std::numeric_limits<Sid>::max();
-    /// Python: nor of what class it is, but it is no module, whose variables are its members.
+    /// Python: nor of what class it is for sure, but it is no module, whose variables are its
+    /// members. What a method gives its object is not taken for changed by such a write
+    /// (docs/analysis/README.md, "What an object is given").
     static constexpr Sid object = any - 1;
+    /// Python: a class that nobody names, which may be any: `type(x).api = ...`, `cls.api = ...` of
+    /// a parameter `cls`.
+    static constexpr Sid some_class = any - 2;
     static constexpr Sid kModule = Sid{1} << 31U;
 
     Sid member = 0;
@@ -97,19 +106,27 @@ private:
     Table<Kin> heirs_;
 };
 
-/// Per file and member asked about, for one batch: the answer and the names it depends on.
+/// Per file, member asked about and the class that it is read of, for one batch: the answer and the
+/// names it depends on.
 struct WrittenAnswer {
     bool written = false;
     std::vector<Sid> asked;
 };
 
-using WrittenAnswers = std::map<std::pair<FileId, std::string>, WrittenAnswer, std::less<>>;
+using WrittenAnswers = std::map<std::tuple<FileId, std::string, Sid>, WrittenAnswer>;
+
+/// Of whom a member is read, where that is another class than the one that declares it: `Low` of
+/// `low.api` and `Box`. What is written on an object that is no Low says nothing then.
+struct ReadOf {
+    Sid declares = 0;
+    Sid reads = 0; // the class below
+};
 
 /// Whether code that the types of `home` were not compared with may write one of `members`
 /// (extract::Held::members, of a type in `home`): a type that rests on it is not proven.
 /// `consulted` gains every name the answer depends on.
 bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
-                       FlatSet<Sid>& consulted);
+                       FlatSet<Sid>& consulted, std::optional<ReadOf> of = std::nullopt);
 
 /// The same, where the string of `home` at `offset` is what has the members: each value of a type
 /// asks again.

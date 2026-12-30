@@ -81,6 +81,9 @@
 ; Attributes: `self.side = 1`, `cls.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
+; `type(order).total = 1`, which the grammar takes for a `type` statement (extract/python_cls.hpp).
+((type_alias_statement left: (type (attribute attribute: (identifier) @name))) @reference.write
+  (#set! reference.receiver "?class"))
 ; It declares the attribute as well, where the class's body does not (which of them, and what a
 ; base has to do with it: extract/collector_attributes.cpp).
 ((assignment

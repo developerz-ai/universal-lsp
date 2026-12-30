@@ -574,6 +574,20 @@ count as changed.
   (`class Api` below the import). A member that the class of the other, written in this file, does
   not have is the import's (`Solver::lacks`, `extract::kOthersLack`). Where the import is a library's,
   what the classes of the file have is listed alone (`PythonUses::of_stand_in`).
+- **What an object is given in Python** (`resolve/written_elsewhere.cpp`). An attribute that methods
+  alone give (`self.client = Client()`, `cls.client = ..`) has that type for certain while every write
+  that says whose it is agrees. Such a write names a class, an object of one or what gives it: `self`
+  of a class that shares an object with this one, `x: Box`, `x = Box()`, `x = make()`, an imported
+  `box`, `Box.client`. A `cls` that somebody hands on and `type(x)` may be any class. What is written
+  on an object that nobody knows the class of (`response.client = self` of a parameter) says nothing,
+  as in a type checker; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
+  question is asked for the class it is read of (`PythonUses::read_of`): of two classes below one, what
+  the first gives itself says nothing of the second. Where more than 64 classes write the name, the
+  older rule holds, that of the other languages: any write on an unknown object makes a guess.
+- **A class that a Python name holds** (`FileTypes::class_itself`): after `kind = Store`, in the body
+  of a class or in a variable, `kind()` makes a Store and `kind.make()` is the class's. `Defs::type`
+  says `Store .`, the class itself, to other files, and a call of what holds anything else gives
+  nothing (`PythonUses::given_by`).
 - **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
   one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
   object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.

@@ -147,8 +147,7 @@ private:
     /// One target for each C/C++ function. True when a C file's includes show a
     /// declaration: `targets` is then what they show, for certain.
     bool cpp_entities(std::vector<SymRef>& targets);
-    /// `void ns::f() {}`: tagged a method, its owner a namespace.
-    bool namespace_function(SymRef ref) const;
+    bool namespace_function(SymRef ref) const; // `void ns::f() {}`, which is tagged a method
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
@@ -461,6 +460,7 @@ private:
     friend class Wrappers;
     friend class Providers;
     friend class LuaModules;
+    friend class PhpMagic;
     friend class RustBlocks;
     friend class SharedPackages;
     friend class QuotedPrograms;

@@ -11,6 +11,7 @@
 #include "kotlin_lookup.hpp"
 #include "overloads.hpp"
 #include "paths.hpp"
+#include "php_magic.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
@@ -83,22 +84,6 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     return false;
 }
 
-static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
-                          std::string_view language) {
-    const auto& refs = facts.refs;
-    if (refs.context[ref] != RefContext::read) {
-        return Reading::either;
-    }
-    const bool colons = refs.behind_colons(ref);
-    if (language == "java") {
-        return colons ? Reading::method : Reading::value;
-    }
-    return (language == "kotlin" && !colons) ||
-                   (language == "php" && refs.receiver[ref].length != 0)
-               ? Reading::value
-               : Reading::either;
-}
-
 Outcome Lookup::resolve(std::uint32_t ref) {
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language) || self_.language == "swift";
@@ -117,6 +102,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const Overloads overloads(*this);
     overloads.settle(o);
     overloads.or_passed_over(o, ref);
+    PhpMagic(*this).doubt(o, ref);
     call_ = nullptr;
     reading_ = Reading::either;
     if (o.found() &&

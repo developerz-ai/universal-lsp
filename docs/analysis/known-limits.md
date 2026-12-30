@@ -183,6 +183,10 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
+  `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
+  method of the name, and what another does no declaration says. In a trait it is one always, for a
+  class that uses it may declare the property. Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
   compared. So is a call that leaves out what only one of the two has a default for, and one of a

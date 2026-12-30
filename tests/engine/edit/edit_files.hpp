@@ -48,6 +48,17 @@ inline void save_by_rename(const std::filesystem::path& file, const std::string&
     std::filesystem::rename(fresh, file);
 }
 
+/// The directory `file` is staged in; empty: it is in none.
+inline std::filesystem::path staged_beside(const std::filesystem::path& file) {
+    for (const auto& entry : std::filesystem::directory_iterator(file.parent_path())) {
+        if (entry.path().filename().string().starts_with(".ulsp-tmp-") &&
+            std::filesystem::exists(entry.path() / file.filename())) {
+            return entry.path();
+        }
+    }
+    return {};
+}
+
 } // namespace ulsp::test
 
 #endif // ULSP_TESTS_ENGINE_EDIT_EDIT_FILES_HPP

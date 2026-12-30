@@ -10,12 +10,18 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
 
 /// Whether the edge of reference `ref` of source file `file` is one of those.
 bool on_trust(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t ref);
+
+/// Whether the `name` at `begin` of `text`, what file `file` holds by now, is one of them. Of a
+/// text that is not the one indexed nobody knows where they stand: any `name` in it may be one.
+bool trusted_at(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
+                std::string_view name, std::uint32_t begin);
 
 /// Each of them that writes the name of the member `node`, whichever it is taken to mean, by file
 /// and offset; none is certain. None of what is no member: an object is what was written.

@@ -1,6 +1,7 @@
 #include "index/trusted_sites.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "engine/core/hash.hpp"
 #include "index/name_subject.hpp"
 
 #include <algorithm>
@@ -10,6 +11,21 @@ namespace ulsp::indexer {
 
 bool on_trust(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t ref) {
     return std::ranges::binary_search(snap.files()[file]->resolved.trusted_refs, ref);
+}
+
+bool trusted_at(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
+                std::string_view name, std::uint32_t begin) {
+    const auto& record = *snap.files()[file];
+    const auto& trusted = record.resolved.trusted_refs;
+    if (trusted.empty()) {
+        return false; // most files: nothing is hashed for them
+    }
+    const auto& facts = record.extracted->facts();
+    const bool moved = core::hash128(text) != record.content;
+    return std::ranges::any_of(trusted, [&](std::uint32_t r) {
+        return r < facts.refs.size() && facts.written(r) == name &&
+               (moved || facts.refs.range[r].bytes.begin == begin);
+    });
 }
 
 std::vector<ReferenceSite> trusted_sites(const IndexSnapshot& snap, std::uint32_t node) {

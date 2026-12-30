@@ -139,13 +139,13 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
 // The number of a line is of the text that ran: `get`'s old line is in another function now.
 TEST_F(AgentQueries, ATraceNamesTheFunctionWhereTheLineIsAnothers) {
     using Named = indexer::ResolvedFrame::Named;
-    spit(repo() / "moved.py", "def alpha():\n    return 1\n\n\ndef bravo():\n    return 2\n");
+    spit(repo() / "pkg/moved.py", "def alpha():\n    return 1\n\n\ndef bravo():\n    return 2\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
     const auto frame = [&](int line, const std::string& in) {
         const auto all = indexer::resolve_trace(
             *snap_, repo(),
-            parse_trace("  File \"/srv/moved.py\", line " + std::to_string(line) + in + "\n"));
+            parse_trace("  File \"/srv/pkg/moved.py\", line " + std::to_string(line) + in + "\n"));
         EXPECT_EQ(all.size(), 1U);
         return all.at(0);
     };

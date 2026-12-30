@@ -2,6 +2,7 @@
 // spells it. `struct node` and the typedef `node` are two names, in the hint as in
 // the source (extract::kTag).
 #include "cpp_targets.hpp"
+#include "edge_cases.hpp"
 
 #include <gtest/gtest.h>
 
@@ -98,25 +99,37 @@ TEST(CReceivers, AChainOfMembersIsFollowed) {
               (Targets{"main.c:1", "main.c:2"}));
 }
 
-// `node *node`: the variable hides the typedef from the line it is declared on, not in it.
+// `node *node`: the variable hides the typedef from the line it is declared on, not in it. A type
+// and its field stand on two lines, or an edge to the one would pass for the other's.
 TEST(CReceivers, AVariableNamedAsItsTypeHasIt) {
-    EXPECT_EQ(uses("typedef struct { int n; } node;\nint run(node *node) { return node->n; }\n"),
-              Targets{"main.c:1"});
-    EXPECT_EQ(uses("struct node { int n; };\nint run(struct node *node) { return node->n; }\n"),
-              Targets{"main.c:1"});
-    const std::string two = "typedef struct { int n; } node;\ntypedef struct { int n; } other;\n";
-    EXPECT_EQ(uses(two + "int run(void) { node *node = 0; return node->n; }\n"),
-              Targets{"main.c:1"});
+    const std::string types = "typedef struct {\n  int n;\n} node;\n"
+                              "typedef struct {\n  int n;\n} other;\n";
+    const std::string its_name = "int run(node *node) { return node->n; }\n";
+    const std::string local = "int run(void) { node *node = 0; return node->n; }\n";
+    const std::string of_other = "int run(other *node) { return node->n; }\n";
+    EXPECT_EQ(uses(types + its_name), (Targets{"main.c:2", "main.c:3"}));
+    EXPECT_EQ(uses(types + local), (Targets{"main.c:2", "main.c:3"}));
+    EXPECT_EQ(uses("struct node {\n  int n;\n};\nint run(struct node *node) { return node->n; }\n"),
+              (Targets{"main.c:1", "main.c:2"}));
     // Of another type it has nothing of the one it is called as.
-    EXPECT_EQ(uses(two + "int run(other *node) { return node->n; }\n"),
-              (Targets{"? main.c:2", "main.c:2"}));
+    EXPECT_EQ(uses(types + of_other), (Targets{"main.c:5", "main.c:6"}));
+
+    // Targets has no mark for a single guess: a struct without a tag is found by what the
+    // declaration spells (`other *v` as well), and only `node *node` by its own name, proven.
+    const auto proof = [&](const std::string& run, const std::string& field) {
+        return edge({"", {{"main.c", types + run}}, "main.c:run", "main.c:" + field, ""});
+    };
+    EXPECT_EQ(proof(its_name, "node.n"), "certain");
+    EXPECT_EQ(proof(local, "node.n"), "certain");
+    EXPECT_EQ(proof(of_other, "other.n"), "candidate");
+    EXPECT_EQ(proof(of_other, "node.n"), "none");
 }
 
 // One that is declared elsewhere says nothing here: `node` is a tag, and no type of its own.
 TEST(CReceivers, AVariableOfAHeaderIsNotTheStructOfItsName) {
     EXPECT_EQ(uses("#include \"vt.h\"\nint run(void) { return node->n; }\n",
-                   {{"vt.h", "struct node { int n; };\nextern struct far *node;\n"}}),
-              (Targets{"? vt.h:1", "vt.h:2"}));
+                   {{"vt.h", "struct node {\n  int n;\n};\nextern struct far *node;\n"}}),
+              (Targets{"? vt.h:2", "vt.h:4"}));
 }
 
 // A field's type is the file's, whatever the function that reads the field calls so too.

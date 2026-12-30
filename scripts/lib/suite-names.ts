@@ -1,0 +1,52 @@
+/**
+ * The names that ctest's tests begin with, read from the CMake files: `bin/dev test ^engine_mpc`
+ * is refused before it waits for its turn and configures a tree, where scripts/lib/test-targets.ts
+ * can say so only after both.
+ */
+import { filesRead } from './cmake-read.ts';
+import { alternativesOf } from './ctest-list.ts';
+import { literalStart } from './ctest-regex.ts';
+import type { SourceTree } from './source-tree.ts';
+
+export interface SuiteName {
+  name: string;
+  /**
+   * What may stand behind it: `.<Suite>.<Test>` of a gtest binary, nothing of a bare add_test, and
+   * anything where only a configure knows the rest.
+   */
+  goesOn: 'tests' | 'no' | 'unknown';
+}
+
+/** Of `ulsp_add_test(a ..)`, `gtest_discover_tests(a ..)` and `add_test(NAME a ..)`. */
+export function suiteNames(tree: SourceTree): SuiteName[] {
+  return [...filesRead(tree).values()].flat().flatMap(({ name: command, args }): SuiteName[] => {
+    const plain = command === 'add_test';
+    if (!plain && command !== 'ulsp_add_test' && command !== 'gtest_discover_tests') return [];
+    const written = args[plain ? args.findIndex(([word]) => word === 'NAME') + 1 : 0] ?? [];
+    return written.flatMap((all): SuiteName[] => {
+      const [name = ''] = all.split('$');
+      // All of the name is an argument, as in ulsp_add_test itself: its calls say it.
+      if (name === '') return [];
+      if (name !== all) return [{ name, goesOn: 'unknown' }];
+      return [{ name, goesOn: plain ? 'no' : 'tests' }];
+    });
+  });
+}
+
+const begins = (start: string, { name, goesOn }: SuiteName) =>
+  name.startsWith(start) ||
+  (goesOn === 'tests' && start.startsWith(`${name}.`)) ||
+  (goesOn === 'unknown' && start.startsWith(name));
+
+/** Why a branch of `regex` finds no test whatever is built: no name begins as it asks. */
+export function noSuite(regex: string, names: readonly SuiteName[]): string | undefined {
+  for (const branch of alternativesOf(regex)) {
+    const start = literalStart(branch);
+    if (start === undefined || names.some((name) => begins(start, name))) continue;
+    return (
+      `no suite in tests/ begins with '${start}', which '${regex}' asks for. ` +
+      `Find it: grep -rn 'add_test(' tests --include=CMakeLists.txt`
+    );
+  }
+  return undefined;
+}

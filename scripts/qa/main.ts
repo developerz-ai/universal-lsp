@@ -2,7 +2,7 @@
 /**
  * `bin/qa <command>` — dev-time QA against real repositories (plan 101 slice 22).
  * Never part of `bin/check` or the PR gate: it needs the network (corpus), docker,
- * codegraph or a model CLI, and its numbers are runner-noisy. `bin/check --deep`
+ * codegraph or a model CLI, and its numbers are runner-noisy. deep.yml (scripts/lib/deep.ts)
  * runs the subset that needs none of those extras.
  */
 import { cli, type Usage, usageExit, wantsHelp } from '../lib/cli.ts';

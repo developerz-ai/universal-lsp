@@ -7,7 +7,7 @@ toolchain. Design: [plan 101 slice 22](../plans/2026/12/07/101-finish-engine-rep
 Where each layer runs: [testing.md §QA](../standards/testing.md#qa-what-runs-where).
 
 **Never in the gate.** It needs the network, docker, codegraph or a model CLI, and
-its timings are machine-noisy. `bin/check --deep`, the run before a release, is the
+its timings are machine-noisy. `deep.yml`, [the run before a release](releasing.md#the-deep-checks), is the
 subset that needs none of those extras but the network.
 
 **Never writes to a target repository.** Every command copies the repo's tracked
@@ -100,7 +100,7 @@ first index of the same run, which is what to compare where two machines are not
 to be read beside the share of the **bytes** that changed. By files it reads far worse than it is:
 what a pull changes are the large files, on django 3% of the source files and 19% of their bytes.
 `resolved` is how many files the pull looked up again (`ulsp sync --json`), `had to` how many have other
-edges than after the two edits before it: what separates the two is work for nothing. `bin/check --deep`
+edges than after the two edits before it: what separates the two is work for nothing. `deep.yml`
 runs four of the ten.
 
 ## The daemon soak
@@ -192,7 +192,7 @@ even when the commit is unchanged. Publication switches generations atomically,
 and existing readers can keep using their previous generation. Review any
 manifest diff as for a vendored dependency. Local rows are sibling checkouts of
 the main checkout (resolved from a worktree too), and `self` is this tree.
-Rows flagged `deep` are what `bin/check --deep` smokes; `scripts/lib/deep.test.ts` keeps the
+Rows flagged `deep` are what `deep.yml` smokes; `scripts/lib/deep.test.ts` keeps the
 two in step.
 
 ## The differential

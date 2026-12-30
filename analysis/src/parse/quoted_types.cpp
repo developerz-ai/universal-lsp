@@ -88,14 +88,15 @@ std::uint32_t QuotedTypes::types_until(TSNode node, std::string_view source) {
 bool QuotedTypes::expected(TSNode string, std::string_view source) {
     const auto at = ts_node_start_byte(string);
     bool typed = false;
-    for (auto around = parent_of(string); !ts_node_is_null(around) && of_a_type(type_of(around));
-         around = parent_of(around)) {
+    auto around = parent_of(string);
+    for (; !ts_node_is_null(around) && of_a_type(type_of(around)); around = parent_of(around)) {
         if (at >= types_until(around, source)) {
             return false;
         }
         typed = typed || type_of(around) == "type";
     }
-    return typed;
+    // `type Kind = "Till"` is another name of a string, which nobody reads.
+    return typed && type_of(around) != "type_alias_statement";
 }
 
 bool QuotedTypes::made(TSNode assignment, std::string_view source) {

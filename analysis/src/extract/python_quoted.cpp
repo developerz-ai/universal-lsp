@@ -30,17 +30,24 @@ bool of_values(Text kind) {
 }
 
 /// Whether a string may begin at the quote `at` that is a type: behind `till:`, `->`, `[`, `,`, `|`
-/// or a `(` that calls nothing, and no value of a `{"key": "value"}`. The tree says whether it
-/// does.
+/// or a `(` that calls nothing, maybe with a comment between, and no value of a `{"key": "value"}`.
+/// The tree says whether it does.
 bool may_begin(Text source, std::uint32_t at) {
     if (at == 0 || ident(source[at - 1]) || kQuotes.find(source[at - 1]) != Text::npos) {
         return false; // `r"`, or the end of one
     }
     const auto before = skip_back(source, at, space);
+    if (source.substr(before, at - before).find('\n') != Text::npos) {
+        const auto above = source.substr(0, before);
+        const auto line = above.rfind('\n');
+        if (above.substr(line == Text::npos ? 0 : line).find('#') != Text::npos) {
+            return true;
+        }
+    }
     const char last = before == 0 ? '\0' : source[before - 1];
     if (last == ':') {
         const auto name = skip_back(source, before - 1, space);
-        return name != 0 && ident(source[name - 1]);
+        return name != 0 && (ident(source[name - 1]) || source[name - 1] == ']');
     }
     if (last == '(' || last == '>') {
         const char behind = before == 1 ? '\0' : source[before - 2];

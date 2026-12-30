@@ -42,12 +42,17 @@ ref type Shop.Auth @16:8-16:17 in=Shop.Catalog
 ref read Shop.Store @18:32-18:42 in=Shop.Catalog.lookup
 ref type Shop.Item @20:14-20:23 in=Shop.Catalog.price
 ref read price @20:24-20:29 in=Shop.Catalog.price recv=Shop.Item
+ref read Enum @26:8-26:12 in=Shop.Catalog.list
 ref call map @26:13-26:16 in=Shop.Catalog.list recv=Enum passes=2
 ref call label @26:18-26:23 in=Shop.Catalog.list passes=1
+ref read Enum @27:8-27:12 in=Shop.Catalog.list
 ref call map @27:13-27:16 in=Shop.Catalog.list recv=Enum passes=2
+ref read Shop.Store @27:18-27:28 in=Shop.Catalog.list
 ref call get @27:29-27:32 in=Shop.Catalog.list recv=Shop.Store passes=1
+ref read Enum @28:8-28:12 in=Shop.Catalog.list
 ref call filter @28:13-28:19 in=Shop.Catalog.list recv=Enum passes=2
 ref read price @28:25-28:30 in=Shop.Catalog.list recv=?
+ref read Supervisor @31:23-31:33 in=Shop.Catalog.child_spec
 ref call child_spec @31:34-31:44 in=Shop.Catalog.child_spec recv=Supervisor passes=2
 ref type Shop.Store @31:45-31:55 in=Shop.Catalog.child_spec
 ref type Shop.Item @35:22-35:31 in=Shop.Store.get

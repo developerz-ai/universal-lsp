@@ -60,9 +60,12 @@ ref read code @39:33-39:37 in=Shop.Payment.pay recv=e rtype=Declined
 ref read total @43:42-43:47 in=Shop.Payment.settle recv=p rtype=__MODULE__
 ref read amount @43:48-43:54 in=Shop.Payment.settle recv=p.total
 ref write total @44:23-44:28 in=Shop.Payment.settle recv=__MODULE__
+ref read Money @44:30-44:35 in=Shop.Payment.settle
 ref call new @44:36-44:39 in=Shop.Payment.settle recv=Money passes=1
+ref read Enum @50:8-50:12 in=Shop.Payment.largest
 ref call map @50:13-50:16 in=Shop.Payment.largest recv=Enum passes=2
 ref read total @50:22-50:27 in=Shop.Payment.largest recv=?
+ref read Enum @51:8-51:12 in=Shop.Payment.largest
 ref call max_by @51:13-51:19 in=Shop.Payment.largest recv=Enum passes=2
 ref type Money @51:24-51:29 in=Shop.Payment.largest
 ref read amount @51:30-51:36 in=Shop.Payment.largest recv=Money

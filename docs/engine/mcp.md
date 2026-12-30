@@ -422,8 +422,8 @@ helpers of Ruby use a script's (`onclick="go()"`, Stimulus' `click->chat#send`),
 file a Ruby program's (`{{ total }}`, `class: SweepJob`). Where the workspace has files of other
 languages too, a "none" names those that were read, and says nothing of the others. Ruby's
 `total=` is looked for as `total` as well: `till.total = 1` and `update(total: 1)` are uses,
-`permit(:total)` a string. A word of `%i[open shut]` is a symbol, one of `%w[open shut]` a string, whatever signs the list
-stands between.
+`permit(:total)` a string. A word of `%i[open shut]` is a symbol, one of `%w[open shut]` a string,
+whatever signs the list stands between.
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,

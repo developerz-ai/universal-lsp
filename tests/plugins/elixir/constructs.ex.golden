@@ -93,6 +93,7 @@ ref inherit Shop.Area @21:9-21:18
 ref write side @23:43-23:47 in=Shop.Area.Shop.Shape.scale recv=shape
 ref read side @23:55-23:59 in=Shop.Area.Shop.Shape.scale recv=shape
 ref write message @30:40-30:47 in=Shop.Error.exception recv=__MODULE__
+ref read Keyword @30:49-30:56 in=Shop.Error.exception
 ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword passes=2
 ref call is_number @42:32-42:41 in=Shop.Macros.is_side passes=1
 ref type Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
@@ -105,23 +106,33 @@ ref call sigil_w @66:11-66:12 in=Shop.Store.names passes=2
 ref read id @70:21-70:23 in=Shop.Store.Entry recv=__MODULE__
 ref read Map @74:32-74:35 in=Shop.Store.size
 ref read Map @75:38-75:41 in=Shop.Store.fetch!
+ref read GenServer @77:35-77:44 in=Shop.Store.start_link
 ref call start_link @77:45-77:55 in=Shop.Store.start_link recv=GenServer passes=3
 ref type GenServer @79:9-79:18 in=Shop.Store
+ref read Map @81:11-81:14 in=Shop.Store.init
 ref call new @81:15-81:18 in=Shop.Store.init recv=Map passes=1
 ref call is_integer @85:50-85:60 in=Shop.Store.handle_call passes=1
+ref read Map @86:14-86:17 in=Shop.Store.handle_call
 ref call get @86:18-86:21 in=Shop.Store.handle_call recv=Map passes=2
 ref call is_list @95:32-95:39 in=Shop.Store.total passes=1
+ref read Keyword @96:13-96:20 in=Shop.Store.total
 ref call get @96:21-96:24 in=Shop.Store.total recv=Keyword passes=3
+ref read Enum @101:8-101:12 in=Shop.Store.total
 ref call map @101:13-101:16 in=Shop.Store.total recv=Enum passes=2
+ref read Area @101:18-101:22 in=Shop.Store.total
 ref call area @101:23-101:27 in=Shop.Store.total recv=Area passes=1
+ref read Enum @102:8-102:12 in=Shop.Store.total
 ref call map @102:13-102:16 in=Shop.Store.total recv=Enum passes=2
+ref read Enum @103:8-103:12 in=Shop.Store.total
 ref call reduce @103:13-103:19 in=Shop.Store.total recv=Enum passes=3
 ref call fetch @107:26-107:31 in=Shop.Store.load passes=1
 ref type Entry @108:11-108:16 in=Shop.Store.load
 ref read shape @108:17-108:22 in=Shop.Store.load recv=Entry
 ref call unless_nil @109:7-109:17 in=Shop.Store.load passes=2
+ref read Logger @110:9-110:15 in=Shop.Store.load
 ref call info @110:16-110:20 in=Shop.Store.load recv=Logger passes=1
 ref type Err @113:23-113:26 in=Shop.Store.load
+ref read GenServer @120:10-120:19 in=Shop.Store.fetch
 ref call call @120:20-120:24 in=Shop.Store.fetch recv=GenServer passes=2
 ref type Entry @122:8-122:13 in=Shop.Store.fetch
 ref read names @126:32-126:37 in=Shop.Store.names

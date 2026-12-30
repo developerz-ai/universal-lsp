@@ -967,7 +967,8 @@ count as changed.
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
   import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
-  `__MODULE__` is the module it is written in, in a `defimpl` too.
+  `__MODULE__` is the module it is written in, in a `defimpl` too. `Desk.Till.open(1)` is a call of
+  the function and a read of the module, which nothing else may name whole.
 - **Elixir structs**: each key of `defstruct` and `defexception` is a `field` of its module.
   `%User{age: 1}` names one whole. `user.age` and `%{user | age: 1}` go by what `user` holds
   where the locals query says it is the one a pattern matched with a struct (`@binding`,

@@ -90,6 +90,10 @@ const std::string kSwiftExtends = "extension Circle {\n"
                                   "    func scale(by: Int = 1) -> Int { return by }\n"
                                   "}\n";
 
+const std::string kOnSocket = "on! {\n    struct Socket;\n}\n";
+const std::string kSends = "impl Socket { pub fn send(&self) {} }\n";
+const std::string kOffHelper = "off! {\n    fn helper() {}\n}\n";
+
 const std::string kPython = "class Store:\n    def run(self): ...\n\n"
                             "class Other:\n    def run(self): ...\n\n"
                             "class Odd:\n    def run(self): ...\n";
@@ -214,7 +218,15 @@ const std::vector<test::Save> kSaves{
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},
       {"src/net.rs", "on! {\n    pub fn dial() {}\n}\n"},
       {"src/rules/deeper.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"}},
-     {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}}};
+     {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}},
+    // Of a macro that nobody here has, the items may be any: which of two is asked first does not
+    // hang on the one that is written first.
+    {"RustCallsThatAreGivenItemsTradePlaces",
+     {{"src/lib.rs", "mod net;\nfn run(s: &net::Socket) { s.send(); }\n"},
+      {"src/net.rs", "pub struct Socket;\nimpl Socket { pub fn send(&self) {} }\n"},
+      {"src/other.rs", kOnSocket + kSends + kOffHelper}},
+     {{"src/other.rs", kOffHelper + kSends + kOnSocket}},
+     test::Save::Changes::nothing}};
 
 class AskedSaves : public testing::TestWithParam<test::Save> {};
 

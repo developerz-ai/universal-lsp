@@ -38,24 +38,43 @@ const std::string kWhole = "__all__ = [\"__all__\", \"run\"]\n\n\n" + kRun;
 
 INSTANTIATE_TEST_SUITE_P(
     OfAStar, PythonLists,
-    ::testing::Values(star("a name that is taken off the list",
-                           kRun + "__all__ = [\"run\"]\ndel __all__[0]\n", "", "own.py:run",
-                           "candidate"),
-                      star("and what has it", kRun + "__all__ = [\"run\"]\ndel __all__[0]\n", "",
-                           "a.py:run", "candidate"),
-                      star("a name that a call adds, whose value is kept",
-                           "__all__ = []\n\n\n" + kRun + "ignored = __all__.append(\"run\")\n", "",
-                           "a.py:run", "candidate"),
-                      // b's list takes the place of a's own.
-                      star("a list that a star brings", "__all__ = []\nfrom b import *\n", kWhole,
-                           "b.py:run", "candidate"),
-                      star("and what it leaves out",
-                           "from b import *\n\n\ndef stop():\n    return 1\n", kWhole,
-                           "own.py:stop", "candidate"),
-                      star("one that a module between them hands on",
-                           "__all__ = []\nfrom mid import *\n", kWhole, "b.py:run", "candidate"),
-                      star("a list below the star is the module's own",
-                           "from b import *\n__all__ = []\n", kWhole, "own.py:run", "certain")));
+    ::testing::Values(
+        star("a name that is taken off the list", kRun + "__all__ = [\"run\"]\ndel __all__[0]\n",
+             "", "own.py:run", "candidate"),
+        star("and what has it", kRun + "__all__ = [\"run\"]\ndel __all__[0]\n", "", "a.py:run",
+             "candidate"),
+        star("a name that a call adds, whose value is kept",
+             "__all__ = []\n\n\n" + kRun + "ignored = __all__.append(\"run\")\n", "", "a.py:run",
+             "candidate"),
+        star("a name that a function may add", "__all__ = []\n\n\n" + kRun + "fill(__all__)\n", "",
+             "a.py:run", "candidate"),
+        star("or one that is given the list by a name",
+             "__all__ = []\n\n\n" + kRun + "fill(names=__all__)\n", "", "a.py:run", "candidate"),
+        star("a name that is added by another name of the list",
+             "__all__ = names = []\n\n\n" + kRun + "names.append(\"run\")\n", "", "a.py:run",
+             "candidate"),
+        star("by one that it is given later",
+             "__all__ = []\nnames = __all__\n\n\n" + kRun + "names.append(\"run\")\n", "",
+             "a.py:run", "candidate"),
+        star("or in a table", "__all__ = []\nTABLE = {\"names\": __all__}\n\n\n" + kRun, "",
+             "a.py:run", "candidate"),
+        star("a list that is only read",
+             "__all__ = []\nCOUNT = len(__all__)\nEACH = sorted(__all__, key=str)\n"
+             "\n\ndef __dir__():\n    return __all__\n\n\n" +
+                 kRun,
+             "", "own.py:run", "certain"),
+        star("a tuple, which nobody adds to",
+             "__all__ = ()\nnames = __all__\nfill(__all__)\n\n\n" + kRun, "", "own.py:run",
+             "certain"),
+        // b's list takes the place of a's own.
+        star("a list that a star brings", "__all__ = []\nfrom b import *\n", kWhole, "b.py:run",
+             "candidate"),
+        star("and what it leaves out", "from b import *\n\n\ndef stop():\n    return 1\n", kWhole,
+             "own.py:stop", "candidate"),
+        star("one that a module between them hands on", "__all__ = []\nfrom mid import *\n", kWhole,
+             "b.py:run", "candidate"),
+        star("a list below the star is the module's own", "from b import *\n__all__ = []\n", kWhole,
+             "own.py:run", "certain")));
 
 /// `use` takes `run` of `a` by way of pkg/x.py, which `a` runs above its own if `init`, what the
 /// package says, has no `x`: then it is a library's.

@@ -262,7 +262,8 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         const auto twins = g.entity(each);
         out.together.insert(out.together.end(), twins.begin(), twins.end());
         const auto unseen = bases.of(rows[i]);
-        const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty();
+        const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty() &&
+                          !kin.stands_for_another(each);
         if (said || !unseen.empty()) {
             out.outside.push_back(
                 {each, std::string(unseen), said || t.language(rows[i]) == "rust"});

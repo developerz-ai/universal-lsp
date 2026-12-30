@@ -143,6 +143,12 @@ std::vector<std::uint32_t> MembersOfKin::below(std::uint32_t type) const {
 }
 
 std::vector<QueryEdge> MembersOfKin::of(std::uint32_t node) const {
+    auto out = in_line(node, true);
+    std::ranges::move(in_line(node, false), std::back_inserter(out));
+    return out;
+}
+
+std::vector<QueryEdge> MembersOfKin::in_line(std::uint32_t node, bool up) const {
     const auto& g = snap_.graph();
     const Row row = g.ref(node).row;
     std::vector<QueryEdge> out;
@@ -153,20 +159,18 @@ std::vector<QueryEdge> MembersOfKin::of(std::uint32_t node) const {
     if (!members_.contains(own)) {
         return out;
     }
-    for (const bool up : {true, false}) {
-        std::vector<std::uint32_t> types{own};
-        std::set<std::uint32_t> known{own};
-        for (std::size_t i = 0; i < types.size(); ++i) {
-            for (const auto type : up ? above(types[i]) : below(types[i])) {
-                if (!known.insert(type).second) {
-                    continue;
-                }
-                const auto has = in(type, row);
-                if (has != kNoIndex) {
-                    out.push_back({.node = has, .kind = EdgeKind::overrides});
-                } else {
-                    types.push_back(type);
-                }
+    std::vector<std::uint32_t> types{own};
+    std::set<std::uint32_t> known{own};
+    for (std::size_t i = 0; i < types.size(); ++i) {
+        for (const auto type : up ? above(types[i]) : below(types[i])) {
+            if (!known.insert(type).second) {
+                continue;
+            }
+            const auto has = in(type, row);
+            if (has != kNoIndex) {
+                out.push_back({.node = has, .kind = EdgeKind::overrides});
+            } else {
+                types.push_back(type);
             }
         }
     }

@@ -23,9 +23,15 @@ public:
     /// proven bases alone. All of them, however many there are: a rename that misses one breaks it.
     std::vector<QueryEdge> of(std::uint32_t node) const;
 
+    /// Whether a class above that of `node` has one. `override fun size()` in the body of an enum's
+    /// constant has no edge that says what it overrides.
+    bool stands_for_another(std::uint32_t node) const { return !in_line(node, true).empty(); }
+
 private:
     using Rows = std::vector<analysis::index::Row>;
 
+    /// of() in the classes above, or in those below.
+    std::vector<QueryEdge> in_line(std::uint32_t node, bool up) const;
     /// The one of `type` that an object has instead of `member`, kNoIndex for none.
     std::uint32_t in(std::uint32_t type, analysis::index::Row member) const;
     std::vector<std::uint32_t> above(std::uint32_t type) const;

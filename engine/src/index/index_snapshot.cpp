@@ -5,6 +5,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/base_names.hpp"
 #include "index/index_layout.hpp"
 #include "index/indexed_rust.hpp"
 
@@ -99,6 +100,7 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
             ? previous->body_->layout
             : std::make_shared<IndexLayout>();
     body->rust = std::make_shared<IndexedRust>();
+    body->base_names = std::make_shared<BaseNames>();
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
         // Rows only grow within a lineage: indexes stay valid below their `upto`.
         {

@@ -126,6 +126,8 @@ private:
             return j_.scan_.again ? &NameUses::again : nullptr;
         case NameVerdict::taken:
             return &NameUses::taken;
+        case NameVerdict::presumed:
+            return j_.scan_.again ? &NameUses::presumed : nullptr;
         case NameVerdict::known:
         case NameVerdict::explained:
             return nullptr;

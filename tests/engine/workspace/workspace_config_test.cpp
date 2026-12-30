@@ -9,6 +9,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -34,8 +35,8 @@ protected:
         dir_.write(rel, text);
     }
 
-    Workspace open(FileTable seed = {}) {
-        return Workspace(dir_.path(), pool_, clock_, ulsp::test::fake_watcher(kernel_),
+    Workspace open(FileTable seed = {}, const std::string& below = "") {
+        return Workspace(dir_.path() / below, pool_, clock_, ulsp::test::fake_watcher(kernel_),
                          GitEnv{dir_.path() / "no-home", {}}, std::move(seed));
     }
 
@@ -68,6 +69,40 @@ TEST_F(EngineWorkspaceConfig, TheLocalFileAndGitattributesAreFollowedToo) {
     ws.settle();
     EXPECT_FALSE(ws.files().find("gen/b.c"));
     EXPECT_TRUE(ws.files().find("src/a.h"));
+}
+
+// git reads neither file through a link, and neither where a directory has the name. The one over
+// the workspace's root was read by itself, and led out of the repository.
+TEST_F(EngineWorkspaceConfig, WhatGitReadsIsReadAsGitReadsIt) {
+    fs::create_directories(dir_.path() / ".git");
+    file("src/deep/c.h", "int c;");
+    const ulsp::test::TempDir outside;
+    outside.write("rules", "*.h\n");
+    outside.write("attributes", "*.h linguist-generated\n");
+    const auto has_all = [&] {
+        EXPECT_TRUE(open({}, "src").files().find("a.h")) << "from below the top of the repository";
+        EXPECT_TRUE(open({}, "src").files().find("deep/c.h"));
+        EXPECT_TRUE(open().files().find("src/a.h"));
+    };
+    for (const std::string name : {".gitignore", ".gitattributes"}) {
+        SCOPED_TRACE(name);
+        fs::create_directories(dir_.path() / name);
+        has_all();
+        fs::remove(dir_.path() / name);
+        std::error_code error;
+        fs::create_symlink(outside.path() / (name == ".gitignore" ? "rules" : "attributes"),
+                           dir_.path() / name, error);
+#ifdef _WIN32
+        if (error == std::errc::permission_denied || error.value() == 1314) {
+            GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+        }
+#endif
+        ASSERT_FALSE(error) << error.message();
+        has_all();
+        fs::remove(dir_.path() / name);
+    }
+    file(".gitignore", "*.h\n");
+    EXPECT_FALSE(open({}, "src").files().find("a.h")) << "a file of that name is read";
 }
 
 // The same bytes in another language are another file to the index.

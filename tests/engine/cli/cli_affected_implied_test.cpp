@@ -24,10 +24,7 @@ protected:
 
     /// The tests to run once the first line of `path` changed.
     std::string affected(const std::string& path) {
-        const std::string text = slurp(repo() / path);
-        const auto r = run({"affected", "--diff", "-"}, "--- a/" + path + "\n+++ b/" + path +
-                                                            "\n@@ -1,1 +1,1 @@\n-x\n+" +
-                                                            text.substr(0, text.find('\n')) + "\n");
+        const auto r = run({"affected", "--diff", "-"}, line_diff(repo(), path, 1));
         EXPECT_EQ(r.exit, Exit::ok) << r.err;
         EXPECT_EQ(r.err, "");
         return r.out;

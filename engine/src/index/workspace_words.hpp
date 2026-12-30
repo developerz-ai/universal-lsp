@@ -9,7 +9,10 @@
 #include "engine/core/once.hpp"
 #include "engine/index/index_snapshot.hpp"
 
+#include <cstdint>
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +36,11 @@ public:
     /// `std::fmt`, `App\Models\User`. False when it may be the workspace's. From any thread.
     bool outside(std::string_view spec, std::string_view language);
 
+    /// Whether a file that imports file `file` as a whole hands that module on as a value,
+    /// `{ ...till }` or `run(till)`: what it has is then a member of whatever took it. By the text
+    /// of those files, comments too (module_values.cpp). From any thread.
+    bool hands_on(std::uint32_t file);
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
@@ -46,6 +54,8 @@ private:
     std::string_view speech_;
     core::Once read_;
     const PathWords* paths_ = nullptr; // the snapshot's
+    std::mutex handed_mutex_;
+    std::map<std::uint32_t, bool> handed_on_; // by file
 };
 
 } // namespace ulsp::indexer

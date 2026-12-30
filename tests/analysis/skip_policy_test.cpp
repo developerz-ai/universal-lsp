@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -15,20 +16,68 @@ TEST(SkipPolicy, ParsesOrdinarySource) {
     EXPECT_EQ(classify(""), SkipReason::none);
 }
 
-TEST(SkipPolicy, SkipsOverOneMebibyte) {
+TEST(SkipPolicy, SkipsOverFourMebibytes) {
     EXPECT_EQ(classify(std::string(std::size_t{4} << 20, '\n')), SkipReason::none);
     EXPECT_EQ(classify(std::string((std::size_t{4} << 20) + 1, '\n')), SkipReason::too_large);
 }
 
-TEST(SkipPolicy, MinifiedNeedsALongLineAndALongAverage) {
-    const std::string long_line(5000, 'x');
-    EXPECT_EQ(classify(long_line), SkipReason::minified);
-    // One generated table line in an otherwise normal file still parses.
-    std::string mixed = long_line + "\n";
-    for (int i = 0; i < 200; ++i) {
-        mixed += "short line\n";
+/// `count` definitions as a minifier writes them, in one line.
+std::string packed(int count) {
+    std::string out;
+    for (int i = 0; i < count; ++i) {
+        out += "function f" + std::to_string(i) + "(a,b){if(a){return g(b)};h(a)}";
     }
-    EXPECT_EQ(classify(mixed), SkipReason::none);
+    return out;
+}
+
+std::string repeated(std::string_view text, int times) {
+    std::string out;
+    for (int i = 0; i < times; ++i) {
+        out += text;
+    }
+    return out;
+}
+
+TEST(SkipPolicy, AFileThatIsOneLongLineIsMinified) {
+    EXPECT_EQ(classify(packed(200)), SkipReason::minified);
+    EXPECT_EQ(classify(packed(200) + "\n//# sourceMappingURL=app.js.map\n"), SkipReason::minified);
+    const std::string license = "/*!\n * app v1.0.0\n * (c) its authors\n * MIT\n */\n";
+    EXPECT_EQ(classify(license + packed(200)), SkipReason::minified) << "a comment is no code";
+    EXPECT_EQ(classify("x = \"" + repeated("data ", 2000) + "\""), SkipReason::minified);
+}
+
+// An inline picture, a table on one line, a paragraph of a document: the rest is source.
+TEST(SkipPolicy, ASourceWithALongLineIsParsed) {
+    const std::string source = "import x from 'x';\n\nexport function Logo() {\n  return (\n";
+    const std::string end = "  );\n}\n";
+    const std::string picture = "    <path d=\"" + repeated("M12.5 3.25 4 1", 1200) + "\" />\n";
+    EXPECT_EQ(classify(source + picture + end), SkipReason::none);
+    const std::string table = "const all = [" + repeated("{ name: 'a', of: 1 }, ", 1000) + "];\n";
+    EXPECT_EQ(classify(source + table + end), SkipReason::none);
+    const std::string words = repeated("What a sentence says of the file. ", 40) + "\n\n";
+    EXPECT_EQ(classify("# Title\n\n" + repeated(words, 20)), SkipReason::none);
+    // However short the rest of it is.
+    EXPECT_EQ(classify("a = 1\nb = 2\nc = 3\nd = \"" + repeated("data ", 9000) + "\"\n"),
+              SkipReason::none);
+}
+
+// Of a bundle some lines are short: a library's banner, a template, a stylesheet in a string.
+TEST(SkipPolicy, ABundleWithShortLinesIsMinified) {
+    const std::string some = repeated("  margin: 0;\n", 60);
+    EXPECT_EQ(classify(packed(500) + "\n" + some + packed(500)), SkipReason::minified);
+    EXPECT_EQ(classify(repeated(packed(60) + "\n", 20) + some), SkipReason::minified);
+}
+
+// What is typed on one line is read: it costs nothing, and its names are asked for.
+TEST(SkipPolicy, ASmallFileIsParsedWhateverItsLines) {
+    EXPECT_EQ(classify(packed(60)), SkipReason::none);
+    EXPECT_EQ(classify("__all__ = [" + repeated("'name', ", 100) + "]\n"), SkipReason::none);
+}
+
+TEST(SkipPolicy, LongLinesOfOrdinarySourceAreParsed) {
+    const std::string line =
+        "    self.assertEqual(sorted(found), [" + repeated("'a', ", 60) + "])\n";
+    EXPECT_EQ(classify(repeated(line, 300)), SkipReason::none);
 }
 
 TEST(SkipPolicy, NulByteMeansBinary) {
@@ -36,11 +85,8 @@ TEST(SkipPolicy, NulByteMeansBinary) {
     EXPECT_EQ(classify("ELF\0\1\2"s), SkipReason::binary);
 }
 
-TEST(SkipPolicy, LimitsAreConfigurable) {
-    EXPECT_EQ(classify("abcdef", SkipPolicy{.max_bytes = 3,
-                                            .minified_line_bytes = 1000,
-                                            .minified_average_line = 200}),
-              SkipReason::too_large);
+TEST(SkipPolicy, TheLargestSizeIsConfigurable) {
+    EXPECT_EQ(classify("abcdef", SkipPolicy{.max_bytes = 3}), SkipReason::too_large);
 }
 
 } // namespace

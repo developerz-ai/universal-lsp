@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -242,6 +243,27 @@ TEST_F(EngineMcpVerdicts, ALongListOfDependentsIsByFile) {
     ASSERT_FALSE(first.next().empty()) << first.text;
     const auto rest = call("impact", first.next().back().arguments);
     EXPECT_TRUE(has(rest, "):\ncore/hub.py (12)\n  1 calls  function near5 :")) << rest.text;
+}
+
+// Its users stand under their file as well, and the line of a use is in that file.
+TEST_F(EngineMcpVerdicts, ALongListOfUsersNamesEachPathOnce) {
+    const auto r = call("relations", R"({"handle":"hub"})");
+    EXPECT_TRUE(has(r, "\ncore/hub.py\n  1 calls  function near0 :5 #")) << r.text;
+    EXPECT_TRUE(has(r, "\ncore/users.py\n  1 calls  function user0 :4 #")) << r.text;
+    EXPECT_TRUE(has(r, "  at line 5\n")) << r.text;
+    EXPECT_FALSE(has(r, "function user1 (core/users.py:")) << r.text;
+    // Each page has the path of its first line, and is written as the others are.
+    const auto first = call("relations", R"({"handle":"hub","limit":13})");
+    const auto calls = first.next();
+    const auto more = std::ranges::find_if(calls, [](const auto& one) {
+        return one.tool == "relations" && one.arguments.find("\"cursor\"") != std::string::npos;
+    });
+    ASSERT_NE(more, calls.end()) << first.text;
+    const auto rest = call("relations", more->arguments);
+    EXPECT_TRUE(has(rest, "\ncore/users.py\n  1 calls  function user1 :")) << rest.text;
+    // A short list has a place a line that stands alone.
+    const auto few = call("relations", R"({"handle":"gate/far.py:load"})");
+    EXPECT_TRUE(has(few, "function far (gate/far.py:8) #")) << few.text;
 }
 
 // It is one of the files counted: a line that is missing reads as a list that is cut.

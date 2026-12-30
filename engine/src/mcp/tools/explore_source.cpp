@@ -1,5 +1,7 @@
 #include "mcp/tools/explore_source.hpp"
 
+#include "index/explore_walk.hpp"
+
 #include <algorithm>
 #include <map>
 #include <ranges>
@@ -12,9 +14,11 @@ namespace {
 using indexer::RankedSymbol;
 using indexer::Row;
 
-/// A body longer than this shows its head and its last line.
-constexpr std::uint32_t max_body_lines = 60;
+/// What a body of more than indexer::whole_body_lines shows: its head and its last line, or where
+/// the query's words are in it, with some lines around each.
 constexpr std::uint32_t body_head_lines = 40;
+constexpr std::uint32_t head_before_words = 12;
+constexpr std::uint32_t lines_around_words = 6;
 
 /// One "**Uses of `name`** (N; ...)" of call_sites.
 struct UseSection {
@@ -61,10 +65,6 @@ std::vector<UseSection> sections_of(std::string_view uses) {
 
 } // namespace
 
-bool container(const analysis::index::SymbolTable& t, Row row) {
-    return t.kind[row] == analysis::graph::NodeKind::module;
-}
-
 std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
                                   const std::vector<Row>& rows) {
     std::vector<RankedOne> out;
@@ -88,13 +88,27 @@ std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::u
     return n;
 }
 
-std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Row row) {
-    const std::uint32_t first = t.start_line[row] + 1;
-    const std::uint32_t last = t.end_line[row] + 1;
-    if (last - first + 1 <= max_body_lines) {
+std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t,
+                                       const RankedSymbol& symbol) {
+    const std::uint32_t first = t.start_line[symbol.row] + 1;
+    const std::uint32_t last = t.end_line[symbol.row] + 1;
+    if (last - first + 1 <= indexer::whole_body_lines) {
         return {{first, last}};
     }
-    return {{first, first + body_head_lines - 1}, {last, last}};
+    const auto past_the_head = [&](std::uint32_t line) {
+        return line >= first + body_head_lines && line < last;
+    };
+    if (std::ranges::none_of(symbol.lines, past_the_head)) {
+        return {{first, first + body_head_lines - 1}, {last, last}};
+    }
+    std::vector<render::LineRun> out{{first, first + head_before_words - 1}, {last, last}};
+    for (const auto line : symbol.lines) {
+        if (line >= first && line <= last) { // else it is in the comment over the definition
+            out.push_back({std::max(first, line - std::min(line, lines_around_words)),
+                           std::min(last, line + lines_around_words)});
+        }
+    }
+    return render::merge_runs(std::move(out));
 }
 
 std::string fit_blast(const std::string& blast, std::size_t room) {
@@ -198,12 +212,12 @@ SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ra
         sources_.push_back(render::SourceFile::read(env.root, *env.snap->files()[files_[s].file]));
         for (const std::size_t i : files_[s].symbols) {
             const RankedSymbol& symbol = ranking.symbols[i];
-            if (container(t, symbol.row)) {
+            if (indexer::container(t, symbol.row)) {
                 continue;
             }
             std::size_t chars = 0;
             if (sources_.back().state() == render::SourceFile::State::fresh) {
-                for (const auto& run : body_runs(t, symbol.row)) {
+                for (const auto& run : body_runs(t, symbol)) {
                     chars += run_chars(sources_.back(), run.first, run.last);
                 }
             }

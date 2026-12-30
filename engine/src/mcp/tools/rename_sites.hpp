@@ -50,6 +50,13 @@ std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& sna
 std::string elsewhere_lines(const indexer::IndexSnapshot& snap,
                             const std::vector<RenameSite>& sites);
 
+/// The lines of `uses` (NameUses::presumed), a file each, that are none of `sites` nor `elsewhere`:
+/// nobody else tells of those. "" for none.
+std::string presumed_lines(const indexer::IndexSnapshot& snap,
+                           const std::vector<indexer::NameUse>& uses,
+                           const std::vector<RenameSite>& sites,
+                           const std::vector<RenameSite>& elsewhere);
+
 /// The edit that puts `text` in the place of `name` at `begin` of the file `path`, which holds
 /// `before`. Throws InvariantError where something else stands: whatever a site was proven by, no
 /// other word is ever written over.

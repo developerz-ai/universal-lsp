@@ -152,6 +152,11 @@ answer short), or an `isError` error frame with
 `retry_after: 2s` (no snapshot yet: a cold repo or a cache still being read). A
 client retries both; neither is an answer.
 
+A file that is indexed and was not parsed, a bundle say ([config.md](config.md#gitindex)), has no symbol,
+and that is no answer: `explore`, `symbol` with `file` and `impact` of a change in it say
+`was not read: minified, its lines are too long for source`, and `status` lists such files under
+`unparsed_files:`, code before data.
+
 A `next:` line is a call to make as it stands, never advice in prose
 (`render::Call`, `engine/include/engine/render/text_frame.hpp`). On the command line the same
 answer ends in `ulsp ...` commands: the renderer is given the front end's way to write a call
@@ -228,22 +233,22 @@ the client started; default the one it started in. Any repository will do, it is
 ([daemon.md](daemon.md)). Names and defaults are stable (`stability.md`), and
 `tests/engine/contract/golden/mcp_tools.json` records them.
 
-| Tool                | Kind  | Arguments (default)                                                                                                                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20 and `budget_chars` (by repository size), `dedup` (false)                                                   | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                                            | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                            |
-| `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                                     | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)                            | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                             |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` (`tests`) | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                            |
-| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the source line, edge and provenance of every hop. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                               |
-| `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                                        | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture, by certain edges alone: communities, hubs, import cycles, layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests and what a decorator may hand to a framework skipped; the rest counted as left out)                                                |
-| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                |
-| `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed/tier per language, failed files, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
-| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                         |
-| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                       |
-| `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                               |
-| `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                      |
+| Tool                | Kind  | Arguments (default)                                                                                                                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20 and `budget_chars` (by repository size), `dedup` (false)                                                   | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                                            | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                                                                                   |
+| `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                                     | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)                            | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                                                                                    |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` (`tests`) | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                                   |
+| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the edge and provenance of every hop, and the line where it uses the next. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                                        | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture, by certain edges alone: communities, hubs, import cycles, layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests and what a decorator may hand to a framework skipped; the rest counted as left out)                                                                                                       |
+| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                                                                       |
+| `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed (those that are not 0) and tier per language, failed files, `unparsed_files:` with why, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
+| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                                                                                |
+| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                                                                              |
+| `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                                                                                      |
+| `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                                                                             |
 
 The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
 preview and apply print the same diff; every call writes one `audit` line to the
@@ -377,6 +382,13 @@ twin changed alone leaves the call a guess. So does a set that is only what the 
 name: a library may have another `Client`
 ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-25-closed-sets)).
 
+A diff is held against the text that was indexed by the lines it has, for its numbers may be those of
+another text: `impact` finds the changed definitions after the edit, before it (a patch that is not
+applied, an index that is behind), and by the one place where a hunk's lines stand when its numbers
+are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
+Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
+line under `changed` names it.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -477,7 +489,8 @@ once: one with a guessed edge is not unexplained. A list ends early enough to le
 lines after it. `impact` has the dependents before the tests and the files, and each of those has
 its share of the answer: what does not fit is counted, with the call that has it. More than 20
 dependents are by file, each path once: first how many each file has, then
-`  1 calls  function go :12 #…` under the path and that count.
+`  1 calls  function go :12 #…` under the path and that count. More than 20 lines of `relations` are
+written so as well; its places are by file at any length.
 
 `relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
 user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
@@ -527,11 +540,12 @@ of who has it from there. A default export has no name, so `export { default as 
 **Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
 method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the
 name `Till` is proven to mean that one in this file, and it has nothing else called `undock`; where
-the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from a
-method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the other. Whatever found a place,
-one that is proven to mean a definition which stays is not written, `allow_heuristic` or not: the
-answer lists it under `left as they are, proven to mean another symbol of the name`
-(`engine/src/index/proven_elsewhere.hpp`).
+the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from
+a method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the
+other. PHP's constant `kind` and property `$kind` of one class are two as well: `self::kind` reads
+the one, `$this->kind` the other. Whatever found a place, one that is proven to mean a definition
+which stays is not written, `allow_heuristic` or not: the answer lists it under `left as they are,
+proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.hpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
@@ -544,12 +558,30 @@ does not prove the uses of its importers: they are listed, and `apply` is refuse
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
-answer lists as `renamed with it`. So is an attribute that Python's `self.x = 1` makes in a class and
-in its base: the object has one. A base that is not indexed and may declare the method stops the
+answer lists as `renamed with it`. So is what an object has one of whichever of its classes gives it
+(`engine/src/index/name_kin.hpp`): an attribute, constant or class in the body of a Python class and of
+one built on it, or that `self.x = 1` makes there; a PHP property or constant that is not private; the
+method of an enum that the body of a Java or Kotlin constant gives anew. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
+
+A place that is not written, not listed as a question and not proven to be another's is still
+named, under `left as they are, for what the name is read of there is taken to be something else`:
+the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
+whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
+`if (door is Till) door.open()` with a `door: Named`, where so many types have an `open` that no edge
+guesses at it. Where one does, the line is a question. And it is `api.open` for a function `open`
+whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
+value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
+Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
+(`engine/src/index/base_names.hpp`): their methods of the name are listed.
+
+The diffs have the room that this leaves in an answer (24,000 characters): whole ones first, then 30
+files by name and number of edits, then a number. Of one longer than all of it the first lines are
+shown. Of lists too long for one answer each keeps its number, and has fewer lines
+(`engine/src/mcp/tools/bounded_lists.hpp`).
 
 With a candidate
 reference, an unexplained use, another definition that may be the symbol's, files still
@@ -559,7 +591,8 @@ them and decides:
 
 - `keep: ["app/a.py:3", "docs/"]` leaves those as they are: a `path:line`, or a file or a
   directory for every use in it.
-- `allow_heuristic: true` renames every one that is not kept.
+- `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
+  what overrides it and with every use of it, which the answer lists apart.
 
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
@@ -750,10 +783,11 @@ when it writes the name of a changed symbol where no edge says what that means, 
 instance of a class one of whose methods leads to the change. Its places are listed with it:
 
 ```text
-tests (none proven, 3 possible):
+tests (none proven, 4 possible):
 - possible: test/line_test.rb:22, 58, 96
 - possible: test/desk_test.rb:14 (a guessed edge)
 - possible: test/till_test.rb (makes an instance of a class that leads there)
+- possible: test/drawer_test.rb (as above)
 ```
 
 The last kind is for calls no edge can record. A server calls `app.call(env)`; that `app` is a
@@ -867,7 +901,14 @@ again:
 A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
 `(uncertain, the only fit)` where no type proves the one definition it can mean. Where four guesses
 or more of a symbol all say the same, the heading says it for them, `(301; 300 uncertain, each 1 of 7
-fits)`, and each reads `(uncertain)`.
+fits)`, and each reads `(uncertain)`. A guess that may mean several of the symbols asked about is
+listed under the first of them. The others say how many there are and under which name, from three on:
+
+```text
+- 13 of the uncertain uses of `Registration::clear_readiness`: each may mean this one too
+```
+
+They are in the number of the heading, and a list that is not whole is not referred to.
 
 What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
 `unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
@@ -880,6 +921,17 @@ means each of them, and the best three are answered for.
 
 `src/till.py:open_till` is the one in that file; when it has none, the file is shown and the
 summary counts the name among those not found.
+
+**A file that the query names is read for the rest of it** (`engine/src/index/file_answers.hpp`), its
+code, its strings and its comments: `hierarchy.cpp incomingCalls` leads with the function there that
+registers `"callHierarchy/incomingCalls"`, though no definition is called so. The up to three
+definitions that write the most of what is asked come first, a name as typed counting for two words of
+the question and what is on one line together counting twice. No word of the question that is a name
+elsewhere comes before them. The summary says where such a name stands: `no symbol is called
+"incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. What names more than eight files names none, and
+two names that the file defines need no reading of it. A path alone is answered by what is in the file,
+not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
+lines, and one that was not read by why.
 
 Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it
@@ -941,8 +993,11 @@ Two shapes. **Focused** — a query term names a symbol exactly, or the query is
 (its best answers, up to 5): these symbols'
 uses (each site's line, as grep shows it) and callees replace the neighbours'
 bodies, and only the named symbols' source is shown (at most 3 per name; a body over
-60 lines shows its first 40 and its last, split by a gap); walked neighbours get a
-quarter of the source budget, and only for a question or when some term named nothing. The source
+60 lines shows its first 40 and its last, split by a gap, or, where the query's other words stand
+further down, its first 12, up to three such lines with six around each, and its last); walked
+neighbours get a quarter of the source budget, and only for a question or when some term named
+nothing. Under `Not shown above` a query of names has what is left of them and of the files shown, and
+`next: explore` asks for the former alone. The source
 asked for is the last thing a budget cuts: it has half of it if it needs that, best match first,
 and the best one is shown up to where the budget ends. Of the uses
 what fits is listed, those of the best match first; a list that is cut ends in a line that says so
@@ -950,13 +1005,19 @@ what fits is listed, those of the best match first; a list that is cut ends in a
 uses have no room at all are named. A blast radius that is cut ends in `- +3 more`. **Otherwise** a
 `**Relationships**` section (`**calls:**` / `- A → B`, resolved edges only — candidate
 edges are guesses) and source chosen by score per character. Namespaces and modules
-span whole files: their source is never shown, and the ranking walk does not spread
-through them.
+span whole files: their source is never shown, the ranking walk does not spread
+through them, and one that several files open answers no question where anything else does.
 
 Of two files called the same that define nearly the same, in the answer to a question the
 better one is shown and the other named in a line (`scheduler/multi_thread_alt/queue.rs
 defines nearly the same as scheduler/multi_thread/queue.rs`). A symbol asked for by name is
 shown wherever it is.
+
+### `path`
+
+Under each symbol of a route is the line where it uses the next one: the call to read, and to change.
+Under the last is its definition, and so it is where no name in the code says the use, a route's
+handler or an override.
 
 ### `path` with `k` > 1
 
@@ -972,8 +1033,11 @@ summary: 2 paths from kp_top to kp_target (2, 3 hops); no other path within 6 ho
 
 path 1: 2 hops
    function kp_top (pkg/kpaths.py:13) #…
+     14	    kp_short()
  → function kp_short (pkg/kpaths.py:5) #…  [calls]
+     6	    return kp_target()
  → function kp_target (pkg/kpaths.py:1) #…  [calls]
+     1	def kp_target():
 
 path 2: 3 hops
    …

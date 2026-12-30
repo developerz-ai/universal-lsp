@@ -116,11 +116,10 @@ Answer verb_affected(Session& s) {
         const auto listed = read_paths(s, *snap);
         files.insert(files.end(), listed.begin(), listed.end());
     }
-    std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
-    if (const auto diff = args.value("--diff")) {
-        seeds = indexer::seeds_for_changes(*snap, read_diff(s, *diff), unknown);
-    }
+    const auto diff = args.value("--diff");
+    auto changed = diff ? read_diff(s, *snap, *diff) : indexer::DiffSeeds{};
+    auto& seeds = changed.nodes;
+    auto& unknown = changed.unknown;
     const auto more = indexer::seeds_for_files(*snap, files, unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
 
@@ -144,6 +143,9 @@ Answer verb_affected(Session& s) {
     a.text = list.text;
     a.summary = list.summary;
     auto& err = s.env().err;
+    if (const auto wide = note_taken_whole(s, changed.taken_whole); !wide.empty()) {
+        err << "ulsp: " << wide;
+    }
     const auto read = documents(*snap, seeds);
     if (sure) {
         const auto whole = std::to_string(tests.files.size()) + (tests.all ? ", every one" : "");

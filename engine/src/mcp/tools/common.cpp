@@ -52,6 +52,13 @@ std::string node_line(const indexer::IndexSnapshot& snap, std::uint32_t node) {
            indexer::symbol_handle(snap, *v.row);
 }
 
+std::string node_in_file(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+    const indexer::NodeView v = indexer::view(snap, node);
+    return v.row ? v.kind + " " + v.name + " :" + std::to_string(v.line) + " " +
+                       indexer::symbol_handle(snap, *v.row)
+                 : "file";
+}
+
 bool is_test_path(std::string_view path) {
     return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
 }

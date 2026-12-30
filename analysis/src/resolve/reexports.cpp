@@ -372,6 +372,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const std::vector<std::string>& but) {
     if (language == "rust") {
         out.insert(ws.strings.intern(rust_uses_of(importer)));
+        if (std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; })) {
+            out.insert(ws.strings.intern(rust_crates_of(importer)));
+        }
         // A file a `#[path]` names, or named before, has another place in the crate: it
         // asked for what its own path says (RustPaths::Query::depend_on_place).
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {

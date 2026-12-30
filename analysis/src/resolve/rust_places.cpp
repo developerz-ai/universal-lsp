@@ -58,53 +58,61 @@ RustFound RustPaths::Query::root(const RustSpace& from) {
     return out;
 }
 
-RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view name) {
+RustFound RustPaths::Query::by_manifest(const RustSpace& from, std::string_view name) {
     depend_on_place(from.file);
     const auto roots = paths_.layout_.roots_of(from.file);
+    const auto crate = ws_.cargo.named(ws_.files.path(from.file), roots, name);
+    RustFound out{.refs = {}, .external = crate.known && crate.roots.empty(), .doubt = crate.doubt};
+    for (const auto root : crate.roots) {
+        out.refs.push_back({root, kNone});
+    }
+    for (const auto& path : crate.awaited) { // it may appear later
+        trace_->stems.insert(ws_.strings.intern(paths::stem(path)));
+    }
+    return out;
+}
+
+RustFound RustPaths::Query::extern_crate(const RustSpace& from, const RustUse& use) {
+    if (use.path.front() != "self") {
+        return by_manifest(from, use.path.front());
+    }
+    RustFound out; // `extern crate self as name;`
+    for (const auto root : paths_.layout_.roots_of(from.file)) {
+        out.refs.push_back({root, kNone});
+    }
+    return out;
+}
+
+RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view name) {
+    depend_on_place(from.file);
+    // `extern crate a as b;` at the root of a crate names `b` in all of it, whatever the manifest
+    // calls so.
     RustFound out;
-    // Whether a manifest has the crate, and the root file it leads to.
-    const auto declared = [&](std::string_view crate_name) {
-        if (crate_name == "self") { // `extern crate self as name;`
-            for (const auto root : roots) {
-                out.refs.push_back({root, kNone});
-            }
-            return true;
+    const auto roots = paths_.layout_.roots_of(from.file);
+    bool everywhere = !roots.empty(); // in each crate and build of the file
+    for (const auto root : roots) {
+        trace_->names.insert(ws_.strings.intern(rust_crates_of(ws_.files.path(root))));
+        const auto& uses = paths_.uses(root); // read: a name that it alone binds has an id then
+        bool stands = false;
+        if (const auto wanted = ws_.strings.find(name)) {
+            uses.named.around(*wanted, ScopedRows<Sid>::kOpen, [&](const auto& entry) {
+                const auto& use = uses.all[entry.row];
+                if (use.of_crate && use.space.empty() && !use.in_block) {
+                    out.add(extern_crate({root, {}}, use));
+                    stands = stands || built(root, use) == RustHands::on;
+                }
+                return true;
+            });
         }
-        const auto crate = ws_.cargo.named(ws_.files.path(from.file), roots, crate_name);
-        RustFound found{
-            .refs = {}, .external = crate.known && crate.roots.empty(), .doubt = crate.doubt};
-        for (const auto root : crate.roots) {
-            found.refs.push_back({root, kNone});
-        }
-        for (const auto& path : crate.awaited) { // it may appear later
-            trace_->stems.insert(ws_.strings.intern(paths::stem(path)));
-        }
-        out.add(found);
-        return crate.known;
-    };
-    if (declared(name)) {
+        everywhere = everywhere && stands;
+    }
+    if (everywhere) {
         return out;
     }
-    for (const auto root : roots) {
-        static_cast<void>(paths_.uses(root)); // read: a name that it alone binds has an id then
-    }
-    const auto sid = ws_.strings.find(name);
-    if (!sid) {
-        return out;
-    }
-    const Sid wanted = *sid;
-    // `extern crate a as b;` at the root of a crate names `b` in all of it.
-    for (const auto root : roots) {
-        trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(root))));
-        const auto& uses = paths_.uses(root);
-        uses.named.around(wanted, ScopedRows<Sid>::kOpen, [&](const auto& entry) {
-            const auto& use = uses.all[entry.row];
-            if (use.of_crate && use.space.empty() && use.path.front() != name) {
-                declared(use.path.front());
-            }
-            return true;
-        });
-    }
+    const auto own = by_manifest(from, name);
+    const bool either = !out.refs.empty() && own.refs != out.refs;
+    out.add(own);
+    out.doubt = out.doubt || either;
     return out;
 }
 

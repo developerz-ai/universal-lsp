@@ -138,7 +138,7 @@ RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::str
 RustFound RustPaths::Query::used(const RustSpace& from, const RustUse& use, RustNeed need) {
     if (use.of_crate && !use.path.empty()) {
         return need ? RustFound{.refs = {}, .external = true, .doubt = false}
-                    : crate_named(from, use.path.front());
+                    : extern_crate(from, use);
     }
     if (need == RefContext::macro && use.path.size() == 1) { // `pub(crate) use m;`
         const auto at = rec(from.file).surface().imports.range[use.row].bytes.begin;
@@ -163,22 +163,25 @@ RustFound RustPaths::Query::walk(RustFound start, std::span<const std::string> r
     return now;
 }
 
-RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
+RustFound RustPaths::Query::files(FileId file, const RustUse& use,
+                                  const std::optional<RustFound>& start) {
     const RustSpace from{file, use.space};
     RustFound out;
     // Of `net::TcpStream`, under an `#[cfg]`, `net` is certain. The start of its own crate, the
     // `crate` of `crate::net`, says nothing of what it needs.
     const auto own = [&] {
-        const auto& start = use.path.front();
-        return start == "crate" || start == "self" || start == "super";
+        const auto& first = use.path.front();
+        return first == "crate" || first == "self" || first == "super";
     };
     for (std::size_t length = use.path.size(); length > 0; --length) {
         if (length == 1 && !out.refs.empty() && own()) {
             break;
         }
         const bool whole = length == use.path.size() && !use.glob;
-        auto found = whole ? used(from, use, std::nullopt)
-                           : path(from, std::span(use.path).first(length), std::nullopt, {});
+        const auto part = std::span(use.path).first(length);
+        auto found = start   ? walk(*start, part.subspan(1), std::nullopt, from)
+                     : whole ? used(from, use, std::nullopt)
+                             : path(from, part, std::nullopt, {});
         if (!found.refs.empty() && (out.refs.empty() || found.sure())) {
             out = std::move(found);
         }
@@ -260,8 +263,14 @@ RustFound RustPaths::or_crate(RustFound start, const RustSpace& from, std::strin
     return asked(trace, [&](Query& q) { return q.or_crate(std::move(start), from, name); });
 }
 
-RustFound RustPaths::files(FileId file, const RustUse& use, RustTrace& trace) {
-    return asked(trace, [&](Query& q) { return q.files(file, use); });
+RustFound RustPaths::shown(RustFound modules, const RustSpace& from, std::string_view name,
+                           RustNeed need, RustTrace& trace) {
+    return asked(trace, [&](Query& q) { return q.shown(std::move(modules), from, name, need); });
+}
+
+RustFound RustPaths::files(FileId file, const RustUse& use, const std::optional<RustFound>& start,
+                           RustTrace& trace) {
+    return asked(trace, [&](Query& q) { return q.files(file, use, start); });
 }
 
 } // namespace ulsp::analysis::resolve

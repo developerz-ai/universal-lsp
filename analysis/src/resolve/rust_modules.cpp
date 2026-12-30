@@ -131,6 +131,10 @@ std::string rust_uses_of(std::string_view path) {
     return "use " + std::string(path);
 }
 
+std::string rust_crates_of(std::string_view path) {
+    return "extern crate " + std::string(path);
+}
+
 void RustPaths::clear() {
     layout_.clear();
     elsewhere_.reset();

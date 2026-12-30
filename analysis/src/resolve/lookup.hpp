@@ -87,8 +87,7 @@ private:
 
     // lookup.cpp
     Outcome resolve_reference(std::uint32_t ref);
-    /// by_name() for every language but C++, whose scopes are its own
-    /// (cpp_lookup.hpp); there, what the name alone suggests.
+    /// by_name() for every language but C++ (cpp_lookup.hpp): there, what the name suggests.
     Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
     // cpp_answers.cpp
     /// No file here defines, imports by using or hides `name`: no C++ scope can have it.
@@ -400,7 +399,8 @@ private:
     /// What `text!(..)` at at_ is: by the text above it first, then as any other name.
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
-    RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
+    RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing,
+                           std::span<const std::uint32_t> without = {}); // RustBlocks
     /// Where the innermost block around `at` begins whose macros may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
     RustOpaqueBlocks rust_opaque_blocks();
@@ -422,8 +422,7 @@ private:
     void prefer_inherent(std::vector<SymRef>& found) const;
     /// The type that the `impl` around `def` of this file is for, qualified as `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
-    /// What `value.name` may be, whatever the value's type: a method where it is called,
-    /// else a field this module sees.
+    /// What `value.name` may be, of any type: a method where it is called, else a field seen here.
     bool rust_reaches(const NameEntry& e, extract::RefContext context);
     /// No macro whose rules are not known is given the use at at_, nor what `o` says it means.
     bool rust_handed_on(const Outcome& o); // rust_given.cpp
@@ -462,6 +461,7 @@ private:
     friend class Wrappers;
     friend class Providers;
     friend class LuaModules;
+    friend class RustBlocks;
     friend class SharedPackages;
     friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);

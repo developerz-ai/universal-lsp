@@ -38,7 +38,8 @@ public:
     RustFound walk(RustFound start, std::span<const std::string> rest, RustNeed need,
                    const RustSpace& from);
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need);
-    RustFound files(FileId file, const RustUse& use);
+    RustFound shown(RustFound modules, const RustSpace& from, std::string_view name, RustNeed need);
+    RustFound files(FileId file, const RustUse& use, const std::optional<RustFound>& start);
     RustFound used(const RustSpace& from, const RustUse& use, RustNeed need);
 
     RustFound textual(FileId file, std::string_view name, std::uint32_t at) {
@@ -48,6 +49,10 @@ public:
 
     RustFound macros_of_crates(FileId file, std::string_view name);
     RustFound crate_named(const RustSpace& from, std::string_view name);
+    /// The crate that the manifest of `from` calls `name`; and what `use`, an `extern crate` of
+    /// `from`, names.
+    RustFound by_manifest(const RustSpace& from, std::string_view name);
+    RustFound extern_crate(const RustSpace& from, const RustUse& use);
     bool may_be_crate(const RustSpace& from, std::string_view name);
     /// `start`, what `name` is in `from`, and the crate of the name where a build may leave
     /// that out.

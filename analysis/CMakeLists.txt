@@ -273,6 +273,7 @@ add_library(ulsp_analysis
     src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
+    src/resolve/rust_blocks.cpp
     src/resolve/rust_crates.cpp
     src/resolve/rust_taken.cpp
     src/resolve/rust_tree.cpp

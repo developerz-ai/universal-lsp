@@ -845,7 +845,8 @@ count as changed.
   a package: its own library, a path dependency, through `package =` and `workspace = true`. What
   another crate keeps to itself (`fn f`, `pub(crate)`, an item of a module it does not show) is no
   answer. A crate from a registry is outside, whatever file here has its name; one a `[patch]` may
-  replace, or that depends on the target built for, gives candidates.
+  replace, or that depends on the target built for, gives candidates. An `extern crate kit as dep;`
+  of the root names `dep` in every module, before a crate that the manifest calls so.
 - **Rust paths** (`resolve/rust_paths.cpp`): each `use` tree is read once into its paths
   (`resolve/rust_uses.cpp`), and a path is followed segment by segment: module files, inline
   `mod {}`, enums, re-exports under a new name as well, `self`/`super`/`crate`. A segment that is
@@ -855,7 +856,8 @@ count as changed.
   `main.rs` and each file of `src/bin` are. `use args::f` starts in the module it is in (2018) or at the
   crate's root (2015), by the package's edition; with no manifest the first is certain when the
   module declares `args` and the root has no such `f`, the two together or the second alone are
-  candidates (`log` may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  candidates (`log` may be crates.io's). In a block it starts at what the block binds, another `use`
+  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
   shares the crate root and the restriction's whole path is a prefix of its own. The same model

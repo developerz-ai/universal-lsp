@@ -136,7 +136,8 @@ the requests that read others, and an edit sent after a request may be in its an
 document's version (`null`: the file on disk), else `changes`. When a document was edited,
 opened or closed while the answer was worked out, whichever it is, `rename` and
 `willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
-found in one text is nowhere in the next, or somewhere else.
+found in one text is nowhere in the next, or somewhere else. So does the `rename` of what is only
+in an open document when a file was indexed meanwhile, but not for one of which nothing is indexed.
 
 ### While the index is not complete
 

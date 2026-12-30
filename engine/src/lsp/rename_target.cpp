@@ -138,7 +138,7 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
     }
     if (first.local && !first.local->shared) {
         check_local_rename(service, first, context.stop());
-        return {*cursor, std::move(first)};
+        return {*cursor, std::move(first), ask.ctx.snap};
     }
     if (first.param != kNone) {
         refuse("`" + cursor->name + "` names a parameter of what is called here",
@@ -149,7 +149,7 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
         refuse("`" + cursor->name + "` is not in the workspace index, so its uses are unknown",
                "save the file inside a workspace folder and retry after ulsp/settle");
     }
-    return {*cursor, std::move(first)};
+    return {*cursor, std::move(first), ask.ctx.snap};
 }
 
 } // namespace ulsp::lsp::detail

@@ -15,6 +15,7 @@
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
 #include "index/short_names.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/other_folders.hpp"
@@ -291,7 +292,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const OpenTexts texts(service.documents());
     const auto& stop = context.stop();
     const std::string new_name(context.params().require("newName").as_string());
-    const auto [cursor, target] = rename_target(service, context, view);
+    const auto [cursor, target, snap] = rename_target(service, context, view);
     const auto module = target.snap && target.row != kNoRow
                             ? indexer::module_may_be_called(*target.snap, target.row, new_name)
                             : std::nullopt; // `Shop.Desk.Till`, of Elixir
@@ -305,7 +306,6 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         return workspace_edit(service, context.out(),
                               rename_local(service, places, target, new_name, stop), texts);
     }
-    const auto snap = target.folder ? target.folder->snapshot(stop) : nullptr;
     const auto all = rename_family(service, target, stop);
     const Symbol& symbol = all.symbol;
     const auto& family = all.indexed;
@@ -354,8 +354,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, stop);
     }
-    // What was typed is told by the rows of one snapshot, and asked of the folder more than once.
-    if (!all.typed.empty() && target.folder->snapshot(stop) != snap) {
+    // What was typed is told by the rows of one index, and asked of the folder more than once.
+    if (!all.typed.empty() && !same_index(target.folder->snapshot(stop), snap)) {
         throw rpc::RpcError(rpc::ErrorCode::content_modified, std::string(seam),
                             "files were indexed while the answer was worked out; nothing was "
                             "changed",

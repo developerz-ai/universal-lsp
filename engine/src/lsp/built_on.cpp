@@ -303,11 +303,11 @@ bool may_be_called(const Symbol& symbol) {
 
 EndKey key_of(const Symbol& symbol) {
     if (symbol.module != kNone) {
-        return {.in = symbol.snap.get(), .module = symbol.module};
+        return {.in = &symbol.snap->model(), .module = symbol.module};
     }
     if (symbol.row != kNoRow) {
         const auto& snap = *symbol.snap;
-        return {.in = &snap, .node = snap.graph().canonical(snap.row_node(symbol.row))};
+        return {.in = &snap.model(), .node = snap.graph().canonical(snap.row_node(symbol.row))};
     }
     return {.in = symbol.view.get(), .def = symbol.def};
 }

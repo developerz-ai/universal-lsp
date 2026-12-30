@@ -9,6 +9,8 @@ namespace ulsp::lsp::detail {
 struct RenameTarget {
     Cursor cursor;
     Symbol symbol;
+    /// Which index told so; null without one.
+    indexer::SnapshotPtr snap;
 };
 
 /// The one proven definition under the cursor, or a refusal saying why not. `prepareRename` asks

@@ -80,8 +80,17 @@ bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& pl
 /// The one line a call of a write tool leaves in the log: `result`, and what else there is to say.
 void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result);
 
+/// Offers `call`. False where it is too long to be told again: its caller has it.
+bool offer(render::Frame& frame, render::Call call);
+
 /// Offers the call that writes what a preview showed.
 void offer_apply(render::Frame& frame, const render::Call& again);
+
+/// What an answer has for its notes and diffs, next to `again` offered in two ways.
+std::size_t room_beside(const render::Frame& frame, const render::Call& again);
+
+/// What of `room` the names of files may take that have no room for their diffs (BoundedDiff).
+std::size_t room_for_names(const std::vector<std::string>& paths);
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 

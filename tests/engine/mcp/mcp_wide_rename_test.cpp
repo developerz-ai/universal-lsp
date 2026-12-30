@@ -1,6 +1,7 @@
 // A rename whose diff has no room in one answer (render::max_budget_chars): what is not written,
 // and why nothing was, stands below the diff and is told whole.
 #include "engine/render/budget.hpp"
+#include "mcp/tools/bounded_lists.hpp"
 #include "mcp_fixture.hpp"
 
 #include <cstddef>
@@ -79,6 +80,31 @@ TEST_F(EngineMcpWideRename, ThatIsRefusedSaysHowToGoOn) {
     EXPECT_NE(done.find("\nfix: write a text that parses, then make the call again\n"),
               std::string::npos)
         << done;
+}
+
+// Three lists of 60 long lines are more than an answer has: each stays, with what it is of.
+TEST(EngineMcpBoundedNotes, HaveFewerLinesOfEachList) {
+    std::string notes;
+    for (const std::string kind : {"candidate uses", "other definitions", "left as they are"}) {
+        notes += kind + " (72):\n";
+        for (int i = 0; i < 60; ++i) {
+            notes += "- a.py:" + std::to_string(i) + "  " + std::string(200, 'x') + "\n";
+        }
+        notes += "- +12 more\nfix: read those lines\n";
+    }
+    EXPECT_EQ(mcp::detail::within(notes, notes.size()), notes);
+    const auto fewer = mcp::detail::within(notes, 20'000);
+    EXPECT_LE(fewer.size(), 20'000U);
+    for (const std::string kind : {"candidate uses", "other definitions", "left as they are"}) {
+        EXPECT_NE(fewer.find(kind + " (72):\n- a.py:0  "), std::string::npos) << fewer;
+    }
+    // 30 of 72 lines are left of each.
+    std::size_t lists = 0;
+    for (auto at = fewer.find("- +42 more\nfix: "); at != std::string::npos;
+         at = fewer.find("- +42 more\nfix: ", at + 1)) {
+        ++lists;
+    }
+    EXPECT_EQ(lists, 3U) << fewer;
 }
 
 } // namespace

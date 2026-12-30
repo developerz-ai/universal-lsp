@@ -501,6 +501,7 @@ add_library(ulsp_index
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
+    src/mcp/tools/bounded_lists.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp

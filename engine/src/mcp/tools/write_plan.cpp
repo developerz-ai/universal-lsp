@@ -4,9 +4,13 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <iterator>
+#include <ranges>
 
 namespace ulsp::mcp::detail {
 
@@ -66,6 +70,9 @@ namespace {
 
 /// A longer call is not repeated in an answer: its caller has it.
 constexpr std::size_t max_repeated = 4000;
+
+/// The lines above the body, and a few places to keep in a call that is offered.
+constexpr std::size_t around = 3000;
 
 /// The frame of an apply that did not write every file: refused (a file
 /// drifted) or error, with exactly what was and was not written.
@@ -137,7 +144,11 @@ bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& pl
         return false;
     }
     f.status = "refused";
-    f.body = core::visible(edit::unified_diff(path, plan.before, plan.edits)) + f.body;
+    const auto taken = f.body.size() + around;
+    BoundedDiff shown(f.cap > taken ? f.cap - taken : 0);
+    shown.add(path, core::visible(edit::unified_diff(path, plan.before, plan.edits)),
+              plan.edits.size());
+    f.body = shown.text() + f.body;
     audit(env, request, "refused_" + why + " file=" + path);
     return true;
 }
@@ -149,12 +160,37 @@ void audit(const ToolEnv& env, const WriteRequest& request, const std::string& r
     }
 }
 
+bool offer(render::Frame& frame, render::Call call) {
+    if (render::to_string(call).size() > max_repeated) {
+        return false;
+    }
+    frame.next.push_back(std::move(call));
+    return true;
+}
+
 void offer_apply(render::Frame& frame, const render::Call& again) {
-    if (auto call = again.with("apply", "true"); render::to_string(call).size() <= max_repeated) {
-        frame.next.push_back(std::move(call));
-    } else {
+    if (!offer(frame, again.with("apply", "true"))) {
         frame.summary += "; the same call with apply:true writes it";
     }
+}
+
+std::size_t room_beside(const render::Frame& frame, const render::Call& again) {
+    const auto size = render::to_string(again).size();
+    const auto taken = around + (size > max_repeated ? 0 : 2 * size);
+    return frame.cap > taken ? frame.cap - taken : 0;
+}
+
+std::size_t room_for_names(const std::vector<std::string>& paths) {
+    constexpr std::size_t with_each = 30; // `- `, how many edits
+    std::vector<std::size_t> sizes;
+    sizes.reserve(paths.size());
+    std::ranges::transform(paths, std::back_inserter(sizes), &std::string::size);
+    std::ranges::sort(sizes, std::greater{});
+    std::size_t out = 4 * with_each; // how many there are of both
+    for (const auto size : sizes | std::views::take(most_listed)) {
+        out += size + with_each;
+    }
+    return out;
 }
 
 const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
@@ -180,7 +216,8 @@ std::string definition_line(const edit::Definitions& in, std::string_view path, 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
     render::Frame f;
-    std::string diff;
+    std::vector<std::string> diffs;
+    std::size_t in_all = 0;
     std::vector<std::string> paths;
     std::vector<edit::Replacement> files;
     std::size_t edits = 0;
@@ -193,7 +230,19 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         if (refuses(env, request, plan, files.back().after, f)) {
             return f;
         }
-        diff += core::visible(edit::unified_diff(rec.path, plan.before, plan.edits));
+        diffs.push_back(core::visible(edit::unified_diff(rec.path, plan.before, plan.edits)));
+        in_all += diffs.back().size();
+    }
+    // What is not written is said in the notes, and nowhere else: they are told whole, and of the
+    // diffs what there is room for.
+    constexpr std::size_t least = 4000; // of the diffs, if they have that
+    const auto room = room_beside(f, request.again);
+    const auto notes = within(request.notes, room - std::min(room, std::min(in_all, least)));
+    const auto left = room - std::min(room, notes.size());
+    const auto names = in_all <= left ? 0 : room_for_names(paths);
+    BoundedDiff diff(left - std::min(left, names));
+    for (std::size_t i = 0; i < diffs.size(); ++i) {
+        diff.add(paths[i], diffs[i], request.files[i].edits.size());
     }
     const std::string what = std::to_string(edits) + (edits == 1 ? " edit" : " edits") + " in " +
                              std::to_string(request.files.size()) +
@@ -215,7 +264,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         f.summary = request.target + ": " + what + " planned; nothing written";
         offer_apply(f, request.again);
     }
-    f.body = diff + (request.notes.empty() ? "" : "\n" + request.notes);
+    f.body = diff.text() + (notes.empty() ? "" : "\n" + notes);
     audit(env, request, f.status + " " + what);
     return f;
 }

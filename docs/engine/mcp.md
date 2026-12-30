@@ -565,6 +565,11 @@ value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by anot
 Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
 (`engine/src/index/base_names.hpp`): their methods of the name are listed.
 
+The diffs have the room that this leaves in an answer (24,000 characters): whole ones first, then 30
+files by name and number of edits, then a number. Of one longer than all of it the first lines are
+shown. Of lists too long for one answer each keeps its number, and has fewer lines
+(`engine/src/mcp/tools/bounded_lists.hpp`).
+
 With a candidate
 reference, an unexplained use, another definition that may be the symbol's, files still
 pending, or a search the deadline cut, `apply` is `refused` and nothing is written; a preview

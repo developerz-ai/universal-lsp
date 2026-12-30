@@ -16,6 +16,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_hand_outs.hpp"
@@ -105,7 +106,8 @@ public:
         if (blocked && p_.apply) {
             f.status = "refused";
             f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
-            f.body = "proven sites: " + std::to_string(proven_) + "\n" + notes;
+            f.body = "proven sites: " + std::to_string(proven_) + "\n" +
+                     within(notes, room_beside(f, again()));
             offer(f, open);
             if (env_.host != nullptr) {
                 env_.host->audit(
@@ -376,13 +378,13 @@ private:
         if (accessors_.empty() && otherwise_.empty()) { // those `keep` alone passes
             const bool guess =
                 p_.allow_heuristic || !open.empty() || !family_.outside.empty(); // else ask again
-            f.next.push_back(guess ? again().with("allow_heuristic", "true") : again());
+            detail::offer(f, guess ? again().with("allow_heuristic", "true") : again());
         }
         const auto unproven = p_.allow_heuristic ? OpenSites{} : open;
         const auto listed = unproven.size() + accessors_.size() + otherwise_.size();
         if (listed != 0 && listed <= few) {
             const auto places = places_to_keep(snap_, unproven, {&accessors_, &otherwise_});
-            f.next.push_back(again().with("keep", p_.keep.json(places)));
+            detail::offer(f, again().with("keep", p_.keep.json(places)));
         }
     }
 

@@ -37,10 +37,11 @@ std::optional<RenamedKeys> follow_hand_outs(const indexer::IndexSnapshot& snap, 
         }
         out.along.insert(place(use));
     }
-    std::ranges::move(more, std::back_inserter(sites));
-    std::ranges::sort(sites, {}, place);
-    const auto again = std::ranges::unique(sites, {}, place);
-    sites.erase(again.begin(), again.end());
+    std::ranges::sort(more, {}, place);
+    const auto again = std::ranges::unique(more, {}, place);
+    const auto held = std::ssize(sites);
+    std::ranges::move(more.begin(), again.begin(), std::back_inserter(sites));
+    std::ranges::inplace_merge(sites, sites.begin() + held, {}, place);
     std::set<std::pair<std::uint32_t, std::uint32_t>> stays;
     std::ranges::transform(handed.stays, std::inserter(stays, stays.end()), place);
     std::erase_if(sites, [&](const RenameSite& site) { return stays.contains(place(site)); });

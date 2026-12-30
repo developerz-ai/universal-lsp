@@ -147,6 +147,8 @@ private:
     bool as_indexed() const { return content_ == snap_.files()[file_]->content; }
 
     NameSyntax& syntax();
+    /// What the file has, by name and by place: of facts_, which was read.
+    FileTables& tables() const;
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     // name_proven.cpp
@@ -439,7 +441,7 @@ private:
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
     std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
     std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
-    mutable std::optional<FileTables> tables_;                   // of facts_: filled as asked
+    mutable std::unique_ptr<FileTables> tables_;                 // by tables()
     std::map<Row, std::uint32_t> defs_of_;                       // def_of(), by row asked of
     std::stop_token stop_;
     bool unread_ = false;

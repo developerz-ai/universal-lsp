@@ -54,7 +54,7 @@ std::string FileNames::module_named(std::string_view written, std::uint32_t at) 
                                : std::string(facts_->str(defs.qualified_name[around])) + rest;
     }
     // A module inside another is called by its last name there.
-    if (tables_->nested_module(first)) {
+    if (tables().nested_module(first)) {
         return {};
     }
     const auto& imports = facts_->imports;

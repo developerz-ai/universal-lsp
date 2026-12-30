@@ -41,9 +41,15 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
     }
     if (facts_) { // else the time was up
         around_.emplace(facts_->defs);
-        tables_.emplace(*facts_, text_);
         titles_ = analysis::extract::titled_tests(*facts_);
     }
+}
+
+FileTables& FileNames::tables() const {
+    if (!tables_) {
+        tables_ = std::make_unique<FileTables>(*facts_, text_);
+    }
+    return *tables_;
 }
 
 NameSyntax& FileNames::syntax() {
@@ -275,7 +281,7 @@ bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
     const auto& bindings = facts_->bindings;
     const auto unchecked = [&](std::string_view value) {
         return value == "?" ||
-               std::ranges::any_of(tables_->bindings(value), [&](std::uint32_t each) {
+               std::ranges::any_of(tables().bindings(value), [&](std::uint32_t each) {
                    return facts_->str(bindings.type[each]) == "any";
                });
     };

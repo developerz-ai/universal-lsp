@@ -262,7 +262,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
 }
 
 bool FileNames::has_its_own(const NameSubject& subject) const {
-    return !subject.in_file(file_) && tables_->has_at_top(subject.name);
+    return !subject.in_file(file_) && tables().has_at_top(subject.name);
 }
 
 std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject) {

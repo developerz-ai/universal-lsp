@@ -42,7 +42,7 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         rows.resize(imports.size());
         std::iota(rows.begin(), rows.end(), 0U);
     } else {
-        rows = tables_->imports_of(name);
+        rows = tables().imports_of(name);
     }
     for (const auto i : rows) {
         const auto first = imports.first_bound[i];
@@ -115,7 +115,7 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
 }
 
 std::optional<std::uint32_t> FileNames::import_at(std::uint32_t begin, std::uint32_t end) const {
-    return tables_ ? tables_->statement(begin, end) : std::nullopt; // none: the file was not read
+    return facts_ ? tables().statement(begin, end) : std::nullopt; // none: the file was not read
 }
 
 bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
@@ -133,7 +133,7 @@ bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, s
 }
 
 bool FileNames::declares(std::string_view name) {
-    return tables_->declares(name) || syntax().declares(name);
+    return tables().declares(name) || syntax().declares(name);
 }
 
 /// C++'s `Low() : Till(1)`, where a field stands, a base or the class itself: whether it may be the
@@ -266,7 +266,7 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
             return *handed == NameVerdict::known ? NameVerdict::along : *handed;
         }
         // A function or constant of a callback is a symbol and a local at once.
-        for (const auto d : tables_->named_at(place.declared)) {
+        for (const auto d : tables().named_at(place.declared)) {
             if (node_of(d) != kNoIndex && subject.has_node(node_of(d))) {
                 return NameVerdict::open;
             }

@@ -64,7 +64,6 @@ public:
     }
 
     /// Where the text of an edit of `over` is now.
-
     Span written(const TextEdit* e) const {
         return written_[static_cast<std::size_t>(e - edits_.data())];
     }

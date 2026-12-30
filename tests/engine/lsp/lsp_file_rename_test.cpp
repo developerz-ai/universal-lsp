@@ -1,0 +1,127 @@
+// workspace/willRenameFiles: the edits an editor makes before it moves a file or a folder, of the
+// texts it has open, at positions it counts in UTF-16.
+#include "lsp_navigation_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace ulsp;
+using namespace ulsp::test;
+
+class LspFileRename : public LspNavigation {
+protected:
+    Reply will_rename(const std::vector<std::pair<std::string, std::string>>& moves) {
+        std::string files;
+        for (const auto& [from, to] : moves) {
+            files += (files.empty() ? "" : ",") + std::string(R"({"oldUri":")") + uri(from) +
+                     R"(","newUri":")" + uri(to) + R"("})";
+        }
+        return request("workspace/willRenameFiles", R"({"files":[)" + files + "]}");
+    }
+
+    /// `line:from-to text` of each edit, by file.
+    std::map<std::string, std::vector<std::string>> edits(const Reply& r) const {
+        std::map<std::string, std::vector<std::string>> out;
+        const auto changes = r.result().require("changes");
+        for (const std::string file : {"src/main.ts", "src/log.ts", "src/config.ts",
+                                       "test/config.test.ts", "src/lib/tools.ts"}) {
+            const auto list = changes.field(uri(file));
+            if (!list.present()) {
+                continue;
+            }
+            for (const auto& edit : list.elements()) {
+                const auto range = edit.require("range");
+                const auto begin = range.require("start");
+                const auto end = range.require("end");
+                out[file].push_back(std::to_string(begin.require("line").as_int()) + ":" +
+                                    std::to_string(begin.require("character").as_int()) + "-" +
+                                    std::to_string(end.require("character").as_int()) + " " +
+                                    std::string(edit.require("newText").as_string()));
+            }
+        }
+        return out;
+    }
+
+    using Edits = std::map<std::string, std::vector<std::string>>;
+};
+
+TEST_F(LspFileRename, WhoImportsTheFileAndWhatItImports) {
+    const auto r = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(edits(r), (Edits{{"src/main.ts", {"1:21-26 ./lib/log"}},
+                               {"src/log.ts", {"0:22-28 ../main"}}})); // the path it has yet
+}
+
+// The index has another text of it, and no import there.
+TEST_F(LspFileRename, ATextThatIsNotSaved) {
+    const auto config = uri("src/config.ts");
+    open(config, "/* \xF0\x9F\x98\x80 */ import { log } from './log';\n", "typescript");
+    const auto r = will_rename({{"src/log.ts", "src/lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    // The face is two units of UTF-16, and four bytes.
+    EXPECT_EQ(edits(r)["src/config.ts"], (std::vector<std::string>{"0:30-35 ./lib/log"}));
+}
+
+TEST_F(LspFileRename, AFolder) {
+    const auto r = will_rename({{"src", "lib"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(edits(r), (Edits{{"test/config.test.ts", {"0:29-42 ../lib/config"}}}));
+}
+
+TEST_F(LspFileRename, TwoFilesAtOnce) {
+    const auto r =
+        will_rename({{"src/log.ts", "src/lib/log.ts"}, {"src/main.ts", "src/lib/main.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    // They go together: what they import of each other stays.
+    EXPECT_EQ(edits(r), (Edits{{"src/main.ts", {"0:29-37 ../config"}}}));
+}
+
+TEST_F(LspFileRename, NothingToDoIsNull) {
+    EXPECT_TRUE(will_rename({{"src/main.ts", "src/main.ts"}}).result().is_null());
+    EXPECT_TRUE(will_rename({{"README.md", "docs/README.md"}}).result().is_null());
+}
+
+// The editor moves it whatever is answered: a person has to hear that nothing follows.
+TEST_F(LspFileRename, WhatCannotBeFollowedIsSaid) {
+    const auto r = will_rename({{"go/main.go", "cmd/main.go"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().is_null());
+    const auto said = log_.wait(
+        [](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage";
+        },
+        "a message");
+    EXPECT_NE(said.find("go/main.go cannot be moved by its imports alone"), std::string::npos)
+        << said;
+}
+
+TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {
+    const auto filters = init_.result()
+                             .require("capabilities")
+                             .require("workspace")
+                             .require("fileOperations")
+                             .require("willRename")
+                             .require("filters")
+                             .elements();
+    ASSERT_EQ(filters.size(), 2U);
+    const auto files = filters[0].require("pattern");
+    EXPECT_EQ(files.require("matches").as_string(), "file");
+    const std::string glob(files.require("glob").as_string());
+    for (const char* ending : {"ts", "tsx", "js", "vue", "py", "hpp", "rb", "lua", "scss"}) {
+        EXPECT_TRUE(glob.find("{" + std::string(ending) + ",") != std::string::npos ||
+                    glob.find("," + std::string(ending) + ",") != std::string::npos ||
+                    glob.find("," + std::string(ending) + "}") != std::string::npos)
+            << ending << " in " << glob;
+    }
+    EXPECT_EQ(glob.find(",go,"), std::string::npos) << glob;
+    EXPECT_EQ(filters[1].require("pattern").require("matches").as_string(), "folder");
+}
+
+} // namespace

@@ -367,12 +367,17 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
     const auto& snap = *env.snap;
     const auto from = indexer::path_below(env.root, asked.from);
     const bool slashed = asked.to.find('/') != std::string::npos;
+    if (!from) {
+        return slashed
+                   ? std::optional(move_refused("\"" + asked.from + "\" lies outside the workspace",
+                                                "name a file or a directory of it"))
+                   : std::nullopt;
+    }
     // One word is a symbol's name as well as a path in the root: what is there says which.
     const bool word = !slashed && asked.from.find('/') == std::string::npos;
     const auto symbols = word ? lookup(snap, asked.from) : std::vector<indexer::Row>{};
-    const auto kind =
-        from ? kind_on_disk(env.root / core::path_from_utf8(*from)) : fs::file_type::not_found;
-    const bool file = from && snap.file_index(*from).has_value();
+    const auto kind = kind_on_disk(env.root / core::path_from_utf8(*from));
+    const bool file = snap.file_index(*from).has_value();
     const bool directory = !file && kind == fs::file_type::directory;
     if (!symbols.empty()) {
         // A disk that takes `Till` for `till` has no directory of the name for that.
@@ -380,12 +385,6 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
     }
     if (!file && !directory) {
-        if (!from) {
-            return slashed ? std::optional(
-                                 move_refused("\"" + asked.from + "\" lies outside the workspace",
-                                              "name a file or a directory of it"))
-                           : std::nullopt;
-        }
         const auto to = indexer::path_below(env.root, asked.to);
         if (asked.apply && to) {
             const auto now =
@@ -395,8 +394,7 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
             }
         }
         if (!slashed && kind == fs::file_type::not_found) {
-            return std::nullopt; // `src/a.ts:open` is a symbol's, and that answer names what is
-                                 // like it
+            return std::nullopt; // a symbol's name, as `src/a.ts:open` is
         }
         const bool there = kind != fs::file_type::not_found;
         auto f = move_refused("\"" + asked.from + "\" is " +

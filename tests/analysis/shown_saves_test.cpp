@@ -41,6 +41,19 @@ const std::string kOff = "macro_rules! off { ($($i:item)*) => {} }\n";
 const std::string kRustLib = "#[macro_use]\nmod rules;\nmod net;\nmod real;\nuse net::dial;\n"
                              "fn run() { dial(); }\n";
 
+/// `side` of the class: its body declares it, or no more than a method assigns it.
+const std::string kAssigns = "    def __init__(self, side):\n        self.side = LIMIT\n";
+const std::string kDeclares = "LIMIT = 3\n\n\nclass Box:\n    side = LIMIT\n\n" + kAssigns;
+const std::string kOnlyAssigns = "LIMIT = 3\n\n\nclass Box:\n" + kAssigns;
+/// It assigns one of its own, but where a base declares it.
+const std::string kLow = "from box import Box\n\n\nclass Low(Box):\n    def put(self):\n"
+                         "        self.side = 1\n";
+const std::string kOfLow = "from low import Low\n\n\ndef go():\n    return Low(1).side\n";
+/// Whose decorator makes a constructor of the attributes that the bodies declare.
+const std::string kRow = "from lib import dataclass\nfrom box import Box\n\n\n@dataclass\n"
+                         "class Row(Box):\n    pass\n";
+const std::string kOfRow = "from row import Row\n\nRow(side=1)\n";
+
 const std::string kGlobals = "export {};\ndeclare global {\n  var shopEnv: string;\n}\n";
 
 const std::vector<test::Save> kSaves{
@@ -120,6 +133,20 @@ const std::vector<test::Save> kSaves{
       {"src/net.rs", "#[cfg(unix)]\npub fn dial() {}\nmod inner {\n}\nother! { fn more() {} }\n"},
       {"src/rules.rs", ""}},
      {{"src/net.rs", "#[cfg(unix)]\npub fn dial() {}\nmod inner {\nother! { fn more() {} }\n}\n"}}},
+    // Neither the name of an attribute says whether its class declares it, nor its kind.
+    {"PythonAClassDeclaresAnAttributeNoMore",
+     {{"box.py", kDeclares}, {"low.py", kLow}, {"use.py", kOfLow}},
+     {{"box.py", kOnlyAssigns}}},
+    {"PythonAClassDeclaresAnAttributeThatItAssigned",
+     {{"box.py", kOnlyAssigns}, {"low.py", kLow}, {"use.py", kOfLow}},
+     {{"box.py", kDeclares}}},
+    // No edge of use.py is another by that, but what its label names.
+    {"PythonALabelNamesTheParameterFromNowOn",
+     {{"box.py", kDeclares}, {"row.py", kRow}, {"use.py", kOfRow}},
+     {{"box.py", kOnlyAssigns}}},
+    {"PythonALabelNamesTheParameterNoMore",
+     {{"box.py", kOnlyAssigns}, {"row.py", kRow}, {"use.py", kOfRow}},
+     {{"box.py", kDeclares}}},
     // No import leads to a `declare global`: who uses the one of them sees the second.
     {"TypeScriptASecondGlobalOfTheNameComes",
      {{"a.ts", kGlobals},

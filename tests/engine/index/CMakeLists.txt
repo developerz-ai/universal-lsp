@@ -79,6 +79,8 @@ if(NOT WIN32)
         SOURCES cache_failure_test.cpp
         LINK    ulsp::index
         ISOLATED "one sets a limit and the handler of a signal")
+    target_compile_definitions(engine_cache_failure_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
     # A process killed at every step of one.
     ulsp_add_test(engine_killed_checkpoint_test

@@ -31,6 +31,14 @@ const std::string kCSharpMid = "namespace M { public class Mid { "
                                "public Item Make() { return null; } } }\n";
 const std::string kCSharpLow = "using M;\nclass Low { void Go(Mid m) { m.Make().Hit(); } }\n";
 
+/// A class, and a file with another part of it that calls what both have.
+const std::string kCSharpPart = "public partial class Till { public void Open() {} }\n";
+const std::string kCSharpClass = "public class Till { public void Open() {} }\n";
+const std::string kCSharpOther = "public interface IDoor { void Open(); }\n"
+                                 "public partial class Till : IDoor {\n  void IDoor.Open() {}\n"
+                                 "  public static void Open(string s) {}\n"
+                                 "  void Run() { Open(); }\n}\n";
+
 const std::string kTop = "fun top(): Int { return 1 }\n";
 const std::string kImportsTheClass = "package q;\nimport static p.UtilKt.top;\nclass Use {}\n";
 
@@ -95,6 +103,13 @@ const std::vector<test::Save> kSaves{
       {"Low.cs", kCSharpLow},
       {"Mid.cs", "using Item = X.Item;\nusing Item = Y.Item;\n" + kCSharpMid}},
      {{"Mid.cs", "using Item = Y.Item;\nusing Item = X.Item;\n" + kCSharpMid}}},
+    // `partial` is a word of the class alone, and what it has is what it had.
+    {"CSharpAPartIsAClassOfItsOwn",
+     {{"A.cs", kCSharpPart}, {"B.cs", kCSharpOther}},
+     {{"A.cs", kCSharpClass}}},
+    {"CSharpAClassIsAPartOfAnother",
+     {{"A.cs", kCSharpClass}, {"B.cs", kCSharpOther}},
+     {{"A.cs", kCSharpPart}}},
     // The class of a Kotlin file has its package: whoever imports it uses nothing of it.
     {"JavaTheFileOfAnImportedClassLeavesThePackage",
      {{"p/util.kt", "package p\n" + kTop}, {"q/Use.java", kImportsTheClass}},

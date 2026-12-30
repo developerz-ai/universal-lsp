@@ -42,6 +42,7 @@ set(_suites
     memory
     move_disk
     move_doubt
+    move_names
     move_paths
     move_python
     move_refusals

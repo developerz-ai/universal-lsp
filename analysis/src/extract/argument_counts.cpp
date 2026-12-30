@@ -96,8 +96,12 @@ std::optional<unsigned> passed_by(TSNode name) {
     return count;
 }
 
-/// The first list of parameters of a function; null when it has none.
+/// The first list of parameters of a function; null when it has none. Swift's stand among the
+/// other parts of the function itself.
 TSNode parameters_of(TSNode function) {
+    if (has_token(function, "func")) {
+        return function;
+    }
     const auto list = parse::field(function, "parameters");
     return ts_node_is_null(list) ? child_of_type(function, "function_value_parameters") : list;
 }
@@ -149,8 +153,9 @@ std::optional<Takes> taken_by(TSNode list) {
             ++most;
             least += has_token(child, "=") ? 0U : 1U;
             vararg = vararg || has_token(child, "repeated_parameter_type") ||
+                     has_token(child, "...") || // Swift
                      (type == "class_parameter" && varies(child_of_type(child, "modifiers")));
-        } else if (type == "=") { // Kotlin: beside the parameter it is the default of
+        } else if (type == "=") { // Kotlin, Swift: beside the parameter it is the default of
             least -= least == 0 ? 0U : 1U;
         } else if (type == "parameter_modifiers") {
             vararg = vararg || varies(child);

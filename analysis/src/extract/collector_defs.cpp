@@ -228,7 +228,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     RubyMethods ruby_methods(source_, other_self_, scratch_);
     CppAccess access(source_);
-    const bool counted = counts_arguments(f.language);
+    const bool counted = counts_arguments(f.language) || f.language == "swift";
     ItemBlocks item_blocks;
     ScriptBlocks script_blocks(f.language, source_);
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};

@@ -1,6 +1,7 @@
 // Which methods of a name a call can mean in Java, Kotlin, C# and Scala, by how many arguments
 // it passes and where it stands. A class's own method that cannot be meant hides nothing: what
 // the class is built on is asked next, as the compiler asks it. C and C++: cpp_overloads.cpp.
+// Swift tells its methods apart by labels, which no call here has: overloads_beside.cpp.
 //
 // Only counts are compared, never types. Where a count is not told, any method may be meant.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP
@@ -31,6 +32,15 @@ struct Call {
     /// Set by a lookup: the methods that take it by a default which only what they override says.
     std::vector<SymRef> by_default{};
 };
+
+/// How many arguments a method takes: `most` is kAnyArity for any number.
+struct Counts {
+    std::uint8_t least = 0;
+    std::uint8_t most = extract::kAnyArity;
+};
+
+/// Of definition `def`; nothing where the syntax does not say, and in the other languages.
+std::optional<Counts> counts_of(const FileRecord& there, std::uint32_t def);
 
 /// Whether definition `def` is a component of a Java record, whose accessor a call of it runs:
 /// `p.x()` of `record Point(int x)`.
@@ -73,9 +83,9 @@ public:
     void settle(Outcome& o) const;
     /// `o` with what a rule passed over that has the name too, in the languages whose overloads
     /// are told apart by types, which nobody compares: what a class inherits beside its own
-    /// method, `open(String)` beside `open(int)`, what other parts of it have, and the functions
-    /// outside it that Kotlin goes on to. Reference `ref` may mean any of them, and an edge to one
-    /// is no proof that it means no other.
+    /// method, `open(String)` beside `open(int)`, what other parts of it have, a Swift extension
+    /// in another file, and the functions outside it that Kotlin goes on to. Reference `ref` may
+    /// mean any of them, and an edge to one is no proof that it means no other.
     void or_passed_over(Outcome& o, std::uint32_t ref) const;
 
 private:
@@ -95,9 +105,16 @@ private:
     /// Whether class `of.cls` has `member`, declared in it or a base of it, and the reference
     /// may name it.
     bool inherits(const Asked& of, SymRef member) const;
+    // overloads_beside.cpp
     /// Whether `member` may be meant beside all of `found`: it takes the reference, and none of
-    /// them overrides or hides it.
-    bool stands_beside(SymRef member, const std::vector<SymRef>& found) const;
+    /// them overrides or hides it. `beside`: what its class has of the name, itself too.
+    bool stands_beside(SymRef member, const std::vector<SymRef>& found,
+                       const std::vector<SymRef>& beside = {}) const;
+    /// Whether `own` is `member` over again, as far as that is told.
+    bool overrides(SymRef own, SymRef member, const std::vector<SymRef>& beside) const;
+    /// What call `ref` can name where its place tells: true, what a class has without an instance,
+    /// `Big.of(1)` and `of(1)` in a static method; false, what an instance has.
+    std::optional<bool> of_class(std::uint32_t ref) const;
     void add_inherited(const Asked& of, std::string_view name, extract::RefContext context,
                        std::vector<SymRef>& found) const;
     void add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const;

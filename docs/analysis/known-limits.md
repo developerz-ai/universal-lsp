@@ -781,8 +781,8 @@ Then:
   `globals()[name] = ..`, `setattr` on a module, and what a module's `__getattr__` gives. `run =
   None` under an `if` or a `try` is left out on purpose: nobody calls it. A `lambda` at the top
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
-  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that an
-  `__all__` is changed by another name (`names = __all__`) or by a function that is handed it.
+  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that another
+  module changes an `__all__` (`kit.__all__.append("run")`).
 - **Python: what is called on a parameter goes by the module's last binding of its type.** After
   `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is the class's,
   for certain, though Python before 3.14 reads the annotation as the import's; the annotation itself

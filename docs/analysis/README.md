@@ -522,8 +522,10 @@ count as changed.
     never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
     without one all but a `_name`. A list that is put together or changed (`__all__.append(..)`,
-    `del __all__[0]`) may leave out any name, and so may one that a star replaces: `from b import *`
-    where the `__all__` of `b` lists `__all__`.
+    `del __all__[0]`) may leave out any name, and so may one that something else may change (`names =
+    __all__`, `fill(__all__)`, but not `sorted(__all__)`) or that a star replaces: `from b import *`
+    where the `__all__` of `b` lists `__all__`. A package that is not at its list yet, for it imports
+    who asks above it, gives all that it has by then, the files that ran too.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
     other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
     knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).

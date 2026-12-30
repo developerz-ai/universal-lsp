@@ -121,6 +121,17 @@ TEST(EngineDispatcher, MalformedEnvelopesAreInvalidRequest) {
     }
 }
 
+// What a client's serializer makes of params that are none; `shutdown` and `exit` have none.
+TEST(EngineDispatcher, NullParamsAreNone) {
+    Harness h(Protocol::lsp);
+    make_running(h);
+    h.dispatcher.add_request("bare", [](RequestContext& context) {
+        return context.out().boolean(context.params().present());
+    });
+    h.send(R"({"jsonrpc":"2.0","id":1,"method":"bare","params":null})");
+    EXPECT_EQ(h.out.wait_for(1)[0], R"({"jsonrpc":"2.0","id":1,"result":false})");
+}
+
 TEST(EngineDispatcher, EchoesIntegerAndStringIdsByType) {
     Harness h(Protocol::lsp);
     make_running(h);

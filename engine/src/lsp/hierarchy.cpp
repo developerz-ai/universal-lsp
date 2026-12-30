@@ -127,12 +127,18 @@ Called called(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     return out;
 }
 
+struct Uses {
+    std::optional<Places::Text> text; // none: the file is gone from the disk
+    std::vector<analysis::extract::Span> spans;
+    bool gone = false; // there were some, and a buffer that is not saved has none of them
+};
+
 /// Where `source` (a definition or file top level) uses what `used` is, by `name`, one of its:
 /// where that is proven, or for want of any such place where it may be. In a buffer that is not
 /// what was indexed both (live_uses).
-std::pair<std::optional<Places::Text>, std::vector<analysis::extract::Span>>
-uses_in(Service& service, Places& places, const Node& n, std::uint32_t source, const Called& used,
-        std::string_view name, indexer::EdgeProof edge, const std::stop_token& stop) {
+Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
+             const Called& used, std::string_view name, indexer::EdgeProof edge,
+             const std::stop_token& stop) {
     const indexer::IndexSnapshot& snap = *n.snap;
     const indexer::NodeRef& ref = snap.graph().ref(source);
     const std::string& path = snap.files()[ref.file]->path;
@@ -156,7 +162,7 @@ uses_in(Service& service, Places& places, const Node& n, std::uint32_t source, c
                 spans.push_back(identifier_in(open->text(), live.refs.range[use.ref].bytes, name));
             }
         }
-        return {places.doc(open), spans};
+        return {places.doc(open), spans, !sites.empty() && spans.empty()};
     }
     if (std::ranges::any_of(sites, &indexer::ReferenceSite::certain)) {
         std::erase_if(sites, [](const auto& site) { return !site.certain; });
@@ -203,18 +209,24 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
             continue;
         }
         rpc::MutVal ranges = out.array();
+        std::size_t written = 0;
+        bool gone = false;
         for (const std::string_view name : used.names) {
             const auto found =
                 uses_in(service, places, *n, source, used, name, proof, context.stop());
-            const std::optional<Places::Text>& text = found.first;
-            if (!text) {
-                continue; // gone from the disk
+            gone = gone || found.gone;
+            written += found.spans.size();
+            if (!found.text) {
+                continue;
             }
-            const Locator& locator = *text->locator;
-            for (const auto& span : found.second) {
+            const Locator& locator = *found.text->locator;
+            for (const auto& span : found.spans) {
                 out.push(ranges,
                          range_json(out, locator, span.begin, span.end, service.encoding()));
             }
+        }
+        if (gone && written == 0) {
+            continue; // an edge of the text that was indexed, and no call by now
         }
         out.set(entry, incoming ? "from" : "to", it);
         out.set(entry, "fromRanges", ranges);

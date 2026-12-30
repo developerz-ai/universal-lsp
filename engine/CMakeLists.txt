@@ -537,6 +537,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
+    src/mcp/tools/stopped_move.cpp
     src/mcp/tools/structural_search.cpp
     src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp

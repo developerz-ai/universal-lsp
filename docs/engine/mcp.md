@@ -704,7 +704,8 @@ rename to src/desk/till.ts
 
 - **Both are paths from the workspace's root**, or absolute in it. `src/desk/` with its slash is
   "into that directory". A bare `desk.ts` for a file in `src/` is asked about, for it may be meant
-  beside it. A name without a `/` that is a directory's and a symbol's is the symbol's.
+  beside it. One word (`inc`) is a directory or a file of the root, unless a symbol is called so too:
+  then it is asked about, with the call for either (`./inc`, or the symbol's `#handle`).
 - **The style stays**: quotes, an extension or none, relative or an alias. Where no alias leads to the
   new place a path does. An import that still leads there (`./till` for `till.ts` that became
   `till/index.ts`) is left alone. One that says the new path already, and led nowhere, is listed.
@@ -747,7 +748,8 @@ Refused, with the reason and nothing written:
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
   one of Python's own library (`time.py`);
 - an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
-  says the new one it is right as it is;
+  says the new one it is right as it is. Where a compile command names the directories, a header in
+  `include/` is found there only if that is one of them;
 - a file whose place says what it declares: Java, Kotlin, Scala, a Go file that leaves its package or
   its builds, Rust, C#, Swift, Elixir, Erlang, Haskell, Elm, Clojure, OCaml, and a class that
   composer.json's PSR-4 rules or Zeitwerk load by its path. The answer says what else has to change.
@@ -765,8 +767,10 @@ that holds an old text stays, for it may be the one copy of a save. No index see
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
 where it is. Where the disk keeps the old spelling, the answer says so.
 
-Not seen: that git ignores the new place, where the index does not look; and that a script finds a
-module only because both stand in the workspace's root.
+Not seen: that git ignores the new place, where the index does not look; that a script finds a module
+only because both stand in the workspace's root; and what imports or names the path in a file that the
+index leaves out (ignored, generated, over 4 MiB, a kind that no plugin reads). In such a file that goes
+with its directory, paths to what stays are not listed either.
 
 ### Routes
 

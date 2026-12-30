@@ -11,10 +11,10 @@
 #include "mcp/tools/carried_files.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/move_notes.hpp"
+#include "mcp/tools/stopped_move.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <map>
 #include <ranges>
 #include <system_error>
@@ -29,52 +29,6 @@ constexpr std::size_t mentions_shown = 20;
 
 std::string below_root(const ToolEnv& env, const fs::path& path) {
     return core::path_to_utf8(path.lexically_relative(env.root));
-}
-
-/// Old files that a call which was stopped had out of their places are in them again.
-render::Frame put_back(const ToolEnv& env, const std::vector<fs::path>& back) {
-    render::Frame f;
-    f.status = "refused";
-    f.summary = "a call that was stopped had " + core::counted(back.size(), "old file") +
-                " out of place, now put back; nothing else was written";
-    f.body = first_of(back.size(),
-                      [&](std::size_t i) { return "- " + below_root(env, back[i]) + "\n"; }) +
-             "fix: settle, then the same call goes on from here\n";
-    f.next.push_back({"settle", {}});
-    return f;
-}
-
-/// Ends what a call that was stopped had begun: its old files that were out of their places go, or
-/// are put back. The answer, if that is all there is to do or something has to be indexed first.
-std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::string& from,
-                                              const std::string& to) {
-    std::size_t finished = 0;
-    std::vector<fs::path> back;
-    const auto end = [&](const std::string& old, const std::string& now) {
-        auto resumed = edit::finish_move(env.root, env.root / core::path_from_utf8(old),
-                                         env.root / core::path_from_utf8(now));
-        finished += resumed.finished;
-        std::ranges::move(resumed.back, std::back_inserter(back));
-    };
-    end(from, to);
-    if (const auto beside = edit::declarations_of(from), now = edit::declarations_of(to);
-        !beside.empty() && !now.empty()) {
-        end(beside, now);
-    }
-    if (!back.empty()) {
-        return put_back(env, back);
-    }
-    if (finished == 0 ||
-        kind_on_disk(env.root / core::path_from_utf8(from)) != fs::file_type::not_found) {
-        return std::nullopt;
-    }
-    render::Frame f;
-    f.status = "applied";
-    f.summary = from + " → " + to +
-                ": a call that was stopped had moved it, and the old one is gone now; 0 edits in "
-                "0 files";
-    f.next.push_back({"settle", {}});
-    return f;
 }
 
 /// How the index has the directory `path`, where the disk takes this spelling for it; else empty.
@@ -382,6 +336,28 @@ private:
     edit::MovePlan plan_;
 };
 
+/// `handle` is the name of `symbols` and of a file or directory in the root: which one is meant
+/// decides what is written all over the project.
+render::Frame path_or_symbol(const ToolEnv& env, const std::string& handle, bool directory,
+                             const std::vector<indexer::Row>& symbols) {
+    constexpr std::size_t offered = 3;
+    const auto& snap = *env.snap;
+    auto f = move_refused("\"" + handle + "\" is a " + (directory ? "directory" : "file") +
+                              " and the name of " + core::counted(symbols.size(), "symbol"),
+                          "say which: the path with ./ before it, or the handle of the symbol");
+    f.body += "- " + std::string(directory ? "directory" : "file") + " ./" + handle + "\n" +
+              first_of(symbols.size(), [&](std::size_t i) {
+                  return "- " + node_line(snap, snap.row_node(symbols[i])) + "\n";
+              });
+    const auto again = env.call.without("apply");
+    f.next.push_back(again.with("handle", render::quote("./" + handle)));
+    for (std::size_t i = 0; i < std::min(symbols.size(), offered); ++i) {
+        f.next.push_back(
+            again.with("handle", render::quote(indexer::symbol_handle(snap, symbols[i]))));
+    }
+    return f;
+}
+
 } // namespace
 
 std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& asked) {
@@ -391,20 +367,25 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
     const auto& snap = *env.snap;
     const auto from = indexer::path_below(env.root, asked.from);
     const bool slashed = asked.to.find('/') != std::string::npos;
+    // One word is a symbol's name as well as a path in the root: what is there says which.
+    const bool word = !slashed && asked.from.find('/') == std::string::npos;
+    const auto symbols = word ? lookup(snap, asked.from) : std::vector<indexer::Row>{};
+    const auto kind =
+        from ? kind_on_disk(env.root / core::path_from_utf8(*from)) : fs::file_type::not_found;
     const bool file = from && snap.file_index(*from).has_value();
-    // A symbol can be called what a directory of the root is: a path says that it is one.
-    const bool directory =
-        from && !file && (slashed || asked.from.find('/') != std::string::npos) &&
-        kind_on_disk(env.root / core::path_from_utf8(*from)) == fs::file_type::directory;
+    const bool directory = !file && kind == fs::file_type::directory;
+    if (!symbols.empty()) {
+        // A disk that takes `Till` for `till` has no directory of the name for that.
+        const bool both = file || (directory && other_spelling(snap, *from).empty());
+        return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
+    }
     if (!file && !directory) {
-        if (!slashed) {
-            return std::nullopt;
-        }
         if (!from) {
-            return move_refused("\"" + asked.from + "\" lies outside the workspace",
-                                "name a file or a directory of it");
+            return slashed ? std::optional(
+                                 move_refused("\"" + asked.from + "\" lies outside the workspace",
+                                              "name a file or a directory of it"))
+                           : std::nullopt;
         }
-        const auto old = env.root / core::path_from_utf8(*from);
         const auto to = indexer::path_below(env.root, asked.to);
         if (asked.apply && to) {
             const auto now =
@@ -413,7 +394,11 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
                 return ended;
             }
         }
-        const bool there = kind_on_disk(old) != fs::file_type::not_found;
+        if (!slashed && kind == fs::file_type::not_found) {
+            return std::nullopt; // `src/a.ts:open` is a symbol's, and that answer names what is
+                                 // like it
+        }
+        const bool there = kind != fs::file_type::not_found;
         auto f = move_refused("\"" + asked.from + "\" is " +
                                   (there ? "not indexed, so what imports it is not known"
                                          : "no file or directory of the workspace"),

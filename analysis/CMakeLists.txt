@@ -173,6 +173,7 @@ add_library(ulsp_analysis
     src/resolve/accessors.cpp
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
+    src/resolve/import_files.cpp
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
     src/resolve/in_place.cpp

@@ -261,6 +261,32 @@ public:
         cannot("replace", target_, errno, replace_fix);
     }
 
+    /// Puts the file in place where nothing is; false: something is there.
+    bool place() {
+        const auto here = open();
+        const auto* name = name_.c_str();
+#if defined(__linux__)
+        int refused = static_cast<int>(::syscall(SYS_renameat2, here.dir.get(), name,
+                                                 here.parent.get(), name, RENAME_NOREPLACE));
+#elif defined(__APPLE__)
+        int refused = ::renameatx_np(here.dir.get(), name, here.parent.get(), name, RENAME_EXCL);
+#else
+        int refused = -1;
+        errno = ENOSYS;
+#endif
+        if (refused != 0 && (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP)) {
+            refused = ::linkat(here.dir.get(), name, here.parent.get(), name, 0);
+        }
+        if (refused != 0 && errno == EEXIST) {
+            return false;
+        }
+        if (refused != 0) {
+            cannot("create", target_, errno, space_fix);
+        }
+        settle(here.parent.get());
+        return true;
+    }
+
     void rename_over() {
         const auto here = open();
         if (::renameat(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str()) != 0) {

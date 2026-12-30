@@ -74,6 +74,18 @@ public:
                kept_ ? "its text is in " + held_.string() + ": move it back" : replace_fix);
     }
 
+    /// Puts the file in place where nothing is; false: something is there.
+    bool place() {
+        if (::MoveFileExW(held_.c_str(), target_.c_str(), MOVEFILE_WRITE_THROUGH) != 0) {
+            return true;
+        }
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) {
+            return false;
+        }
+        cannot("create", target_, static_cast<int>(error), space_fix);
+    }
+
     void rename_over() {
         if (const auto ec = core::move_file(held_, target_)) {
             cannot("replace", target_, ec.value(), replace_fix);

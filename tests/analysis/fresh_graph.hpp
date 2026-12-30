@@ -223,11 +223,16 @@ inline std::vector<std::string> waits(const graph::CodeGraph& g, const Project& 
 }
 
 /// How `updated` falls short of a graph built afresh from `files`: empty when it does not.
-/// `kept`: of its files restored and not resolved since.
+/// `kept`: of its files restored and not resolved since. `backwards`: the other one is built from
+/// the last file to the first, which nothing may hang on.
 inline std::string differs(const graph::CodeGraph& updated, const Project& files, const Kept& kept,
-                           ExtractedFiles& extracted) {
+                           ExtractedFiles& extracted, bool backwards = false) {
     graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    load(fresh, files, extracted);
+    if (backwards) {
+        load_backwards(fresh, files, extracted);
+    } else {
+        load(fresh, files, extracted);
+    }
     const auto mine = answers(updated, files, kept);
     const auto theirs = answers(fresh, files, {});
     return only_in(mine.edges, theirs.edges, "  stale   ") +

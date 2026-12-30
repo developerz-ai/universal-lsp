@@ -19,6 +19,11 @@ namespace ulsp::analysis::extract::detail {
 /// What is written in place is counted from `at`, where the definition's name is (kInPlace).
 std::string typescript_parameters(TSNode definition, std::string_view source, std::uint32_t at);
 
+/// `is:OpenDesk` of a function that says so of what it is given, `d is OpenDesk`, or that it throws
+/// where it is not, `asserts d is OpenDesk` (kTellsType). Empty for any other, and where no name
+/// says the type.
+std::string typescript_guard(TSNode definition, std::string_view source);
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_TYPESCRIPT_SIGNATURES_HPP

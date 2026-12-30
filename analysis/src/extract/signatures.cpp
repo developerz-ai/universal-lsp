@@ -8,6 +8,7 @@
 #include "cpp_declarators.hpp"
 #include "import_scopes.hpp"
 #include "java_parameters.hpp"
+#include "rust_attributes.hpp"
 #include "script_blocks.hpp"
 #include "typescript_signatures.hpp"
 
@@ -285,6 +286,11 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = typescript_parameters(method, source, at);
     }
     return out.size() > kLongestList ? std::string{} : out;
+}
+
+std::string stated_type(std::string_view language, TSNode item, std::string_view source) {
+    return language == "typescript" || language == "tsx" ? typescript_guard(item, source)
+                                                         : std::string(rust_aliased(item, source));
 }
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {

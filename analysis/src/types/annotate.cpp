@@ -307,6 +307,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
+            facts.str(d.type[i]).starts_with(extract::kTellsType) ||
             (script && types.self_or_other(it->second->origin))) {
             continue; // what is called on it may be nil's, or of a class below
         }

@@ -354,7 +354,56 @@ std::string called_as(const std::string& type, bool named) {
     return told && (named || name == kOneOf) ? std::string(kCalledAs) + type + ")" : std::string{};
 }
 
+/// The names of what a value of `type` is, or is one of: `Open` and `Wide` of `Open & Wide<Row>`.
+void each_name(const Spelling& spelling, TSNode type, std::vector<std::string>& out,
+               int depth = 0) {
+    constexpr std::size_t kMost = 16;
+    const auto kind = type_of(type);
+    if (depth > static_cast<int>(kMost) || out.size() == kMost) {
+        return;
+    }
+    if (kind == "generic_type") {
+        each_name(spelling, field(type, "name"), out, depth + 1);
+    } else if (kind == "union_type" || kind == "intersection_type" ||
+               kind == "parenthesized_type") {
+        for (const TSNode part : parse::named_children(type)) {
+            each_name(spelling, part, out, depth + 1);
+        }
+    } else if (kind == "type_identifier" || kind == "nested_type_identifier") {
+        auto name = spelling.type(type, false);
+        const bool word = !name.empty() && name != kNoFunction && name != kGivenArgument &&
+                          name.find_first_of("<|{(:") == std::string::npos;
+        if (word && std::ranges::find(out, name) == out.end()) {
+            out.push_back(std::move(name));
+        }
+    }
+}
+
 } // namespace
+
+std::string typescript_guard(TSNode definition, std::string_view source) {
+    if (type_of(definition) == "export_statement") {
+        definition = field(definition, "declaration");
+    }
+    const auto function = held_function(definition);
+    auto said = field(function, "return_type");
+    while (type_of(said) == "type_predicate_annotation" || type_of(said) == "asserts_annotation" ||
+           type_of(said) == "asserts") {
+        said = first_child(said);
+    }
+    if (type_of(said) != "type_predicate") {
+        return {};
+    }
+    std::vector<std::string> names;
+    each_name(Spelling(function, source, 0), field(said, "type"), names);
+    std::string out;
+    for (const auto& name : names) {
+        out += (out.empty() ? "" : ",") + name;
+    }
+    const bool of_this = type_of(field(said, "name")) == "this";
+    return out.empty() ? out
+                       : std::string(kTellsType) + std::string(of_this ? kTellsOfThis : "") + out;
+}
 
 std::string typescript_parameters(TSNode definition, std::string_view source, std::uint32_t at) {
     if (type_of(definition) == "export_statement") {

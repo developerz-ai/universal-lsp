@@ -779,6 +779,9 @@ count as changed.
   constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
   `namespace Iterable` of functions is the library's. A class `extends` a value
   (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both.
+- **A check in front of a use** (`resolve/type_guards.cpp`): behind `isOpen(desk)`, which says
+  `d is OpenDesk` (`Defs::type` `is:OpenDesk`), `desk.hasTill()`, which says `this is OpenDesk`, and
+  `desk instanceof OpenDesk`, a member that `OpenDesk` declares again is a guess between the two.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting

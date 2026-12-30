@@ -461,6 +461,7 @@ private:
     friend class Wrappers;
     friend class Providers;
     friend class SharedPackages;
+    friend class TypeGuards;
     friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 

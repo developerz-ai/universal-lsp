@@ -116,6 +116,11 @@ inline constexpr std::string_view kMade = "?new";
 /// The `Defs::type` of a method that returns the object it is called on; `Promise<self>` of one
 /// that returns a promise of it, `self me()` where another file has the `me` it calls on it.
 inline constexpr std::string_view kSelfType = "self";
+/// In front of what a function says that it is given is, `isOpen(d: Desk): d is OpenDesk`, or a
+/// method that its object is, `this is OpenDesk`: `is:OpenDesk`, `is:this,OpenDesk`. What it gives
+/// is a boolean, no type to look a member up in (resolve/type_guards.hpp).
+inline constexpr std::string_view kTellsType = "is:";
+inline constexpr std::string_view kTellsOfThis = "this,";
 /// In front of a C type named by its tag: `struct:node` is `struct node`, or the union or
 /// the enum of that tag, the three being one name space. `node` alone is the typedef.
 inline constexpr std::string_view kTag = "struct:";

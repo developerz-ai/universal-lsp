@@ -153,13 +153,19 @@ std::uint8_t php_mixin(TSNode name) {
                                                                                    : Mixin::none);
 }
 
-std::uint8_t script_base(TSNode name) {
+std::uint8_t script_mark(TSNode name, RefContext context) {
+    auto whole = name;
     auto around = parse::parent_of(name);
     if (is(around, "member_expression")) { // `extends api.Base`
+        whole = around;
         around = parse::parent_of(around);
     }
-    return is(around, "extends_clause") || is(around, "class_heritage") ? kBaseValue
-                                                                        : std::uint8_t{0};
+    const bool base = context == RefContext::inherit &&
+                      (is(around, "extends_clause") || is(around, "class_heritage"));
+    const bool checked = context == RefContext::read && is(around, "binary_expression") &&
+                         is(parse::field(around, "operator"), "instanceof") &&
+                         ts_node_eq(parse::field(around, "right"), whole);
+    return base || checked ? kBaseValue : std::uint8_t{0};
 }
 
 Span signature_span(TSNode def, TSNode name, std::string_view source) {

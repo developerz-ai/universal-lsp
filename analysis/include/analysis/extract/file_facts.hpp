@@ -124,7 +124,7 @@ struct Refs {
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
     /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
     /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate. Of a base of
-    /// ECMAScript what base_is_value() does.
+    /// ECMAScript what base_is_value() does, of a read there what checked_against() does.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const {
@@ -133,6 +133,11 @@ struct Refs {
 
     /// Of a base of TypeScript or JavaScript: `B` of `class A extends B`, no type but a value.
     bool base_is_value(std::uint32_t row) const { return (mixin[row] & kBaseValue) != 0; }
+
+    /// Of a read there, by the same mark: `B` of `desk instanceof B`.
+    bool checked_against(std::uint32_t row) const {
+        return context[row] == RefContext::read && (mixin[row] & kBaseValue) != 0;
+    }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }

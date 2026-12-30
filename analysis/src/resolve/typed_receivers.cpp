@@ -174,7 +174,8 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
                                                    ? facts.str(facts.defs.name[target.def])
                                                    : facts.str(facts.defs.type[target.def]));
-    if (type.empty() || written_elsewhere(ws_, target.file, members, consulted_)) {
+    if (type.empty() || type.starts_with(extract::kTellsType) ||
+        written_elsewhere(ws_, target.file, members, consulted_)) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.

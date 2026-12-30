@@ -37,9 +37,9 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended);
 /// The same of a PHP class: `use Loggable;` in its body mixes that in.
 std::uint8_t php_mixin(TSNode name);
-/// kBaseValue of the base `name` where a class of TypeScript or JavaScript `extends` it, which is a
-/// value; nothing of one it `implements`, nor of an interface's.
-std::uint8_t script_base(TSNode name);
+/// kBaseValue of `name` in TypeScript or JavaScript where a class `extends` it, which is a value;
+/// nothing of one it `implements`, nor of an interface's. The same of a read by `instanceof`.
+std::uint8_t script_mark(TSNode name, RefContext context);
 /// `C`, a constant, of `C.include(name)`, `C.prepend(name)`, `C.extend(name)` and
 /// `C.send(:include, name)`; a null node for any other call.
 TSNode ruby_mixed_into(TSNode name, std::string_view source);

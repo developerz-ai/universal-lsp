@@ -266,9 +266,15 @@ brackets are those of three folders of VS Code, unless another project is named.
   `self.x` and a global `var` on `window` are not followed. Of all that a script may say is there,
   `declare const window: Desk` alone is a definition here: every `window` is that one then, and a guess.
   Pinned: `GlobalTypes`, `ProjectConfig`.
-- **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
-  `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
-  again (234).
+- **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
+  `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
+  `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
+  again, in the whole rest of the function and in its `else`: the flow is not read. Of a call's
+  argument and of `instanceof` it is not kept which value was checked, so it holds for every `Desk`
+  there; and where `OpenDesk` has the shape of a `Desk` and does not say that it extends one, `till`
+  stays the one of `Desk`, certain and wrong. So it does for a value that is taken over,
+  `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
+  64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.

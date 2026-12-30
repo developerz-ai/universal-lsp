@@ -182,7 +182,7 @@ int ref_context_rank(RefContext context) noexcept;
 /// class's own methods.
 enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
-/// Beside it in Refs::mixin (Refs::base_is_value).
+/// Beside it in Refs::mixin (Refs::base_is_value, Refs::checked_against).
 inline constexpr std::uint8_t kBaseValue = 1U << 6U;
 
 constexpr bool of_singleton_class(Mixin mixin) noexcept {

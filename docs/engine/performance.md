@@ -1423,30 +1423,55 @@ Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as 
 times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is
 told alone, over the fixtures of every language).
 
-## Measured: patterns that start at the root (2026-12-30)
+## Measured: what 1.7 asks of a file (2026-12-30)
 
-`(program [(lexical_declaration ...) (export_statement ...)])` says "at the top level", and keeps a
-match open for each alternative from the first node of a file to its last; at every node tree-sitter
-compares all that are open. The `facts` query of TypeScript, TSX and JavaScript had 25 such
-alternatives in 1.6.0, and 1.7 was about to have 34. They start at the declaration now, and
-`#has-parent?` asks where it stands:
+`ulsp init` of vscode's `src/vs/editor` and `src/vs/base` (1,780 files) took 72.4 G instructions in 1.6.0, and
+81.5 G with what 1.7 finds out about calls. Nearly all of the difference was in reading a file, in looks
+that are asked of each reference, call or definition, and that say no:
 
-| `facts` query of TypeScript, 196 files of vscode | open at the root | processor time |
-| ------------------------------------------------ | ---------------- | -------------- |
-| 1.6.0                                            | 25               | 1.00           |
-| with nine more, for `declare const` and `x as T` | 34               | 1.09 to 1.12   |
-| none                                             | 0                | 0.87           |
+| Asked                                                                      |  Took | Now                                                                 |
+| -------------------------------------------------------------------------- | ----: | ------------------------------------------------------------------- |
+| is this `const` of a function one of the top? (below)                      | 4.3 G | not asked of it                                                     |
+| which field is `value`? 1.24 M times, against each name of the grammar     | 1.5 G | a thread remembers (`parse::field_id`)                              |
+| what is the node's parent? 1.39 M times, a definition's by each reader     | 2.9 G | the extraction remembers (`parse::ParentCache`)                     |
+| does `instanceof` stand before the name? Its parent says so                | 0.8 G | the classes are found from the word (`extract::CheckedClasses`)     |
+| is there a comment behind `this.row`? A list of them is a walk of the tree | 0.8 G | not where an `=` follows, which starts none (`types::value_writes`) |
 
-Smallest of six runs in turn over the same trees, with the WebAssembly build of tree-sitter: a ratio
-of the query alone, whose matches cost more there than in `ulsp`, and no time of an index. That both
-find the same definitions was compared on the same sources, on the compiler's own test cases, bun and
-React.
+**What is only at the top starts at the root.** `(program [(lexical_declaration ...) ...])` is run apart from the
+other patterns, and only as deep as it reaches ([rooted patterns](../analysis/README.md)). For some days of 1.7
+these patterns started at the declaration and asked `#has-parent?` where it stands: 0.87 of the time in
+tree-sitter's WebAssembly build, which runs all patterns together, and 1.27 in `ulsp`. A `const` in a
+function had twenty matches open behind its name, one for each kind of value. Instructions of all queries over
+60 files of vscode (1.27 MB):
 
-The same in Lua, whose `facts` query had 6 and in 1.7 was to have 9: without them it takes 0.92 of the
-time over neovim's sources, and finds the same in all 883 files of neovim and redis. PHP keeps its 6.
-Without them its query took as long as with them (1.01, 228 files of symfony).
+| `facts` query of TypeScript                                                          | Instructions | To 1.6.0 |
+| ------------------------------------------------------------------------------------ | -----------: | -------: |
+| 1.6.0                                                                                |      1,389 M |          |
+| 1.7, starting at the declaration                                                     |      1,763 M |   +26.9% |
+| 1.7, starting at the root                                                            |      1,419 M |    +2.1% |
+| of these: `require` and `import()` of a template, `module.require`, a bare `require` |       17.8 M |    +1.3% |
+| `declare const`, and what a `.d.ts` says of its file                                 |        5.3 M |    +0.4% |
+| `let x = y as T`                                                                     |        2.9 M |    +0.2% |
+| what a namespace and a `declare module` hold                                         |        2.2 M |    +0.2% |
+| `new shop.Till()`                                                                    |        1.2 M |    +0.1% |
 
-Guard: `scripts/lint/root-patterns.ts`. PHP's 6 alternatives are the most that a query has.
+Both find the same 68,696 definitions and 396,934 edges in the 1,780 files. In 23,600 more of bun, React, the
+TypeScript compiler and its test cases they differ in four files, by an exported variable that is not at the
+top: inside of an error, or behind `if (x)`, `with (x)` or a label. 1.6.0 did not have those either.
+`query_steps_test` holds the three queries to it: a local `const a = b` costs at most twice what `a = b` does.
+
+**Count a query in `ulsp`, not alone.** Its text lies in the binary as it is: a copy of the binary with another
+text there, blanks up to the old length, counts a change with no build, by `valgrind --tool=callgrind` and what
+`parse::run_query` takes in it. (The process then analyzes that query itself, which is no part of a run.)
+
+**Matches that wait are not compared again.** tree-sitter compares all that one pattern has in progress from
+one node, at every node where some pattern starts: 39% of what C#'s queries took over 60 files of aspnetcore,
+9% of Elixir's. The patched walk does it when one of them has moved (`cmake/patches/tree-sitter-query.cmake`).
+
+The queries of the other languages, 1.7 against 1.6.0, on some 60 files of one project each: Elixir +4.8% (the
+module that a function is called of 2.4%, `defmacro __using__` and `defimpl` 1.2% each; 2% of reading a file),
+Rust +1.6%, Ruby +1.4%, Scala +1.1%, Java +0.9%, Swift +0.6%, Kotlin and Go +0.5%, C#, Dart and C++ +0.3% or
+less, PHP 0, Python −0.5%, Lua −0.7%.
 
 ## Measured: a profile for the compiler (2026-12-30)
 

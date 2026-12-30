@@ -134,7 +134,10 @@ are and what they drag along:
   `(program (lexical_declaration ...))`, a top-level constant — are compiled into a second
   query and run with `max_start_depth = 0` (`parse/rooted_patterns`): tree-sitter keeps a
   state per alternative of such a pattern alive for the whole file and steps over every one
-  at every node, which was a third of a TypeScript extraction. The first query carries one
+  at every node, which was a third of a TypeScript extraction. Write what is only at the top so,
+  and not as a pattern that starts at the declaration and asks `#has-parent?`: it is tried at
+  every declaration ([measured](../engine/performance.md#measured-what-17-asks-of-a-file-2026-12-30)).
+  The first query carries one
   sentinel pattern, `(<root type>) @_root`; a match that is not the root (error recovery put
   the type deeper) lifts the depth limit for that file. `rooted_patterns_test` holds the two
   runs to the matches of the undivided query, in every language that has such patterns.
@@ -149,7 +152,10 @@ are and what they drag along:
 - **Parents off a cursor.** `ts_node_parent` walks from the root, so asking for the parent of
   every definition was quadratic in a file's depth or width: 20 000 unclosed `function f() {`
   took minutes in C++. `parse::parent_of` answers from a cursor left on the last node asked
-  about (`parent_cache_test`: the same parent, in any order of asking).
+  about (`parent_cache_test`: the same parent, in any order of asking), and remembers it: the
+  next reader of the definitions starts at the first again.
+- **Fields by id.** `parse::field(node, "value")` is for code that has a name: tree-sitter
+  compares it with each name of the grammar, and a thread asks that once (`node_steps_test`).
 - **References sorted on integers.** The order is computed once per reference instead of six
   calls into the tree per comparison.
 - **Bounded names.** A receiver chain longer than 768 bytes is `?`, and a definition whose

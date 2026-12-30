@@ -83,6 +83,12 @@ const MovedFiles kCases[] = {
                {"css/main.scss", "@use \"core/paint\" as colors;\n@use \"./core/paint\" as c;\n"
                                  "@import 'core/paint';\na { color: colors.$red; }\n"}},
      .back = false},
+    {.test = "ASassPartial",
+     .from = "css/theme/_colors.scss",
+     .to = "css/core/_colors.scss",
+     .files = {{"css/theme/_colors.scss", "$red: red;\n"},
+               {"css/main.scss", "@use \"theme/colors\";\na { color: colors.$red; }\n"}},
+     .after = {{"css/main.scss", "@use \"core/colors\";\na { color: colors.$red; }\n"}}},
     {.test = "APage",
      .from = "web/js/till.js",
      .to = "web/js/core/till.js",

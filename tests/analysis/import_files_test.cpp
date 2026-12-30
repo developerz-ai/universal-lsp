@@ -1,0 +1,109 @@
+// Which files an import names, by paths alone (resolve/import_files.hpp), and Sass's partials,
+// which the resolver finds by the same rules.
+#include "analysis/resolve/import_files.hpp"
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace ulsp::analysis {
+namespace {
+
+using Files = std::map<std::string, std::string>;
+using Paths = std::vector<std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin());
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+TEST(SassPartials, AModuleIsFoundInItsPartial) {
+    const Files sheets{{"css/main.scss", "@use \"theme/colors\";\n@use 'base.scss';\n"},
+                       {"css/theme/_colors.scss", "$red: red;\n"},
+                       {"css/_base.scss", "$blue: blue;\n"}};
+    const auto found = edges(sheets);
+    EXPECT_NE(found.find("css/main.scss -imports[resolved]-> css/theme/_colors.scss\n"),
+              std::string::npos)
+        << found;
+    EXPECT_NE(found.find("css/main.scss -imports[resolved]-> css/_base.scss\n"), std::string::npos)
+        << found;
+}
+
+TEST(SassPartials, AFileOfTheNameItselfIsBefore) {
+    const auto found = edges({{"main.scss", "@use \"colors\";\n"},
+                              {"colors.scss", "$red: red;\n"},
+                              {"_colors.scss", "$red: blue;\n"}});
+    EXPECT_NE(found.find("main.scss -imports[resolved]-> colors.scss\n"), std::string::npos)
+        << found;
+    EXPECT_EQ(found.find("-> _colors.scss"), std::string::npos) << found;
+}
+
+// The import says no `_`: what waits for the partial has to be told by its name.
+TEST(SassPartials, APartialThatComesLater) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin());
+    test::load(g, {{"main.scss", "@use \"colors\";\n"}});
+    test::feed(g, "_colors.scss", "$red: red;\n");
+    g.settle();
+    const auto found = test::reference_edges(g);
+    EXPECT_NE(found.find("main.scss -imports[resolved]-> _colors.scss\n"), std::string::npos)
+        << found;
+}
+
+class ImportFilesTest : public ::testing::Test {
+protected:
+    static Paths named(const resolve::ImportFiles& files, std::string_view language,
+                       std::string_view importer, std::string_view spec,
+                       const std::vector<std::string_view>& taken = {}) {
+        const extract::FileFacts none;
+        return files.named({.language = language,
+                            .importer = importer,
+                            .spec = spec,
+                            .taken = taken,
+                            .facts = &none});
+    }
+
+    resolve::ProjectConfig project_{"/w"};
+};
+
+TEST_F(ImportFilesTest, AreThoseOfTheLayoutThatIsAsked) {
+    ASSERT_TRUE(
+        project_.set("tsconfig.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"));
+    resolve::ImportFiles before(parse::LanguageRegistry::builtin(), project_);
+    resolve::ImportFiles after(parse::LanguageRegistry::builtin(), project_);
+    before.add("src/till.ts");
+    after.add("src/shop/till.ts");
+    for (const std::string spec : {"./till", "@/till", "./till.js"}) {
+        EXPECT_EQ(named(before, "typescript", "src/a.ts", spec), Paths{"src/till.ts"}) << spec;
+        EXPECT_EQ(named(after, "typescript", "src/a.ts", spec), Paths{}) << spec;
+    }
+    EXPECT_EQ(named(after, "typescript", "src/a.ts", "@/shop/till"), Paths{"src/shop/till.ts"});
+}
+
+TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"app/__init__.py", "app/till.py", "main.py"}) {
+        files.add(path);
+    }
+    EXPECT_EQ(named(files, "python", "main.py", "app", {"till", "VERSION"}),
+              (Paths{"app/__init__.py", "app/till.py"}));
+}
+
+// The directories of a compile command are of the file, wherever it goes.
+TEST_F(ImportFilesTest, OfAMovedSourceFollowItsCompileCommand) {
+    ASSERT_TRUE(
+        project_.set("compile_commands.json",
+                     R"([{"directory":"/w","file":"src/a.cpp","command":"c++ -Iinc src/a.cpp"},)"
+                     R"({"directory":"/w","file":"src/b.cpp","command":"c++ -Ialt src/b.cpp"}])"));
+    project_.move_compiled([](std::string_view path) {
+        return path == "src/a.cpp" ? std::string("lib/a.cpp") : std::string(path);
+    });
+    EXPECT_EQ(project_.include_dirs_for("lib/a.cpp"), Paths{"inc"});
+    EXPECT_EQ(project_.include_dirs_for("src/b.cpp"), Paths{"alt"});
+}
+
+} // namespace
+} // namespace ulsp::analysis

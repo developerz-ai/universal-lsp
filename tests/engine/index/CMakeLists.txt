@@ -89,6 +89,17 @@ if(NOT WIN32)
         ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 endif()
 
+# A cache on a disk that does not give a part of it back (docs/engine/cache.md).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_unreadable_cache_test
+        SOURCES unreadable_cache_test.cpp
+        LINK    ulsp::index
+        LABELS  concurrency)
+    target_compile_definitions(engine_unreadable_cache_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+    target_include_directories(engine_unreadable_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+endif()
+
 ulsp_add_test(engine_pack_store_test
     SOURCES pack_store_test.cpp
     LINK    ulsp::index)

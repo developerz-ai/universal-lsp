@@ -306,6 +306,9 @@ Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     MappedFile result(std::pmr::new_delete_resource());
     result.mapping_ = static_cast<char*>(view);
     result.mapped_size_ = static_cast<std::size_t>(bytes);
+    if (auto* meddle = meddle_with_read.load(std::memory_order_relaxed)) {
+        meddle();
+    }
     return result;
 }
 

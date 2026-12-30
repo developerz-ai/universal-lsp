@@ -109,6 +109,16 @@ class Yours extends Files {
   const kind = 2;
 }
 )"}}},
+        // `->` reads no constant, and `::` without a `$` no property.
+        {"ConstantBesideAStaticPropertyPhp", {{"src/Files.php", R"(<?php
+class Files {
+  const <!kind!> = "f";
+  static $kind = "g";
+  function a() { return self::<<kind>>; }
+  function b() { return self::$kind; }
+  function c($files) { return $files?->kind; }
+}
+)"}}},
         {"ConstantOfAnInterfacePhp", {{"src/Port.php", R"(<?php
 interface Port {
   const <!LIMIT!> = 1;

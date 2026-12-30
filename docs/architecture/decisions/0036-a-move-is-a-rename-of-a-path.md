@@ -47,8 +47,9 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   name is read back.
 - **The directory of an old file that is out of its place is named by both texts**, their hashes. So a
   call after a kill finishes that file or puts it back without the plan of the one that was killed.
-  What is staged beside is cleared when it holds a text of the plan, or the beginning of one: another
-  edit may be at work there.
+  What is staged beside is cleared when it holds a text that the plan writes, or the beginning of one.
+  Another edit may be at work there, and an old text may be the one copy of a save: of a process killed
+  while it swaps two files, that one directory stays.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
   The directories are made with the mode of the old ones, empty ones too.

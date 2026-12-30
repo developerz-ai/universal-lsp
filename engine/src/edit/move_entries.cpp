@@ -231,8 +231,8 @@ void clear_staged(const fs::path& root,
             }
             const auto held = entries_of(staging, [](const fs::path&) { return true; });
             const bool ours = std::ranges::all_of(held, [&](const fs::path& file) {
-                if (kind_of(file) != fs::file_type::regular) {
-                    return false;
+                if (kind_of(file) != fs::file_type::regular || file.filename() == replaced_name) {
+                    return false; // the second may be all that is left of the file it was
                 }
                 std::error_code ec;
                 const auto size = fs::file_size(file, ec);

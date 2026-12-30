@@ -90,20 +90,19 @@ private:
         }
     }
 
-    /// What the same call had staged when it was killed.
+    /// What the same call had staged when it was killed. Only what is written again now: an old
+    /// text may be the one copy of a save that came in between.
     void clear() const {
         std::map<fs::path, std::vector<std::string_view>> known;
         for (const auto& each : old_directories_) {
             known[each.from];
         }
         for (const auto& move : moves_) {
-            known[move.from.parent_path()].push_back(move.before);
+            known[move.from.parent_path()];
             known[move.to.parent_path()].push_back(move.text());
         }
         for (const auto& edit : edits_) {
-            auto& texts = known[edit.path.parent_path()];
-            texts.push_back(edit.before);
-            texts.push_back(edit.after);
+            known[edit.path.parent_path()].push_back(edit.after);
         }
         detail::clear_staged(root_, known);
     }

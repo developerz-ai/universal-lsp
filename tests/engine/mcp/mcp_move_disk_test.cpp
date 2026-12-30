@@ -204,13 +204,15 @@ TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadStaged) {
         {"src/.ulsp-tmp-2/m.ts", "import '../lib/"}}; // the disk was full
     write_all(staged);
     fs::create_directories(repo() / "src/a/.ulsp-tmp-3");
-    write_all({{"src/.ulsp-tmp-4/n.ts", "somebody's\n"}}); // of another edit: not known here
+    write_all({{"src/.ulsp-tmp-4/n.ts", "somebody's\n"},          // of another edit: not known here
+               {"src/.ulsp-tmp-5/m.ts", files_.at("src/m.ts")}}); // perhaps the one copy of a save
     const auto r = call("rename", to_move("src/a", "lib/a", kApply));
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_EQ(names("lib/a"), (std::vector<std::string>{"x.ts"})) << r.text;
     EXPECT_FALSE(there("src/a")) << r.text;
     EXPECT_FALSE(there("src/.ulsp-tmp-2")) << r.text;
     EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-4/n.ts"), "somebody's\n");
+    EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-5/m.ts"), files_.at("src/m.ts"));
     EXPECT_EQ(slurp(repo() / "src/m.ts"), "import '../lib/a/x'\n");
 }
 

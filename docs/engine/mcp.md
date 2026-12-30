@@ -745,8 +745,9 @@ last: a call that is stopped half way leaves both, every import finds one of the
 goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
 the new one is read once more, and has to be another file with the planned text; else the old one goes
 back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
-the same call finishes the file or puts it back, and clears what was staged. No index sees such a
-directory. `git` sees the rename by the content; nothing is staged.
+the same call finishes the file or puts it back, and clears what was staged and is written again. One
+that holds an old text stays, for it may be the one copy of a save. No index sees such a directory.
+`git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
 where it is. Where the disk keeps the old spelling, the answer says so.

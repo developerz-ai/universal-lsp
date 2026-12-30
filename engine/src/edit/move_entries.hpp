@@ -60,8 +60,8 @@ std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText&
                                            const FileText& kept, const ReplaceFault& fault = {});
 
 /// Removes what a call that was killed had staged in these directories below `root`, where it is
-/// one of the texts given for that directory, or the beginning of one, or nothing. Never an old
-/// file that was out of its place: that is finish_move's.
+/// one of the texts given for that directory, which are to be written now, or the beginning of one,
+/// or nothing. Never an old file that was out of its place: that is finish_move's.
 void clear_staged(const fs::path& root,
                   const std::map<fs::path, std::vector<std::string_view>>& known);
 

@@ -104,7 +104,7 @@ public:
                const std::optional<fs::path>& original)
         : target_(target), link_(fs::is_symlink(target)),
           dir_(fs::absolute(target).parent_path(), staging_prefix), held_(dir_.path() / "new"),
-          free_(dir_.path() / "old") {
+          free_(dir_.path() / replaced_name) {
         core::NewFile out(held_);
         out.write(text);
         out.sync(); // before the swap takes the old text away

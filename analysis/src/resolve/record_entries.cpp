@@ -131,6 +131,15 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
             takes[d] = takes[d] * 31U + sources->of(type);
         }
     }
+    std::vector<std::uint32_t> methods(r.language == "python" ? defs.size() : 0, kNone);
+    for (std::uint32_t d = 0; d < methods.size(); ++d) { // of each class the last so far
+        const auto cls = defs.parent[d];
+        if (cls != kNone && extract::callable(defs.kind[d])) {
+            methods[cls] = d;
+        } else if (cls != kNone && assigned_in(defs, methods[cls], d)) {
+            takes[d] = 1; // else the body declares it (PythonUses::declared)
+        }
+    }
     const auto& tests = r.surface().tests;
     // Beside tests it is handed to nobody elsewhere (Providers::handed).
     const std::uint64_t beside = std::ranges::any_of(tests.kind, extract::runs) ? 2U : 0U;

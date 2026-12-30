@@ -544,8 +544,10 @@ does not prove the uses of its importers: they are listed, and `apply` is refuse
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
-answer lists as `renamed with it`. So is an attribute that Python's `self.x = 1` makes in a class and
-in its base: the object has one. A base that is not indexed and may declare the method stops the
+answer lists as `renamed with it`. So is what an object has one of whichever of its classes gives it
+(`engine/src/index/name_kin.hpp`): an attribute, constant or class in the body of a Python class and of
+one built on it, or that `self.x = 1` makes there; a PHP property or constant that is not private; the
+method of an enum that the body of a Java or Kotlin constant gives anew. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
@@ -559,7 +561,8 @@ them and decides:
 
 - `keep: ["app/a.py:3", "docs/"]` leaves those as they are: a `path:line`, or a file or a
   directory for every use in it.
-- `allow_heuristic: true` renames every one that is not kept.
+- `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
+  what overrides it and with every use of it, which the answer lists apart.
 
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how

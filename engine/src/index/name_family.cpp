@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
 
 #include <algorithm>
@@ -55,7 +56,8 @@ public:
             const auto trait = facts.receiver_of(def);
             return overridden_by(snap_, snap_.row_node(row)).empty() ? trait : std::string_view{};
         }
-        const Row type = member_of(snap_, row);
+        const Row its_enum = enum_around(snap_.symbols(), row);
+        const Row type = its_enum != SymbolTable::kNoRow ? its_enum : member_of(snap_, row);
         if (type == SymbolTable::kNoRow ||
             !may_answer_a_base(facts, def, snap_.symbols().language(row))) {
             return {};
@@ -226,6 +228,7 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     }
     const auto& t = snap.symbols();
     const auto name = t.name(g.ref(node).row);
+    const MembersOfKin kin(snap, name);
     std::set<std::uint32_t> seen{g.canonical(node)};
     for (std::size_t i = 0; i < out.nodes.size(); ++i) {
         const auto linked = [&](const std::vector<QueryEdge>& edges) {
@@ -240,8 +243,7 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         };
         linked(g.entity_out(out.nodes[i], EdgeKind::overrides));
         linked(g.entity_in(out.nodes[i], EdgeKind::overrides));
-        linked(attribute_above(snap, out.nodes[i]));
-        linked(attribute_below(snap, out.nodes[i]));
+        linked(kin.of(out.nodes[i]));
     }
     std::vector<Row> rows;
     rows.reserve(out.nodes.size());
@@ -270,6 +272,27 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
     const auto again = std::ranges::unique(out.together);
     out.together.erase(again.begin(), again.end());
     return out;
+}
+
+bool take_in(const IndexSnapshot& snap, NameFamily& family,
+             std::span<const std::uint32_t> definitions, const NameScan& scan) {
+    bool more = false;
+    for (const auto node : definitions) {
+        if (std::ranges::binary_search(family.together, node)) {
+            continue;
+        }
+        more = true;
+        auto its = name_family(snap, node, scan);
+        std::ranges::copy_if(its.nodes, std::back_inserter(family.nodes), [&](std::uint32_t each) {
+            return !std::ranges::binary_search(family.together, each);
+        });
+        std::ranges::move(its.together, std::back_inserter(family.together));
+        std::ranges::move(its.outside, std::back_inserter(family.outside));
+        std::ranges::sort(family.together);
+        const auto again = std::ranges::unique(family.together);
+        family.together.erase(again.begin(), again.end());
+    }
+    return more;
 }
 
 namespace {

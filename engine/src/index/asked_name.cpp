@@ -13,6 +13,7 @@
 namespace ulsp::indexer {
 
 using analysis::graph::EdgeKind;
+using analysis::graph::NodeKind;
 using analysis::index::Row;
 using analysis::index::SymbolTable;
 
@@ -47,7 +48,7 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
         by_node_[node].push_back(symbol);
         by_qualified_[snap_.symbols().qname_sid[snap_.graph().ref(node).row]].push_back(symbol);
     }
-    if (subject.member && !subject.owner.empty()) {
+    if (subject.inherited && !subject.owner.empty()) {
         by_type_[subject.owner].push_back(symbol);
     }
     if (std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
@@ -106,6 +107,12 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
                 return std::nullopt;
             }
             out.insert(out.end(), found->begin(), found->end());
+            // What the body of an enum's constant gives anew is told by the enum's name too.
+            const Row up = t.parent[row];
+            if (up != SymbolTable::kNoRow &&
+                (t.kind[up] == NodeKind::enum_member || t.kind[up] == NodeKind::enum_)) {
+                add_found(by_type_, owner, out);
+            }
         }
     }
     std::ranges::sort(out);

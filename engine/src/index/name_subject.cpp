@@ -7,6 +7,7 @@
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/name_kin.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
@@ -184,7 +185,11 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
 
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
-        return names_type(t.kind[parent]) ? std::string(t.name(parent)) : std::string{};
+        // The field of a Rust variant is of that one, and no value of the enum has it.
+        const Row its_enum =
+            t.language(row) == "rust" ? analysis::index::SymbolTable::kNoRow : enum_around(t, row);
+        const Row type = its_enum == analysis::index::SymbolTable::kNoRow ? parent : its_enum;
+        return names_type(t.kind[type]) ? std::string(t.name(type)) : std::string{};
     }
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
@@ -347,6 +352,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto kind = t.kind[row];
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
+    // Ruby reads a constant where the code stands before it asks the class; a type is always read
+    // so.
+    inherited = member || (nested && (language == "python" || language == "php" ||
+                                      (language == "ruby" && !names_type(kind))));
     type = names_type(kind);
     if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
         analysis::extract::name_byte(name[name.size() - 2])) {

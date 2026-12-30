@@ -375,6 +375,7 @@ add_library(ulsp_index
     src/index/handed_out.cpp
     src/index/module_objects.cpp
     src/index/name_family.cpp
+    src/index/name_kin.cpp
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp

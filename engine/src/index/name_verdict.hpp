@@ -191,6 +191,7 @@ private:
     /// means: what a framework runs for another word, or whom a `delegate :total` calls.
     bool unspelled(std::uint32_t ref) const;
 
+    bool given_anew(const NameSubject& subject, Row row) const;
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(std::uint32_t begin) const;
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);

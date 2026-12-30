@@ -6,6 +6,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/added_definitions.hpp"
+#include "index/name_kin.hpp"
 
 #include <algorithm>
 #include <set>
@@ -177,6 +178,29 @@ bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def)
     return ours && (kind == NodeKind::method || kind == NodeKind::field);
 }
 
+/// Whether an object may have the member of definition `row` in place of the subject, or the
+/// subject in place of that: by the names of their types alone, what is proven is asked before.
+bool FileNames::given_anew(const NameSubject& subject, Row row) const {
+    const auto* other = subject.namesake(row);
+    if (!subject.inherited || other == nullptr || other->second.empty()) {
+        return false;
+    }
+    const auto& t = snap_.symbols();
+    const Row ours = snap_.graph().ref(subject.nodes.front()).row;
+    const auto calls = [&](Row each) { return analysis::graph::callable(t.kind[each]); };
+    // `$kind` and the constant `kind` of PHP have nothing to do with each other either.
+    if ((fields_are_apart(language_->id()) && calls(row) != calls(ours)) ||
+        (language_->id() == "php" && t.kind[row] != t.kind[ours])) {
+        return false;
+    }
+    // The body of an enum's constant is a class below the enum.
+    const auto of_a_constant = [&](Row each) {
+        return enum_around(t, each) != analysis::index::SymbolTable::kNoRow;
+    };
+    return (other->second != subject.owner || of_a_constant(row) != of_a_constant(ours)) &&
+           related(other->second, subject);
+}
+
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
                                                     std::uint32_t begin) {
     if (const auto named = named_at(begin); !named.empty()) {
@@ -234,15 +258,7 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (proven) {
             return NameVerdict::explained;
         }
-        const auto* other = subject.namesake(rows_[d]);
-        const auto& t = snap_.symbols();
-        const auto calls = [&](Row row) { return analysis::graph::callable(t.kind[row]); };
-        const bool apart = fields_are_apart(language_->id()) &&
-                           calls(rows_[d]) != calls(snap_.graph().ref(subject.nodes.front()).row);
-        const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
-                              !apart && other->second != subject.owner &&
-                              related(other->second, subject);
-        const bool linked = inherits || guessed;
+        const bool linked = guessed || given_anew(subject, rows_[d]);
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
         if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&

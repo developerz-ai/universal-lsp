@@ -36,10 +36,10 @@ the behaviour changes, so that change updates it and this page.
   asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
   one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
   Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
-  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
-  both assign it below no class that does, or for a mixin that only reads it. Of these the first
-  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
-  `LspRenameSymmetry`.
+  (`indexer::attribute_above`). `side = 1` in the body of both classes is renamed so too
+  (`index/name_kin.hpp`), and `impact` does not reach it. Not so for two bases that both assign it
+  below no class that does, or for a mixin that only reads it: a rename does not tell of those.
+  Pinned: `PythonAttributes`, `LspRenameSymmetry`, `EngineMcpGivenAnew`.
 - **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
   `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
   93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`

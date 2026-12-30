@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -76,7 +77,7 @@ public:
         // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
-        std::string notes = renamed_with_it(snap_, family_) +
+        std::string notes = renamed_with_it(snap_, family_, proven_family_) +
                             outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         notes += accessor_lines(snap_, accessors_, p_.new_name);
         notes += otherwise_lines(snap_, otherwise_, p_.new_name);
@@ -131,10 +132,49 @@ public:
     }
 
 private:
+    /// The family and the uses of the name. A definition that may be the symbol's is renamed where
+    /// allow_heuristic says that it is, and with all that asks for: what uses it would name
+    /// nothing.
+    void search() {
+        family_ = indexer::name_family(snap_, node_, name_scan(env_, rename_limit));
+        proven_family_ = family_.nodes.size();
+        // Who says what the unproven ones are is told of every one.
+        const bool all = p_.allow_heuristic || !p_.keep.empty();
+        auto scan =
+            name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
+        scan.again = true;
+        do {
+            uses_ = indexer::family_uses(snap_, family_, scan);
+        } while (p_.allow_heuristic && indexer::take_in(snap_, family_, open_definitions(),
+                                                        name_scan(env_, rename_limit)));
+    }
+
+    /// The definitions among the uses that are not proven and not kept.
+    std::vector<std::uint32_t> open_definitions() const {
+        std::set<std::pair<std::uint32_t, std::uint32_t>> open;
+        for (const auto& use : uses_.unexplained) {
+            if (!p_.keep.covers(snap_.files()[use.file]->path, use.line + 1)) {
+                open.emplace(use.file, use.begin);
+            }
+        }
+        std::vector<std::uint32_t> out;
+        for (const auto row : snap_.exact(old_name_)) {
+            const auto file = snap_.row_file(row);
+            const auto& defs = snap_.files()[file]->extracted->surface().defs;
+            const auto name = defs.name_range[snap_.row_def(row)].bytes;
+            const auto at = open.lower_bound({file, name.begin});
+            if (snap_.symbols().name(row) == old_name_ && at != open.end() && at->first == file &&
+                at->second < name.end) {
+                out.push_back(snap_.row_node(row));
+            }
+        }
+        return out;
+    }
+
     /// Every site with its text checked. False: a file drifted, `f` says so.
     bool collect(render::Frame& f) {
         std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
-        family_ = indexer::name_family(snap_, node_, name_scan(env_, rename_limit));
+        search();
         for (const auto each : family_.nodes) {
             for (const auto twin : snap_.graph().entity(each)) {
                 const auto row = snap_.graph().ref(twin).row;
@@ -173,12 +213,6 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
-        // Who says what the unproven ones are is told of every one.
-        const bool all = p_.allow_heuristic || !p_.keep.empty();
-        auto scan =
-            name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
-        scan.again = true;
-        uses_ = indexer::family_uses(snap_, family_, scan);
         indexer::drop_explained(snap_, node_, uses_.aliases);
         auto accessors = accessors_to_edit(snap_, family_, uses_, p_.keep,
                                            [&](std::uint32_t file) { return text_of(file, f); });
@@ -357,6 +391,8 @@ private:
     indexer::Row row_;
     std::uint32_t node_;
     indexer::NameFamily family_;
+    std::size_t proven_family_ =
+        0; // how many of its nodes: those after them allow_heuristic took in
     std::string old_name_;
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;

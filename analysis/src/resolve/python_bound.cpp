@@ -264,7 +264,7 @@ private:
                 has = std::max(has, std::min(binds, Binds::maybe));
                 continue;
             }
-            const auto listed = modules_.lists(each, name);
+            const auto listed = lists(each, name);
             const auto all = modules_.bindings(each, name);
             const auto named = [](const TopBinding& b) { return b.by != By::star; };
             if (listed == Listed::no) {
@@ -293,6 +293,39 @@ private:
             has = std::max(has, binds);
         }
         return has;
+    }
+
+    /// What the `__all__` of `file` says of the name, whichever that is: a star below its own list
+    /// brings the one of a module that exports `__all__` as well.
+    Listed lists(FileId file, std::string_view name) {
+        const auto said = modules_.lists(file, name);
+        return said != Listed::untold && given_a_list(file) ? Listed::untold : said;
+    }
+
+    bool given_a_list(FileId file) {
+        const auto [known, fresh] = given_a_list_.try_emplace(file, false);
+        if (!fresh) {
+            return known->second;
+        }
+        std::set<FileId> met{file};
+        std::vector<FileId> way{file};
+        while (!way.empty()) {
+            const auto by = way.back();
+            way.pop_back();
+            for (const auto row : modules_.stars_below_list(by)) {
+                out_.open.emplace_back(by, row);
+                for (const auto each : modules_.named(by, row)) {
+                    if (modules_.facts(each) == nullptr || !met.insert(each).second) {
+                        continue;
+                    }
+                    if (modules_.lists(each, "__all__") == Listed::yes) {
+                        return known->second = true;
+                    }
+                    way.push_back(each); // which may hand on another's
+                }
+            }
+        }
+        return false;
     }
 
     /// Whether `file` has another by the name once it is read further: by a statement of its own,
@@ -351,6 +384,7 @@ private:
     std::map<std::tuple<FileId, std::string, std::uint32_t, How, bool>, Asked> asked_;
     /// The definitions of `name` in a file, and a value of its variable, that may be what it is.
     std::map<std::pair<FileId, std::string>, std::pair<bool, bool>> defined_;
+    std::map<FileId, bool> given_a_list_;
     std::set<std::string, std::less<>> folders_;
     std::uint32_t led_back_ = 0; // how often somebody was asked again
     int depth_ = 0;

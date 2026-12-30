@@ -776,7 +776,8 @@ Then:
   `globals()[name] = ..`, `setattr` on a module, and what a module's `__getattr__` gives. `run =
   None` under an `if` or a `try` is left out on purpose: nobody calls it. A `lambda` at the top
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
-  a star brings and a builtin has (`open`) takes the builtin's place.
+  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that an
+  `__all__` is changed by another name (`names = __all__`) or by a function that is handed it.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a

@@ -495,13 +495,17 @@ count as changed.
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
+    `from pkg import x` runs no `pkg/x.py` where the package gives itself an `x` above its first
+    import (`PythonModules::has_itself`).
   - A file of a package is the package's name from the first import on that runs it, wherever that
     is: `from pkg import run` may be `pkg/run.py` although `pkg/__init__.py` has a `run`, unless a
     statement there runs the file first. That no file here imports it proves nothing: it is what a
     test runner or `import_module` loads. An editor's jump goes to what the package says. A module is
     never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
-    without one all but a `_name`. A list that is put together may leave out any name.
+    without one all but a `_name`. A list that is put together or changed (`__all__.append(..)`,
+    `del __all__[0]`) may leave out any name, and so may one that a star replaces: `from b import *`
+    where the `__all__` of `b` lists `__all__`.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
     other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
     knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).

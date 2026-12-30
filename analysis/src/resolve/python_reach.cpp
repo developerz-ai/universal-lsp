@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <iterator>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -116,6 +117,62 @@ std::vector<FileId> PythonModules::beside(FileId file, std::string_view name) {
     return out;
 }
 
+std::vector<std::uint32_t> PythonModules::stars_below_list(FileId file) {
+    std::vector<std::uint32_t> out;
+    const auto* its = facts(file);
+    const auto star = [&](extract::StrRef name) { return its->str(name) == "*"; };
+    if (its == nullptr || std::ranges::none_of(its->imports.bound_names, star)) {
+        return out;
+    }
+    const auto all = names_of(file)->of("__all__");
+    for (auto by = all.rbegin(); by != all.rend() && by->by == extract::TopBinding::By::star;
+         ++by) {
+        out.push_back(by->row);
+    }
+    return out;
+}
+
+bool PythonModules::has_itself(FileId file, std::string_view name, std::uint32_t above) {
+    const auto* its = facts(file);
+    if (its == nullptr) {
+        return false;
+    }
+    if (above == extract::kNone && its->imports.size() != 0) {
+        above = its->imports.range.front().bytes.begin;
+    }
+    bool has = false;
+    for (const auto& by : names_of(file)->of(name)) {
+        if (by.by == extract::TopBinding::By::star) {
+            continue;
+        }
+        if (!by.sure) {
+            return false; // `del name` may be one of these
+        }
+        has = has || by.end <= above;
+    }
+    return has;
+}
+
+std::vector<FileId> PythonModules::hidden(FileId file) {
+    std::vector<FileId> out;
+    const auto* names = is_package(file) ? names_of(file) : nullptr;
+    if (names == nullptr) {
+        return out;
+    }
+    std::string_view last;
+    for (const auto& each : names->all()) { // by name
+        if (std::exchange(last, each.name) == each.name) {
+            continue;
+        }
+        const auto own = beside(file, each.name);
+        if (!own.empty() && has_itself(file, each.name, extract::kNone)) {
+            out.insert(out.end(), own.begin(), own.end());
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
 std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
     if (const auto known = known_.run.find(key(file, row)); known != known_.run.end()) {
         return known->second;
@@ -133,17 +190,32 @@ std::vector<FileId> PythonModules::run_by(FileId file, std::uint32_t row) {
             taken.push_back(its->str(im.exported_names[k]));
         }
     }
-    auto out = python_modules(path(file), *its, its->str(im.spec[row]), taken,
+    const auto files = [&] {
+        return python_modules(path(file), *its, its->str(im.spec[row]), taken,
                               [this](std::string_view each) { return at(each); });
-    const auto modules = star ? named(file, row) : std::vector<FileId>{};
-    for (const auto each : modules) { // and the files that its `__all__` names
+    };
+    auto out = files();
+    const bool more = !taken.empty() && out.size() > 1; // than a package or a module
+    const auto modules = star || more ? named(file, row) : std::vector<FileId>{};
+    for (const auto each : modules) {
         const auto* names = is_package(each) ? names_of(each) : nullptr;
         if (names == nullptr) {
             continue;
         }
-        for (const auto listed : names->listed()) {
+        const bool here = each == file && extract::runs_with_module(*its, row);
+        const auto above = here ? im.range[row].bytes.begin : extract::kNone;
+        const auto has = [&](std::string_view name) { return has_itself(each, name, above); };
+        if (std::erase_if(taken, has) != 0) {
+            out = files();
+        }
+        if (!star) {
+            continue;
+        }
+        for (const auto listed : names->listed()) { // and the files that its `__all__` names
             for (const auto one : beside(each, listed)) {
-                add_once(out, one);
+                if (!has(listed)) {
+                    add_once(out, one);
+                }
             }
         }
     }

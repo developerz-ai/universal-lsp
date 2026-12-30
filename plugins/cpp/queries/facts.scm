@@ -56,8 +56,16 @@
 (gnu_asm_output_operand symbol: (identifier) @reference.skip)
 (gnu_asm_input_operand symbol: (identifier) @reference.skip)
 (assignment_expression left: (qualified_identifier name: (identifier) @name)) @reference.write
-; `Box() : size_(0)`, and `int Box::count = 0;` outside the class.
+; `Box() : size_(0)`, and `int Box::count = 0;` outside the class. `Box() : Shape(1)` and
+; `Pile<int>(1)` look like a field's: that it is a base, the resolver tells. A path is a type's.
 (field_initializer (field_identifier) @name) @reference.write
+(field_initializer (template_method name: (field_identifier) @name)) @reference.write
+(field_initializer (qualified_identifier name: [
+  (field_identifier) @name
+  (template_method name: (field_identifier) @name)
+  (qualified_identifier name: [
+    (field_identifier) @name
+    (template_method name: (field_identifier) @name)])])) @reference.call
 (declaration declarator: (qualified_identifier name: (identifier) @name)) @reference.write
 (declaration declarator: (init_declarator
   declarator: (qualified_identifier name: (identifier) @name))) @reference.write

@@ -101,7 +101,8 @@ bool loaded_by_its_file(const IndexSnapshot& snap, analysis::index::Row row);
 /// file out by the name it has: `module.exports = { open }`, `exports.open = open`, `return M`
 /// after `M.open = open`. The key is a name of its own, and who imports the file has that one.
 struct HandedOut {
-    /// Each is renamed too: a use in another file that imports this one is, and would name nothing.
+    /// Each is renamed too: a use in another file that imports this one is, and would name nothing;
+    /// or it reads a key that is the definition itself (`exports.open = () => {}`).
     /// A shorthand is written `{ start }` then, not `{ open: start }`.
     std::vector<NameUse> follows;
     /// Nobody who is written takes it from there: these stay, for who else reads the name (a

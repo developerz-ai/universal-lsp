@@ -95,7 +95,10 @@ protected:
                   {"far/till.rs", "pub struct Till { name: String }\nimpl Till {\n"
                                   "    pub fn new() -> Till { Till { name: String::new() } }\n}\n"
                                   "pub fn open() -> Till { Till::new() }\n"},
-                  {"far/hand.js", "function moor() { return 1; }\nexports.moor = moor;\n"}};
+                  {"far/hand.js", "function moor() { return 1; }\nexports.moor = moor;\n"},
+                  {"far/key.js", "exports.berth = () => 1;\nexports.go = () => exports.berth();\n"},
+                  {"far/key.lua", "local M = {}\nfunction M.land(n) return n end\n"
+                                  "function M.go() return M.land(1) end\nreturn M\n"}};
         for (const auto& [path, text] : files_) {
             spit(repo() / path, text);
         }
@@ -103,11 +106,12 @@ protected:
         for (const auto& [path, text] : files_) {
             const auto end = path.substr(path.rfind('.') + 1);
             open(uri(path), text,
-                 end == "ts"   ? "typescript"
-                 : end == "js" ? "javascript"
-                 : end == "py" ? "python"
-                 : end == "rs" ? "rust"
-                               : "java");
+                 end == "ts"    ? "typescript"
+                 : end == "js"  ? "javascript"
+                 : end == "py"  ? "python"
+                 : end == "rs"  ? "rust"
+                 : end == "lua" ? "lua"
+                                : "java");
         }
     }
 
@@ -171,6 +175,13 @@ TEST_F(LspNameOfAnother, LeavesTheOneHereToItsOwnUses) {
     EXPECT_EQ(renamed("far/use.py", 11, 29), (Places{{4, 8}, {11, 29}}));
     EXPECT_EQ(renamed("far/Use.java", 4, 41), (Places{{1, 6}, {3, 21}, {4, 41}}));
     EXPECT_EQ(renamed("far/till.rs", 4, 30), (Places{{2, 11}, {4, 30}}));
+}
+
+// `exports.berth = () => 1` has no other name: who reads the key beside it reads the function.
+TEST_F(LspNameOfAnother, IsNotTheKeyThatIsItsDefinition) {
+    EXPECT_EQ(renamed("far/key.js", 0, 8), (Places{{0, 8}, {1, 27}}));
+    EXPECT_EQ(renamed("far/key.lua", 1, 11), (Places{{1, 11}, {2, 25}}));
+    EXPECT_EQ(renamed("far/key.lua", 2, 25), (Places{{1, 11}, {2, 25}}));
 }
 
 // `exports.moor` is what other files know it by: it stays, wherever the rename is asked.

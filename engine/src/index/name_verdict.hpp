@@ -288,6 +288,7 @@ private:
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    bool may_initialize(const NameSubject& subject, std::uint32_t begin);
     // name_prefixes.cpp
     bool behind_its_package(const NameSubject& subject, std::string_view path) const;
     bool import_writes(std::string_view name, const NameSubject& subject);

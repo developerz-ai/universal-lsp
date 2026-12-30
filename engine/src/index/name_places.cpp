@@ -288,6 +288,29 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                                                            : NameVerdict::explained;
 }
 
+/// C++'s `Low() : Till(1)`, where a field stands, a base or the class itself: whether it may be the
+/// type `subject`, by an alias of the base (`: Base(1)`). Of one that the class's head calls so the
+/// resolver knows, in the text it read.
+bool FileNames::may_initialize(const NameSubject& subject, std::uint32_t begin) {
+    const auto& refs = facts_->refs;
+    const auto ref =
+        subject.type && language_->id() == "cpp" ? reference(subject.name, begin) : std::nullopt;
+    if (!ref || facts_->str(refs.receiver[*ref]) != "this") {
+        return false;
+    }
+    auto cls = enclosing(begin);
+    while (cls != kNone && !names_type(facts_->defs.kind[cls])) {
+        cls = facts_->defs.parent[cls];
+    }
+    for (std::uint32_t r = 0; cls != kNone && as_indexed() && r < refs.size(); ++r) {
+        if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == cls &&
+            facts_->str(refs.name[r]) == subject.name) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `run` with nothing before it.
 NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std::uint32_t begin) {
     const auto& spoken = place.language == nullptr ? *language_ : *place.language;
@@ -410,6 +433,9 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         }
         if (const auto import = import_of_key(begin, end)) {
             return by_import(subject, *import);
+        }
+        if (may_initialize(subject, begin)) {
+            return NameVerdict::open;
         }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;

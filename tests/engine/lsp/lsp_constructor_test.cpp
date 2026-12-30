@@ -53,6 +53,26 @@ TEST_F(LspConstructor, ReferencesAndTheLensCountWhatMakesAnInstance) {
     EXPECT_EQ(title, "1 reference");
 }
 
+/// `: Quay(1)` behind a C++ constructor stands where a field may, and is the base.
+class LspInitializer : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/low.cpp", "struct Quay { Quay(int); };\nusing Base = Quay;\n"
+                                     "struct Low : Quay { Low() : Base(1) {} };\n"
+                                     "struct High : Quay { High() : Quay(1) {} };\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspInitializer, LeadsToTheTypeItNames) {
+    const auto low = uri("src/low.cpp");
+    open(low, slurp(repo() / "src/low.cpp"), "cpp");
+    EXPECT_EQ(locations(request("textDocument/definition", at(low, 2, 28))),
+              (std::vector<Loc>{{"src/low.cpp", 1, 6}}));
+    EXPECT_EQ(locations(request("textDocument/definition", at(low, 3, 30))),
+              (std::vector<Loc>{{"src/low.cpp", 0, 7}}));
+}
+
 /// `start()` after `import { openTill as start }` is a reference to `openTill`.
 class LspAlias : public LspNavigation {
 protected:

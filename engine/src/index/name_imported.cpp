@@ -292,7 +292,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                                                                 : SiteMeaning::open;
             }
         }
-        if (unspelled(*ref)) {
+        if (unspelled(*ref) || may_initialize(subject, begin)) {
             return SiteMeaning::open;
         }
     }

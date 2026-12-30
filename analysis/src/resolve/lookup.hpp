@@ -377,6 +377,7 @@ private:
     using CppSupplied = std::shared_ptr<const CppMembers>;
     CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
                              CppSupplyAsked& asked);
+    std::optional<Outcome> cpp_initialized(SymRef cls, std::string_view name);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
     bool cpp_plain_address(SymRef cls, Asked<bool>& asked);

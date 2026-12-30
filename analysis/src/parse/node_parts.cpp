@@ -8,7 +8,14 @@ namespace ulsp::analysis::parse {
 
 TSFieldId field_id(const TSLanguage* grammar, std::string_view name) {
     thread_local FlatMap<const TSLanguage*, StringMap<TSFieldId>> known;
-    auto& fields = known[grammar];
+    // A file asks for thousands of one grammar. Only a new grammar moves the names of another.
+    thread_local const TSLanguage* last = nullptr;
+    thread_local StringMap<TSFieldId>* of_last = nullptr;
+    if (of_last == nullptr || grammar != last) {
+        of_last = &known[grammar];
+        last = grammar;
+    }
+    auto& fields = *of_last;
     if (const auto it = fields.find(name); it != fields.end()) {
         return it->second;
     }

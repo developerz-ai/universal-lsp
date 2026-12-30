@@ -280,7 +280,9 @@ suite that pins it.
   `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
   again, in the whole rest of the function and in its `else`: the flow is not read. Of a call's
   argument and of `instanceof` it is not kept which value was checked, so it holds for every `Desk`
-  there; and where `OpenDesk` has the shape of a `Desk` and does not say that it extends one, `till`
+  there. A callback without a name is no function of its own here: a check in ``test(`opens ${name}`, ...)``
+  holds for the rest of the file. An object that is written out, `{ till: 1 }`, is none that was
+  checked. And where `OpenDesk` has the shape of a `Desk` and does not say that it extends one, `till`
   stays the one of `Desk`, certain and wrong. So it does for a value that is taken over,
   `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
   64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.

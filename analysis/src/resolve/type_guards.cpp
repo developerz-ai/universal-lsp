@@ -25,7 +25,9 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
     const auto& facts = in_.facts_;
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     const auto context = facts.refs.context[ref];
-    const bool asks = !receiver.empty() && receiver != "super" && of_value(context);
+    // `{ till: 1 }` is an object of its own, which nobody has checked: of the type that is written.
+    const bool made = receiver == extract::kObjectOfKey && context == RefContext::write;
+    const bool asks = !receiver.empty() && receiver != "super" && !made && of_value(context);
     const auto target = by_scope_.empty() || !asks ? std::nullopt : o.definition();
     if (target) {
         const auto name = facts.str(facts.refs.name[ref]);

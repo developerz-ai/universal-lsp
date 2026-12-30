@@ -95,6 +95,15 @@ INSTANTIATE_TEST_SUITE_P(
                 "Desk.make", "certain"),
         checked("a call before it", "desk.till(); return desk instanceof OpenDesk;", "Desk.till",
                 "certain"),
+        checked("a member of an object that is made there",
+                "if (desk instanceof OpenDesk) { const other: Desk = { till: 1 }; }", "Desk.till",
+                "certain"),
+        checked("a callback before it, which has no name", // a known limit
+                "[desk].some(each => each instanceof OpenDesk); desk.till();", "Desk.till",
+                "candidate"),
+        checked("a member that is taken out of it",
+                "if (desk instanceof OpenDesk) { const { till } = desk; }", "Desk.till",
+                "candidate"),
         checked("a class that is only read", "[OpenDesk]; desk.till();", "Desk.till", "certain")));
 
 INSTANTIATE_TEST_SUITE_P(

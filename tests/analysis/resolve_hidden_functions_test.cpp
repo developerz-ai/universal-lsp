@@ -1,6 +1,6 @@
 // What `fun held() = kit(1)` gives is the type of the `kit` that `held` sees. Where the value is
 // read the name may be another function's, of the class or the function around: that one says
-// nothing.
+// nothing. The same of what a function takes, which says whose an object is that it is called with.
 #include "edge_cases.hpp"
 
 #include <map>
@@ -75,5 +75,93 @@ INSTANTIATE_TEST_SUITE_P(
                  "kits.py:Kot.read", "candidate"},
         EdgeCase{"Python, in one without", kPython, "use.py:other", "kits.py:Kit.read",
                  "certain"}));
+
+const std::string kTour = "{ now: { label: 'x', id: 1 }, names: [] }";
+
+EdgeCase script(const char* what, const std::string& use, const std::string& from,
+                const std::string& to, const char* expected) {
+    return {what,
+            {{"tour.ts", "export interface Stop { label: string; id: number }\n"
+                         "export interface Lamp { label: string; id: number; lit: boolean }\n"
+                         "export interface Tour { now: Stop; names: string[] }\n"},
+             {"use.ts", "import { Lamp, Stop, Tour } from './tour';\n" + use}},
+            "use.ts:" + from,
+            "tour.ts:" + to,
+            expected};
+}
+
+EdgeCase in_run(const char* what, const std::string& body, const std::string& to) {
+    return script(what, "export function run() { " + body + " }\n", "run", to, "certain");
+}
+
+/// A function in a function, which is called there.
+INSTANTIATE_TEST_SUITE_P(
+    OfALocalFunction, WhoseFunction,
+    ::testing::Values(
+        in_run("a constant", "const go = (t: Tour) => t; go(" + kTour + ");", "Tour.names"),
+        in_run("an object in the object", "const go = (t: Tour) => t; go(" + kTour + ");",
+               "Stop.label"),
+        in_run("some of a type", "const go = (t: Partial<Tour>) => t; go({ names: [] });",
+               "Tour.names"),
+        in_run("a function expression", "const go = function (s: Stop) {}; go({ id: 1 });",
+               "Stop.id"),
+        in_run("one that is declared below the call", "go({ id: 1 }); function go(s: Stop) {}",
+               "Stop.id"),
+        in_run("what it calls a function with",
+               "const go = (on: (s: Stop) => void) => {}; go(s => s.id);", "Stop.id"),
+        in_run("one that several calls tell apart",
+               "const go = (at: string, s: Stop) => {}; go('a', { id: 1 }); go('b', { id: 2 });",
+               "Stop.id"),
+        script("in a method",
+               "class Box { run() { const go = (s: Stop) => {}; go({ id: 1 }); } }\n", "Box.run",
+               "Stop.id", "certain"),
+        script("in a function beside it",
+               "function run() {\n  const go = (s: Stop) => {};\n"
+               "  const again = () => go({ id: 1 });\n}\n",
+               "run.again", "Stop.id", "certain"),
+        in_run("one of the name in a callback",
+               "const go = (s: Stop) => {}; [1].forEach(() => { const go = new Map(); go.get(1); "
+               "}); go({ id: 1 });",
+               "Stop.id"),
+        script("the file's, beside one in a branch",
+               "function go(s: Stop) {}\nfunction run(far: boolean) {\n"
+               "  if (far) { const go = (l: Lamp) => {}; go({ lit: true }); }\n"
+               "  go({ id: 1 });\n}\n",
+               "run", "Stop.id", "certain"),
+        in_run("in one callback, with another in the next",
+               "[1].map(() => { const go = (s: Stop) => {}; go({ id: 1 }); });"
+               " [1].map(() => { const go = (l: Lamp) => {}; go({ lit: true }); });",
+               "Stop.id")));
+
+/// `{ draw: ... }` in an object is no function that `draw()` calls.
+INSTANTIATE_TEST_SUITE_P(
+    BesideAKeyOfItsName, WhoseFunction,
+    ::testing::Values(script("in the function under the key",
+                             "function draw(n: string, s: Stop) {}\n"
+                             "export const all = { draw: (n: string) => draw(n, { id: 1 }) };\n",
+                             "all.draw", "Stop.id", "certain"),
+                      script("in a method",
+                             "function draw(n: string, s: Stop) {}\n"
+                             "export const all = { draw(n: string) { draw(n, { id: 1 }); } };\n",
+                             "all.draw", "Stop.id", "certain"),
+                      in_run("in a function that has the object",
+                             "const draw = (s: Stop) => {}; draw({ id: 1 });"
+                             " return { draw: () => {} };",
+                             "Stop.id")));
+
+/// What `go` hands over is read where `go` is another function.
+INSTANTIATE_TEST_SUITE_P(
+    WhereAnotherHasTheName, WhoseFunction,
+    ::testing::Values(
+        script("in a function",
+               "export function run() {\n  const go = (on: (s: Stop) => void) => {};\n"
+               "  go(s => {\n    const deep = () => {\n"
+               "      const go = (on: (l: Lamp) => void) => {};\n      return s.id;\n    };\n"
+               "  });\n}\n",
+               "run.deep", "Lamp.id", "candidate"),
+        script("in a callback",
+               "export function run() {\n  const go = (on: (s: Stop) => void) => {};\n"
+               "  go(s => {\n    const go = (on: (l: Lamp) => void) => {};\n    s.id;\n  });\n}\n",
+               "run", "Lamp.id", "candidate")));
 
 } // namespace

@@ -53,6 +53,9 @@ struct Binding {
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
     bool hoisted = false;
+    /// A function of a scope in a TypeScript file: where it is first called with something whose
+    /// type its parameter says. The name means it there (Expected::parameter_of).
+    std::uint32_t called = kNoId;
     /// The type its first signature says it gives, as it is written; empty: none.
     std::string_view gives{};
     /// Python: where the first statement ends that declares it, a class or a function of the

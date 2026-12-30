@@ -119,25 +119,35 @@ std::string CalledTypes::arguments(const PassedArguments::Call& call) const {
     return out;
 }
 
-Sym CalledTypes::named(const Term& t, std::vector<std::string> ways) {
+void CalledTypes::Ways::add(std::string_view way) {
     constexpr std::size_t kMostWays = 8;
-    std::ranges::sort(ways); // by what is written, not where
-    const auto same = std::ranges::unique(ways);
-    ways.erase(same.begin(), same.end());
-    const std::string name(store_.name(t.name));
+    const auto at = std::ranges::lower_bound(ways_, way);
+    if (told_ && (at == ways_.end() || *at != way)) {
+        ways_.emplace(at, way);
+        told_ = ways_.size() <= kMostWays && way != extract::kNotTold;
+    }
+}
+
+Sym CalledTypes::named(const Term& t, const Ways& ways) {
+    const std::string name(store_.display_name(t.name));
     const auto open = std::min(name.rfind('('), name.size());
     std::string passed;
-    if (ways.size() > kMostWays || std::ranges::find(ways, extract::kNotTold) != ways.end()) {
+    if (!ways.told()) {
         // `on(1)`, what some call of it takes second, says by itself that it is not told which.
         const bool taken = name.size() > open + 2;
         passed = taken ? "" : extract::kPasses + std::string(extract::kNotTold);
-    } else if (ways.size() > 1 || !ways.front().empty()) { // `make()` passes nothing
-        for (const auto& way : ways) {
-            passed += (&way == &ways.front() ? extract::kPasses : extract::kOrPasses) + way;
+    } else if (const auto& all = ways.all();
+               all.size() > 1 || !all.front().empty()) { // `make()` passes nothing
+        for (const auto& way : all) {
+            passed += (&way == &all.front() ? extract::kPasses : extract::kOrPasses) + way;
         }
     }
-    return passed.empty() ? t.name
-                          : store_.intern(name.substr(0, open) + passed + name.substr(open));
+    if (passed.empty()) {
+        return t.name;
+    }
+    const auto said = name.substr(0, open) + passed + name.substr(open);
+    const auto at = store_.declared_at(t.name); // of a function in a function
+    return at == kNoId ? store_.intern(said) : store_.scoped_name(said, at);
 }
 
 CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view array,
@@ -152,11 +162,13 @@ CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view arra
     // A receiver is a term before what is read of it is one.
     for (std::size_t from = 0; from < made_.size();) {
         const auto result = made_[from].result;
-        std::vector<std::string> ways;
+        Ways ways;
         for (; from < made_.size() && made_[from].result == result; ++from) {
-            ways.push_back(passed(made_[from].call));
+            if (ways.told()) { // each is read in the tree: a test file has thousands of one
+                ways.add(passed(made_[from].call));
+            }
         }
-        solver_.name(result, named(store_.term(result), std::move(ways)));
+        solver_.name(result, named(store_.term(result), ways));
     }
     for (auto each : store.passed().came()) {
         if (may_be_given(each.term)) {
@@ -190,8 +202,11 @@ std::span<const PassedArguments::Came> CalledTypes::came_to(TermId origin) {
     if (t.kind != TermKind::var) {
         return {};
     }
-    const auto found = std::ranges::equal_range(came_, store_.find(t.name), {}, &Came::variable);
-    return {found.begin(), found.end()};
+    const auto variable = store_.find(t.name);
+    const auto first = std::ranges::lower_bound(came_, variable, {}, &Came::variable);
+    const auto last = std::find_if(first, came_.end(),
+                                   [&](const Came& each) { return each.variable != variable; });
+    return {first, last};
 }
 
 TermId CalledTypes::receiver(TermId type, std::uint32_t reason, int depth) {
@@ -243,21 +258,21 @@ TermId CalledTypes::named(TermId type, TermId origin, int depth) {
     const bool member = t.kind == TermKind::foreign;
     auto on = kNoId;
     bool told = true;
-    std::vector<std::string> ways;
+    Ways ways;
     for (const auto& each : came) {
         const std::tuple call(type, each.reason);
         told = told && std::ranges::binary_search(made_, call, {}, [](const auto& made) {
                    return std::tuple(made.result, made.call);
                });
-        if (told) {
-            ways.push_back(passed(each.reason));
+        if (told && ways.told()) {
+            ways.add(passed(each.reason));
         }
         if (member) {
             const auto one = receiver(type, each.reason, depth);
             on = on == kNoId || on == one ? one : solver_.zonk(store_.args(type)[0]);
         }
     }
-    const auto name = told ? named(t, std::move(ways)) : store_.term(solver_.zonk(type)).name;
+    const auto name = told ? named(t, ways) : store_.term(solver_.zonk(type)).name;
     const auto out = member                         ? store_.foreign(name, on)
                      : t.kind == TermKind::external ? store_.external(name)
                                                     : store_.nominal(name);

@@ -163,7 +163,8 @@ public:
     bool null_answers(TermId type) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
-    /// A place in the file from which the name is that callee's: elsewhere it may be another's.
+    /// A place in the file from which the name is that callee's, or that of the function whose
+    /// parameter a type is (`run(0)`): elsewhere it may be another's.
     /// Nothing where that is all of the file, and where nobody kept it.
     std::optional<std::uint32_t> callee_seen_at(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type

@@ -1437,6 +1437,22 @@ that are asked of each reference, call or definition, and that say no:
 | does `instanceof` stand before the name? Its parent says so                | 0.8 G | the classes are found from the word (`extract::CheckedClasses`)     |
 | is there a comment behind `this.row`? A list of them is a walk of the tree | 0.8 G | not where an `=` follows, which starts none (`types::value_writes`) |
 
+With these it was 76.3 G, 5.4% more than 1.6.0. More than half of that is not 1.7's: the published 1.6.0 is
+compiled by clang with `-O3` and a link that sees the whole program (`release-static`), the build that was
+counted by GCC with `-O2` (`release`). The parser is the same in both and reads the same: each called
+TypeScript's scanner 3,372,496 times. Count two builds of one preset, or read the parser's line first:
+
+| Part of `init`, in G instructions (of 72.4 and of 76.5)   | 1.6.0 |  1.7 |
+| --------------------------------------------------------- | ----: | ---: |
+| tree-sitter's parser                                      |  17.0 | 19.3 |
+| the queries for facts                                     |  20.1 | 20.9 |
+| the types: what each call passes is read (1.05), and more |   8.4 | 10.5 |
+| the rest of reading a file                                |  13.3 | 12.6 |
+| the index and who means whom                              |   9.7 |  9.7 |
+
+What a call passes is read in the tree, 3,000 instructions each. A function that is called in more than eight
+ways is told of none (`CalledTypes`), so since then its other calls are not read.
+
 **What is only at the top starts at the root.** `(program [(lexical_declaration ...) ...])` is run apart from the
 other patterns, and only as deep as it reaches ([rooted patterns](../analysis/README.md)). For some days of 1.7
 these patterns started at the declaration and asked `#has-parent?` where it stands: 0.87 of the time in

@@ -4,12 +4,14 @@
 #include "analysis/extract/vocabulary.hpp"
 
 #include <algorithm>
+#include <tuple>
 
 namespace ulsp::analysis::types {
 
-bool HiddenFunctions::in(std::uint32_t in, TermId type) {
+bool HiddenFunctions::in(std::uint32_t in, std::uint32_t at, TermId type) {
     const auto* const function = behind(type);
-    return function != nullptr && nearest(in, function->having) != function->of;
+    return function != nullptr && function->named != nullptr &&
+           nearest(in, at, *function->named) != function->of;
 }
 
 bool HiddenFunctions::one_of_several(TermId type) {
@@ -17,14 +19,21 @@ bool HiddenFunctions::one_of_several(TermId type) {
     return function != nullptr && function->several;
 }
 
-std::uint32_t HiddenFunctions::nearest(std::uint32_t def,
-                                       const std::vector<std::uint32_t>& having) const {
-    auto scope = having.empty() ? extract::kNone : def;
-    while (scope != extract::kNone &&
-           (std::ranges::find(having, scope) == having.end() || !inside(def, scope))) {
-        scope = facts_.defs.parent[scope];
+HiddenFunctions::Place HiddenFunctions::nearest(std::uint32_t def, std::uint32_t at,
+                                                const Named& named) const {
+    for (auto scope = def;; scope = facts_.defs.parent[scope]) {
+        const auto here = std::ranges::equal_range(named.having, scope, {}, &Place::scope);
+        const bool around = scope == extract::kNone || inside(def, scope);
+        for (auto each = here.end(); around && each != here.begin();) {
+            --each;
+            if (each->block.empty() || (at >= each->block.begin && at < each->block.end)) {
+                return *each;
+            }
+        }
+        if (scope == extract::kNone) {
+            return {};
+        }
     }
-    return scope;
 }
 
 bool HiddenFunctions::inside(std::uint32_t def, std::uint32_t scope) const {
@@ -33,9 +42,14 @@ bool HiddenFunctions::inside(std::uint32_t def, std::uint32_t scope) const {
     return at >= around.begin && at < around.end;
 }
 
-bool HiddenFunctions::seen_bare(std::uint32_t def, std::uint32_t scope) const {
+bool HiddenFunctions::seen_bare(std::uint32_t def) const {
     const auto& defs = facts_.defs;
-    if (!extract::owns_members(defs.kind[scope])) {
+    const auto kind = defs.kind[def];
+    if (!in_classes_ && (kind == extract::DefKind::method || kind == extract::DefKind::field)) {
+        return false; // `{ open: () => {} }`, wherever the object stands
+    }
+    const auto scope = defs.parent[def];
+    if (scope == extract::kNone || !extract::owns_members(defs.kind[scope])) {
         return true;
     }
     // `fun Box.open()` in a class is no `open()` of it.
@@ -71,35 +85,55 @@ const HiddenFunctions::Function* HiddenFunctions::behind(TermId type) {
 }
 
 HiddenFunctions::Function HiddenFunctions::function_of(std::string_view name,
-                                                       std::optional<std::uint32_t> at) const {
+                                                       std::optional<std::uint32_t> at) {
+    if (!read_) {
+        read_names();
+        read_ = true;
+    }
+    const auto named = names_.find(name);
+    if (named == names_.end()) {
+        return {};
+    }
     Function out;
+    out.named = &named->second;
+    if (at) {
+        out.of = nearest(extract::definition_at(facts_, *at), *at, named->second);
+    }
+    out.several = std::ranges::count(named->second.functions, out.of.scope) > 1;
+    return out;
+}
+
+void HiddenFunctions::read_names() {
+    const auto have = [&](extract::StrRef name, std::uint32_t scope, extract::Span block) {
+        if (scope != extract::kNone || !block.empty()) {
+            names_[std::string(facts_.str(name))].having.push_back(
+                {.scope = scope, .block = block});
+        }
+    };
     const auto& defs = facts_.defs;
-    std::vector<std::uint32_t> functions;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if (facts_.str(defs.name[d]) != name) {
+        if (!seen_bare(d)) {
             continue;
         }
-        const auto scope = defs.parent[d];
-        const bool bare = scope == extract::kNone || seen_bare(d, scope);
-        if (bare && extract::callable(defs.kind[d])) {
-            functions.push_back(scope);
+        if (extract::callable(defs.kind[d])) {
+            names_[std::string(facts_.str(defs.name[d]))].functions.push_back(defs.parent[d]);
         }
-        if (bare && scope != extract::kNone) {
-            out.having.push_back(scope);
-        }
+        have(defs.name[d], defs.parent[d], facts_.block_of(d));
     }
     // Kotlin's `val open = open()` calls the function: a variable there hides none.
     const auto& bindings = facts_.bindings;
     for (std::uint32_t b = 0; !in_classes_ && b < bindings.size(); ++b) {
         const auto scope = bindings.scope[b];
-        if (scope != extract::kNone && !extract::owns_members(defs.kind[scope]) &&
-            facts_.str(bindings.name[b]) == name) {
-            out.having.push_back(scope);
+        if (scope == extract::kNone || !extract::owns_members(defs.kind[scope])) {
+            have(bindings.name[b], scope,
+                 bindings.region.empty() ? extract::Span{} : bindings.region[b]);
         }
     }
-    out.of = at ? nearest(extract::definition_at(facts_, *at), out.having) : extract::kNone;
-    out.several = std::ranges::count(functions, out.of) > 1;
-    return out;
+    for (auto& [name, named] : names_) {
+        std::ranges::sort(named.having, {}, [](const Place& each) {
+            return std::tuple(each.scope, each.block.begin, ~each.block.end);
+        });
+    }
 }
 
 } // namespace ulsp::analysis::types

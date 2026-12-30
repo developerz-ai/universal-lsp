@@ -183,7 +183,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
     if (cr == nullptr) {
         return kNoId;
     }
-    const auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
+    auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
     if (r->role == Role::construct) {
         const auto known = bound == nullptr
                                ? walk_->store_.nominal(walk_->store_.intern(walk_->text(callee)))
@@ -195,8 +195,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
     if (cr->role == Role::identifier && (bound == nullptr || bound->function())) {
-        auto& store = walk_->store_;
-        const auto taken = store.nominal(store.intern(takes(walk_->text(callee), parameter)));
+        const auto taken = walk_->store_.nominal(parameter_of(callee, bound, parameter));
         return called_as(walk_->solver_, taken, call, {}, walk_->why(n, "expected"));
     }
     if (cr->role == Role::identifier && walk_->rules_.closed_classes) {
@@ -208,6 +207,19 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
     }
     return read(calling_.back().second,
                 takes(walk_->text(walk_->field(callee, cr->property)), parameter), n, call);
+}
+
+Sym Expected::parameter_of(TSNode callee, Binding* bound, std::ptrdiff_t parameter) {
+    auto& store = walk_->store_;
+    const auto name = takes(walk_->text(callee), parameter);
+    const auto& file = walk_->scopes_.front().names;
+    const auto top = file.find(walk_->text(callee));
+    if (bound == nullptr || (top != file.end() && &top->second == bound)) {
+        return store.intern(name); // the file's or another's, which most places see by the name
+    }
+    // `run` of one function is no `run` of the next. All calls of it say the same of it.
+    bound->called = bound->called == kNoId ? ts_node_start_byte(callee) : bound->called;
+    return store.scoped_name(name, bound->called);
 }
 
 TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {

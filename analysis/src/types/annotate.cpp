@@ -274,12 +274,12 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             refs.receiver_via[r] = extract::TypeVia::type;
             continue;
         }
-        if (it == receivers.end() || types.null_answers(it->second->type) ||
-            hidden.in(refs.enclosing[r], it->second->type)) {
-            continue;
-        }
         const auto at = refs.range[r].bytes.begin;
         const auto in = refs.enclosing[r];
+        if (it == receivers.end() || types.null_answers(it->second->type) ||
+            hidden.in(in, at, it->second->type)) {
+            continue;
+        }
         const auto say = [&](const std::string& hint, extract::TypeVia via) {
             if (as_path && hint == extract::kUndecided) {
                 return;
@@ -343,7 +343,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
             facts.str(d.type[i]).starts_with(extract::kTellsType) ||
-            (script && types.self_or_other(it->second->origin)) || hidden.in(i, it->second->type)) {
+            (script && types.self_or_other(it->second->origin)) ||
+            hidden.in(i, d.name_range[i].bytes.begin, it->second->type)) {
             continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.

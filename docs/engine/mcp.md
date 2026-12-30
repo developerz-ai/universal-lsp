@@ -594,6 +594,13 @@ them and decides:
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
 
+A write asks more than an answer does. In Python `self.gate.shut()` of a Box that gives itself a
+`Gate()` is certain, and `relations` lists it so, though another file has `box.gate = other` of a
+`box` that nobody tells the class of ([analysis/README.md](../analysis/README.md), "What an object
+is given"). A `rename` of any `shut` that is a method lists that use as a question, and so does an
+`edit_symbol` that takes one away (`engine/src/index/trusted_sites.hpp`). An editor's rename is
+refused, of a parameter too that such a call names (`self.gate.shut(hard=1)`).
+
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
 to go on: `settle`, or the same call, which goes on from there. A name with more than 5,000

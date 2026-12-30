@@ -20,7 +20,6 @@
 #include <memory>
 #include <optional>
 #include <random>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,10 +55,10 @@ public:
         try {
             const auto resolved = graph_->settle();
             for (const auto file : resolved) {
-                unlabelled_.erase(std::string(graph_->resolver().path(file)));
+                kept_.erase(std::string(graph_->resolver().path(file)));
             }
             resolved_ = resolved.size();
-            wrong = differs(*graph_, files_, unlabelled_, extracted_);
+            wrong = differs(*graph_, files_, kept_, extracted_);
         } catch (const core::InvariantError& e) {
             return what + "\n  " + e.what() + "\n" + texts(before); // and the graph is half made
         }
@@ -102,8 +101,8 @@ private:
 
     void start_again() {
         if (start_ == Start::restored) {
+            kept_ = kept_of(*graph_, files_, kept_);
             graph_ = restored(*graph_, files_, extracted_);
-            unlabelled_ = {paths_.begin(), paths_.end()};
         }
     }
 
@@ -394,7 +393,7 @@ private:
     Start start_;
     std::unique_ptr<graph::CodeGraph> graph_ =
         std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-    std::set<std::string> unlabelled_;
+    Kept kept_;
     int steps_ = 0;
     std::vector<std::string> paths_;
     std::optional<std::pair<std::string, std::string>> gone_;

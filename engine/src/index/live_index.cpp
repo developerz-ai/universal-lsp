@@ -161,6 +161,8 @@ ResolvedTables LiveIndex::resolved_tables(FileId file) const {
         const bool proven = to.file != kNoFile;
         out.proven_refs.push_back({reference, proven ? materializer.node(to) : 0});
     }
+    const auto trusted = code_graph_->resolver().trusted_refs(file);
+    out.trusted_refs.assign(trusted.begin(), trusted.end());
     return out;
 }
 

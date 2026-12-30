@@ -169,6 +169,9 @@ public:
     /// for a class itself (`Repo .`) unless `itself`. `base_name` spells that type
     /// where nominal_name() has no answer: a class in a function (declared_at).
     std::string foreign_path(TermId type, bool itself = false, std::string base_name = {}) const;
+    /// `Store .` of a value that is the class Store itself, of this file or by a name that it does
+    /// not define; else empty. Not of `cls`, which may be a class below.
+    std::string class_itself(TermId type) const;
     /// What the path of a foreign type starts at; any other type itself.
     TermId foreign_base(TermId type) const;
     /// The members with no declared type that `type` rests on, which code of another file

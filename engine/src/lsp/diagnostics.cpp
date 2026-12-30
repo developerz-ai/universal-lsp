@@ -71,9 +71,8 @@ std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit) {
     return errors;
 }
 
-rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
-                               text::PositionEncoding encoding,
-                               const std::vector<IndexDiagnostic>& extra) {
+rpc::MutVal diagnostic_items(rpc::MutDoc& out, const DocView& view, text::PositionEncoding encoding,
+                             const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal list = out.array();
     for (const SyntaxError& error : syntax_errors(view)) {
         rpc::MutVal diagnostic = out.object();
@@ -94,10 +93,16 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "message", out.string(d.message));
         out.push(list, diagnostic);
     }
+    return list;
+}
+
+rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
+                               text::PositionEncoding encoding,
+                               const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal params = out.object();
     out.set(params, "uri", out.string(view.uri()));
     out.set(params, "version", out.integer(view.version()));
-    out.set(params, "diagnostics", list);
+    out.set(params, "diagnostics", diagnostic_items(out, view, encoding, extra));
     return params;
 }
 
@@ -242,11 +247,46 @@ void DiagnosticsPublisher::forget(const std::string& uri) {
     owed_.erase(uri);
 }
 
+std::uint64_t DiagnosticsPublisher::events() const {
+    const std::scoped_lock lock(wake_->mutex);
+    return wake_->events;
+}
+
+void DiagnosticsPublisher::told(ViewPtr view, Told told, std::uint64_t seen) {
+    {
+        const std::scoped_lock lock(wake_->mutex);
+        const bool late = seen != wake_->events; // the owner may be past what came since
+        std::string uri = view->uri();
+        pending_.erase(uri);
+        owed_.erase(uri);
+        (late ? pending_ : owed_)
+            .emplace(std::move(uri), Pending{std::move(view), wake_->due, std::move(told)});
+        ++wake_->generation;
+    }
+    wake_->changed.notify_all();
+}
+
+void DiagnosticsPublisher::look_again() {
+    {
+        const std::scoped_lock lock(wake_->mutex);
+        wake_->due = clock_.now() + delay_;
+        ++wake_->events;
+        ++wake_->generation;
+    }
+    wake_->changed.notify_all();
+}
+
+void DiagnosticsPublisher::forget_all() {
+    const std::scoped_lock lock(wake_->mutex);
+    pending_.clear();
+    owed_.clear();
+}
+
 std::function<void()> DiagnosticsPublisher::index_completed() const {
     return [wake = wake_] {
         {
             const std::scoped_lock lock(wake->mutex);
-            ++wake->completions;
+            ++wake->events;
             ++wake->generation;
         }
         wake->changed.notify_all();
@@ -261,12 +301,14 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
             const std::uint64_t seen = wake_->generation;
             const auto woken = [&] { return wake_->generation != seen; };
             const auto now = clock_.now();
-            if (completions_ != wake_->completions) {
-                completions_ = wake_->completions;
-                for (auto& [uri, owed] : owed_) {
-                    owed.due = now;
+            if (events_ != wake_->events) {
+                events_ = wake_->events;
+                pending_.merge(owed_); // `schedule` and `told` leave none in both
+                for (auto& [uri, pending] : pending_) {
+                    if (pending.before) {
+                        pending.due = wake_->due;
+                    }
                 }
-                pending_.merge(owed_); // `schedule` leaves none in both
             }
             if (pending_.empty()) {
                 wake_->changed.wait(lock, stop, woken);
@@ -288,7 +330,8 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
         ready.before = publish_(*ready.view, ready.before ? &*ready.before : nullptr, stop);
         if (ready.before) {
             const std::scoped_lock lock(wake_->mutex);
-            if (!pending_.contains(ready.view->uri())) { // else a newer version comes
+            const auto& uri = ready.view->uri();
+            if (!pending_.contains(uri) && !owed_.contains(uri)) { // else a newer version comes
                 owed_.insert_or_assign(ready.view->uri(), std::move(ready));
             }
         }

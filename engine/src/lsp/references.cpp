@@ -124,7 +124,7 @@ std::set<std::uint32_t> changed_files(Service& service, const Symbol& symbol) {
         const auto file =
             hit && hit->folder == symbol.folder ? snap.file_index(hit->relative) : std::nullopt;
         if (file && !snap.files()[*file]->is_config() &&
-            core::hash128(view->text()) != snap.files()[*file]->content) {
+            view->content() != snap.files()[*file]->content) {
             out.insert(*file);
         }
     }
@@ -146,13 +146,12 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         const ViewPtr open = open_view(service, *symbol.folder, path);
         // In one pass: a file may have as many of them as references.
         const auto here = std::ranges::equal_range(sites, file, {}, &indexer::ReferenceSite::file);
-        if (open && open->language() != nullptr &&
-            core::hash128(open->text()) != snap.files()[file]->content) {
+        if (open && open->language() != nullptr && open->content() != snap.files()[file]->content) {
             const auto& refs = open->facts(stop).refs;
             const auto shown = places.doc(open);
-            for (const auto& [ref, certain] : live_uses(service, symbol, file, *open, here, stop)) {
-                out.push_back({shown, refs.range[ref].bytes, certain,
-                               refs.context[ref] == RefContext::write, false});
+            for (const auto& use : live_uses(service, symbol, file, *open, here, stop)) {
+                out.push_back({shown, refs.range[use.ref].bytes, use.certain,
+                               refs.context[use.ref] == RefContext::write, false});
             }
             continue;
         }
@@ -243,7 +242,7 @@ std::optional<Local> own_local(Service& service, const Symbol& symbol,
         const auto& record = symbol.snap->files()[file];
         def = symbol.snap->row_def(symbol.row);
         view = source_view(service, {symbol.folder, record->path, symbol.snap, file}, record->path);
-        if (view && core::hash128(view->text()) != record->content) {
+        if (view && view->content() != record->content) {
             return std::nullopt;
         }
     }

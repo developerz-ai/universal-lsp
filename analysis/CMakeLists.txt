@@ -14,6 +14,8 @@ add_library(ulsp_analysis
     src/extract/code_words.cpp
     src/extract/prose.cpp
     src/extract/python_names.cpp
+    src/extract/python_arms.cpp
+    src/extract/python_cls.cpp
     src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
@@ -184,6 +186,7 @@ add_library(ulsp_analysis
     src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_python.cpp
     src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp
     src/resolve/included_text.cpp
@@ -224,6 +227,7 @@ add_library(ulsp_analysis
     src/resolve/qualified_receivers.cpp
     src/resolve/member_paths.cpp
     src/resolve/member_writes.cpp
+    src/resolve/written_elsewhere.cpp
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
@@ -240,6 +244,7 @@ add_library(ulsp_analysis
     src/resolve/python_readers.cpp
     src/resolve/python_receivers.cpp
     src/resolve/python_super.cpp
+    src/resolve/python_types.cpp
     src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp

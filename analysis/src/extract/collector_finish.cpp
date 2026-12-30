@@ -1,4 +1,5 @@
 // From what the queries matched to the facts of the file: the order in which its parts are made.
+#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
@@ -45,12 +46,41 @@ void Collector::add_macro_call(TSNode name) {
     refs_.push_back({.context = RefContext::macro, .name = name});
 }
 
-void Collector::add_value(std::string_view label, TSNode name) {
+void Collector::add_value(std::string_view label, TSNode name, std::string_view text) {
     if (label == kPostponed) {
         postponed_ = true;
         return;
     }
-    literals_.push_back({label, name, std::string(parse::node_text(name, source_))});
+    literals_.push_back(
+        {label, name, std::string(text.empty() ? parse::node_text(name, source_) : text)});
+}
+
+/// What is kReadBetween of a Python file whose other literals are all there, in the order of the
+/// text among them.
+static void add_reads_between(FileFacts& f, Interner& intern) {
+    const auto reads = read_between(f);
+    if (reads.empty()) {
+        return;
+    }
+    auto& said = f.literals;
+    std::vector<std::tuple<std::uint32_t, std::uint32_t, StrRef, StrRef, Range>> rows;
+    const auto add = [&](StrRef label, StrRef value, const Range& at) {
+        rows.emplace_back(at.bytes.begin, at.bytes.end, label, value, at);
+    };
+    for (std::size_t k = 0; k < said.size(); ++k) {
+        add(said.label[k], said.value[k], said.range[k]);
+    }
+    for (const auto& read : reads) {
+        add(intern(kReadBetween), read.name, read.at);
+    }
+    std::ranges::stable_sort(
+        rows, {}, [](const auto& row) { return std::pair(std::get<0>(row), std::get<1>(row)); });
+    said = {};
+    for (const auto& [begin, end, label, value, at] : rows) {
+        said.label.push_back(label);
+        said.value.push_back(value);
+        said.range.push_back(at);
+    }
 }
 
 void Collector::join_import_parts() {
@@ -216,6 +246,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.literals.label.push_back(intern(l.label));
         f.literals.value.push_back(intern(unquote(l.text)));
         f.literals.range.push_back(range_of(l.node));
+    }
+    if (f.language == "python") {
+        add_reads_between(f, intern);
     }
     return f;
 }

@@ -277,7 +277,7 @@ private:
         // `def put(box): box.api = First()`: an object of any class here that has an `api`.
         if (const auto on = store_.term(solver_.subject(c.a)).kind;
             doubts_.dynamic && on != TermKind::nominal && on != TermKind::statics) {
-            // Nor is it the module, if nothing says so (resolve/member_writes.cpp, Modules).
+            // Nor is it the module, if nothing says so (resolve/member_writes.cpp, Imported).
             const bool object =
                 style_ == Style::python && (on == TermKind::var || on == TermKind::unknown);
             for (const auto& m : slots(c.member)) {

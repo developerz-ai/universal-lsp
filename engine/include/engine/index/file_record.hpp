@@ -228,6 +228,9 @@ struct ResolvedTables {
     /// By reference row: all of a name in a scope, or none. Of those with none here the edges of
     /// the scope say what they mean (reference_sites.hpp).
     std::vector<ProvenRef> proven_refs;
+    /// Reference rows, ascending: whose certain edge holds as long as what is written on an object
+    /// of no known class is no such object (analysis::resolve::Resolver::trusted_refs).
+    std::vector<std::uint32_t> trusted_refs;
 
     friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
 };

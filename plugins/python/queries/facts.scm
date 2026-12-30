@@ -78,15 +78,18 @@
   (call function: (identifier) @reference.local)
   (type (identifier) @reference.local)
 ]
-; Attributes: `self.side = 1`, `order.total += tax`.
+; Attributes: `self.side = 1`, `cls.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
+; `type(order).total = 1`, which the grammar takes for a `type` statement (extract/python_cls.hpp).
+((type_alias_statement left: (type (attribute attribute: (identifier) @name))) @reference.write
+  (#set! reference.receiver "?class"))
 ; It declares the attribute as well, where the class's body does not (which of them, and what a
 ; base has to do with it: extract/collector_attributes.cpp).
 ((assignment
   left: (attribute object: (identifier) @_self attribute: (identifier) @name))
   @definition.field.member
-  (#eq? @_self "self"))
+  (#any-of? @_self "self" "cls"))
 ([
   (pattern_list
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
@@ -98,7 +101,7 @@
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
   (as_pattern_target
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
-] (#eq? @_self "self"))
+] (#any-of? @_self "self" "cls"))
 ; `self.side, n = pair`, `for box.side in all`, `with far() as box.side`.
 ([
   (pattern_list (attribute attribute: (identifier) @name))

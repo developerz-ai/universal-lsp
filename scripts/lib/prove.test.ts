@@ -76,7 +76,10 @@ describe('prove', () => {
   });
   const fails = (n: number) => ({
     code: 1,
-    stderr: `✖  failure: https://run/${n}\n   its log: /logs/${n}\n`,
+    // GitHub's answer to too many questions is in it too, with a link of its own.
+    stderr:
+      '!  gh run list: failed to get runs: HTTP 403 (https://docs.github.com/terms)\n' +
+      `✖  failure: https://run/${n}\n   its log: /logs/${n}\n`,
   });
   /** What `bin/dev remote` ends with: its exit, and where the command's log came back. */
   const answers: Record<string, Partial<RunResult>> = {

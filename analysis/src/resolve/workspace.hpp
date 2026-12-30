@@ -185,6 +185,9 @@ struct Workspace {
 
         /// Nothing here is known to have it.
         bool empty() const { return modules.empty() && defs.empty(); }
+
+        /// In Python, nor may a module have it that is not here: read there it is a NameError.
+        bool nothing() const { return empty() && folders == 0 && !guessed; }
     };
 
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
@@ -261,7 +264,10 @@ struct Workspace {
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
     /// written_by_others() of `asking`, by the string's offset.
-    FlatMap<std::uint32_t, bool> written_here;
+    FlatMap<std::uint32_t, WrittenBy> written_here;
+    /// What was looked up since this was last cleared counts a WrittenBy::stranger for nobody: a
+    /// type checker says the same, and who writes a name asks (FileRecord::trusted_refs).
+    bool on_trust = false;
 
     /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
     std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,

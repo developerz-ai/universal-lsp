@@ -12,7 +12,6 @@
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -65,16 +64,13 @@ protected:
     /// a graph made from nothing.
     template <class Change>
     void then(const std::string& what, Change&& change) {
+        kept_ = test::kept_of(*graph_, before_, kept_);
         graph_ = test::restored(*graph_, before_, extracted_);
-        std::set<std::string> unlabelled;
-        for (const auto& [path, unused] : before_) {
-            unlabelled.insert(path);
-        }
         change(*graph_);
         for (const auto file : graph_->settle()) {
-            unlabelled.erase(std::string(graph_->resolver().path(file)));
+            kept_.erase(std::string(graph_->resolver().path(file)));
         }
-        ASSERT_EQ(test::differs(*graph_, files_, unlabelled, extracted_), "") << what;
+        ASSERT_EQ(test::differs(*graph_, files_, kept_, extracted_), "") << what;
         before_ = files_;
     }
 
@@ -86,6 +82,7 @@ protected:
     test::Project files_;
     test::Project before_;
     test::ExtractedFiles extracted_;
+    test::Kept kept_;
     std::unique_ptr<graph::CodeGraph> graph_ =
         std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
 };

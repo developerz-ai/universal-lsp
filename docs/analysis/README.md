@@ -445,7 +445,9 @@ count as changed.
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the
   class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
-  here: never a guess on an unrelated class.
+  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of the class
+  that a method is called on, where `cls` is its first parameter (`extract::class_of_cls`); any
+  other `cls` may be any class, and what is written on it any class's.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -473,18 +475,28 @@ count as changed.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
-- **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
-  of the workspace, `src/`, and then above the importer's own outermost package:
+- **An absolute import of Python** (`resolve/imports_python.cpp`) starts at the importer's folder, the
+  root of the workspace, `src/`, and then above the importer's own outermost package:
   `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. What none of
   these answers is looked for in each folder above the importer, the nearest first, as when a project
   inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
   of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
   started in `far` gets the package. A folder that is a package itself is no start. A package in
-  another folder is not found (`backend/app` from `jobs/run.py`). The importer's own folder is a
-  start as when the file is run as a script: in a package, `from html import escape` beside an
-  `html.py` is the library's. So is `import store` in an `app/main.py` that has `from app.store
-  import Till` as well (`called_by_folder`): run as a script, it would not find `app`.
+  another folder is not found (`backend/app` from `jobs/run.py`).
+  - **The importer's own folder is a start where the file is run as a script**, or as a test beside
+    no `__init__.py`. Whether it is, the files say, or else the import may lead to either place and
+    what it gives is a guess (`PythonLead`), in the module that has it and for whoever takes it
+    from there. An import that leads nowhere for certain has no edge from file to file.
+  - In a package it is no start for a file that speaks of the package: `from . import a`, `from
+    shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
+    library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
+    nothing of the kind may be a script.
+  - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
+    well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
+    Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`
+    as well a library's (`called_by_folder`): run as a script, it would not find `app`.
+  - `import time` is never a file: Python has a few modules before it looks for any.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the
@@ -492,6 +504,11 @@ count as changed.
   (`if`, `try`) may not run. If that leaves one thing the name is that, for certain. If it leaves
   several, or what a module that is not here may have, those that are known are candidates: of
   `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
+  - Code in an arm of an `if` or a `try` runs in no program in which another arm of it did, and what
+    its own arm binds in a statement of its own is as sure as at the top (`extract::PythonArms`,
+    rows of `FileFacts::literals`). What a `try` bound may stand when an `except` runs, and an
+    `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
+    is (`Statements::read_in_arms`).
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
     stands above it. A base is looked up where it stands. An annotation is so too before Python
@@ -499,7 +516,10 @@ count as changed.
     asks for it, and means what the module has in the end. Where nothing says which and the two are
     not the same (`def line(till: Till)` between an import of `Till` and a `class Till`, or `m.Till`
     between `import a as m` and `import b as m`), both are candidates (`PythonUses::annotated`), and
-    a rename of either asks (`PythonFiles::read_early`).
+    a rename of either asks (`PythonFiles::read_early`). `till.open()` there is what either of the
+    two classes has (`PythonUses::of_either_type`), for a file that calls such a function as well.
+    The extraction says which names an annotation reads between two such statements
+    (`extract::kReadBetween`): a star above the classes of a file changes nothing for the others.
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
@@ -512,8 +532,10 @@ count as changed.
     never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
     without one all but a `_name`. A list that is put together or changed (`__all__.append(..)`,
-    `del __all__[0]`) may leave out any name, and so may one that a star replaces: `from b import *`
-    where the `__all__` of `b` lists `__all__`.
+    `del __all__[0]`) may leave out any name, and so may one that something else may change (`names =
+    __all__`, `fill(__all__)`, but not `sorted(__all__)`) or that a star replaces: `from b import *`
+    where the `__all__` of `b` lists `__all__`. A package that is not at its list yet, for it imports
+    who asks above it, gives all that it has by then, the files that ran too.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
     other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
     knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).
@@ -554,6 +576,22 @@ count as changed.
   (`class Api` below the import). A member that the class of the other, written in this file, does
   not have is the import's (`Solver::lacks`, `extract::kOthersLack`). Where the import is a library's,
   what the classes of the file have is listed alone (`PythonUses::of_stand_in`).
+- **What an object is given in Python** (`resolve/written_elsewhere.cpp`). An attribute that methods
+  alone give (`self.client = Client()`, `cls.client = ..`) has that type for certain while every write
+  that says whose it is agrees. Such a write names a class, an object of one or what gives it: `self`
+  of a class that shares an object with this one, `x: Box`, `x = Box()`, `x = make()`, an imported
+  `box`, `Box.client`. A `cls` that somebody hands on and `type(x)` may be any class. What is written
+  on an object that nobody knows the class of (`response.client = self` of a parameter) says nothing,
+  as in a type checker; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
+  question is asked for the class it is read of (`PythonUses::read_of`): of two classes below one, what
+  the first gives itself says nothing of the second. Where more than 64 classes write the name, the
+  older rule holds, that of the other languages: any write on an unknown object makes a guess. A
+  reference whose edge counts such a write for nothing is kept (`Resolver::trusted_refs`): a rename
+  asks about it.
+- **A class that a Python name holds** (`FileTypes::class_itself`): after `kind = Store`, in the body
+  of a class or in a variable, `kind()` makes a Store and `kind.make()` is the class's. `Defs::type`
+  says `Store .`, the class itself, to other files, and a call of what holds anything else gives
+  nothing (`PythonUses::given_by`).
 - **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
   one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
   object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.

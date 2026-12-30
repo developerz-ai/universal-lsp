@@ -5,6 +5,7 @@
 #ifndef ULSP_ENGINE_SRC_LSP_MEMBERS_HPP
 #define ULSP_ENGINE_SRC_LSP_MEMBERS_HPP
 
+#include "lsp/asked.hpp"
 #include "lsp/navigation.hpp"
 
 #include <cstdint>
@@ -33,6 +34,11 @@ std::vector<Member> members_at(Service& service, const ViewPtr& view, std::uint3
 std::optional<Symbol> field_meant(Service& service, const ViewPtr& view,
                                   const analysis::parse::FieldPath& field,
                                   const std::stop_token& stop);
+
+/// The member that the reference at the cursor names, of the type that its text gives the value in
+/// front of it: `g.moor()` of a `g: Gate`. Not certain. nullopt: nothing says that type, or it has
+/// none of the name.
+std::optional<Symbol> member_meant(Asked& ask, const Cursor& cursor);
 
 } // namespace ulsp::lsp::detail
 

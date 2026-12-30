@@ -51,6 +51,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         }
         return o;
     }
+    if (self_.language == "python") {
+        if (auto o = PythonUses(*this).of_either_type(in, name, context)) {
+            return *std::move(o);
+        }
+    }
     Provenance p = Provenance::resolved;
     if (auto cls = type_in(in, p)) {
         if (self_.language == "c") {
@@ -162,7 +167,10 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
                                                    ? facts.str(facts.defs.name[target.def])
                                                    : facts.str(facts.defs.type[target.def]));
-    if (type.empty() || written_elsewhere(ws_, target.file, members, consulted_)) {
+    const auto of = members.empty() || object == nullptr || called.language != "python"
+                        ? std::nullopt
+                        : PythonUses(*this).read_of(target, *object);
+    if (type.empty() || written_elsewhere(ws_, target.file, members, consulted_, of)) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
@@ -188,7 +196,8 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
         there.walks_ = walks_ + 1;
         const auto callee = there.callee_of(type.substr(0, type.size() - 2), target.def);
         const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
-        return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
+        return certain && walks_ < kMaxWalks ? PythonUses(there).given_by(callee.targets.front())
+                                             : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
@@ -315,6 +324,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                              : std::nullopt;
         return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
     }
+    if (called && !o.found() && there.self_.language == "python") { // `self.kind()`
+        o = there.member_of_type(in, name, RefContext::read);
+    }
     if (!taker.empty() && o.closed) { // each overload has a say
         const bool meant = std::ranges::all_of(o.targets, [&](SymRef t) {
             return rec(t.file).is_static(t.def) == in.itself ||
@@ -350,6 +362,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(ws_.speaker).language;
+    if (called && rec(target.file).language == "python" && extract::holds_value(kind)) {
+        return PythonUses(there).given_by(target, &in);
+    }
     const bool callable = (extract::callable(kind) &&
                            !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
                           (called && extract::names_type(kind) &&
@@ -363,7 +378,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     auto of = type_of(target, &in);
     if (of && !called && kind == DefKind::class_ &&
-        found.unseen_names == extract::UnseenNames::es_module) {
+        (found.unseen_names == extract::UnseenNames::es_module || found.language == "python")) {
         of->itself = true; // `shop.Api`, of which nothing makes one here
     }
     return of;

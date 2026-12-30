@@ -187,6 +187,25 @@ Lookup::CppSupplied Lookup::cpp_supplied(SymRef cls, std::string_view name, RefC
     });
 }
 
+/// The type that `Square() : Shape(1)` of `cls` makes a part of itself with, where no field of
+/// `cls` is called `name`: the base its head calls so, or itself, whose other constructor is
+/// meant. A base that is not here is nothing, whatever else has the name. nullopt: neither.
+std::optional<Outcome> Lookup::cpp_initialized(SymRef cls, std::string_view name) {
+    const auto& record = rec(cls.file);
+    const auto& facts = record.surface();
+    if (facts.str(facts.defs.name[cls.def]) == name) {
+        return Outcome::of({cls}, graph::Provenance::resolved);
+    }
+    Lookup there(ws_, cls.file, facts, consulted_, stems_);
+    for (const auto row : record.bases.find(cls.def)) {
+        if (const auto written = record.base(row); written.name == name) {
+            const auto base = there.named_base(written);
+            return base ? Outcome::of({*base}, graph::Provenance::resolved) : Outcome::park();
+        }
+    }
+    return std::nullopt;
+}
+
 /// `using Base::m;` in `cls` names the member of another base than `found`'s.
 bool Lookup::cpp_using_other(SymRef cls, std::string_view name, std::span<const SymRef> found) {
     const auto& record = rec(cls.file);

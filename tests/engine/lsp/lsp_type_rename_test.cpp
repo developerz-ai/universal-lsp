@@ -49,6 +49,11 @@ const std::vector<TypeRename>& type_renames() {
          "#pragma once\nstruct |Till {\n  ~|Till() { shut(); }\n  void shut() {}\n"
          "  |Till& operator=(const Till& other) { return *this; }\n};\n",
          "till/use.cpp", "#include \"till.hpp\"\nvoid run() { Till till; }\n"},
+        {"CppInitializer", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {\n  Till(int n) {}\n  Till() : |Till(1) {}\n};\n"
+         "struct Low : Till {\n  Low() : |Till(2) {}\n};\n",
+         "till/use.cpp",
+         "#include \"till.hpp\"\nstruct Use : Till {\n  Use();\n};\nUse::Use() : Till{3} {}\n"},
     };
     return kCases;
 }

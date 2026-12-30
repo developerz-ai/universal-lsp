@@ -51,6 +51,16 @@ const std::vector<TypeRename>& type_renames() {
                             "  Till& operator=(const Till& other) { return *this; }\n"
                             "  void shut() {}\n};\n"}},
          "till/till.hpp:Till::~Till"},
+        {"CppInitializer",
+         {{"till/till.hpp", "#pragma once\nnamespace shop {\nstruct Till {\n  Till(int n) {}\n"
+                            "  Till() : Till(1) {}\n};\n}\n"},
+          {"till/low.cpp", "#include \"till.hpp\"\nstruct Low : public shop::Till {\n  Low();\n"
+                           "  Low(int n) : shop::Till(n) {}\n};\nLow::Low() : Till{2} {}\n"}},
+         "till/till.hpp:shop::Till::Till"},
+        {"CppInitializerOfATemplate",
+         {{"till/till.hpp", "#pragma once\ntemplate <class T> struct Till {\n  Till(T n) {}\n};\n"
+                            "struct Low : Till<int> {\n  Low() : Till<int>(1) {}\n};\n"}},
+         ""},
         {"CppConversion",
          {{"till/till.hpp", "#pragma once\nstruct Till {};\n"},
           {"till/row.hpp", "#pragma once\n#include \"till.hpp\"\nstruct Row {\n"
@@ -129,6 +139,28 @@ TEST_P(EngineMcpTypeRename, IsWhatARenameOfItsConstructorIs) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, EngineMcpTypeRename, testing::ValuesIn(type_renames()),
                          [](const auto& test) { return test.param.test; });
+
+/// C++'s `: Base(1)` by an alias of the base: which class it is no edge says, and the one named by
+/// a library's base is none of this project's.
+class EngineMcpAliasRename : public ulsp::test::McpFixture {};
+
+TEST_F(EngineMcpAliasRename, IsAskedAboutWhereItStandsForABase) {
+    const std::string till = "struct Till {\n  Till(int n) {}\n};\nusing Base = Till;\n"
+                             "struct Low : Till {\n  Low() : Base(1) {}\n};\n"
+                             "struct Far : lib::Till {\n  Far() : Till(1) {}\n};\n";
+    spit(repo() / "till/till.hpp", till);
+    start();
+    const auto base =
+        call("rename", R"({"handle":"till/till.hpp:Base","new_name":"Drawer","apply":true})");
+    EXPECT_TRUE(base.text.starts_with("status: refused\n")) << base.text;
+    EXPECT_NE(base.text.find("till/till.hpp:6"), std::string::npos) << base.text;
+    EXPECT_EQ(slurp(repo() / "till/till.hpp"), till);
+    const auto type =
+        call("rename", R"({"handle":"till/till.hpp:Till","new_name":"Drawer","apply":true})");
+    EXPECT_TRUE(type.text.starts_with("status: applied\n")) << type.text;
+    EXPECT_NE(slurp(repo() / "till/till.hpp").find("struct Far : lib::Till {\n  Far() : Till(1)"),
+              std::string::npos);
+}
 
 /// Nothing that runs an operator is found, so a rename of one would leave them all behind.
 class EngineMcpOperatorRename : public ulsp::test::McpFixture {

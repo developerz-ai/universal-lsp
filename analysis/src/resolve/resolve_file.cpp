@@ -42,7 +42,9 @@ std::uint16_t candidate_count(std::uint32_t count) {
 }
 
 /// What a reference of kind `edge` to `to` is. Where a type is no value, a read of one
-/// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table.
+/// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table. What C++
+/// writes behind a constructor's `:` is a field, or a type (Lookup::cpp_initialized), which is
+/// called there as `Shape(1)` calls it.
 EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
                  SymRef to) {
     const std::string_view language = from.language;
@@ -54,14 +56,16 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
     const bool read_of_a_type =
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
-    if (to.def == kNone || !(rust || read_of_a_type)) {
+    const bool initialized = edge == EdgeKind::writes && language == "cpp";
+    if (to.def == kNone || !(rust || read_of_a_type || initialized)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
     }
-    return extract::names_type(kind) ? EdgeKind::references : edge;
+    const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
+    return extract::names_type(kind) ? of_a_type : edge;
 }
 
 /// The call that has a framework run what a reference of extract::kRun calls: at the same word, or

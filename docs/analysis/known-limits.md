@@ -68,6 +68,10 @@ the behaviour changes, so that change updates it and this page.
   alias of the type (`using Text = std::string_view;`), and where a macro stands in one alone.
   Every use is a candidate of both then: 89 of 3 300 pairs of this repository, 23 of them in one
   third-party header.
+- **C++: a base that an initializer calls by another name than the class's head is not followed.**
+  `struct Low : Till { Low() : Base(1) {} };` of `using Base = Till;` has no edge from there. A rename
+  of `Base` asks about the line. Pinned: `AnInitializerOfAnotherNameSaysNothingOfAType`,
+  `resolve_cpp_class_names_test.cpp`.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
   it (`extract/cpp_types.hpp`). A question about both, as one by the name is, has the use as proven

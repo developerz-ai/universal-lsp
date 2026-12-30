@@ -235,6 +235,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (receiver == "super") {
                 return global_past(*owner, name_sid, context, enclosing);
             }
+            if (self_.language == "cpp" && context == RefContext::write) {
+                if (auto o = cpp_initialized(*owner, name)) {
+                    return *std::move(o);
+                }
+            }
         }
         return global(name_sid, context, true, false, enclosing);
     }

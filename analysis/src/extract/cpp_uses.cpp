@@ -326,7 +326,8 @@ void CppUses::leave_functions(std::uint32_t at) {
 }
 
 void CppUses::initializer(TSNode node) {
-    const auto name = ts_node_named_child(node, 0);
+    const auto first = ts_node_named_child(node, 0); // of `Pile<int>(1)` the name in it
+    const auto name = type_of(first) == "template_method" ? field_of(first, Field::name) : first;
     if (type_of(name) == "field_identifier") {
         members_.push_back({.at = ts_node_start_byte(name), .on = "this *", .receiver = "this"});
     }

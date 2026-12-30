@@ -128,21 +128,21 @@ private:
 
     Binds statements(FileId file, const extract::FileFacts& facts, std::string_view name,
                      std::uint32_t at, How how, bool more) {
-        auto all = modules_.bindings(file, name);
+        auto all = modules_.bindings_at(file, name, at);
         const auto own = modules_.beside(file, name);
         for (std::uint32_t i = 0; !own.empty() && i < facts.imports.size(); ++i) {
             const auto run = modules_.run_by(file, i);
-            if (std::ranges::find(run, own.front()) != run.end()) {
-                const bool with_module = extract::runs_with_module(facts, i);
+            const bool with_module = extract::runs_with_module(facts, i);
+            const auto end = with_module ? facts.imports.range[i].bytes.end : kNone;
+            if (std::ranges::find(run, own.front()) != run.end() && (end == kNone || end <= at)) {
                 all.push_back({.by = By::file,
                                .row = i,
-                               .end = with_module ? facts.imports.range[i].bytes.end : kNone,
+                               .end = end,
                                .sure = with_module && facts.imports.range[i].start_col == 0,
                                .begin = facts.imports.range[i].bytes.begin,
                                .column = facts.imports.range[i].start_col});
             }
         }
-        std::erase_if(all, [at](const TopBinding& b) { return b.end != kNone && b.end > at; });
         extract::in_order(all);
         if (from_ != kNone && depth_ == 1) {
             modules_.arms(file, name).leave(all, from_);

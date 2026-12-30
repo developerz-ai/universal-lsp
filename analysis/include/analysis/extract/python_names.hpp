@@ -168,7 +168,9 @@ std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t en
 
 /// Each name that not one statement alone binds, or one that may not run, by name, with those that
 /// can be the last in words: where these are the same in two versions of a file, so is what it has
-/// by the name, as far as the file says it.
+/// by the name, as far as the file says it. Also whether an annotation is kReadBetween, but not
+/// what else stands above the last: who reads that asks for the order of the statements
+/// (PythonModules::bindings_at).
 std::vector<std::pair<std::string_view, std::string>> names_bound_again(const FileFacts& facts,
                                                                         const TopNames& names);
 

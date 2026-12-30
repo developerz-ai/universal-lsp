@@ -5,8 +5,11 @@
 // show (tests/analysis/random_saves_test.cpp); here the rule stops the first time it runs.
 //
 // It sees who asks, not who tells: what a file shows by no name of a definition is
-// dependents_of_change's to say. Not held to it: C and C++, whose files resolve again with what
-// they include, a package (told by the names in it), and a name that no text of the workspace has.
+// dependents_of_change's to say. Nor does it see what is asked beside the name: in which order the
+// statements of a Python module stand is read of that file and in no table, and whoever reads it
+// notes it where it is given out (PythonModules::bindings_at, arms, halts). Not held to it: C and
+// C++, whose files resolve again with what they include, a package (told by the names in it), and a
+// name that no text of the workspace has.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_TABLE_READS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_TABLE_READS_HPP
 

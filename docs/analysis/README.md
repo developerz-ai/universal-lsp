@@ -1060,7 +1060,10 @@ count as changed.
   (`resolve/import_readers.cpp`). Who asks a Python module says which one (`binding_of`,
   `resolve/python_readers.cpp`): how its statements bind a name, where its imports lead, and, where a
   name may be taken from a module that is read to its half, which modules import each other
-  (`PythonModules::halts`). A save tells those by the text before and after: an import of a library,
+  (`PythonModules::halts`). Most ask for what the last statement gives, and what stands above it is no
+  news to them. Who asks at a place, for a base where its class stands or for the type of a
+  parameter that is written between two statements, reads that too and asks for their order
+  (`PythonModules::bindings_at`). A save tells those by the text before and after: an import of a library,
   a function more, a file that nobody imports are news to no other file. Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save

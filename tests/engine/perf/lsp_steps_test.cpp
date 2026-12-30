@@ -195,13 +195,14 @@ TEST_F(LspSteps, TheLensesOfAModuleThatOneFileUses) {
     EXPECT_LE(growth(cost, 20), linear);
 }
 
-// Each function takes a `run` of its own: at every place of the name the document is asked which
-// one that is.
+// Each function has a `run` of its own, a definition like the method: at every place of the name
+// the document is asked which one that is. A parameter of the name would ask nothing: its uses are
+// no references.
 TEST_F(LspSteps, TheHighlightsOfANameThatIsAlsoALocal) {
     load(100, [&](const std::string& in, int n) {
         put(in + "port.ts",
             "export class Port { run() { return 1; } }\n" + lines(n, [](const auto& i) {
-                return "function moor" + i + "(run: any, it: Port) { run(); " + "it.run(); }";
+                return "function moor" + i + "(it: Port) { const run = () => 1; run(); it.run(); }";
             }));
     });
     const auto cost = [&](int n) {

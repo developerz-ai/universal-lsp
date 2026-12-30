@@ -1410,7 +1410,9 @@ a module of 200 definitions that one test file uses, 7.4 s on one of 400, and ha
 on one of 800: for each definition the server went through every reference of each file that uses it,
 and for each reference of a constructor through those of its type. The highlights of a name, the
 references in a buffer that is not saved, and the two ends of the call hierarchy each had one such walk
-in them.
+in them. In a file of 800 functions the highlights of a name that each function has for itself took
+79 ms, and the callers of one that all of them call 2.7 s while the file was not saved (1.3 and 37 ms
+with 100 functions).
 
 The files that a request reads are read once for all of its answer now (`engine/src/index/file_refs.hpp`):
 their references by name and by the symbol they are of. Who asks for one symbol pays for the names

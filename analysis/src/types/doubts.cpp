@@ -244,12 +244,20 @@ private:
     /// Python: what `value` was when the constraint `c` read it is not all that it came to be:
     /// None, and then a function further down gives it a Repo (Solver::beside_none).
     bool outgrown(const Constraint& c, TermId value) {
-        const auto told = solver_.parts(c.b).rest;
-        const auto now = solver_.parts(value).rest;
-        return std::ranges::any_of(now, [&](TermId m) {
-            return !solver_.never(m) && std::ranges::none_of(told, [&](TermId t) {
-                return t == store_.unknown() || alike(m, t) || solver_.same_shape(m, t);
-            });
+        const auto told = store_.shallow(c.b);
+        const auto now = store_.shallow(value);
+        const auto covers = [&](TermId t, TermId m) {
+            return t == store_.unknown() || alike(m, t) || solver_.same_shape(m, t);
+        };
+        const auto alone = [&](TermId t) { return store_.term(t).kind != TermKind::union_; };
+        if (alone(told) && alone(now)) { // nearly each: no lists for it
+            return !solver_.null_like(now) && !solver_.never(now) &&
+                   (solver_.null_like(told) || !covers(told, now));
+        }
+        const auto before = solver_.parts(told).rest;
+        return std::ranges::any_of(solver_.parts(now).rest, [&](TermId m) {
+            return !solver_.never(m) &&
+                   std::ranges::none_of(before, [&](TermId t) { return covers(t, m); });
         });
     }
 

@@ -34,9 +34,9 @@ struct Save {
     Changes changes = Changes::answers;
 };
 
-/// What `files` say of the project: their edges, those of them that a rename asks about all the
-/// same, and what their names and imports came to. Of several definitions of one name in a file,
-/// which one is meant, not at what line.
+/// What `files` say of the project: their edges, what a rename goes by beside them (Tables), and
+/// what their names and imports came to. Of several definitions of one name in a file, which one
+/// is meant, not at what line.
 inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& files,
                                      const Kept& kept) {
     const auto& resolver = g.resolver();
@@ -64,7 +64,19 @@ inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& f
                           std::to_string(static_cast<int>(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
-        for (const auto reference : trusted(g, kept, path)) {
+        const auto tables = tables_of(g, kept, path);
+        const auto by_row = [&](const Tables::Row& row, const std::string& said) {
+            const auto to = g.materializer().symbol_of(row.node);
+            out.push_back(path + " #" + std::to_string(row.reference) + said +
+                          (to ? named(*to) : "nothing"));
+        };
+        for (const auto& row : tables.labels) {
+            by_row(row, " names a parameter of ");
+        }
+        for (const auto& row : tables.proven) {
+            by_row(row, " means ");
+        }
+        for (const auto reference : tables.trusted) {
             out.push_back(path + " trusts #" + std::to_string(reference));
         }
         const auto its = resolver.resolution(*file);

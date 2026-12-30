@@ -227,6 +227,55 @@ INSTANTIATE_TEST_SUITE_P(
                     {"far.py", "from use import give\n\n\ndef go():\n    give().open()\n"}},
                    {{"kit.py", kTill}}}));
 
+const std::string kLibraryStar = "from lib import *\n\n\n";
+const std::string kLow = "class Low(Till):\n    pass\n\n\n";
+const std::string kKept = "it = Till()\n\n\n";
+
+/// far.py calls `open` of what `said` gives, which use.py has `by` a name, and use.py is `before`
+/// and then `after`.
+test::Save above(const char* what, const std::string& by, const std::string& said,
+                 const std::string& before, const std::string& after) {
+    return {what,
+            {{"kit.py", kTill},
+             {"use.py", before},
+             {"far.py", "from use import " + by + "\n\n\ndef go():\n    " + said + ".open()\n"}},
+            {{"use.py", after}}};
+}
+
+// Who asks for a class of use.py asks for its base as it is where the class stands, and for what a
+// value is made of where that is made: by the statements above it, and not by the last alone.
+INSTANTIATE_TEST_SUITE_P(
+    OfWhatStandsAboveTheLast, PythonSave,
+    testing::Values(above("a class is moved above the last of its base's name", "Low", "Low()",
+                          kFromKit + kTill + kLow, kFromKit + kLow + kTill),
+                    above("and below it", "Low", "Low()", kFromKit + kLow + kTill,
+                          kFromKit + kTill + kLow),
+                    above("a class is moved above it, below a library's star", "Low", "Low()",
+                          kLibraryStar + kTill + kLow, kLibraryStar + kLow + kTill),
+                    above("a value is made above it", "it", "it", kFromKit + kTill + kKept,
+                          kFromKit + kKept + kTill),
+                    above("and below it once more", "it", "it", kFromKit + kKept + kTill,
+                          kFromKit + kTill + kKept)));
+
+// One statement has the name, and a star that comes above it says something to who reads that far.
+INSTANTIATE_TEST_SUITE_P(
+    OfAStarAboveTheOneStatement, PythonSave,
+    testing::Values(
+        above("a library's star comes above a base", "Low", "Low()", kLow + kTill,
+              kLibraryStar + kLow + kTill),
+        above("and goes", "Low", "Low()", kLibraryStar + kLow + kTill, kLow + kTill),
+        above("it comes above the type of a function", "give", "give()", kGive + kTill,
+              kLibraryStar + kGive + kTill),
+        above("and goes from there", "give", "give()", kLibraryStar + kGive + kTill, kGive + kTill),
+        test::Save{"it comes above an import that leads back",
+                   {{"a.py", "import b\n\n\n" + kRun}, {"b.py", "from a import run\n" + kGo}},
+                   {{"a.py", "from lib import *\nimport b\n\n\n" + kRun}}},
+        test::Save{"a star that has the name comes above such an import",
+                   {{"a.py", "import b\n\n\n" + kRun},
+                    {"b.py", "from a import run\n" + kGo},
+                    {"c.py", kRun}},
+                   {{"a.py", "from c import *\nimport b\n\n\n" + kRun}}}));
+
 const std::string kBox = "\n    class Box(Till):\n        pass\n\n";
 /// It runs once the module is read, and finds what stands below it too.
 const std::string kMake = "\n    def Box():\n        return Till()\n\n";

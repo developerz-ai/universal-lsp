@@ -58,6 +58,7 @@ if (missing.length > 0) {
   fail(`no new profile for ${missing.join(', ')}: ${url}`);
   if (got.code !== 0) console.error(`   ${got.stderr.trim()}`);
   console.error(`   Why: gh run view ${id} --log-failed`);
+  console.error(`   What it counted, and the binary: gh run download ${id} -p 'unfinished-*'`);
   process.exit(1);
 }
 ok(`all of them are new. Next: git add ${DIR}, and a rehearsal says how well they fit`);

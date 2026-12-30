@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Takes the profile of the release binary: runs the binary that counts over the work of a day and
- * packs what it counted, for cmake/ReleaseStatic.cmake (docs/engine/releasing.md#the-profile).
+ * packs what it counted, for cmake/ReleaseStatic.cmake (docs/engine/releasing.md#the-profile). When a
+ * part of the work fails it does the rest, says what failed, and packs the counts elsewhere: the binary
+ * is half an hour's build, and half a profile is no profile to release with.
  *
  *   bun run scripts/release/profile.ts [<binary>]     writes cmake/profiles/<this system>.tar.zst
  *
@@ -32,9 +34,11 @@ import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { resolveTarget } from '../qa/corpus.ts';
 import { questionsOf } from '../qa/lib/questions.ts';
+import { QaError } from '../qa/lib/stats.ts';
 import { LspClient } from '../qa/lsp/client.ts';
 import { McpClient } from '../qa/mcp/client.ts';
 import { resultOf, toolsOf } from '../qa/mcp/shapes.ts';
+import { settleAll } from '../qa/soak.ts';
 import { toolchain } from './native-build.ts';
 
 /** A project of each language that most people have, pinned in tests/corpus/manifest.json. */
@@ -43,11 +47,14 @@ const CORPUS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
 const PATIENCE_MS = 300_000;
 
 /** This system as CMake calls it, in lower case, and where its build leaves the binary. */
-const SYSTEMS: Partial<Record<NodeJS.Platform, { name: string; binary: string }>> = {
+export const SYSTEMS: Partial<Record<NodeJS.Platform, { name: string; binary: string }>> = {
   linux: { name: 'linux', binary: 'out/ulsp' },
   darwin: { name: 'darwin', binary: 'build/release-static/ulsp' },
   win32: { name: 'windows', binary: 'build/release-static/ulsp.exe' },
 };
+
+/** Where the counts go when a part of the work failed. */
+export const UNFINISHED = 'out/unfinished';
 
 export class ProfileError extends Error {}
 
@@ -76,7 +83,9 @@ export function tarOf(name: string, content: Uint8Array): Uint8Array {
 }
 
 export const packed = (name: string, content: Uint8Array): Uint8Array =>
-  Bun.zstdCompressSync(tarOf(name, content), { level: 19 });
+  // The highest level there is. What it needs of who reads it is a window of the content, 10 MB, and
+  // each reader takes 128: cmake's own on macOS and Windows, and Alpine's.
+  Bun.zstdCompressSync(tarOf(name, content), { level: 22 });
 
 type Env = Record<string, string>;
 
@@ -128,6 +137,7 @@ class Work {
         clientInfo: { name: 'profile', version: '1' },
       });
       client.notify('notifications/initialized');
+      await settleAll(client);
       for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about]))
         await ask('tools/call', { name: tool, arguments: args });
       const { code } = await client.closeAndTimeExit(PATIENCE_MS);
@@ -150,6 +160,7 @@ class Work {
         },
       });
       client.notify('initialized', {});
+      await client.settle();
       const uri = Bun.pathToFileURL(join(project, file)).href;
       const text = readFileSync(join(project, file), 'utf8');
       const textDocument = { uri };
@@ -202,7 +213,7 @@ class Work {
     );
     const found = await this.ask(dir, 'search', 'open', 'get', 'parse', '--json');
     const symbols = [...new Set(found.match(/#[0-9a-f]{6}\b/g))].slice(0, 3);
-    if (symbols.length === 0) throw new ProfileError(`${dir}: nothing is found to ask about`);
+    if (symbols.length === 0) throw new ProfileError(`nothing is found to ask about`);
     for (const symbol of symbols)
       for (const verb of ['symbol', 'relations', 'impact']) await this.ask(dir, verb, symbol);
     await this.ask(dir, 'path', symbols[0] as string, symbols.at(-1) as string);
@@ -217,7 +228,7 @@ class Work {
 
     const at = await this.ask(dir, 'symbol', symbols[0] as string);
     const file = files.find((path) => at.includes(path));
-    if (file === undefined) throw new ProfileError(`${dir}: ${symbols[0]} is in no file: ${at}`);
+    if (file === undefined) throw new ProfileError(`${symbols[0]} is in no file: ${at}`);
     await this.mcp(dir, { symbols, files: [file] });
     await this.lsp(dir, file);
   }
@@ -241,15 +252,27 @@ async function projects(dir: string): Promise<string[]> {
   return [...CORPUS, 'ulsp', 'samples'].map((name) => join(dir, name));
 }
 
+/**
+ * The arguments of llvm-profdata that make `<at>/counts` one profile, `<at>/profdata`.
+ *
+ * Not with `--sparse`, which leaves out what never ran. The file is half as large then and the binary 5 %
+ * larger: of a function that is not in it the compiler knows nothing and makes it fast, of one with a
+ * count of zero it knows that it is cold (docs/engine/performance.md, 2026-12-30).
+ */
+export function mergeOf(at: string, whole = true): string[] {
+  // Who was killed as it wrote leaves half a file, which is an error where nothing failed.
+  const files = whole ? [] : ['--failure-mode=all'];
+  return ['merge', '--sparse', ...files, '-o', `${at}/profdata`, `${at}/counts`];
+}
+
 /** Everything under `<dir>/counts` as one profile, by the tool of the compiler that will read it. */
-async function merged(dir: string): Promise<Uint8Array> {
-  const merge = (at: string) => ['merge', '--sparse', '-o', `${at}/profdata`, `${at}/counts`];
+async function merged(dir: string, whole: boolean): Promise<Uint8Array> {
   if (process.platform === 'linux') {
     // The compiler is the container's. No other LLVM may write what an older one reads.
     const dockerfile = await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text();
     const image = /^FROM (\S+) AS build$/m.exec(dockerfile)?.[1];
     if (image === undefined) throw new ProfileError('docker/release.Dockerfile has no stage build');
-    const command = `apk add --no-cache llvm > /dev/null && llvm-profdata ${merge('/w').join(' ')}`;
+    const command = `apk add --no-cache llvm > /dev/null && llvm-profdata ${mergeOf('/w', whole).join(' ')}`;
     await must(['docker', 'run', '--rm', '-v', `${dir}:/w`, image, 'sh', '-c', command]);
   } else {
     const env = await toolchain();
@@ -258,13 +281,16 @@ async function merged(dir: string): Promise<Uint8Array> {
     const compiler = first === undefined ? undefined : argvOf(first)[0];
     if (compiler === undefined) throw new ProfileError(`${built} compiles nothing`);
     const tool = (await must([compiler, '-print-prog-name=llvm-profdata'], env)).trim();
-    await must([tool, ...merge(dir)], env);
+    await must([tool, ...mergeOf(dir, whole)], env);
   }
   return Bun.file(join(dir, 'profdata')).bytes();
 }
 
-/** Takes the counts of `binary` at work in each of `dirs`; they are in `<scratch>/counts` then. */
-export async function count(binary: string, dirs: string[], scratch: string): Promise<void> {
+/**
+ * Takes the counts of `binary` at work in each of `dirs`; they are in `<scratch>/counts` then. Says what
+ * failed, one line for each project where something did.
+ */
+export async function count(binary: string, dirs: string[], scratch: string): Promise<string[]> {
   const home: Env = { ULSP_NO_UPDATE_CHECK: '1' };
   for (const name of ['XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR']) {
     home[name] = join(scratch, name);
@@ -272,12 +298,19 @@ export async function count(binary: string, dirs: string[], scratch: string): Pr
   }
   mkdirSync(join(scratch, 'counts'));
   const work = new Work(binary, join(scratch, 'counts'), home);
+  const failed: string[] = [];
   for (const dir of dirs) {
-    step(
-      `${dir.split(/[\\/]/).at(-1)}: indexed, questioned, edited, served to an agent and an editor`,
-    );
-    await work.project(dir);
+    const name = dir.split(/[\\/]/).at(-1);
+    step(`${name}: indexed, questioned, edited, served to an agent and an editor`);
+    try {
+      await work.project(dir);
+    } catch (error) {
+      if (!(error instanceof ProfileError || error instanceof QaError)) throw error;
+      failed.push(`${name}: ${error.message}`);
+      fail(failed.at(-1) as string);
+    }
   }
+  return failed;
 }
 
 if (import.meta.main) {
@@ -303,12 +336,20 @@ if (import.meta.main) {
   const dir = realpathSync.native(scratch.dir);
   try {
     mkdirSync(join(dir, 'projects'));
-    await count(binary, await projects(join(dir, 'projects')), dir);
-    const profile = await merged(dir);
-    const out = `cmake/profiles/${system.name}.tar.zst`;
+    const failed = await count(binary, await projects(join(dir, 'projects')), dir);
+    const whole = failed.length === 0;
+    const profile = await merged(dir, whole);
+    const out = `${whole ? 'cmake/profiles' : UNFINISHED}/${system.name}.tar.zst`;
     await Bun.write(join(REPO_ROOT, out), packed(`${system.name}.profdata`, profile));
     const kib = (bytes: number) => `${Math.round(bytes / 1024)} KiB`;
-    ok(`${out}: ${kib(statSync(join(REPO_ROOT, out)).size)}, unpacked ${kib(profile.length)}`);
+    const size = `${kib(statSync(join(REPO_ROOT, out)).size)}, unpacked ${kib(profile.length)}`;
+    if (whole) ok(`${out}: ${size}`);
+    else {
+      fail(
+        `${failed.length} project(s) failed, so this is no profile. What was counted: ${out}, ${size}`,
+      );
+      process.exit(1);
+    }
   } catch (error) {
     if (!(error instanceof ProfileError)) throw error;
     fail(error.message);

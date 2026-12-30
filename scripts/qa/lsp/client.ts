@@ -141,6 +141,20 @@ export class LspClient implements AsyncDisposable {
   }
 
   /**
+   * Waits until every folder's index is whole. Before that the server refuses what is read as all
+   * there is (`references`), and says for the rest that it may be wrong.
+   */
+  async settle(): Promise<void> {
+    const attempts = 20;
+    for (let i = 0; i < attempts; i++) {
+      const params = { timeoutMs: 60_000 };
+      const done = (await this.request('ulsp/settle', params, 120_000)) as { settled?: boolean };
+      if (done?.settled) return;
+    }
+    throw new QaError(`ulsp/settle: the index is not whole after ${attempts} minutes`);
+  }
+
+  /**
    * `shutdown`, `exit`, stdin EOF, then the exit status within `exitTimeoutMs`.
    * A server still running after that throws, so the caller's disposal kills it
    * instead of the run hanging on a process that will never exit.

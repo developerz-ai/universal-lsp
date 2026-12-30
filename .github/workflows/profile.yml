@@ -61,10 +61,25 @@ jobs:
         if: matrix.system == 'windows'
         run: bun run scripts/release/native-build.ts --target windows-x64 --profile generate
       - name: Give it a day's work, and pack what it counted
+        id: work
+        timeout-minutes: 45
         run: bun run scripts/release/profile.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: profile-${{ matrix.system }}
           path: cmake/profiles/${{ matrix.system }}.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+      # What was counted all the same, and the binary, which is most of the time this took: with it
+      # `bun run scripts/release/profile.ts <binary>` goes on from there on a machine of that system.
+      - if: ${{ !cancelled() && steps.work.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unfinished-${{ matrix.system }}
+          path: |
+            out/unfinished
+            out/ulsp
+            build/release-static/ulsp
+            build/release-static/ulsp.exe
           if-no-files-found: error
           retention-days: 7

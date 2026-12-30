@@ -64,6 +64,7 @@ set(_suites
     unfinished
     unread_file
     unsaid_owner
+    unseen_write
     verdicts
     whole_answers
     wide_rename

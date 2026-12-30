@@ -10,8 +10,13 @@
 #include "lsp/documents.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
+#include <span>
 #include <stop_token>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -46,6 +51,37 @@ struct Local {
 
     /// Every place that means it, its declaration too, by position.
     std::vector<const analysis::parse::LocalNames::Use*> uses() const;
+};
+
+/// Where a document declares its names, in the order that they are asked for: of each version once
+/// (DocView::declared), for an answer may ask at every reference of it.
+struct DeclaredNames {
+    DeclaredNames(const analysis::extract::FileFacts& facts,
+                  const analysis::parse::LocalNames* names);
+
+    using Placed = std::pair<std::uint32_t, std::uint32_t>; // where the name begins, and the row
+
+    /// The definitions whose name begins at `position`, ascending.
+    std::span<const Placed> at(std::uint32_t position) const;
+
+    /// Those called `name`, in the order of the text.
+    std::span<const std::uint32_t> called(std::string_view name) const;
+
+    /// Whether `position` is in a statement that imports.
+    bool imports(std::uint32_t position) const;
+
+    /// Whether a function or a class of the name, written in a function, stands between `local`
+    /// and its use at `offset`: `function f(run) { function run() {} run(); }`.
+    bool hide(const analysis::parse::LocalNames::Variable& local, std::uint32_t offset) const;
+
+private:
+    const analysis::parse::LocalNames* names_;
+    std::vector<Placed> at_;
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_;
+    /// By where they begin; each ends where the last of those up to it does.
+    std::vector<analysis::extract::Span> imports_;
+    /// Where the names begin of what a scope has of a function in it.
+    std::map<std::pair<std::string_view, std::uint32_t>, std::vector<std::uint32_t>> taken_;
 };
 
 /// The local the name at `offset` means. nullopt when it means none, and for the name

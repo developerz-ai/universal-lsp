@@ -206,6 +206,10 @@ public:
     /// Sends a server-initiated notification (`params` built in `doc`). Any thread.
     void notify(std::string_view method, MutDoc& doc, MutVal params) const;
 
+    /// Sends the client a request without params, whose answer says nothing that is waited for:
+    /// `workspace/diagnostic/refresh`. Any thread.
+    void ask(std::string_view method);
+
     std::size_t pending() const;
 
     /// `max_pending` messages are waiting or running. Any thread.
@@ -257,6 +261,7 @@ private:
     std::unordered_map<std::string, Method> methods_;
     std::function<void()> exit_handler_;
     QueueKey queue_key_;
+    std::atomic<std::int64_t> asked_{0}; // the id of the last; the client's own are its own
 
     mutable std::mutex mutex_;
     std::condition_variable idle_cv_;

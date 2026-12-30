@@ -338,6 +338,7 @@ add_library(ulsp_index
     src/index/implied_uses.cpp
     src/index/made_by_name.cpp
     src/index/named_programs.cpp
+    src/index/aliases.cpp
     src/index/architecture.cpp
     src/index/association_users.cpp
     src/index/asked_name.cpp
@@ -360,6 +361,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/file_judge.cpp
+    src/index/file_refs.cpp
     src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
@@ -465,10 +467,12 @@ add_library(ulsp_index
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
-    src/index/written_refs.cpp
     src/lsp/assist.cpp
+    src/lsp/built_on.cpp
+    src/lsp/calls.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
+    src/lsp/diagnostics_report.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
     src/lsp/file_renames.cpp
@@ -481,6 +485,7 @@ add_library(ulsp_index
     src/lsp/kinds.cpp
     src/lsp/links.cpp
     src/lsp/locals.cpp
+    src/lsp/looks.cpp
     src/lsp/members.cpp
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
@@ -489,7 +494,9 @@ add_library(ulsp_index
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp
+    src/lsp/receivers.cpp
     src/lsp/references.cpp
+    src/lsp/resolve.cpp
     src/lsp/rename.cpp
     src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp

@@ -7,6 +7,11 @@ import { ok, step } from './lib/log.ts';
 import { ProveError, parseProofs, prove } from './lib/prove.ts';
 
 const USAGE = 'bin/dev prove <file>';
+/**
+ * Each of them asks GitHub how its run is, and the account has 5,000 questions an hour for all that
+ * it does: three lists at once, asking every 15 s, left it none.
+ */
+const env = { ULSP_REMOTE_POLL_MS: '60000', ...process.env };
 const { args } = cli({
   usage: USAGE,
   about:
@@ -23,7 +28,7 @@ try {
   const proofs = parseProofs(await list.text());
   step(`${proofs.length} to prove`);
   const wrong = await prove(proofs, {
-    remote: (argv) => run(['bun', 'run', 'scripts/remote.ts', ...argv], REPO_ROOT),
+    remote: (argv) => run(['bun', 'run', 'scripts/remote.ts', ...argv], REPO_ROOT, env),
     log: (path) => Bun.file(path).text(),
     say: (line) => console.log(line),
   });

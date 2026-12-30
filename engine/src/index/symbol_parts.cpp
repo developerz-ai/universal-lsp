@@ -107,6 +107,8 @@ struct SymbolParts::Traits {
              up = facts.defs.parent[up]) {
             conditional = (facts.defs.modifiers[up] & modifier::conditional) != 0;
         }
+        dollar = language == "php" &&
+                 (t.kind[row] == NodeKind::field || t.kind[row] == NodeKind::variable);
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
         part = (modifiers & modifier::partial) != 0;
@@ -129,6 +131,7 @@ struct SymbolParts::Traits {
     bool kind_type = false;
     bool fixed = false; // `static`
     bool conditional = false;
+    bool dollar = false;   // PHP's `$kind`, which has nothing to do with the constant `kind`
     bool internal = false; // no other file can name it
     bool owned = false;
     bool part = false; // modifier::partial
@@ -142,7 +145,7 @@ namespace {
 /// Whether what two definitions define can be one thing.
 bool compatible(const auto& a, const auto& b) {
     const auto named = [](KindRole r) { return r != KindRole::section && r != KindRole::route; };
-    if (!named(a.role) || !named(b.role) ||
+    if (!named(a.role) || !named(b.role) || a.dollar != b.dollar ||
         (!scope(a.role) && !scope(b.role) && a.fixed != b.fixed)) {
         return false;
     }

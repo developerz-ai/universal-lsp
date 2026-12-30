@@ -15,6 +15,7 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::graph::names_type;
+using analysis::graph::NodeKind;
 using analysis::index::Row;
 
 namespace {
@@ -129,6 +130,34 @@ bool FileNames::alone_in_its_type(const NameSubject& subject) {
                                 : its == own || SymbolParts::possible(snap_, own, its);
                  });
     return it->second;
+}
+
+bool FileNames::of_another_kind(Row row, std::uint32_t begin) const {
+    if (language_->id() != "php") {
+        return false;
+    }
+    const auto last = text_.substr(0, begin).find_last_not_of(" \t\r\n");
+    const auto before = text_.substr(0, last == std::string_view::npos ? 0 : last + 1);
+    const auto kind = snap_.symbols().kind[row];
+    const bool constant = kind == NodeKind::constant || kind == NodeKind::enum_member;
+    return constant ? before.ends_with("->") || before.ends_with('$')
+                    : kind == NodeKind::field && before.ends_with("::");
+}
+
+std::optional<SiteMeaning> FileNames::by_operator(const NameSubject& subject, std::uint32_t ref,
+                                                  std::uint32_t begin) const {
+    if (language_->id() != "php") {
+        return std::nullopt;
+    }
+    if (of_another_kind(snap_.graph().ref(subject.nodes.front()).row, begin)) {
+        return SiteMeaning::other;
+    }
+    auto left = proven_alone(ref).value_or(std::vector<Row>{});
+    std::erase_if(left, [&](Row row) { return of_another_kind(row, begin); });
+    const bool ours = !left.empty() && std::ranges::all_of(left, [&](Row row) {
+        return subject.has_node(snap_.row_node(row));
+    });
+    return ours ? std::optional(SiteMeaning::subject) : std::nullopt;
 }
 
 bool FileNames::inherits_another(const NameSubject& subject) const {

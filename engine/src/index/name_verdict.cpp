@@ -303,6 +303,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return verdict;
     }
     const auto ref = reference(subject.name, begin);
+    if (ref && by_operator(subject, *ref, begin) == SiteMeaning::other) {
+        return NameVerdict::explained;
+    }
     return ref ? by_reference(subject, *ref) : std::nullopt;
 }
 

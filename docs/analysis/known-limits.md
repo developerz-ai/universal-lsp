@@ -293,6 +293,8 @@ brackets are those of three folders of VS Code, unless another project is named.
   `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it. A rename of a method of
   `B` asks about those of `A` all the same (`index/base_names.hpp`), but not where the class's own
   head has the call, `class A(make_base(B))`, nor for PHP's `class_alias()`.
+- **A Ruby class that a subclass declares anew** (`Files::Error`, `Yours::Error`): a rename of the one
+  asks about `self.class::Error`, which may read either, and does not name the other declaration.
 
 ## What overrides what
 

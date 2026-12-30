@@ -574,6 +574,17 @@ in the family, but for a `private` or a compiled language's `static` method, and
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
 
+**What stands before the name** says whose it is, and is read past the comments between the two and
+out of no string (`engine/src/index/code_before.hpp`). `super.open()`, C#'s `base`, PHP's `parent::` and
+Perl's `SUPER::` are of what the type around them is built on, and of a trait or a mixin that is called
+nobody says what that is: a question. A method that a type has from outside it (C#'s `this IServices
+services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
+the type it is written on: where that is a library's, on each value of a library's type.
+
+**The new name may be taken** where it is written: by a parameter, a variable, a definition or an import
+of that file, and one of the two then hides the other (`fetch(fetch)`). The answer lists each such thing
+under `` `fetch` is something else there too `` (`engine/src/index/taken_names.hpp`), and stops nothing.
+
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:
 the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
@@ -615,7 +626,8 @@ unexplained uses is searched to the end once one of the two is given.
 
 `edit_symbol` refuses the same way when the edit takes the name away (a `delete`, or a body
 that declares another) while uses of it are left: they would name nothing. `keep` lists
-the ones that may, as for two functions that call only each other. An editor's
+the ones that may, as for two functions that call only each other. The strings that spell it
+(`getattr(lamp, "glow")`) it lists and lets be, as `rename` does. An editor's
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
 
@@ -627,6 +639,11 @@ same change; `allow_heuristic` does not pass them, for they are no guess. A name
 annotation gives (Java's `UtilKt.other()` of `@JvmName("other") fun top()`) has no edge: such a
 use is `unexplained`, "by its name in another language", and a rename leaves it as it is. `edit_symbol` lists them
 as uses left behind, and `textDocument/rename` refuses.
+
+An attribute of C# is written without the end of its name: `[Audit]` is an `AuditAttribute`. The plugin
+says so (`extraction.attribute_suffix`), the use has an edge like any other, and a rename to
+`TraceAttribute` writes `[Trace]`. Where nothing proves it, it is a question
+(`engine/src/index/short_names.hpp`).
 
 A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
 `Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has

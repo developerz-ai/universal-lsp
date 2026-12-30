@@ -13,6 +13,11 @@ if(NOT ULSP_SANITIZE STREQUAL "OFF")
     if(ULSP_SANITIZE STREQUAL "thread")
         # GCC says it, and Clang from 22 on; what a test leaves out there, it leaves out under both.
         target_compile_definitions(ulsp_sanitizers INTERFACE __SANITIZE_THREAD__=1)
+        # Clang's runtime for it defines `operator new` too, and not weakly as ASan's does: a test
+        # that counts or refuses allocations keeps its own, the first the linker meets.
+        if(NOT APPLE)
+            target_link_options(ulsp_sanitizers INTERFACE LINKER:-z,muldefs)
+        endif()
     endif()
     message(STATUS "Sanitizers: ${ULSP_SANITIZE}")
 endif()

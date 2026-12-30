@@ -93,12 +93,12 @@ const MovedFiles kCases[] = {
                {"app/x/k.rb", "require_relative \"../../lib/till\"\n"}}},
     // On the way back what goes up a directory is beside the file again, and is said as that is.
     {.test = "IncludeOfWhatNobodyIndexed",
-     .from = "src/till.c",
+     .from = "src/desk/till.c",
      .to = "lib/till.c",
      .files = {{".gitignore", "gen.h\n"},
-               {"src/gen.h", "#pragma once\n"},
-               {"src/till.c", "#include \"gen.h\"\nint till(void) { return 1; }\n"}},
-     .after = {{"lib/till.c", "#include \"../src/gen.h\"\nint till(void) { return 1; }\n"}}},
+               {"src/desk/gen.h", "#pragma once\n"},
+               {"src/desk/till.c", "#include \"gen.h\"\nint till(void) { return 1; }\n"}},
+     .after = {{"lib/till.c", "#include \"../src/desk/gen.h\"\nint till(void) { return 1; }\n"}}},
     // PHP looks for a path that begins with a dot where the program was started, and for `dep.php`
     // beside the file too.
     {.test = "PhpBesideTheFile",

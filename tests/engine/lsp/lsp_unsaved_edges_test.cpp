@@ -51,20 +51,6 @@ protected:
                                 "  void two() { add(\"x\", 2); }\n}\n"}});
     }
 
-    /// Where `what` stands in the file for the `nth` time, as the editor has it.
-    Loc spot(const std::string& path, const std::string& what, int nth = 0) const {
-        const auto& text = files_.at(path);
-        auto at = text.find(what);
-        for (; nth > 0 && at != std::string::npos; --nth) {
-            at = text.find(what, at + 1);
-        }
-        EXPECT_NE(at, std::string::npos) << path << " has no " << what;
-        const auto before = text.substr(0, at);
-        const auto line = std::ranges::count(before, '\n');
-        const auto begin = before.rfind('\n') + 1; // npos + 1 is 0
-        return {path, static_cast<std::uint32_t>(line), static_cast<std::uint32_t>(at - begin)};
-    }
-
     Places jump(const Loc& from) {
         const auto& [path, line, character] = from;
         return definition(path, line, character);

@@ -99,7 +99,7 @@ Asked::Asked(Service& backend, ViewPtr document, Context context, std::stop_toke
       indexed(record != nullptr && record->content == view->content()) {}
 
 Row Asked::row(std::uint32_t def) const {
-    return ctx.snap && ctx.file ? indexed_row(*ctx.snap, *ctx.file, facts, def) : kNoRow;
+    return ctx.snap && ctx.file ? indexed_row(*ctx.snap, *ctx.file, *view, def, stop) : kNoRow;
 }
 
 Symbol Asked::symbol(std::uint32_t def, bool certain, std::string name) const {

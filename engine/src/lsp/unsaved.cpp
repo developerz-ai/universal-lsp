@@ -1,11 +1,18 @@
 #include "lsp/unsaved.hpp"
 
+#include "index/name_syntax.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/members.hpp"
+#include "lsp/owners.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -51,6 +58,45 @@ private:
     std::map<std::uint32_t, bool> proven_; // by where it begins
 };
 
+/// Which definitions of the index the name at `cursor` can be, by its text: none where more than a
+/// few have it, or where the text is the one that was indexed.
+std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor) {
+    constexpr std::size_t kFew = 8;
+    std::vector<Symbol> out;
+    if (!ask.ctx.file || ask.indexed) {
+        return out;
+    }
+    const auto& snap = *ask.ctx.snap;
+    std::vector<Row> rows;
+    for_same_name_rows(snap, cursor.name, ask.facts.language, [&](Row row) {
+        rows.push_back(row);
+        return rows.size() <= kFew;
+    });
+    if (rows.empty() || rows.size() > kFew) {
+        return out;
+    }
+    const std::array place{indexer::SitePlace{*ask.ctx.file, cursor.begin, false}};
+    std::vector<indexer::SymbolPlaces> asked;
+    asked.reserve(rows.size());
+    for (const Row row : rows) {
+        asked.push_back({snap.row_node(row), place});
+    }
+    const Symbol first =
+        symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, rows.front(), true, ask.stop);
+    const auto meanings =
+        indexer::site_meanings(snap, asked, name_scan(ask.service, first, 0, ask.stop));
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        Symbol each =
+            symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, rows[i], true, ask.stop);
+        if (meanings[i].front() == indexer::SiteMeaning::subject &&
+            std::ranges::none_of(
+                out, [&](const Symbol& other) { return same_definition(other, each); })) {
+            out.push_back(std::move(each));
+        }
+    }
+    return out;
+}
+
 /// Of `found`, rows of the index, what the reference at `cursor` may mean by its text. `alone`:
 /// what the text leaves open is proven too. Where it proves none, the member of the name that the
 /// value has which it stands behind; and where it leaves out all, whatever else has the name is a
@@ -59,6 +105,15 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
     std::vector<Symbol> kept;
     std::set<Row> others;
     const Context& ctx = ask.ctx;
+    if (auto type = type_in_a_string(ask, cursor); type && !type->empty()) {
+        found = std::move(*type);
+        return;
+    }
+    if (auto proven = found.empty() ? proven_by_text(ask, cursor) : std::vector<Symbol>{};
+        !proven.empty()) {
+        found = std::move(proven);
+        return;
+    }
     if (ctx.file && !found.empty()) {
         const std::array place{indexer::SitePlace{*ctx.file, cursor.begin, false}};
         std::vector<indexer::SymbolPlaces> asked;
@@ -79,8 +134,13 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
         }
     }
     if (!ask.indexed && std::ranges::none_of(kept, &Symbol::certain)) {
-        if (auto member = member_meant(ask, cursor)) {
-            found = {std::move(*member)};
+        auto member = cursor.kind == Cursor::Kind::reference &&
+                              ask.facts.refs.receiver[cursor.index].length != 0
+                          ? member_meant(ask, cursor)
+                          : std::nullopt;
+        if (member) {
+            found = {std::move(member->symbol)};
+            found.front().certain = false; // so the type says; the index has not looked
             return;
         }
     }
@@ -155,12 +215,106 @@ DocView::compared(const std::shared_ptr<const indexer::FileRecord>& record,
     return compared_;
 }
 
-std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint32_t file,
-                               const DocView& view, std::span<const indexer::ReferenceSite> sites,
-                               const std::stop_token& stop) {
+std::optional<std::vector<Symbol>> type_in_a_string(Asked& ask, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference || !in_a_string(ask.view->tree(), cursor.begin)) {
+        return std::nullopt;
+    }
+    std::vector<Symbol> out;
+    Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
+    if (const auto type = owners.named(cursor.name, owners.here())) {
+        out.push_back(owners.symbol(*type));
+    }
+    return out;
+}
+
+namespace {
+
+/// What the text of a buffer says of the references that the index does not place.
+class ByText {
+public:
+    ByText(Asked& ask, const Symbol& symbol) : ask_(ask), symbol_(symbol) {}
+
+    /// Whether `ref` means the symbol; `left_out`: to the index it does not. nullopt: nobody says.
+    std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
+        const auto cursor = ask_.cursor(ref);
+        if (in_a_string(ask_.view->tree(), cursor.begin)) {
+            return type_.of(ask_, symbol_, &Owners::named);
+        }
+        if (left_out && new_types().empty()) {
+            return false;
+        }
+        const auto member = member_meant(ask_, cursor);
+        if (member && same_definition(member->symbol, symbol_) &&
+            (!left_out || member->of_new_type)) {
+            return true;
+        }
+        const auto& refs = ask_.facts.refs;
+        if (left_out) {
+            // Of a type that the index has not, which nothing here has found: it cannot tell.
+            const auto type = ask_.facts.str(refs.receiver_type[ref]);
+            const bool unknown =
+                !member && std::ranges::any_of(new_types(), [&](const std::string& name) {
+                    return indexer::has_word(type, name);
+                });
+            return unknown ? std::nullopt : std::optional(false);
+        }
+        const bool calls = refs.receiver[ref].length == 0 &&
+                           refs.context[ref] == analysis::extract::RefContext::call;
+        const auto function = calls ? function_.of(ask_, symbol_, &Owners::function) : std::nullopt;
+        return function == true ? function : std::nullopt;
+    }
+
+private:
+    /// Whether what the file has by the symbol's name is the symbol; nullopt: it has none. Asked
+    /// once, for it goes through the file.
+    class Its {
+    public:
+        using Lookup = std::optional<Declared> (Owners::*)(std::string_view, const Source&);
+
+        std::optional<bool> of(const Asked& ask, const Symbol& symbol, Lookup lookup) {
+            if (!asked_) {
+                Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
+                const auto found = (owners.*lookup)(symbol.name, owners.here());
+                its_ = found ? std::optional(same_definition(owners.symbol(*found), symbol))
+                             : std::nullopt;
+                asked_ = true;
+            }
+            return its_;
+        }
+
+    private:
+        std::optional<bool> its_;
+        bool asked_ = false;
+    };
+
+    using Names = std::set<std::string, std::less<>>;
+
+    const Names& new_types() {
+        if (new_types_ == nullptr) {
+            new_types_ = std::make_unique<const Names>(detail::new_types(ask_));
+        }
+        return *new_types_;
+    }
+
+    Asked& ask_;
+    const Symbol& symbol_;
+    std::unique_ptr<const Names> new_types_;
+    Its type_;
+    Its function_;
+};
+
+} // namespace
+
+std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
+                               std::span<const indexer::ReferenceSite> sites) {
+    if (!ask.ctx.file) {
+        return {}; // unsaved_uses() has those of a document that the index has not
+    }
+    const auto file = *ask.ctx.file;
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const FileFacts& live = view.facts(stop);
-    const auto compared = view.compared(snap.files()[file], stop);
+    const DocView& view = *ask.view;
+    const FileFacts& live = ask.facts;
+    const auto compared = view.compared(snap.files()[file], ask.stop);
     const Sites its(sites);
     std::map<const Compared::Alike*, Told> told; // each once, whatever number is alike
     std::vector<LiveUse> uses;
@@ -188,14 +342,21 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
         return uses;
     }
     const auto meanings = indexer::site_meanings(snap, snap.row_node(symbol.row), untold,
-                                                 name_scan(service, symbol, 0, stop));
-    for (std::size_t i = untold.size(); i-- > 0;) {
-        uses[at[i]].certain = meanings[i] == indexer::SiteMeaning::subject;
-        uses[at[i]].open = !uses[at[i]].certain;
-        if (meanings[i] == indexer::SiteMeaning::other) {
-            uses.erase(uses.begin() + static_cast<std::ptrdiff_t>(at[i]));
-        }
+                                                 name_scan(ask.service, symbol, 0, ask.stop));
+    ByText by_text(ask, symbol);
+    std::vector<bool> anothers(uses.size(), false);
+    for (std::size_t i = 0; i < untold.size(); ++i) {
+        LiveUse& use = uses[at[i]];
+        const bool left_out = meanings[i] == indexer::SiteMeaning::other;
+        const auto said = meanings[i] == indexer::SiteMeaning::subject ? std::optional(true)
+                                                                       : by_text(use.ref, left_out);
+        use.certain = said.value_or(false);
+        use.open = !said;
+        use.by_text = use.certain && meanings[i] != indexer::SiteMeaning::subject;
+        anothers[at[i]] = said == false;
     }
+    std::size_t each = 0;
+    std::erase_if(uses, [&](const LiveUse&) { return anothers[each++]; });
     return uses;
 }
 

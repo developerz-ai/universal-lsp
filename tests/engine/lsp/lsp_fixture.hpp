@@ -149,7 +149,7 @@ protected:
     lsp::IndexBackendOptions backend_options() {
         session::RegistryOptions registry;
         registry.host.registry = &analysis::parse::LanguageRegistry::builtin();
-        registry.host.clock = &clock_;
+        registry.host.clock = host_clock_;
         registry.host.cache_env = cache_env();
         registry.host.threads = index_threads_;
         registry.host.extract_fault = extract_fault_;
@@ -298,6 +298,8 @@ protected:
 
     TempDir scratch_;
     core::FakeClock clock_;
+    /// What the workspaces read the time from; set while there is none.
+    const core::Clock* host_clock_ = &clock_;
     /// Raised by `settle_index`; the watchers read it.
     std::atomic<std::uint64_t> looks_{0};
     /// Runs on the host thread as it begins to load an index; set while none is.

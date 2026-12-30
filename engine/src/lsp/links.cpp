@@ -112,7 +112,7 @@ rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr
     indexer::FileRefs read(*ctx.snap); // the files that use one of them mostly use more
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         context.throw_if_cancelled();
-        const Row row = indexed_row(*ctx.snap, *ctx.file, facts, d);
+        const Row row = indexed_row(*ctx.snap, *ctx.file, *view, d, context.stop());
         if (!lensed(facts.defs.kind[d]) || row == kNoRow) {
             continue;
         }

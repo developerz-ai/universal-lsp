@@ -493,6 +493,7 @@ add_library(ulsp_index
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
+    src/lsp/alike_defs.cpp
     src/lsp/assist.cpp
     src/lsp/built_on.cpp
     src/lsp/calls.cpp
@@ -516,6 +517,7 @@ add_library(ulsp_index
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/other_folders.cpp
     src/lsp/owners.cpp
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
@@ -525,17 +527,23 @@ add_library(ulsp_index
     src/lsp/resolve.cpp
     src/lsp/rename.cpp
     src/lsp/rename_callers.cpp
+    src/lsp/rename_family.cpp
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
     src/lsp/rename_modules.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
     src/lsp/rename_sites.cpp
+    src/lsp/rename_target.cpp
+    src/lsp/renamed_defs.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
+    src/lsp/typed_kin.cpp
     src/lsp/types.cpp
     src/lsp/unsaved.cpp
+    src/lsp/unsaved_documents.cpp
+    src/lsp/unsaved_uses.cpp
     src/lsp/wire.cpp
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp

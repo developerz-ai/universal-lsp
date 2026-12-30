@@ -751,6 +751,11 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   document links go by the imports that the saved text has too.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
+- **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one
+  function writes two things of one name, the number may be another than `references` lists.
+- **A new type of a language with packages (Java, Kotlin, C#, Go) that two open files share before
+  either is saved** is known in its own. A rename of it names the uses in the other and is refused until
+  the save.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
@@ -769,6 +774,13 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
 
 Each of these breaks the program, and nothing in the answer says so.
 
+- **A lone carriage return ends no comment.** In a file whose lines end so (Mac OS 9), all that follows
+  a comment in Python or Ruby is in it to the grammar: a definition there is found, its uses behind the
+  comment are not, and a rename leaves them.
+- **A file over 4 MiB is in no index**: `references` and `rename` leave out what it uses, open or not.
+  The MCP `rename` names such a file (`passed_over`), an editor's does not.
+- **A file of another workspace folder that uses a name with no import that says so** (Ruby's autoload,
+  C#'s namespaces) does not stop a rename, which is of one folder.
 - **C and C++: a macro of a header outside the workspace** whose text names a local of the function
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no

@@ -5,6 +5,8 @@
 #include "lsp_navigation_fixture.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -39,6 +41,45 @@ protected:
                                              R"(","version":)" + std::to_string(++version_) +
                                              R"(},"contentChanges":[{"text":)" + json_string(text) +
                                              "}]}");
+    }
+
+    /// Where `what` stands in the file for the `nth` time, as the editor has it.
+    Loc spot(const std::string& path, const std::string& what, int nth = 0) const {
+        const auto& text = files_.at(path);
+        auto at = text.find(what);
+        for (; nth > 0 && at != std::string::npos; --nth) {
+            at = text.find(what, at + 1);
+        }
+        EXPECT_NE(at, std::string::npos) << path << " has no " << what;
+        const auto before = text.substr(0, at);
+        const auto line = std::ranges::count(before, '\n');
+        const auto begin = before.rfind('\n') + 1; // npos + 1 is 0
+        return {path, static_cast<std::uint32_t>(line), static_cast<std::uint32_t>(at - begin)};
+    }
+
+    /// Every place in the files that writes the word `name`, as the editor has them.
+    std::vector<Loc> all_of(const std::string& name) const {
+        const auto part = [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+        };
+        std::vector<Loc> out;
+        for (const auto& [path, text] : files_) {
+            int nth = 0;
+            for (auto at = text.find(name); at != std::string::npos;
+                 at = text.find(name, at + 1), ++nth) {
+                const auto end = at + name.size();
+                if ((at == 0 || !part(text[at - 1])) && (end == text.size() || !part(text[end]))) {
+                    out.push_back(spot(path, name, nth));
+                }
+            }
+        }
+        return out;
+    }
+
+    /// Opens a file that is not on the disk: `:e new.ts`.
+    void create(const std::string& path, const std::string& text) {
+        files_[path] = text;
+        open(uri(path), text);
     }
 
     std::vector<Loc> definition(const std::string& path, std::uint32_t line,
@@ -81,6 +122,25 @@ protected:
         }
         std::ranges::sort(out);
         return out;
+    }
+
+    std::vector<Loc> references(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return references(path, line, character);
+    }
+
+    std::optional<std::vector<Loc>> renamed(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return renamed(path, line, character);
+    }
+
+    /// Why a rename from there is refused; "" where it is not.
+    std::string refusal(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + uri(path) +
+                                                  R"("},"position":)" + position(line, character) +
+                                                  R"(,"newName":"fresh"})")
+            .message();
     }
 
     /// `calls`: "incomingCalls" of what is there, or "outgoingCalls".

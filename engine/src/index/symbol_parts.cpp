@@ -18,6 +18,21 @@
 #include <utility>
 
 namespace ulsp::indexer {
+
+bool overloads(std::string_view language) {
+    constexpr std::array<std::string_view, 9> languages{
+        "cpp", "objc", "java", "kotlin", "scala", "csharp", "swift", "solidity", "sql"};
+    return std::ranges::find(languages, language) != languages.end();
+}
+
+bool one_meaning(std::string_view language) {
+    constexpr std::array<std::string_view, 12> languages{"python", "ruby", "php",      "lua",
+                                                         "luau",   "dart", "gdscript", "c",
+                                                         "go",     "bash", "css",      "scss"};
+    return speech(language) == speech("typescript") ||
+           std::ranges::find(languages, language) != languages.end();
+}
+
 namespace {
 
 using analysis::extract::Defs;
@@ -26,24 +41,6 @@ using analysis::extract::UnseenNames;
 using analysis::graph::NodeKind;
 using analysis::index::SymbolTable;
 namespace modifier = analysis::extract::modifier;
-
-/// Functions of one name and scope are several there, told apart by their parameters.
-bool overloads(std::string_view language) {
-    constexpr std::array<std::string_view, 9> languages{
-        "cpp", "objc", "java", "kotlin", "scala", "csharp", "swift", "solidity", "sql"};
-    return std::ranges::find(languages, language) != languages.end();
-}
-
-/// A name of a scope means one thing there, whatever defines it again. In neither list:
-/// the languages whose clauses, instances or blocks may give it several meanings (Elixir,
-/// Haskell, Terraform), which nobody can tell from here.
-bool one_meaning(std::string_view language) {
-    constexpr std::array<std::string_view, 12> languages{"python", "ruby", "php",      "lua",
-                                                         "luau",   "dart", "gdscript", "c",
-                                                         "go",     "bash", "css",      "scss"};
-    return speech(language) == speech("typescript") ||
-           std::ranges::find(languages, language) != languages.end();
-}
 
 /// Each part of such a definition says that it is one, by a word of its language
 /// (modifier::partial). Each Android flavour has a Kotlin class of one name, and says nothing.

@@ -64,16 +64,23 @@ struct LiveUse {
     bool certain = false;
     /// It is not as it was, and its text does not say what it means: only the name speaks for it.
     bool open = false;
+    /// It is certain by its text, and the index would not say so.
+    bool by_text = false;
 };
 
-/// Where `view`, a buffer of `file` that is not the text the index read, uses `symbol`, a row of
-/// the index, which has `sites` of it there. A reference that stands as it did means what it did:
-/// in the same definition, written the same way, on a value of the same type, below the same
+/// Where the document of `ask`, a buffer that is not the text the index read, uses `symbol`, a row
+/// of the index, which has `sites` of it there. A reference that stands as it did means what it
+/// did: in the same definition, written the same way, on a value of the same type, below the same
 /// statements that say what its name is, while the names which the file writes come from where they
-/// came from. What any other means its own text says.
-std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint32_t file,
-                               const DocView& view, std::span<const indexer::ReferenceSite> sites,
-                               const std::stop_token& stop);
+/// came from. What any other means its own text says: to the index, which knows no type that only a
+/// buffer has, and beyond that by the type of what it is called on.
+std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
+                               std::span<const indexer::ReferenceSite> sites);
+
+/// What a string names that a language reads a type from: `other: "Item"`, `class_name: "Item"`.
+/// The one type of the name there, proven; empty where there is none, or several. nullopt: the
+/// reference at the cursor is in no string.
+std::optional<std::vector<Symbol>> type_in_a_string(Asked& ask, const Cursor& cursor);
 
 /// Of `found`, what the edges say that the reference at `cursor` means: they are of all that
 /// `source`, the node around it, writes, so of several each keeps the places that it is of. Where

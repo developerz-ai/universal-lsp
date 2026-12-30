@@ -29,7 +29,7 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
         for (std::uint32_t def = 0; def < facts.defs.size() && !stop.stop_requested(); ++def) {
             if (facts.str(facts.defs.name[def]) == name &&
                 indexer::qualified_jvm_type(facts, def) == spec) {
-                const auto row = file ? indexed_row(*ctx.snap, *file, facts, def) : kNoRow;
+                const auto row = file ? indexed_row(*ctx.snap, *file, *view, def, stop) : kNoRow;
                 match.symbols.push_back(
                     {ctx.folder, ctx.snap, row, view, def, true, std::string(name)});
             }

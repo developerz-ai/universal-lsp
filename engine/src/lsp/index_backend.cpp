@@ -123,6 +123,12 @@ public:
         push(view);
     }
 
+    void lost(std::string_view uri) override {
+        service_.documents().lose(uri);
+        publisher_->forget(std::string(uri));
+        service_.tokens().forget(std::string(uri));
+    }
+
     void changed(std::string_view uri, std::int64_t version,
                  std::span<const ByteEdit> edits) override {
         const ViewPtr view = service_.documents().change(uri, version, edits);
@@ -140,7 +146,7 @@ public:
     }
 
     void closed(std::string_view uri) override {
-        const ViewPtr view = service_.documents().find(uri);
+        const ViewPtr view = service_.documents().last(uri);
         service_.documents().close(uri);
         publisher_->forget(std::string(uri));
         service_.tokens().forget(std::string(uri));

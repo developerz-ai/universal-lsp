@@ -37,6 +37,55 @@ void refuse(std::string problem, std::string fix) {
                         std::move(fix));
 }
 
+void refuse_typed(const std::string& name, const std::vector<Symbol>& definitions) {
+    if (definitions.empty()) {
+        return;
+    }
+    std::string list;
+    for (std::size_t i = 0; i < definitions.size() && i < uses_named; ++i) {
+        const Symbol& each = definitions[i];
+        list += i == 0 ? "" : ", ";
+        if (each.view && each.def != kNone) {
+            const auto begin = each.view->facts({}).defs.name_range[each.def].bytes.begin;
+            const auto at = each.view->locator().position(begin, text::PositionEncoding::utf8);
+            list += each.view->uri() + ":" + std::to_string(at.line + 1);
+        } else {
+            list += each.snap->files()[each.snap->row_file(each.row)]->path;
+        }
+    }
+    refuse("rename of `" + name + "` refused: " + std::to_string(definitions.size()) +
+               " definition(s) of that name that were typed and not saved may go with it (" + list +
+               (definitions.size() > uses_named ? ", ..." : "") + "); nothing was changed",
+           "save those files and retry, or edit them by hand first");
+}
+
+void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,
+                 const std::function<bool(const std::string& uri, std::uint32_t begin)>& stay,
+                 const std::stop_token& stop) {
+    const auto at = place(places, definition, stop);
+    if (!at) {
+        const auto& snap = *definition.snap;
+        refuse("rename of `" + definition.name + "` refused: its definition in " +
+                   snap.files()[snap.row_file(definition.row)]->path +
+                   " is gone, or has another name in the text that the editor shows; nothing was "
+                   "changed",
+               "save that file and retry, or give the definition the name back");
+    }
+    const auto& [uri, locator, version] = at->text;
+    const bool written = std::ranges::any_of(edits, [&](const Edit& edit) {
+        return edit.text.uri == uri && edit.span.begin < at->name.end &&
+               at->name.begin < edit.span.end;
+    });
+    if (!written && !stay(uri, at->name.begin)) {
+        const auto line = locator->position(at->name.begin, text::PositionEncoding::utf8).line;
+        refuse("rename of `" + definition.name +
+                   "` refused: nothing would be written at its "
+                   "definition (" +
+                   uri + ":" + std::to_string(line + 1) + "); nothing was changed",
+               "use the MCP rename tool, or edit the name by hand");
+    }
+}
+
 void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
     std::vector<const Site*> unproven;
     std::vector<const Site*> otherwise;
@@ -48,11 +97,13 @@ void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
         }
     }
     if (!unproven.empty()) {
-        refuse("rename of `" + name + "` refused: " + std::to_string(unproven.size()) + " of " +
-                   std::to_string(sites.size()) +
-                   " references are not proven to mean this symbol (" + listed(unproven) +
-                   "); nothing was changed",
-               "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
+        refuse(
+            "rename of `" + name + "` refused: " + std::to_string(unproven.size()) + " of " +
+                std::to_string(sites.size()) + " references are not proven to mean this symbol (" +
+                listed(unproven) + "); nothing was changed",
+            std::ranges::any_of(unproven, [](const Site* s) { return s->text.version.has_value(); })
+                ? "save the files that are open and retry, or edit those sites by hand"
+                : "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
     }
     if (!otherwise.empty()) {
         refuse(

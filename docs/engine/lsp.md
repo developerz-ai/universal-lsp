@@ -83,11 +83,29 @@ own.
 What a buffer says of types is not carried into other files, which have the types of the index until
 it is saved.
 
+A document that the index has not at all, one that was never saved (`:e new.ts`) or whose file was
+deleted while it is open, is asked at each place that writes a name what that means there
+(`engine/src/lsp/unsaved_uses.hpp`). So are all that hold unsaved text about a definition that only one
+of them has. A type or a function that was given another name by hand is the one that it was: its
+members keep the uses that the index has of them, and `references` of the thing itself are the uses in
+the open documents, by its new name, and those of the index by the old
+(`engine/src/lsp/renamed_defs.hpp`).
+
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
 the first load, a reload, a large checkout. Such a document is looked at once more when the
 index is complete, and published again for the same version only if there is something to add
 or to take back.
+
+### When a change cannot be applied
+
+A `didChange` that is refused (no higher version, a position inside a character, a message that is not
+one) leaves the server with a text that the editor does not show, and the next change is of a text that
+is not here. So nothing is said of that document from then on: a request about it answers
+`ContentModified` (-32801), and so does one whose result is read as [all there
+is](#while-the-index-is-not-complete), in its folder. The user is told once, with
+`window/showMessage`. Its whole text puts it back: a `didOpen`, a second one too, or a change without a
+range. After `didClose` the file on the disk counts.
 
 ### Pushed or pulled
 
@@ -115,9 +133,10 @@ So an edit of one document that is itself behind a slow request of that document
 the requests that read others, and an edit sent after a request may be in its answer.
 `rename` says of which text its edits are: with the client's
 `workspace.workspaceEdit.documentChanges`, it answers `documentChanges`, each with the
-document's version (`null`: the file on disk), else `changes`. When a document changed
-while the answer was worked out, so that its edits are not of one text, it answers
-`ContentModified` (-32801) and nothing is to be changed.
+document's version (`null`: the file on disk), else `changes`. When a document was edited,
+opened or closed while the answer was worked out, whichever it is, `rename` and
+`willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
+found in one text is nowhere in the next, or somewhere else.
 
 ### While the index is not complete
 
@@ -155,6 +174,14 @@ when the folder answers nothing and a warning when it goes on as before (a setti
 it was in use, whose earlier settings hold). It comes with the first request after it and once: again
 only for another problem, or for one that had gone. Editing `ulsp.toml` from one mistake to the next
 shows each of them.
+
+Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
+one that the document is in: what a file of another folder uses of it is not among the references.
+A rename is refused, with the places, where a file or an open document of another folder imports from
+this one and writes the name (`engine/src/lsp/other_folders.hpp`), and while the index of another is
+not complete. An import leads here by its path (`../shop/total`), by the name of a package of this
+folder, or when it says the name of the folder, of the file or of a directory around that, and its own
+index does not know the module. To rename in both, open the folder that has both.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
@@ -275,6 +302,15 @@ is read with a name put at the cursor. The type's own members come first, then t
 each base; the detail has the signature and the type that declares it. Private ones
 only inside the class, and never what makes an instance (`constructor`). When the receiver's type is not known the list is empty: no
 keywords, no guesses.
+
+**A rename while documents are not saved** writes what was typed too, or refuses and says where it
+stands. An override, an implementation, the body of a declared C++ function, an overload signature of
+TypeScript, a constructor called as its type: each definition that only an editor has is renamed with
+the others where its own text and the types around it prove that it belongs to them
+(`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
+may satisfy an interface. A method that was typed a moment ago is renamed as any other, from its
+definition or from a use. A definition that the open text no longer has, or has by another name, is not
+left behind while its uses are written: that is refused.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,

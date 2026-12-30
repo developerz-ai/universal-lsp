@@ -1,5 +1,6 @@
 #include "lsp/workspace_edit.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -7,7 +8,31 @@
 
 namespace ulsp::lsp::detail {
 
-rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits) {
+namespace {
+
+rpc::RpcError modified(const std::string& uri) {
+    return {rpc::ErrorCode::content_modified, "lsp workspace edit",
+            uri + " was edited while the answer was worked out; nothing was changed", "ask again"};
+}
+
+} // namespace
+
+void OpenTexts::check() const {
+    const auto now = documents_.all(); // by URI, as those are
+    const auto [one,
+                other] = std::ranges::mismatch(begun_, now, [](const ViewPtr& a, const ViewPtr& b) {
+        // A save parses the same text again.
+        return a->uri() == b->uri() && a->version() == b->version() && a->content() == b->content();
+    });
+    if (one != begun_.end() || other != now.end()) {
+        throw modified(one != begun_.end() ? (*one)->uri() : (*other)->uri());
+    }
+}
+
+rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits,
+                           const OpenTexts& texts) {
+    texts.check();
+
     struct File {
         std::optional<std::int64_t> version;
         rpc::MutVal edits;
@@ -19,10 +44,7 @@ rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector
         if (first) {
             at->second.edits = out.array();
         } else if (at->second.version != edit.text.version) {
-            throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp workspace edit",
-                                edit.text.uri + " was edited while the answer was worked out; "
-                                                "nothing was changed",
-                                "ask again");
+            throw modified(edit.text.uri);
         }
         rpc::MutVal item = out.object();
         out.set(item, "range",

@@ -1,0 +1,232 @@
+// A rename while documents show what nobody saved. The index has not seen that text: whatever in it
+// goes by the name is renamed with the rest, or the rename is refused and says where it stands.
+#include "lsp_unsaved_fixture.hpp"
+
+#include <algorithm>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <tuple>
+
+namespace ulsp::test {
+namespace {
+
+class LspUnsavedRename : public LspBuffers {
+protected:
+    void SetUp() override {
+        show(
+            {{"bay/base.ts", "export class Base {\n  stow(): number { return 1; }\n}\n"
+                             "export function go(base: Base) { return base.stow(); }\n"},
+             {"bay/sub.ts", "import { Base } from './base';\nexport class Sub extends Base {\n}\n"},
+             {"bay/pick.ts", "export function pick(a: any): any {\n  return a;\n}\npick(1);\n"},
+             {"bay/row.ts", "export interface Row { price: number }\n"
+                            "export function sum(rows: Row[]): number {\n  let all = 0;\n"
+                            "  for (const row of rows) all += row.price;\n  return all;\n}\n"},
+             {"bay/two.ts", "export class Two {\n  veer() { return 1; }\n}\n"
+                            "export class Three {\n  veer() { return 2; }\n}\n"},
+             {"cove/item.py", "class Item:\n    def tie(self, other: \"Item\"):\n"
+                              "        return Item()\n\n\ndef use(one: \"Item\") -> \"Item\":\n"
+                              "    return one\n"},
+             {"cove/more.py", "from cove.item import Item\n\n\nclass More(Item):\n    pass\n"},
+             {"dock/models/crate.rb", "class Crate < ApplicationRecord\nend\n"},
+             {"dock/models/shop.rb", "class Shop < ApplicationRecord\n"
+                                     "  has_many :rows, class_name: \"Crate\"\nend\n"},
+             {"hold/keel.hpp", "#pragma once\nstruct Keel {\n  int trim();\n  int list();\n};\n"},
+             {"hold/keel.cpp", "#include \"keel.hpp\"\nint Keel::list() { return 1; }\n"},
+             {"quay/Runner.java", "package quay;\ninterface Runner {\n  void haul(int a);\n}\n"},
+             {"quay/Fine.java", "package quay;\nclass Fine implements Runner {\n}\n"}});
+    }
+
+    /// The whole name goes, from wherever it is asked.
+    void goes_whole(const std::string& name, const Loc& from) {
+        EXPECT_EQ(renamed(from), std::optional(all_of(name))) << refusal(from);
+    }
+};
+
+TEST_F(LspUnsavedRename, AnOverrideThatWasTyped) {
+    edit("bay/sub.ts", "{\n}", "{\n  stow(): number { return 2; }\n}");
+    goes_whole("stow", spot("bay/base.ts", "stow"));
+    goes_whole("stow", spot("bay/sub.ts", "stow"));
+}
+
+TEST_F(LspUnsavedRename, AnOverrideThatWasTypedInPython) {
+    edit("cove/more.py", "    pass", "    def tie(self, other):\n        return self");
+    goes_whole("tie", spot("cove/item.py", "tie"));
+}
+
+TEST_F(LspUnsavedRename, TheMethodOfAnInterfaceThatWasTyped) {
+    edit("quay/Fine.java", "{\n}", "{\n  public void haul(int a) {}\n}");
+    goes_whole("haul", spot("quay/Runner.java", "haul"));
+}
+
+// Java's `haul(String)` is another method.
+TEST_F(LspUnsavedRename, NotAnOverloadThatWasTyped) {
+    edit("quay/Fine.java", "{\n}", "{\n  public void haul(int a) {}\n  void haul(String b) {}\n}");
+    auto places = all_of("haul");
+    std::erase(places, spot("quay/Fine.java", "haul", 1));
+    EXPECT_EQ(renamed(spot("quay/Runner.java", "haul")), std::optional(places));
+}
+
+// The one above takes the place that the other had, and not its name.
+TEST_F(LspUnsavedRename, AnOverloadThatWasTypedAboveIt) {
+    edit("quay/Runner.java", "  void haul(int a);", "  void haul(String b);\n  void haul(int a);");
+    EXPECT_EQ(renamed(spot("quay/Runner.java", "haul", 1)),
+              (Places{spot("quay/Runner.java", "haul", 1)}));
+    EXPECT_EQ(renamed(spot("quay/Runner.java", "haul")),
+              (Places{spot("quay/Runner.java", "haul")}));
+}
+
+TEST_F(LspUnsavedRename, TheBodyOfADeclaredMethod) {
+    edit("hold/keel.cpp", "int Keel::list", "int Keel::trim() { return 2; }\nint Keel::list");
+    goes_whole("trim", spot("hold/keel.hpp", "trim"));
+}
+
+TEST_F(LspUnsavedRename, TheOverloadsOfAFunctionOfTypeScript) {
+    edit("bay/pick.ts", "export function pick(a: any)",
+         "export function pick(a: string): string;\nexport function pick(a: any)");
+    goes_whole("pick", spot("bay/pick.ts", "pick"));
+    goes_whole("pick", spot("bay/pick.ts", "pick", 1));
+}
+
+TEST_F(LspUnsavedRename, AMethodOfAClassThatWasGivenTheBase) {
+    edit("bay/two.ts", "class Three", "class Three extends Two");
+    goes_whole("veer", spot("bay/two.ts", "veer"));
+}
+
+TEST_F(LspUnsavedRename, AnOverrideInAFileThatWasNeverSaved) {
+    create("bay/late.ts", "import { Base } from './base';\n"
+                          "export class Late extends Base {\n  stow(): number { return 3; }\n}\n");
+    goes_whole("stow", spot("bay/base.ts", "stow"));
+}
+
+TEST_F(LspUnsavedRename, AMethodThatOnlyTheEditorHas) {
+    edit("bay/base.ts", "export class Base {", "export class Base {\n  heave() { return 7; }");
+    edit("bay/base.ts", "return base.stow()", "return base.stow() + base.heave()");
+    edit("bay/sub.ts", "{\n}", "{\n  twice() { return this.heave() + this.heave(); }\n}");
+    goes_whole("heave", spot("bay/base.ts", "heave"));
+    goes_whole("heave", spot("bay/sub.ts", "heave"));
+}
+
+// The language runs it by that name.
+TEST_F(LspUnsavedRename, NotAConstructorThatWasTyped) {
+    edit("bay/sub.ts", "{\n}", "{\n  constructor() { super(); }\n}");
+    EXPECT_EQ(renamed(spot("bay/sub.ts", "constructor")), std::nullopt);
+    edit("cove/more.py", "    pass", "    def __init__(self):\n        self.one = 1");
+    EXPECT_EQ(renamed(spot("cove/more.py", "__init__")), std::nullopt);
+}
+
+TEST_F(LspUnsavedRename, AFunctionThatOnlyTheEditorHas) {
+    edit("bay/base.ts", "export class Base",
+         "export function heave() { return 7; }\n"
+         "export class Base");
+    edit("bay/sub.ts", "import { Base }", "import { Base, heave }");
+    edit("bay/sub.ts", "{\n}", "{\n  twice() { return heave() + heave(); }\n}");
+    goes_whole("heave", spot("bay/base.ts", "heave"));
+}
+
+// Its type was given another name by hand.
+TEST_F(LspUnsavedRename, AMemberOfATypeThatWasRenamedByHand) {
+    edit("bay/row.ts", "interface Row", "interface Line");
+    edit("bay/row.ts", "rows: Row[]", "rows: Line[]");
+    goes_whole("price", spot("bay/row.ts", "price"));
+    goes_whole("price", spot("bay/row.ts", "price", 1));
+}
+
+// Nothing says that `cost` is what the use means.
+TEST_F(LspUnsavedRename, NotTheUsesOfAMemberThatWasRenamedByHand) {
+    edit("bay/row.ts", "{ price: number }", "{ cost: number }");
+    EXPECT_EQ(renamed(spot("bay/row.ts", "price")), std::nullopt);
+}
+
+TEST_F(LspUnsavedRename, AStringOfPythonThatNamesTheClass) {
+    edit("cove/item.py", "    return one\n",
+         "    return one\n\n\ndef more(one: \"Item\"):\n    return one\n");
+    goes_whole("Item", spot("cove/item.py", "Item"));
+}
+
+TEST_F(LspUnsavedRename, AStringOfRailsThatNamesTheClass) {
+    edit("dock/models/shop.rb", "\"Crate\"\n",
+         "\"Crate\"\n  has_many :others, class_name: \"Crate\"\n");
+    goes_whole("Crate", spot("dock/models/crate.rb", "Crate"));
+}
+
+TEST_F(LspUnsavedRename, AFileThatWasNeverSaved) {
+    create("bay/new.ts", "import { Base, go } from './base';\n"
+                         "export function late(base: Base) { return go(base) + base.stow(); }\n");
+    goes_whole("go", spot("bay/base.ts", "go"));
+    goes_whole("stow", spot("bay/base.ts", "stow"));
+    goes_whole("stow", spot("bay/new.ts", "stow"));
+    EXPECT_EQ(references(spot("bay/base.ts", "stow")), all_of("stow"));
+}
+
+TEST_F(LspUnsavedRename, AFileThatWasDeletedWhileItIsOpen) {
+    edit("bay/sub.ts", "{\n}", "{\n  both() { return this.stow(); }\n}");
+    std::filesystem::remove(repo() / "bay/sub.ts");
+    settle_index();
+    goes_whole("stow", spot("bay/base.ts", "stow"));
+}
+
+// What the import above it proves, whatever function it was typed in.
+TEST_F(LspUnsavedRename, AUseInAFunctionThatWasTyped) {
+    edit("bay/sub.ts", "import { Base }", "import { Base, go }");
+    edit("bay/sub.ts", "{\n}\n",
+         "{\n}\nexport const more = go(new Base());\n"
+         "export function two() { return go(new Base()); }\n");
+    goes_whole("go", spot("bay/base.ts", "go"));
+    edit("cove/more.py", "    pass\n", "    pass\n\n\ndef two():\n    return Item()\n");
+    goes_whole("Item", spot("cove/item.py", "Item"));
+}
+
+// A receiver of no known type: it may be one.
+TEST_F(LspUnsavedRename, IsRefusedForWhatNobodyCanTell) {
+    create("bay/new.ts", "export function late(any: any) { return any.stow(); }\n");
+    const auto why = refusal(spot("bay/base.ts", "stow"));
+    EXPECT_NE(why.find("bay/new.ts:1"), std::string::npos) << why;
+}
+
+// Of another class, and of a function around it.
+TEST_F(LspUnsavedRename, LeavesWhatIsAnothersInAFileThatWasNeverSaved) {
+    create("bay/new.ts", "class Other { stow() { return 1; } }\n"
+                         "export function late(other: Other) { return other.stow(); }\n"
+                         "export function own() { const stow = 1; return stow; }\n"
+                         "// stow\nexport const said = 'stow away';\n");
+    auto places = all_of("stow");
+    std::erase_if(places, [](const Loc& at) { return std::get<0>(at) == "bay/new.ts"; });
+    EXPECT_EQ(renamed(spot("bay/base.ts", "stow")), std::optional(places));
+}
+
+class LspRenamedByHand : public LspUnsavedRename {};
+
+// The uses that were renamed with it, and those of files that still say the old name.
+TEST_F(LspRenamedByHand, AMemberHasTheUsesThatItHad) {
+    create("bay/new.ts", "import { Line } from './row';\n"
+                         "export function one(line: Line) { return line.price; }\n");
+    edit("bay/row.ts", "interface Row", "interface Line");
+    edit("bay/row.ts", "rows: Row[]", "rows: Line[]");
+    EXPECT_EQ(references(spot("bay/row.ts", "price")), all_of("price"));
+}
+
+TEST_F(LspRenamedByHand, AFunctionHasTheUsesInOpenTextsAndThoseUnderItsOldName) {
+    edit("bay/base.ts", "function go", "function sail");
+    edit("bay/base.ts", "return base.stow()", "return base === null ? sail(base) : base.stow()");
+    create("bay/new.ts", "import { sail } from './base';\nsail(null);\n");
+    auto places = all_of("sail");
+    EXPECT_EQ(references(spot("bay/base.ts", "sail")), places);
+    goes_whole("sail", spot("bay/base.ts", "sail"));
+}
+
+TEST_F(LspRenamedByHand, AFunctionHasTheUsesOfAFileThatNobodyChanged) {
+    edit("bay/row.ts", "function sum", "function total");
+    spit(repo() / "bay/till.ts", "import { sum } from './row';\nexport const till = sum([]);\n");
+    settle_index();
+    auto places = all_of("total");
+    places.emplace_back("bay/till.ts", 0, 9);
+    places.emplace_back("bay/till.ts", 1, 20);
+    std::ranges::sort(places);
+    EXPECT_EQ(references(spot("bay/row.ts", "total")), places);
+    // It says `sum` there: no edit of `total` is one of it.
+    EXPECT_EQ(renamed(spot("bay/row.ts", "total")), std::nullopt);
+}
+
+} // namespace
+} // namespace ulsp::test

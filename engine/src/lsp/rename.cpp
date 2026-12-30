@@ -10,7 +10,6 @@
 // (indexer::NameFamily).
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
-#include "engine/index/fixed_names.hpp"
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
@@ -18,10 +17,14 @@
 #include "index/short_names.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/other_folders.hpp"
+#include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/rename_sites.hpp"
+#include "lsp/rename_target.hpp"
+#include "lsp/unsaved_uses.hpp"
 #include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
@@ -46,16 +49,22 @@ bool identifier(std::string_view s) {
     });
 }
 
-struct Target {
-    Cursor cursor;
-    Symbol symbol;
-};
-
 /// What goes in place of each site's name.
 std::vector<std::string> new_texts(Service& service, const FilesByUri& files, const Symbol& symbol,
                                    const std::vector<Site>& sites, const std::string& new_name,
                                    const std::stop_token& stop) {
     std::vector<std::string> out(sites.size(), new_name);
+    for (std::size_t i = 0; i < sites.size(); ++i) {
+        // `{ run }` of a document that the index has not is a key as well.
+        const auto view = files.contains(sites[i].text.uri)
+                              ? nullptr
+                              : service.documents().find(sites[i].text.uri);
+        const auto* names = view ? view->names(stop) : nullptr;
+        const auto* use = names ? names->at(sites[i].span.begin) : nullptr;
+        if (use != nullptr && use->position == sites[i].span.begin) {
+            out[i] = written(use->rename, symbol.name, new_name).text;
+        }
+    }
     const auto [places, site] = indexed_places(files, symbol, sites);
     if (places.empty()) {
         return out;
@@ -69,46 +78,22 @@ std::vector<std::string> new_texts(Service& service, const FilesByUri& files, co
     return out;
 }
 
-/// The methods that are renamed with `symbol`, itself first; it alone where the index has none.
-indexer::NameFamily family_of(Service& service, const Symbol& symbol, const std::stop_token& stop) {
-    if (!symbol.snap || symbol.row == kNoRow) {
-        return {};
-    }
-    auto family = indexer::name_family(*symbol.snap, symbol.snap->row_node(symbol.row),
-                                       name_scan(service, symbol, 0, stop));
-    // A base that only may declare the method does not stop an editor: it would rename no
-    // method of a class with a framework's base. The MCP tool, which can be told to go on, says so.
-    const auto outside =
-        std::ranges::find(family.outside, true, &indexer::NameFamily::Outside::said);
-    if (outside != family.outside.end()) {
-        const auto v = indexer::view(*symbol.snap, outside->node);
-        refuse("rename of `" + symbol.name + "` refused: " + v.name + " (" + v.path + ":" +
-                   std::to_string(v.line) + ") overrides a method of " +
-                   (outside->base.empty() ? "a base" : "`" + outside->base + "`") +
-                   " that is not indexed; nothing was changed",
-               "keep the name, or use the MCP rename tool with allow_heuristic if no library "
-               "declares it");
-    }
-    return family;
-}
-
 /// Where the family is used: a place that one of them proves is proven.
 std::vector<Site> family_references(Service& service, Places& places, const FilesByUri& files,
-                                    const Symbol& symbol, const std::optional<Local>& own,
-                                    const indexer::NameFamily& family,
+                                    const RenameFamily& all, const std::optional<Local>& own,
                                     const std::stop_token& stop) {
-    std::vector<Symbol> symbols{symbol};
-    for (std::size_t i = 1; i < family.nodes.size(); ++i) {
-        symbols.push_back(symbol_for_row(service, symbol.folder, symbol.snap,
-                                         symbol.snap->graph().ref(family.nodes[i]).row, true,
-                                         stop));
-    }
+    const Symbol& symbol = all.symbol;
+    const auto& family = all.indexed;
+    const auto symbols = all.all(service, stop);
     std::vector<std::vector<Site>> each;
-    each.reserve(symbols.size());
+    each.reserve(symbols.size() + 1);
     for (const Symbol& one : symbols) {
         each.push_back(references(service, places, one, true, stop));
     }
     settle_sites(service, files, symbols, own, each, stop);
+    if (symbol.row == kNoRow) {
+        each.push_back(uses_ahead(service, places, symbol, stop));
+    }
     std::vector<Site> sites;
     for (auto& theirs : each) {
         std::ranges::move(theirs, std::back_inserter(sites));
@@ -146,20 +131,28 @@ std::vector<Site> family_references(Service& service, Places& places, const File
 }
 
 /// What the text says of the name beside the index (index/name_uses.hpp). The scopes have
-/// placed the uses of `own`.
+/// placed the uses of `own`, and of an open document its text those of `sites`, which no edge
+/// explains where they were typed.
 indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::optional<Local>& own,
-                            const indexer::NameFamily& family, const std::stop_token& stop) {
+                            const indexer::NameFamily& family, const std::vector<Site>& sites,
+                            const std::stop_token& stop) {
     if (!symbol.snap || symbol.row == kNoRow) {
         return {};
     }
-    const std::size_t placed = own ? own->uses().size() : 0;
-    auto scan = name_scan(service, symbol, uses_named + placed, stop);
+    std::set<std::pair<std::string_view, std::uint32_t>> placed;
+    for (const Site& site : sites) {
+        if (site.text.version) {
+            placed.emplace(site.text.uri, site.span.begin);
+        }
+    }
+    const std::size_t scoped = own ? own->uses().size() : 0;
+    auto scan = name_scan(service, symbol, uses_named + scoped + placed.size(), stop);
     scan.again = true;
     scan.modules_told = true; // module_edits()
     auto uses = indexer::family_uses(*symbol.snap, family, scan);
     std::erase_if(uses.unexplained, [&](const indexer::NameUse& use) {
         const auto uri = service.uri_for(*symbol.folder, symbol.snap->files()[use.file]->path);
-        return own_use(own, uri, use.begin) != nullptr;
+        return own_use(own, uri, use.begin) != nullptr || placed.contains({uri, use.begin});
     });
     return uses;
 }
@@ -284,103 +277,8 @@ void leave_supers(Service& service, Places& places, const Symbol& symbol,
     });
 }
 
-/// A constructor or a destructor that is called what its type is stands for the type.
-void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
-                const std::stop_token& stop) {
-    std::vector<Symbol> out;
-    for (Symbol& symbol : symbols) {
-        const bool indexed = symbol.snap && symbol.row != kNoRow && !symbol.local;
-        const Row owner = indexed ? indexer::name_owner(*symbol.snap, symbol.row) : symbol.row;
-        if (owner != symbol.row) {
-            symbol =
-                symbol_for_row(service, symbol.folder, symbol.snap, owner, symbol.certain, stop);
-            if (cursor.name.ends_with(symbol.name)) { // `~Gate`
-                cursor.begin = cursor.end - static_cast<std::uint32_t>(symbol.name.size());
-                cursor.name = symbol.name;
-            }
-        }
-        if (!indexed || std::ranges::find(out, owner, &Symbol::row) == out.end()) {
-            out.push_back(std::move(symbol));
-        }
-    }
-    symbols = std::move(out);
-}
-
-/// The one proven definition under the cursor, or a refusal saying why not. `prepareRename` asks
-/// this alone: what no new name can pass is refused here.
-Target target(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
-    const std::uint32_t offset = request_offset(context, *view, service.encoding());
-    auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
-    if (!cursor) {
-        refuse("there is no identifier at the cursor", "place the cursor on a symbol's name");
-    }
-    // `@fresh` is no identifier, and a bare word in its place is a local variable.
-    if (cursor->name.starts_with('@') && view->facts(context.stop()).language == "ruby") {
-        refuse("rename of `" + cursor->name +
-                   "` refused: `attr_reader` and its like read an "
-                   "instance variable by another name; nothing was changed",
-               "edit the places that `references` lists, and the `attr_` lines of its class");
-    }
-    std::vector<Symbol> symbols = resolve(service, view, *cursor, context.stop());
-    name_types(service, symbols, *cursor, context.stop());
-    if (symbols.empty()) {
-        refuse("`" + cursor->name + "` resolves to no definition",
-               "rename at a definition, or wait for the index (ulsp/settle)");
-    }
-    Symbol& first = symbols.front();
-    const FileFacts& facts = view->facts(context.stop());
-    if (first.name != cursor->name &&
-        std::ranges::any_of(facts.imports.bound_names,
-                            [&](const auto& bound) { return facts.str(bound) == cursor->name; })) {
-        refuse("`" + cursor->name + "` is what an import calls `" + first.name +
-                   "` in this file; nothing was changed",
-               "edit the import and the uses here by hand, or rename `" + first.name + "` itself");
-    }
-    if (!first.certain) {
-        refuse("rename of `" + cursor->name + "` refused: it reaches " +
-                   std::to_string(symbols.size()) +
-                   " definition(s) only through candidate edges the index did not prove; "
-                   "nothing was changed",
-               "rename from the definition itself");
-    }
-    if (symbols.size() > 1 && symbols[1].certain) {
-        refuse("rename of `" + cursor->name + "` refused: it means " +
-                   std::to_string(symbols.size()) + " definitions; nothing was changed",
-               "rename from the definition itself");
-    }
-    if (first.snap && first.row != kNoRow) {
-        const auto& file = *first.snap->files()[first.snap->row_file(first.row)];
-        if (std::ranges::binary_search(analysis::extract::titled_tests(file.extracted->surface()),
-                                       first.snap->row_def(first.row))) {
-            refuse("`" + first.name +
-                       "` is a test, and its name the title it is written with, "
-                       "which no code uses",
-                   "edit the title where the test stands");
-        }
-        if (const auto fixed = indexer::fixed_name(*first.snap, first.row)) {
-            refuse("`" + first.name + "` " + fixed->why,
-                   fixed->type == kNoRow
-                       ? "write a function of the new name beside it, and edit the uses you know"
-                       : "rename the type itself, where its name stands");
-        }
-    }
-    if (first.local && !first.local->shared) {
-        check_local_rename(service, first, context.stop());
-        return {*cursor, std::move(first)};
-    }
-    if (first.param != kNone) {
-        refuse("`" + cursor->name + "` names a parameter of what is called here",
-               "rename it at the parameter");
-    }
-    if (!first.snap && first.def != kNone) {
-        refuse("`" + cursor->name + "` is not in the workspace index, so its uses are unknown",
-               "save the file inside a workspace folder and retry after ulsp/settle");
-    }
-    return {*cursor, std::move(first)};
-}
-
 rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
-    const Target t = target(service, context, view);
+    const auto t = rename_target(service, context, view);
     rpc::MutDoc& out = context.out();
     rpc::MutVal result = out.object();
     out.set(result, "range",
@@ -390,58 +288,80 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 }
 
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    const OpenTexts texts(service.documents());
+    const auto& stop = context.stop();
     const std::string new_name(context.params().require("newName").as_string());
-    const Target t = target(service, context, view);
-    const auto module = t.symbol.snap && t.symbol.row != kNoRow
-                            ? indexer::module_may_be_called(*t.symbol.snap, t.symbol.row, new_name)
+    const auto [cursor, target] = rename_target(service, context, view);
+    const auto module = target.snap && target.row != kNoRow
+                            ? indexer::module_may_be_called(*target.snap, target.row, new_name)
                             : std::nullopt; // `Shop.Desk.Till`, of Elixir
-    if (!module.value_or(identifier(new_name)) || new_name == t.cursor.name) {
+    if (!module.value_or(identifier(new_name)) || new_name == cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
-                                  "send an identifier different from \"" + t.cursor.name + "\"");
+                                  "send an identifier different from \"" + cursor.name + "\"");
     }
     Places places(service);
-    if (t.symbol.local && !t.symbol.local->shared) {
+    if (target.local && !target.local->shared) {
         return workspace_edit(service, context.out(),
-                              rename_local(service, places, t.symbol, new_name, context.stop()));
+                              rename_local(service, places, target, new_name, stop), texts);
     }
-    const auto own = own_local(service, t.symbol, context.stop());
-    const auto family = family_of(service, t.symbol, context.stop());
-    const auto files = files_by_uri(service, t.symbol);
-    std::vector<Site> sites =
-        family_references(service, places, files, t.symbol, own, family, context.stop());
+    const auto snap = target.folder ? target.folder->snapshot(stop) : nullptr;
+    const auto all = rename_family(service, target, stop);
+    const Symbol& symbol = all.symbol;
+    const auto& family = all.indexed;
+    const auto own = own_local(service, symbol, stop);
+    const auto files = files_by_uri(service, symbol);
+    std::vector<Site> sites = family_references(service, places, files, all, own, stop);
     for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
-        site.span = indexer::identifier_in(site.text.locator->text(), site.span, t.cursor.name);
+        site.span = indexer::identifier_in(site.text.locator->text(), site.span, cursor.name);
     }
-    auto uses = text_uses(service, t.symbol, own, family, context.stop());
-    add_along(places, t.symbol, uses, sites);
-    const auto keys = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
-    leave_supers(service, places, t.symbol, family, sites, context.stop());
-    add_trusted(places, files, t.symbol, sites);
-    leave_proven_elsewhere(files, t.symbol, own, sites);
-    auto edits = module_edits(service, places, t.symbol, new_name, sites, uses, context.stop());
-    refuse_unproven(t.cursor.name, sites);
-    refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
-    refuse_unexplained(t.symbol, uses);
-    refuse_accessors(t.symbol, family, uses);
-    if (!keys.stay.contains({view->uri(), t.cursor.begin}) &&
-        !writes(edits, view->uri(), t.cursor.begin)) {
-        refuse_another(t.cursor, t.symbol, view->uri(), sites);
+    auto uses = text_uses(service, symbol, own, family, sites, stop);
+    add_along(places, symbol, uses, sites);
+    const auto keys = hand_out(service, places, files, symbol, sites, uses, stop);
+    leave_supers(service, places, symbol, family, sites, stop);
+    add_trusted(places, files, symbol, sites);
+    leave_proven_elsewhere(files, symbol, own, sites);
+    auto edits = module_edits(service, places, symbol, new_name, sites, uses, stop);
+    refuse_unproven(cursor.name, sites);
+    refuse_shared_words(symbol, indexed_places(files, symbol, sites).places);
+    refuse_unexplained(symbol, uses);
+    refuse_accessors(symbol, family, uses);
+    if (!keys.stay.contains({view->uri(), cursor.begin}) &&
+        !writes(edits, view->uri(), cursor.begin)) {
+        refuse_another(cursor, symbol, view->uri(), sites);
     }
-    const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());
+    const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
         edits.push_back({sites[i].text, sites[i].span,
                          keys.along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
-                         : use == nullptr                                              ? texts[i]
-                                          : written(use->rename, t.cursor.name, new_name).text});
+                         : use == nullptr                                              ? names[i]
+                                          : written(use->rename, cursor.name, new_name).text});
     }
-    add_short(places, t.symbol, family, new_name, edits);
+    add_short(places, symbol, family, new_name, edits);
+    const auto renamed = all.all(service, stop);
+    for (const Symbol& each : renamed) {
+        const auto stay = [&](const std::string& uri, std::uint32_t begin) {
+            return keys.stay.contains({uri, begin});
+        };
+        refuse_left(places, each, edits, stay, stop);
+        for (const Symbol& twin : twins(service, each, stop)) {
+            refuse_left(places, twin, edits, stay, stop);
+        }
+    }
+    refuse_other_folders(service, renamed, stop);
     if (own) {
-        check_scopes(*own, places.doc(own->view), new_name, context.stop());
+        check_scopes(*own, places.doc(own->view), new_name, stop);
     }
-    return workspace_edit(service, context.out(), edits);
+    // What was typed is told by the rows of one snapshot, and asked of the folder more than once.
+    if (!all.typed.empty() && target.folder->snapshot(stop) != snap) {
+        throw rpc::RpcError(rpc::ErrorCode::content_modified, std::string(seam),
+                            "files were indexed while the answer was worked out; nothing was "
+                            "changed",
+                            "ask again");
+    }
+    return workspace_edit(service, context.out(), edits, texts);
 }
 
 } // namespace

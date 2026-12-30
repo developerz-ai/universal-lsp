@@ -4,6 +4,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "lsp/renamed_defs.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -149,7 +150,8 @@ ViewPtr open_view(Service& service, const Folder& folder, std::string_view relat
     return service.documents().find_path(folder.root / core::path_from_utf8(relative));
 }
 
-std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
+/// def_like() by the identity alone.
+static std::uint32_t def_at_place(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const Identity want = identity(from, def);
     const auto count = static_cast<std::uint32_t>(in.defs.size());
     // From where it was: an edit moves it by the few that it adds or takes away above it, and who
@@ -165,9 +167,50 @@ std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts
     return kNone;
 }
 
-std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFacts& live) {
-    const FileFacts* indexed = snapshot_facts(snap, snap.row_file(row));
-    return indexed == nullptr ? kNone : def_like(*indexed, snap.row_def(row), live);
+/// The definition of `in` that has the full name, the kind and the parameters of `def`, which is
+/// told from others of its name by those; kNone for none, `but` among them.
+static std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const FileFacts& in,
+                               std::uint32_t but = kNone) {
+    const Identity want = identity(from, def);
+    for (std::uint32_t d = 0; d < in.defs.size(); ++d) {
+        const Identity each = identity(in, d);
+        if (d != but && each.qualified_name == want.qualified_name && each.kind == want.kind &&
+            in.called_with(d) == from.called_with(def)) {
+            return d;
+        }
+    }
+    return kNone;
+}
+
+std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
+    const auto placed = def_at_place(from, def, in);
+    if (from.called_with(def).empty() ||
+        (placed != kNone && in.called_with(placed) == from.called_with(def))) {
+        return placed;
+    }
+    // An overload that was typed above another has the place that this one had.
+    if (const auto same = called_as(from, def, in); same != kNone) {
+        return same;
+    }
+    // It has other parameters by now, but where the one at its place is another's.
+    return placed != kNone && called_as(in, placed, from, def) != kNone ? kNone : placed;
+}
+
+std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const DocView& view,
+                       const std::stop_token& stop) {
+    const auto file = snap.row_file(row);
+    const FileFacts* indexed = snapshot_facts(snap, file);
+    if (indexed == nullptr) {
+        return kNone;
+    }
+    const auto was = snap.row_def(row);
+    const auto same = def_like(*indexed, was, view.facts(stop));
+    if (same != kNone || view.content() == snap.files()[file]->content) {
+        return same;
+    }
+    const auto renamed = view.renamed(snap.files()[file], stop);
+    const auto its = renamed->now.find(was);
+    return its == renamed->now.end() ? kNone : its->second;
 }
 
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
@@ -178,6 +221,18 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     }
     const auto was = def_like(live, def, *indexed);
     return was == kNone ? kNoRow : snap.rows_of_file(file)[was];
+}
+
+Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const DocView& view,
+                std::uint32_t def, const std::stop_token& stop) {
+    const Row same = indexed_row(snap, file, view.facts(stop), def);
+    if (same != kNoRow || snap.files()[file]->is_config() ||
+        view.content() == snap.files()[file]->content) {
+        return same;
+    }
+    const auto renamed = view.renamed(snap.files()[file], stop);
+    const auto its = renamed->was.find(def);
+    return its == renamed->was.end() ? kNoRow : snap.rows_of_file(file)[its->second];
 }
 
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
@@ -206,7 +261,7 @@ Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::
         folder, snap, row, nullptr, kNone, certain, std::string(snap->symbols().name(row))};
     const std::string& path = snap->files()[snap->row_file(row)]->path;
     if (ViewPtr view = open_view(service, *folder, path); view && view->language() != nullptr) {
-        symbol.def = live_def(*snap, row, view->facts(stop));
+        symbol.def = live_def(*snap, row, *view, stop);
         symbol.view = std::move(view);
     }
     return symbol;

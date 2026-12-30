@@ -3,6 +3,8 @@
 #include "engine/core/error.hpp"
 #include "engine/text/line_index.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace ulsp::lsp {
@@ -52,27 +54,24 @@ ByteEdit apply(std::string& text, const ContentChange& change, text::PositionEnc
 void DocumentStore::open(std::string uri, std::string language_id, std::int64_t version,
                          std::string text) {
     const std::scoped_lock lock(mutex_);
-    const auto [where, inserted] =
-        documents_.try_emplace(std::move(uri), Document{std::move(language_id), version, {}});
-    if (!inserted) {
-        throw core::ProtocolError(std::string(seam),
-                                  "didOpen for " + where->first + ", already open",
-                                  "send didClose before opening a document again");
-    }
-    where->second.text = std::move(text);
+    documents_.insert_or_assign(std::move(uri),
+                                Document{std::move(language_id), version, std::move(text), true});
 }
 
-std::vector<ByteEdit> DocumentStore::change(std::string_view uri, std::int64_t version,
-                                            std::span<const ContentChange> changes,
-                                            text::PositionEncoding encoding) {
+std::variant<std::vector<ByteEdit>, WholeText>
+DocumentStore::change(std::string_view uri, std::int64_t version,
+                      std::span<const ContentChange> changes, text::PositionEncoding encoding) {
     std::string updated;
+    WholeText whole;
+    bool in_step = true;
     {
         const std::scoped_lock lock(mutex_);
         const auto found = documents_.find(uri);
         if (found == documents_.end()) {
             throw not_open(uri, "didChange");
         }
-        if (version <= found->second.version) {
+        in_step = found->second.in_step;
+        if (in_step && version <= found->second.version) {
             throw core::ProtocolError(std::string(seam),
                                       "didChange for " + std::string(uri) + " has version " +
                                           std::to_string(version) + ", not above " +
@@ -80,6 +79,20 @@ std::vector<ByteEdit> DocumentStore::change(std::string_view uri, std::int64_t v
                                       "increase the document version with every change");
         }
         updated = found->second.text;
+        whole.language_id = found->second.language_id;
+    }
+    if (!in_step) {
+        const auto last =
+            std::ranges::find_if(changes.rbegin(), changes.rend(),
+                                 [](const ContentChange& change) { return !change.range; });
+        if (last == changes.rend()) {
+            throw core::ProtocolError(std::string(seam),
+                                      "didChange for " + std::string(uri) +
+                                          " is of a text that is not here, after one that could "
+                                          "not be applied",
+                                      "send the whole text: didOpen, or a change without a range");
+        }
+        changes = changes.last(static_cast<std::size_t>(last - changes.rbegin()) + 1);
     }
     // Only this document's worker writes it, so the copy cannot go stale while
     // the lock is released for the splices.
@@ -96,7 +109,29 @@ std::vector<ByteEdit> DocumentStore::change(std::string_view uri, std::int64_t v
     }
     found->second.text = std::move(updated);
     found->second.version = version;
-    return applied;
+    found->second.in_step = true;
+    if (in_step) {
+        return applied;
+    }
+    whole.text = found->second.text;
+    return whole;
+}
+
+bool DocumentStore::lose(std::string_view uri) {
+    const std::scoped_lock lock(mutex_);
+    const auto found = documents_.find(uri);
+    return found != documents_.end() && std::exchange(found->second.in_step, false);
+}
+
+bool DocumentStore::lose_unread(std::string uri) {
+    const std::scoped_lock lock(mutex_);
+    return std::exchange(documents_[std::move(uri)].in_step, false);
+}
+
+bool DocumentStore::in_step(std::string_view uri) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = documents_.find(uri);
+    return found != documents_.end() && found->second.in_step;
 }
 
 void DocumentStore::close(std::string_view uri) {

@@ -3,8 +3,10 @@
 #include "engine/lsp/uri.hpp"
 #include "engine/version.h"
 
+#include <exception>
 #include <functional>
 #include <utility>
+#include <variant>
 
 namespace ulsp::lsp {
 namespace {
@@ -199,37 +201,69 @@ rpc::MutVal LspServer::initialize(rpc::RequestContext& context) {
     return result;
 }
 
+void LspServer::keep_in_step(const rpc::JsonValue& document, bool opens,
+                             const std::function<void(std::string_view uri)>& read) {
+    const std::string_view uri = document.require("uri").as_string();
+    try {
+        read(uri);
+    } catch (const std::exception& error) {
+        const bool now = opens ? documents_.lose_unread(std::string(uri)) : documents_.lose(uri);
+        if (now) {
+            if (backend_) {
+                backend_->lost(uri);
+            }
+            constexpr std::int64_t warning = 2;
+            rpc::MutDoc out;
+            rpc::MutVal params = out.object();
+            out.set(params, "type", out.integer(warning));
+            out.set(params, "message",
+                    out.string("ulsp: a change of " + std::string(uri) + " could not be applied (" +
+                               error.what() +
+                               "). Nothing is answered of it, and no rename goes through, until "
+                               "its whole text comes: close it and open it again"));
+            notify("window/showMessage", out, params);
+        }
+        throw;
+    }
+}
+
 void LspServer::did_open(const rpc::JsonValue& params) {
     const rpc::JsonValue document = params.require("textDocument");
-    const std::string_view uri = document.require("uri").as_string();
-    const std::string_view language_id = document.require("languageId").as_string();
-    const std::int64_t version = document.require("version").as_int();
-    const std::string_view text = document.require("text").as_string();
-    documents_.open(std::string(uri), std::string(language_id), version, std::string(text));
-    if (backend_) {
-        backend_->opened(uri, language_id, version, text);
-    }
+    keep_in_step(document, true, [&](std::string_view uri) {
+        const std::string_view language_id = document.require("languageId").as_string();
+        const std::int64_t version = document.require("version").as_int();
+        const std::string_view text = document.require("text").as_string();
+        documents_.open(std::string(uri), std::string(language_id), version, std::string(text));
+        if (backend_) {
+            backend_->opened(uri, language_id, version, text);
+        }
+    });
 }
 
 void LspServer::did_change(const rpc::JsonValue& params) {
     const rpc::JsonValue document = params.require("textDocument");
-    std::vector<ContentChange> changes;
-    for (const rpc::JsonValue& change : params.require("contentChanges").elements()) {
-        ContentChange parsed{std::nullopt, std::string(change.require("text").as_string())};
-        const rpc::JsonValue range = change.field("range");
-        if (range.present()) {
-            parsed.range = WireRange{wire_position(range.require("start")),
-                                     wire_position(range.require("end"))};
+    keep_in_step(document, false, [&](std::string_view uri) {
+        std::vector<ContentChange> changes;
+        for (const rpc::JsonValue& change : params.require("contentChanges").elements()) {
+            ContentChange parsed{std::nullopt, std::string(change.require("text").as_string())};
+            const rpc::JsonValue range = change.field("range");
+            if (range.present()) {
+                parsed.range = WireRange{wire_position(range.require("start")),
+                                         wire_position(range.require("end"))};
+            }
+            changes.push_back(std::move(parsed));
         }
-        changes.push_back(std::move(parsed));
-    }
-    const std::string_view uri = document.require("uri").as_string();
-    const std::int64_t version = document.require("version").as_int();
-    const std::vector<ByteEdit> applied =
-        documents_.change(uri, version, changes, encoding_.load());
-    if (backend_) {
-        backend_->changed(uri, version, applied);
-    }
+        const std::int64_t version = document.require("version").as_int();
+        const auto changed = documents_.change(uri, version, changes, encoding_.load());
+        if (!backend_) {
+            return;
+        }
+        if (const auto* whole = std::get_if<WholeText>(&changed)) {
+            backend_->opened(uri, whole->language_id, version, whole->text);
+        } else {
+            backend_->changed(uri, version, std::get<std::vector<ByteEdit>>(changed));
+        }
+    });
 }
 
 void LspServer::did_save(const rpc::JsonValue& params) {
@@ -239,7 +273,7 @@ void LspServer::did_save(const rpc::JsonValue& params) {
                                   "didSave for " + std::string(uri) + ", which is not open",
                                   "send textDocument/didOpen first");
     }
-    if (backend_) {
+    if (backend_ && documents_.in_step(uri)) {
         backend_->saved(uri);
     }
 }

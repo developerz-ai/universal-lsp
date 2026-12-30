@@ -102,12 +102,13 @@ INSTANTIATE_TEST_SUITE_P(
                  "json/read.py:go",
                  "json/__init__.py:loads",
                  "certain"},
+        // `python far/read.py` gets that file, `python -m far.read` the library's.
         EdgeCase{"where a script finds that file",
                  {{"far/json.py", "def loads(text):\n    return text\n"},
                   {"far/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
                  "far/read.py:go",
                  "far/json.py:loads",
-                 "certain"}));
+                 "candidate"}));
 
 /// The class that `store.Row()` of app/main.py makes, which has `imports`, beside an app/store.py.
 EdgeCase beside(const char* what, const std::string& imports, const std::string& expected) {
@@ -144,10 +145,116 @@ EdgeCase namesake(const char* what, const std::string& imports, const std::strin
 INSTANTIATE_TEST_SUITE_P(
     BesideAFileOfTheFoldersName, PythonRoots,
     ::testing::Values(
-        namesake("by its name alone", "", "certain"),
+        namesake("by its name alone", "", "candidate"),
+        namesake("beside another file of it", "from .tools import run\n", "none"),
         namesake("and by its folder", "from app.json.json import loads as ours\n", "none"),
         namesake("from beside it", "from .json import loads as ours\n", "none"),
         namesake("from above it", "from ..json.json import loads as ours\n", "none")));
+
+/// What `go` of `importer`, in which `text` stands, calls beside `files`, of which each that is no
+/// `__init__.py`, and the one of `to`, has a class `Row` and a function `get`.
+EdgeCase library(const char* what, const std::string& importer, const std::string& text,
+                 const std::vector<std::string>& files, const std::string& to,
+                 const std::string& expected) {
+    EdgeCase out{what, {{importer, text}}, importer + ":go", to, expected};
+    for (const auto& path : files) {
+        const bool empty = path.ends_with("__init__.py") && !to.starts_with(path);
+        out.files[path] = empty ? "" : kRow + "\n\ndef get():\n    return 1\n";
+    }
+    return out;
+}
+
+const std::string kGet = "\n\ndef go():\n    aiohttp.get()\n";
+const std::vector<std::string> kInPackage{"shop/__init__.py", "shop/util/__init__.py",
+                                          "shop/util/aiohttp.py", "shop/const.py"};
+
+/// `aiohttp.get()` in shop/util/where.py, which has `imports`, beside a file that is called so.
+EdgeCase called_like(const char* what, const std::string& imports, const std::string& expected,
+                     const std::string& text = kGet) {
+    return library(what, "shop/util/where.py", imports + text, kInPackage,
+                   "shop/util/aiohttp.py:get", expected);
+}
+
+// In Python 3 no absolute import means a file beside it, but where that folder is a root of
+// sys.path. Of a file that speaks of its package it is none.
+INSTANTIATE_TEST_SUITE_P(
+    CalledLikeALibrary, PythonRoots,
+    ::testing::Values(
+        called_like("in a file that speaks of its package", "import aiohttp\nimport shop.const\n",
+                    "none"),
+        called_like("or takes something of it", "import aiohttp\nfrom shop.const import Row\n",
+                    "none"),
+        called_like("or of the folder", "import aiohttp\nfrom ..const import Row\n", "none"),
+        called_like("and what it has", "from aiohttp import get\nfrom ..const import Row\n", "none",
+                    "\n\ndef go():\n    get()\n"),
+        called_like("all that it has", "from aiohttp import *\nfrom ..const import Row\n", "none",
+                    "\n\ndef go():\n    get()\n"),
+        called_like("under another name", "import aiohttp as web\nfrom ..const import Row\n",
+                    "none", "\n\ndef go():\n    web.get()\n"),
+        // `python shop/util/where.py` finds the file, `python -m shop.util.where` a library.
+        called_like("where nothing tells", "import aiohttp\n", "candidate"),
+        called_like("where nothing tells of what it has", "from aiohttp import get\n", "candidate",
+                    "\n\ndef go():\n    get()\n"),
+        called_like("nor of all that it has", "from aiohttp import *\n", "candidate",
+                    "\n\ndef go():\n    get()\n"),
+        library("nor of a class of it", "shop/util/where.py",
+                "import aiohttp\n\n\ndef go():\n    aiohttp.Row()\n", kInPackage,
+                "shop/util/aiohttp.py:Row", "candidate"),
+        library("nor of what an object of it has", "shop/util/where.py",
+                "import aiohttp\n\n\ndef go():\n    aiohttp.Row().run()\n", kInPackage,
+                "shop/util/aiohttp.py:Row.run", "candidate"),
+        library("a package", "shop/where.py", "import aiohttp\nfrom .const import Row\n" + kGet,
+                {"shop/__init__.py", "shop/const.py", "shop/aiohttp/__init__.py"},
+                "shop/aiohttp/__init__.py:get", "none"),
+        library("a folder of the package", "shop/where.py",
+                "from aiohttp.web import get\nfrom .const import Row\n\n\ndef go():\n    get()\n",
+                {"shop/__init__.py", "shop/const.py", "shop/aiohttp/web.py"},
+                "shop/aiohttp/web.py:get", "none"),
+        library("an __init__, which no script is", "shop/__init__.py", "import aiohttp\n" + kGet,
+                {"shop/aiohttp.py"}, "shop/aiohttp.py:get", "none"),
+        library("that very file", "shop/aiohttp.py",
+                "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {}, "shop/aiohttp.py:get",
+                "none"),
+        library("that very file at the root", "aiohttp.py",
+                "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {}, "aiohttp.py:get",
+                "none"),
+        library("beside a script", "jobs/where.py", "import aiohttp\n" + kGet, {"jobs/aiohttp.py"},
+                "jobs/aiohttp.py:get", "certain"),
+        library("beside a file that no script can be", "jobs/where.py",
+                "import aiohttp\nfrom .const import Row\n" + kGet,
+                {"jobs/aiohttp.py", "jobs/const.py"}, "jobs/aiohttp.py:get", "candidate"),
+        // Python has these before it looks for any file.
+        library("one that is built in", "jobs/where.py",
+                "import time\n\n\ndef go():\n    time.get()\n", {"jobs/time.py"},
+                "jobs/time.py:get", "none"),
+        library("one that it starts with, at the root", "where.py",
+                "import os\n\n\ndef go():\n    os.get()\n", {"os.py"}, "os.py:get", "none")));
+
+const std::string kFrom = "from shop import get\n\n\ndef go():\n    get()\n";
+
+/// `get()` of src/tests/test_go.py, beside a shop.py, with a package `shop` in src.
+EdgeCase two_shops(const char* what, const std::string& to, const std::string& expected,
+                   const std::string& beside = "def get():\n    return 1\n",
+                   const std::string& root = "def get():\n    return 2\n") {
+    return {what,
+            {{"src/shop/__init__.py", root},
+             {"src/tests/shop.py", beside},
+             {"src/tests/test_go.py", kFrom}},
+            "src/tests/test_go.py:go",
+            to + ":get",
+            expected};
+}
+
+// `python src/tests/test_go.py` and pytest take the one beside it, `python -m tests.test_go` in src
+// the package.
+INSTANTIATE_TEST_SUITE_P(
+    TwoRootsHaveIt, PythonRoots,
+    ::testing::Values(two_shops("the one beside it", "src/tests/shop.py", "candidate"),
+                      two_shops("the one of the root", "src/shop/__init__.py", "candidate"),
+                      two_shops("the only one that has the name", "src/shop/__init__.py", "certain",
+                                "LIMIT = 3\n"),
+                      two_shops("the only one beside it that has it", "src/tests/shop.py",
+                                "certain", "def get():\n    return 1\n", "LIMIT = 3\n")));
 
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.

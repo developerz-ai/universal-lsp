@@ -145,6 +145,45 @@ INSTANTIATE_TEST_SUITE_P(
                     {"views.py", "from app import run\n" + kGo}},
                    {{"app/__init__.py", "from lib import run\nimport views\n\n\n" + kRun}}}));
 
+// Whether a folder is a root of sys.path (resolve/imports_python.cpp).
+INSTANTIATE_TEST_SUITE_P(
+    OfARoot, PythonSave,
+    testing::Values(
+        test::Save{"the folder is a package from now on",
+                   {{"shop/tools.py", kTools}, {"shop/use.py", "import tools\n" + kOpen}},
+                   {{"shop/__init__.py", "LIMIT = 3\n"}}},
+        test::Save{"and is none any more",
+                   {{"shop/__init__.py", "LIMIT = 3\n"},
+                    {"shop/tools.py", kTools},
+                    {"shop/use.py", "import tools\n" + kOpen}},
+                   {{"shop/__init__.py", ""}}},
+        test::Save{"a file that is called like the library, which waits for the package too then",
+                   {{"shop/__init__.py", "LIMIT = 3\n"},
+                    {"shop/use.py", "import tools\nfrom shop import LIMIT\n" + kOpen}},
+                   {{"shop/tools.py", kTools}},
+                   true},
+        test::Save{"a file speaks of its package from now on",
+                   {{"shop/__init__.py", "LIMIT = 3\n"},
+                    {"shop/tools.py", kTools},
+                    {"shop/hub.py", "import tools\n"},
+                    {"use.py", "from shop.hub import tools\n" + kOpen}},
+                   {{"shop/hub.py", "import tools\nfrom . import LIMIT\n"}}},
+        test::Save{"and does not any more",
+                   {{"shop/__init__.py", "LIMIT = 3\n"},
+                    {"shop/tools.py", kTools},
+                    {"shop/hub.py", "import tools\nfrom . import LIMIT\n"},
+                    {"use.py", "from shop.hub import tools\n" + kOpen}},
+                   {{"shop/hub.py", "import tools\n"}}},
+        test::Save{
+            "another root has the module too",
+            {{"src/tests/shop.py", kRun}, {"src/tests/use.py", "from shop import run\n" + kGo}},
+            {{"src/shop.py", kRun}}},
+        test::Save{"and does not any more",
+                   {{"src/tests/shop.py", kRun},
+                    {"src/shop.py", kRun},
+                    {"src/tests/use.py", "from shop import run\n" + kGo}},
+                   {{"src/tests/shop.py", ""}}}));
+
 // Who guesses at `self.side` asks each class that has a `side` for its base, by the names that are
 // there where the class stands. An import that is moved past it changes no answer yet, but who
 // asked waits for where the import leads from then on: here to the file itself.

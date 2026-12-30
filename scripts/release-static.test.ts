@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, readFileSync, rmSync } from 'node:fs';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { packed, tarOf } from './release/profile.ts';
+
+/** What never ran is made small. */
+const COLD = '-mllvm -pgo-cold-func-opt=optsize';
 
 const v = (name: string) => `$\{${name}}`;
 
@@ -18,7 +21,19 @@ async function configured(root: string, set: Record<string, string>) {
     `${root}/cmake/profiles/linux.tar.zst`,
     packed('linux.profdata', new TextEncoder().encode(set.counts ?? 'counts')),
   );
-  const { counts: _, ...said } = {
+  // A clang that is asked for one thing: whether it knows the option of LLVM's own.
+  const compiler = `${root}/clang++`;
+  await Bun.write(
+    compiler,
+    `#!/bin/sh\necho "$@" >> '${root}/asked'\n${set.refuses ? 'echo "Unknown command line argument \'$2\'" >&2; exit 1' : ''}\n`,
+  );
+  chmodSync(compiler, 0o755);
+  const {
+    counts: _,
+    refuses: __,
+    ...said
+  } = {
+    CMAKE_CXX_COMPILER: compiler,
     CMAKE_SYSTEM_NAME: 'Linux',
     CMAKE_SYSTEM_PROCESSOR: 'x86_64',
     CMAKE_CXX_COMPILER_ID: 'Clang',
@@ -44,14 +59,16 @@ async function configured(root: string, set: Record<string, string>) {
   if (done.code !== 0) throw new Error(done.stderr.replace(/\s+/g, ' '));
   const [compiled = '', linked = '', lto] = (await Bun.file(`${tree}/out`).text()).split('|');
   const profile = /-fprofile-use=([^;]+)/.exec(compiled)?.[1];
-  return { counts: `${compiled};${linked}`.match(/-fprofile-generate/g)?.length, profile, lto };
+  const cold = compiled.includes(`SHELL:${COLD}`);
+  const counts = `${compiled};${linked}`.match(/-fprofile-generate/g)?.length;
+  return { counts, profile, cold, lto };
 }
 
 describe('the profile of the release binary', () => {
   it('is that of its system, unpacked where its content names it', async () => {
     using scratch = scratchDir('ulsp-release-static-');
     const first = await configured(scratch.dir, {});
-    expect(first).toMatchObject({ counts: undefined, lto: 'ON' });
+    expect(first).toMatchObject({ counts: undefined, cold: true, lto: 'ON' });
     expect(first.profile).toMatch(/\/build\/profile-[0-9a-f]{12}\/linux\.profdata$/);
     expect(await Bun.file(first.profile ?? '').text()).toBe('counts');
     // Ninja does not look into the file: by its name the objects are compiled again.
@@ -63,8 +80,18 @@ describe('the profile of the release binary', () => {
     expect(await configured(scratch.dir, { ULSP_PROFILE: 'generate' })).toEqual({
       counts: 2,
       profile: undefined,
+      cold: false,
       lto: 'OFF',
     });
+  });
+
+  it('stops where the compiler does not know the option for what never ran, in its own words', async () => {
+    using scratch = scratchDir('ulsp-release-static-');
+    await expect(configured(scratch.dir, { refuses: 'yes' })).rejects.toThrow(
+      /Unknown command line argument '-pgo-cold-func-opt=optsize'.* Fix: .*-DULSP_PROFILE=off/,
+    );
+    // Asked as each source is compiled with it, and never to link: lld does not know it.
+    expect(await Bun.file(`${scratch.dir}/asked`).text()).toStartWith(`${COLD} -c `);
   });
 
   it('is there or the build is red, unless somebody says that it goes without', async () => {
@@ -76,7 +103,7 @@ describe('the profile of the release binary', () => {
     const gcc = { CMAKE_CXX_COMPILER_ID: 'GNU' };
     await expect(configured(scratch.dir, gcc)).rejects.toThrow(/for clang alone/);
     await expect(configured(scratch.dir, { ULSP_PROFILE: 'on' })).rejects.toThrow(/is 'on': say/);
-    const none = { counts: undefined, profile: undefined, lto: 'ON' };
+    const none = { counts: undefined, profile: undefined, cold: false, lto: 'ON' };
     for (const system of [windows, gcc])
       expect(await configured(scratch.dir, { ...system, ULSP_PROFILE: 'off' })).toEqual(none);
     // A system that is not in the list has none, and that is no error.

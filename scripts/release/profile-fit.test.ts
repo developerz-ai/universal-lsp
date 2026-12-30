@@ -5,6 +5,7 @@ import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { importClosure } from '../lib/script-imports.ts';
+import { mergeOf } from './profile.ts';
 import { countedIn, fitOf, hottest, probeOf, recordsIn } from './profile-fit.ts';
 
 setDefaultTimeout(60_000);
@@ -63,13 +64,14 @@ describe('the question to the compiler', () => {
   it('is the command of the build, but for the profile, what it writes and the ready header', () => {
     const command =
       'cmake -E env A=b /x/ccache.sh /usr/bin/ccache /usr/bin/clang++ -DX -I/src/include -O3 -flto=thin ' +
-      '-march=x86-64-v2 -fprofile-use=/b/p.profdata -Wno-backend-plugin -Xclang -include-pch -Xclang /b/pch.hxx.pch ' +
+      '-march=x86-64-v2 -fprofile-use=/b/p.profdata -Wno-backend-plugin -mllvm -pgo-cold-func-opt=optsize -Xclang -include-pch -Xclang /b/pch.hxx.pch ' +
       '-Xclang -include -Xclang /b/pch.hxx -MD -MT o -MF o.d -o a.cpp.o -c /src/a.cpp';
     expect(probeOf({ directory: '/b', file: '/src/a.cpp', command })).toEqual({
       source: '/src/a.cpp',
       argv: [
         ...['/usr/bin/clang++', '-DX', '-I/src/include', '-O3', '-flto=thin', '-march=x86-64-v2'],
-        ...['-Wno-backend-plugin', '-Xclang', '-include', '-Xclang', '/b/pch.hxx'],
+        ...['-Wno-backend-plugin', '-mllvm', '-pgo-cold-func-opt=optsize'],
+        ...['-Xclang', '-include', '-Xclang', '/b/pch.hxx'],
         ...['-fprofile-generate', '-g0', '-w', '-S', '-emit-llvm', '-o', '-', '/src/a.cpp'],
       ],
       cwd: '/b',
@@ -120,7 +122,8 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
             `static __attribute__((noinline)) int ${name}(int n) { int s = 0; ` +
             `for (int i = 0; i < n; i++) if (i % 3) s += i; ${edit[name as 'a'] ?? ''} return s; }`,
         )
-        .join('\n')}\nint main(void) { return a(9) + b(9) + c(9) + d(9) > 1000; }\n`;
+        .join('\n')}\n__attribute__((noinline)) int never(int n) { return n > 3 ? n * n : n; }\n` +
+      'int main(int n, char** v) { return n > 9 ? never(n) : a(9) + b(9) + c(9) + d(9) > 1000; }\n';
 
     /** Takes the profile of the first version in `dir`, and asks whether it fits what is there then. */
     async function asked(dir: string, next: string, file = 'a.c') {
@@ -132,12 +135,12 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       };
       const first = join(dir, 'a.c');
       await Bun.write(first, source());
-      await must([clang, '-O2', '-fprofile-generate', first, '-o', 'counts']);
-      await must(['./counts'], { LLVM_PROFILE_FILE: join(dir, 'raw') });
-      await must([profdata, 'merge', '--sparse', '-o', 'p.profdata', 'raw']);
+      await must([clang, '-O2', '-fprofile-generate', first, '-o', 'program']);
+      await must(['./program'], { LLVM_PROFILE_FILE: join(dir, 'counts/%p.profraw') });
+      await must([profdata, ...mergeOf(dir)]);
       const now = join(dir, file);
       await Bun.write(now, next);
-      const command = `${clang} -O2 -g -fprofile-use=${dir}/p.profdata -o a.o -c ${now}`;
+      const command = `${clang} -O2 -g -fprofile-use=${dir}/profdata -o a.o -c ${now}`;
       await Bun.write(
         join(dir, 'compile_commands.json'),
         JSON.stringify([{ directory: dir, command, file: now }]),
@@ -172,16 +175,24 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       expect(same.stdout).toContain('100% of the functions');
     });
 
+    it('has what never ran, with a count of zero: without it the compiler makes that fast, not small', async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      await asked(scratch.dir, source());
+      const counted = countedIn(await Bun.file(join(scratch.dir, 'profile.txt')).text());
+      expect(counted.get('never')?.count).toBe(0);
+      expect(counted.get('main')?.count).toBeGreaterThan(0);
+    });
+
     it('is red when too much of it changed, and says what to do', async () => {
       using scratch = scratchDir('ulsp-profile-fit-');
       const other = 'while (s > 100) s -= n > 4 ? 7 : 3;';
-      // One of five changed: the rest of the gain is there, and what is gone is said.
+      // One of six changed: the rest of the gain is there, and what is gone is said.
       const one = await asked(scratch.dir, source({ a: other }));
       expect(one.code).toBe(0);
-      expect(one.stderr).toContain('80% of the functions');
+      expect(one.stderr).toContain('83% of the functions');
       const done = await asked(scratch.dir, source({ a: other, b: other }));
       expect(done.code).toBe(1);
-      expect(done.stderr).toContain('60% of the functions');
+      expect(done.stderr).toContain('66% of the functions');
       expect(done.stderr).toContain('bin/dev profile-release');
     });
 

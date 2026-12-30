@@ -289,7 +289,7 @@
     },
     {
       "name": "path",
-      "description": "How does A reach B: the shortest route over calls, references and imports, with each hop's source line. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
+      "description": "How does A reach B: the shortest route over calls, references and imports, with the line where each hop uses the next. k > 1 adds the next-best routes through other symbols. Guessed edges are left out unless allow_heuristic.",
       "inputSchema": {
         "type": "object",
         "properties": {

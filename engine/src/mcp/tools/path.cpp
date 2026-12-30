@@ -1,13 +1,16 @@
 // `path`: how `from` reaches `to` — the shortest call/reference/import
-// chain, with the source line of every hop so the chain reads without a Read.
+// chain, with the line where each hop uses the next, so the chain reads without a Read.
 // Certain edges only unless `allow_heuristic`; every hop names its edge and
 // that edge's provenance. `k` > 1 lists the next-best alternatives too.
 #include "engine/core/one_line.hpp"
+#include "engine/index/use_lines.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace ulsp::mcp {
 namespace {
@@ -20,10 +23,38 @@ std::string uncertain_note(const indexer::DependencyPath& path) {
                                : " (" + std::to_string(path.uncertain) + " over uncertain edges)";
 }
 
-/// One line per node, each with the edge that led to it and its source line.
-std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sources,
+/// Of each node of `path` the line of its file to show: where it uses the next one, or its
+/// definition, of the last and where no name in the code says the use. 0 for a file without.
+std::vector<std::uint32_t> lines_to_show(const ToolEnv& env, const indexer::DependencyPath& path) {
+    const auto& snap = *env.snap;
+    std::vector<std::uint32_t> out;
+    out.reserve(path.nodes.size());
+    for (const auto node : path.nodes) {
+        out.push_back(indexer::view(snap, node).line);
+    }
+    std::vector<indexer::UseEdge> uses;
+    std::vector<std::size_t> of;
+    for (std::size_t i = 0; i < path.edges.size(); ++i) {
+        if (indexer::is_dependency(path.edges[i].kind)) {
+            uses.push_back({path.nodes[i], path.nodes[i + 1], indexer::proof_of(path.edges[i])});
+            of.push_back(i);
+        }
+    }
+    const auto used = indexer::use_lines(snap, uses, detail::name_scan(env, 1));
+    for (std::size_t k = 0; k < of.size(); ++k) {
+        if (!used[k].lines.empty()) {
+            out[of[k]] = used[k].lines.front();
+        }
+    }
+    return out;
+}
+
+/// One line per node, each with the edge that led to it, and one of its source.
+std::string chain(const ToolEnv& env, detail::SourceCache& sources,
                   const indexer::DependencyPath& path) {
+    const auto& snap = *env.snap;
     const auto& g = snap.graph();
+    const auto lines = lines_to_show(env, path);
     std::string out;
     for (std::size_t i = 0; i < path.nodes.size(); ++i) {
         const auto node = path.nodes[i];
@@ -34,10 +65,10 @@ std::string chain(const indexer::IndexSnapshot& snap, detail::SourceCache& sourc
         }
         out += (i == 0 ? "   " : " → ") + detail::node_line(snap, node) +
                (via.empty() ? "" : "  [" + via + "]") + "\n";
-        const auto v = indexer::view(snap, node);
         const auto& src = sources.get(g.ref(node).file);
-        if (v.line != 0 && src.state() == render::SourceFile::State::fresh) {
-            out += "     " + std::to_string(v.line) + "\t" + core::visible(src.line(v.line)) + "\n";
+        if (lines[i] != 0 && src.state() == render::SourceFile::State::fresh) {
+            out += "     " + std::to_string(lines[i]) + "\t" + core::visible(src.line(lines[i])) +
+                   "\n";
         }
     }
     return out;
@@ -115,7 +146,7 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     }
     detail::SourceCache sources(snap, env.root);
     if (p.k == 1) {
-        f.body += chain(snap, sources, shown[0]);
+        f.body += chain(env, sources, shown[0]);
         f.summary = std::to_string(shown[0].edges.size()) + " hops from " + p.from + " to " + p.to +
                     uncertain_note(shown[0]);
         return f;
@@ -124,7 +155,7 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     for (std::size_t i = 0; i < shown.size(); ++i) {
         f.body += (i == 0 ? "" : "\n") + ("path " + std::to_string(i + 1)) + ": " +
                   std::to_string(shown[i].edges.size()) + " hops" + uncertain_note(shown[i]) +
-                  "\n" + chain(snap, sources, shown[i]);
+                  "\n" + chain(env, sources, shown[i]);
         lengths += (i == 0 ? "" : ", ") + std::to_string(shown[i].edges.size());
     }
     f.summary = std::to_string(shown.size()) +
@@ -149,7 +180,8 @@ ToolSpec path_tool(const ToolContext& ctx) {
         .name = "path",
         .description =
             "How does A reach B: the shortest route over calls, references and imports, with "
-            "each hop's source line. k > 1 adds the next-best routes through other symbols. "
+            "the line where each hop uses the next. k > 1 adds the next-best routes through other "
+            "symbols. "
             "Guessed edges are left out unless allow_heuristic.",
         .arguments = {detail::handle_argument("from"), detail::handle_argument("to"),
                       arg::integer("max_hops", 1, most_hops, 6),

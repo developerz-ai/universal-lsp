@@ -240,7 +240,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                                     | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)                            | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                                                                                    |
 | `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` (`tests`) | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                                   |
-| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the source line, edge and provenance of every hop. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the edge and provenance of every hop, and the line where it uses the next. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                                        | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture, by certain edges alone: communities, hubs, import cycles, layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests and what a decorator may hand to a framework skipped; the rest counted as left out)                                                                                                       |
 | `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                                                                       |
 | `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed (those that are not 0) and tier per language, failed files, `unparsed_files:` with why, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
@@ -482,7 +482,8 @@ once: one with a guessed edge is not unexplained. A list ends early enough to le
 lines after it. `impact` has the dependents before the tests and the files, and each of those has
 its share of the answer: what does not fit is counted, with the call that has it. More than 20
 dependents are by file, each path once: first how many each file has, then
-`  1 calls  function go :12 #…` under the path and that count.
+`  1 calls  function go :12 #…` under the path and that count. More than 20 lines of `relations` are
+written so as well; its places are by file at any length.
 
 `relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
 user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
@@ -697,10 +698,11 @@ when it writes the name of a changed symbol where no edge says what that means, 
 instance of a class one of whose methods leads to the change. Its places are listed with it:
 
 ```text
-tests (none proven, 3 possible):
+tests (none proven, 4 possible):
 - possible: test/line_test.rb:22, 58, 96
 - possible: test/desk_test.rb:14 (a guessed edge)
 - possible: test/till_test.rb (makes an instance of a class that leads there)
+- possible: test/drawer_test.rb (as above)
 ```
 
 The last kind is for calls no edge can record. A server calls `app.call(env)`; that `app` is a
@@ -919,6 +921,12 @@ better one is shown and the other named in a line (`scheduler/multi_thread_alt/q
 defines nearly the same as scheduler/multi_thread/queue.rs`). A symbol asked for by name is
 shown wherever it is.
 
+### `path`
+
+Under each symbol of a route is the line where it uses the next one: the call to read, and to change.
+Under the last is its definition, and so it is where no name in the code says the use, a route's
+handler or an override.
+
 ### `path` with `k` > 1
 
 `k` asks for the `k` best routes instead of the best one: loopless, each through a
@@ -933,8 +941,11 @@ summary: 2 paths from kp_top to kp_target (2, 3 hops); no other path within 6 ho
 
 path 1: 2 hops
    function kp_top (pkg/kpaths.py:13) #…
+     14	    kp_short()
  → function kp_short (pkg/kpaths.py:5) #…  [calls]
+     6	    return kp_target()
  → function kp_target (pkg/kpaths.py:1) #…  [calls]
+     1	def kp_target():
 
 path 2: 3 hops
    …

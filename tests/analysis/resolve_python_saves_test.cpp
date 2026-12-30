@@ -145,4 +145,24 @@ INSTANTIATE_TEST_SUITE_P(
                     {"views.py", "from app import run\n" + kGo}},
                    {{"app/__init__.py", "from lib import run\nimport views\n\n\n" + kRun}}}));
 
+// Who guesses at `self.side` asks each class that has a `side` for its base, by the names that are
+// there where the class stands. An import that is moved past it changes no answer yet, but who
+// asked waits for where the import leads from then on: here to the file itself.
+TEST(PythonOrder, IsAskedForAgain) {
+    const std::string box = "class Box(lib.Base):\n    def __init__(self, side):\n"
+                            "        self.side = side\n";
+    const std::string import = "import lib\n";
+    for (const auto& [before, after] :
+         {std::pair(box + import, import + box), std::pair(import + box, box + import)}) {
+        test::Project files{{"p/lib.py", before}, {"p/cube.py", "return self.side\n"}};
+        test::ExtractedFiles extracted;
+        graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+        test::load(graph, files, extracted);
+        files["p/lib.py"] = after;
+        test::feed(graph, "p/lib.py", after, extracted);
+        (void)graph.settle();
+        EXPECT_EQ(test::differs(graph, files, {}, extracted), "") << after;
+    }
+}
+
 } // namespace

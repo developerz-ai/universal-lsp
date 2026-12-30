@@ -3,8 +3,9 @@
 // Thousands of files use a `run`, and a module that everybody imports is saved all day. So who
 // asked says of which module (binding_of) and for what: where its imports lead, what it runs, or
 // whether it is read in a circle, where a name may be taken from it before it has them all
-// (PythonModules::halts). An import of a library, and one more function anywhere in a file, are no
-// news to any of these.
+// (PythonModules::halts). Of a name it asked too who asks for a class that has it as its base, by
+// what stands above that class. An import of a library, and one more function anywhere in a file,
+// are no news to any of these.
 #include "analysis/resolve/python_bound.hpp"
 #include "invalidation.hpp"
 #include "paths.hpp"
@@ -12,8 +13,10 @@
 #include "workspace.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -76,6 +79,7 @@ public:
                 run_.push_back({im.range[i].bytes.begin, std::move(run)});
             }
         }
+        read_above_all();
     }
 
     /// The names that it says something of.
@@ -92,7 +96,8 @@ public:
         }
     }
 
-    /// What gives it `name`, in its order, with the files that it runs in between; "*": its stars.
+    /// What gives it `name`, in its order, with the files that it runs in between, and what of the
+    /// module reads it before the last of those; "*": its stars.
     std::string of(std::string_view name) {
         std::vector<std::pair<std::uint32_t, std::string>> all;
         for (const auto& by : modules_.bindings(file_, name)) {
@@ -121,6 +126,16 @@ public:
             out += '\x1f' + words;
         }
         until(run_.size());
+        if (const auto early = early_.find(name); early != early_.end()) {
+            const auto bound = std::views::keys(all);
+            for (const auto& [at, by] : early->second) {
+                const auto above = std::ranges::upper_bound(bound, at) - bound.begin();
+                const auto below = std::ranges::lower_bound(bound, kNone) - bound.begin();
+                if (above < below) { // what stands below them all has each, wherever that is
+                    out += '\x1d' + std::to_string(above) + by;
+                }
+            }
+        }
         return out;
     }
 
@@ -147,6 +162,46 @@ private:
         std::uint32_t at = 0;
         std::vector<FileId> files;
     };
+
+    /// Who asks what `Box` of `class Box(lib.Base)` has asks for the `lib` of the place where that
+    /// stands, and an import may be moved past it.
+    void read_above_all() {
+        const extract::TopNames all(facts_);
+        std::uint32_t last = 0; // where the last statement ends that may bind a name
+        const auto until = [&](const TopBinding& by) {
+            last = by.end == kNone ? last : std::max(last, by.end);
+        };
+        for (const auto& each : all.all()) {
+            until(each.by);
+        }
+        std::ranges::for_each(all.stars(), until);
+        const auto& refs = facts_.refs;
+        for (std::uint32_t r = 0; r < refs.size() && refs.range[r].bytes.begin < last; ++r) {
+            const auto at = refs.range[r].bytes.begin;
+            if (extract::runs_at(facts_, at, refs.enclosing[r]) == kNone) {
+                continue;
+            }
+            const auto path = facts_.str(refs.receiver[r]);
+            const auto name =
+                path.empty() ? facts_.str(refs.name[r]) : path.substr(0, path.find('.'));
+            const auto by = std::string(name) + ' ' + made_at(at);
+            early_[std::string(name)].emplace_back(at, by);
+            if (!all.stars().empty()) {
+                early_["*"].emplace_back(at, by);
+            }
+        }
+    }
+
+    /// The last definition that starts by `at`: in the module's own code, what a statement makes.
+    std::string made_at(std::uint32_t at) const {
+        const auto& defs = facts_.defs; // in the order of the text
+        const auto next = std::ranges::upper_bound(
+            defs.range, at, {}, [](const auto& range) { return range.bytes.begin; });
+        return next == defs.range.begin()
+                   ? std::string{}
+                   : std::string(facts_.str(defs.qualified_name[static_cast<std::size_t>(
+                         std::distance(defs.range.begin(), next) - 1)]));
+    }
 
     std::string in_words(const TopBinding& by) const {
         auto out = std::to_string(static_cast<int>(by.by)) + (by.sure ? "!" : "?");
@@ -184,6 +239,9 @@ private:
     /// The files of the package that it runs, by name, and by which imports.
     std::map<std::string, std::vector<std::uint32_t>, std::less<>> beside_;
     std::map<std::pair<std::size_t, std::size_t>, std::string> between_;
+    /// By name, where what runs with the module reads it above some statement that binds one, and
+    /// for what; "*": any name.
+    std::map<std::string, std::vector<std::pair<std::uint32_t, std::string>>, std::less<>> early_;
 };
 
 } // namespace

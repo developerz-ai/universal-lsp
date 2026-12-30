@@ -118,8 +118,11 @@ Cloned projects are data: their code, build scripts and package installs run on 
 3. `bin/pr wait <N>` ends with what is red and why, the open threads, and what the review said beside them.
    Fix in the integration worktree, and push all of it at once: each push is a CI run. The third finding in the
    same few lines says that their shape is wrong: write that part anew.
-4. `bin/pr merge <N> --wait`, then, where the work asks for one, `/release`.
-5. **Done** is when its users have it: the GitHub release, npm, the container image and Homebrew each
+4. `gh workflow run ci.yml --ref <branch>` at the head that is approved, and wait for it: gcc and the whole
+   suite on Windows, which else `main` alone runs. 1.6 was merged without, `main` was red, and its release
+   waited for a second pull request.
+5. `bin/pr merge <N> --wait`, then, where the work asks for one, `/release`.
+6. **Done** is when its users have it: the GitHub release, npm, the container image and Homebrew each
    give the new version, [installed and run](../engine/releasing.md#install-and-verify) and not read off
    a green workflow. Where no release was asked for, done is merged with `main`'s CI green, and the
    report says that nothing was released.

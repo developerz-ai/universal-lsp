@@ -419,6 +419,17 @@ const std::vector<Save> kSaves{
       {"mid.go", "package x\n\ntype Mid struct{ Lib }\n"},
       {"mid_test.go", "package x\n\nfunc (m *Mid) Hit() {}\n"}},
      {{"mid_test.go", "package x_test\n\nfunc (m *Mid) Hit() {}\n"}}},
+    // Nobody outside a block sees what is in it.
+    {"AClassGoesIntoABlock",
+     {{"till.js", "new Total();\n"}, {"total.js", "class Total {}\n"}},
+     {{"total.js", "{\n  class Total {}\n}\n"}}},
+    {"AConstantGoesIntoABlock",
+     {{"till.js", "total();\n"}, {"total.js", "const total = () => 1;\n"}},
+     {{"total.js", "{\n  const total = () => 1;\n}\n"}}},
+    {"ABraceIsMissing",
+     {{"till.ts", "total();\n"},
+      {"total.ts", "function total() {\n  return db.saves();\n}\nconst till = { total };\n"}},
+     {{"total.ts", "function total() {\n  return db.saves();\nconst till = { total };\n"}}},
     // What is included, or said to be used, is so for what is below it.
     {"CppAnIncludeGoesBelowTheClass",
      {{"x.hpp", "struct Base { void hit(); };\n"},

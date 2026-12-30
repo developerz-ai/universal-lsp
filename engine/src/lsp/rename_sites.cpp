@@ -57,17 +57,21 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
         return;
     }
     const auto& snap = *symbols.front().snap;
+    const auto known = static_cast<std::size_t>(std::ranges::find(symbols, kNoRow, &Symbol::row) -
+                                                symbols.begin());
     std::vector<IndexedPlaces> indexed;
-    for (std::size_t s = 0; s < symbols.size(); ++s) {
+    indexed.reserve(known);
+    for (std::size_t s = 0; s < known; ++s) {
         indexed.push_back(indexed_places(files, symbols[s], sites[s]));
     }
     std::vector<indexer::SymbolPlaces> asked;
-    for (std::size_t s = 0; s < symbols.size(); ++s) {
+    asked.reserve(known);
+    for (std::size_t s = 0; s < known; ++s) {
         asked.push_back({snap.row_node(symbols[s].row), indexed[s].places});
     }
     const auto scan = name_scan(service, symbols.front(), 0, stop);
     const auto meanings = indexer::site_meanings(snap, asked, scan);
-    for (std::size_t s = 0; s < symbols.size(); ++s) {
+    for (std::size_t s = 0; s < known; ++s) {
         std::vector<indexer::ReferenceSite> places;
         for (const auto& [file, begin, certain] : indexed[s].places) {
             const auto end = begin + static_cast<std::uint32_t>(symbols[s].name.size());
@@ -80,10 +84,10 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
             if (at.declaration || (s == 0 && own_use(own, at.text.uri, at.span.begin) != nullptr)) {
                 continue;
             }
-            if (meanings[s][k] == indexer::SiteMeaning::other || renamed[k]) {
+            if ((meanings[s][k] == indexer::SiteMeaning::other && !at.by_text) || renamed[k]) {
                 left[indexed[s].site[k]] = true;
             } else if (meanings[s][k] != indexer::SiteMeaning::listed) {
-                at.certain = meanings[s][k] == indexer::SiteMeaning::subject;
+                at.certain = at.by_text || meanings[s][k] == indexer::SiteMeaning::subject;
             }
         }
         leave(sites[s], left);

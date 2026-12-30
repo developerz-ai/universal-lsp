@@ -295,6 +295,15 @@ each base; the detail has the signature and the type that declares it. Private o
 only inside the class, and never what makes an instance (`constructor`). When the receiver's type is not known the list is empty: no
 keywords, no guesses.
 
+**A rename while documents are not saved** writes what was typed too, or refuses and says where it
+stands. An override, an implementation, the body of a declared C++ function, an overload signature of
+TypeScript, a constructor called as its type: each definition that only an editor has is renamed with
+the others where its own text and the types around it prove that it belongs to them
+(`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
+may satisfy an interface. A method that was typed a moment ago is renamed as any other, from its
+definition or from a use. A definition that the open text no longer has, or has by another name, is not
+left behind while its uses are written: that is refused.
+
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 a site whose text is no longer the old name, a place asked at that means another of the name (one

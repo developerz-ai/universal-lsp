@@ -6,8 +6,12 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/rename_local.hpp"
 
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,6 +25,16 @@ inline constexpr std::size_t uses_named = 10;
 
 /// Whether a site is the name alone, as an edit needs it.
 bool spelled(const Site& site, std::string_view name);
+
+/// While one of `definitions`, which were typed and not saved, may be renamed with `name`.
+void refuse_typed(const std::string& name, const std::vector<Symbol>& definitions);
+
+/// While what `definition` defines keeps its name: it is not where the index has it in the text
+/// that the editor shows, or none of `edits` is of it. `stay`: whether the name at an offset of a
+/// document has to.
+void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,
+                 const std::function<bool(const std::string& uri, std::uint32_t begin)>& stay,
+                 const std::stop_token& stop);
 
 /// While one of `sites` is not proven to be of `name`, or says it in another spelling
 /// (indexer::says_otherwise), which no edit writes.

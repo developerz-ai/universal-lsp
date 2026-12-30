@@ -17,7 +17,7 @@ struct RenameParams {
     std::string new_name;
     bool apply = false;
     bool allow_heuristic = false;
-    Keep keep{{}};
+    Keep keep;
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault{};
 };

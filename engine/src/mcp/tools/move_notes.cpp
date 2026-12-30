@@ -44,7 +44,8 @@ private:
 };
 
 std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& plan,
-                    const std::vector<const OpenImport*>& open, std::size_t most) {
+                    const std::vector<const OpenImport*>& open, std::size_t kept,
+                    std::size_t most) {
     Notes out(snap, most);
     if (!open.empty()) {
         out.list("imports that would no longer lead where they do", open.size(),
@@ -52,7 +53,7 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
         out.say("fix: list the ones you edit yourself in keep (\"path:line\", or a file or "
                 "directory for all in it), then the rest is written\n");
     }
-    if (const auto kept = plan.open.size() - open.size(); kept != 0) {
+    if (kept != 0) {
         out.say("kept as they are: " + std::to_string(kept) + "\n");
     }
     out.list("imports that nothing here can place, and that may be of it", plan.may_be.size(),
@@ -90,11 +91,11 @@ std::string place_of(const indexer::IndexSnapshot& snap, const OpenImport& each)
 }
 
 std::string move_notes(const indexer::IndexSnapshot& snap, const edit::MovePlan& plan,
-                       const std::vector<const OpenImport*>& open) {
+                       const std::vector<const OpenImport*>& open, std::size_t kept) {
     constexpr std::size_t long_enough = 14'000; // of the 24,000 characters of an answer
     constexpr std::size_t few = 8; // not `within`: an import that stops the move has two lines
-    auto out = written(snap, plan, open, most_listed);
-    return out.size() <= long_enough ? out : written(snap, plan, open, few);
+    auto out = written(snap, plan, open, kept, most_listed);
+    return out.size() <= long_enough ? out : written(snap, plan, open, kept, few);
 }
 
 std::size_t to_look_at(const edit::MovePlan& plan) {

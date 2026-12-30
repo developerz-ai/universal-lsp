@@ -101,6 +101,18 @@ TEST_F(EngineMcpKeep, AProvenUseStaysToo) {
         << r.text;
 }
 
+// A definition is no use: left behind, it would override nothing.
+TEST_F(EngineMcpKeep, WhatOverridesItIsRenamedAllTheSame) {
+    write_file("old/sub.py", "from desk.a import A\n\n\nclass B(A):\n    def load(self):\n"
+                             "        return 2\n");
+    const auto r = load({"desk/main.py", "old/sub.py"});
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(slurp(repo() / "old/sub.py").find("def fetch(self)"), std::string::npos);
+    EXPECT_TRUE(has(r, "renamed all the same, for what keep names there is a definition that goes "
+                       "with this one:\n- old/sub.py:5\n"))
+        << r.text;
+}
+
 // The preview showed more edits than are written: by the caller's word, and no change of the disk.
 TEST_F(EngineMcpKeep, WhatIsKeptIsNoChangeSinceThePreview) {
     const auto preview = save("");

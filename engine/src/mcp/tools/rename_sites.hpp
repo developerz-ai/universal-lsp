@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -28,6 +30,14 @@ struct RenameSite {
 /// Those that are not proven, and not kept: by file, then offset.
 using OpenSites = std::vector<const RenameSite*>;
 
+/// By file and offset.
+using SitesByPlace = std::map<std::pair<std::uint32_t, std::uint32_t>, RenameSite>;
+
+/// How many sites `keep` leaves as they are. The proven ones are listed, by their `code`: they say
+/// `name`, which nothing has then. "" for none.
+std::string kept_lines(const indexer::IndexSnapshot& snap, std::string_view name,
+                       const SitesByPlace& kept);
+
 /// The lines of `open` and of the uses in `proven`, `path:line` as `keep` takes it, each once.
 std::vector<std::string>
 places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
@@ -41,9 +51,9 @@ std::string open_reason(const OpenSites& open, bool more);
 std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open);
 
 /// Takes out of `sites` those that the index proves to mean a definition which is not renamed,
-/// whatever they were found by (index/proven_elsewhere.hpp): one that `keep` leaves is none.
+/// whatever they were found by (index/proven_elsewhere.hpp).
 std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,
-                                               std::string_view name, const Keep& keep,
+                                               std::string_view name,
                                                std::vector<RenameSite>& sites);
 
 /// What the answer says of them, by `path:line`; "" for none.

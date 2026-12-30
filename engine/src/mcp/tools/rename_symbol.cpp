@@ -34,6 +34,7 @@ namespace ulsp::mcp::detail {
 namespace {
 
 using Site = RenameSite;
+using Place = std::pair<std::uint32_t, std::uint32_t>; // file, offset
 
 class Renaming {
 public:
@@ -60,26 +61,33 @@ public:
             f.next.push_back(p_.apply ? again().with("apply", "true") : again());
             return f;
         }
-        OpenSites open; // not proven, and not kept
-        std::size_t kept = 0;
+        OpenSites open; // not proven
         for (const Site& s : sites_) {
-            if (s.kind == Site::Kind::proven) {
-                continue;
-            }
-            const bool keep = p_.keep.covers(snap_.files()[s.file]->path, s.line);
-            kept += keep ? 1 : 0;
-            if (!keep) {
+            if (s.kind != Site::Kind::proven) {
                 open.push_back(&s);
             }
         }
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
+        WriteRequest request;
+        request.tool = "rename";
+        request.target = target_;
+        request.apply = p_.apply;
+        request.again = again();
+        request.keeps_edits = std::ranges::any_of(kept_, is_proven);
+        std::string notes = renamed_all_the_same();
+        if (!unread) {
+            ask_of_what_stays();
+            if (auto refused = refuse_idle(env_, request, p_.keep)) {
+                return std::move(*refused);
+            }
+        }
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
-        std::string notes = renamed_with_it(snap_, family_, proven_family_) +
-                            outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
+        notes += renamed_with_it(snap_, family_, proven_family_) +
+                 outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         notes += accessor_lines(snap_, accessors_, p_.new_name);
         notes += otherwise_lines(snap_, otherwise_, p_.new_name);
         notes += own_file_line(snap_, row_);
@@ -97,9 +105,7 @@ public:
                 notes += "already defined there: " + node_line(snap_, snap_.row_node(other)) + "\n";
             }
         }
-        if (kept != 0) {
-            notes += "kept as they are: " + std::to_string(kept) + "\n";
-        }
+        notes += kept_lines(snap_, old_name_, kept_);
         notes += left_lines(snap_, uses_) + stays_lines(snap_, keys_.stays) +
                  elsewhere_lines(snap_, elsewhere_) +
                  presumed_lines(snap_, uses_.presumed, sites_, elsewhere_);
@@ -116,11 +122,6 @@ public:
             }
             return f;
         }
-        WriteRequest request;
-        request.tool = "rename";
-        request.target = target_;
-        request.apply = p_.apply;
-        request.again = again();
         request.notes = std::move(notes);
         request.last = snap_.row_file(row_);
         request.fault = p_.fault;
@@ -193,6 +194,7 @@ private:
                 const auto at = indexer::identifier_in(*text, name.bytes, old_name_); // `"name"`
                 found[{file, at.begin}] = {
                     file, at.begin, name.start_line + 1, Site::Kind::proven, {}};
+                definitions_[{file, at.begin}] = row == row_ ? own_line : name.start_line + 1;
             }
         }
         for (const auto& s : indexer::family_sites(snap_, family_, name_scan(env_, rename_limit))) {
@@ -256,22 +258,76 @@ private:
             }
             sites_.push_back(std::move(site));
         }
+        set_kept_aside();
         return true;
+    }
+
+    static bool is_proven(const std::pair<const Place, Site>& each) {
+        return each.second.kind == Site::Kind::proven;
+    }
+
+    /// From here on those that `keep` has are no sites. A definition is no use, and never is kept.
+    void set_kept_aside() {
+        std::vector<Site> left;
+        for (Site& site : sites_) {
+            const Place place{site.file, site.begin};
+            if (!definitions_.contains(place) && keeps(site.file, site.line)) {
+                site.code = line_at(texts_.at(site.file), site.begin);
+                kept_.try_emplace(place, std::move(site));
+            } else {
+                left.push_back(std::move(site));
+            }
+        }
+        sites_ = std::move(left);
+    }
+
+    bool keeps(std::uint32_t file, std::uint32_t line) const {
+        return p_.keep.covers(snap_.files()[file]->path, line);
+    }
+
+    /// An entry of `keep` may name what an answer lists and no rename writes.
+    void ask_of_what_stays() const {
+        for (const auto* uses : {&uses_.presumed, &uses_.quoted, &uses_.aliases, &keys_.stays}) {
+            for (const auto& use : *uses) {
+                static_cast<void>(keeps(use.file, use.line + 1));
+            }
+        }
+        for (const Site& site : elsewhere_) {
+            static_cast<void>(keeps(site.file, site.line));
+        }
+    }
+
+    /// What overrides it is renamed with it, wherever that stands. "" when `keep` names none.
+    std::string renamed_all_the_same() const {
+        std::string out;
+        for (const auto& [place, line] : definitions_) {
+            if (line != own_line && keeps(place.first, line)) {
+                out += "- " + snap_.files()[place.first]->path + ":" + std::to_string(line) + "\n";
+            }
+        }
+        return out.empty() ? out
+                           : "renamed all the same, for what keep names there is a definition that "
+                             "goes with this one:\n" +
+                                 out;
     }
 
     /// Moves the names that files hand it out by along with who takes it from them.
     bool hand_out(render::Frame& f) {
         auto keys = follow_hand_outs(
-            snap_, node_, p_.allow_heuristic, p_.keep, name_scan(env_, rename_limit),
+            snap_, node_, p_.allow_heuristic, name_scan(env_, rename_limit),
             [&](std::uint32_t file) { return text_of(file, f); }, sites_);
         if (!keys) {
             return false;
         }
         keys_ = std::move(*keys);
+        set_kept_aside(); // of the names it is handed out by too
         std::erase_if(uses_.quoted, [&](const indexer::NameUse& use) { // `exports['open']`
             return keys_.along.contains({use.file, use.begin});
         });
-        elsewhere_ = leave_proven_elsewhere(snap_, old_name_, p_.keep, sites_);
+        std::erase_if(uses_.presumed, [&](const indexer::NameUse& use) {
+            return kept_.contains({use.file, use.begin});
+        });
+        elsewhere_ = leave_proven_elsewhere(snap_, old_name_, sites_);
         proven_ = std::ranges::count(sites_, Site::Kind::proven, &Site::kind);
         return true;
     }
@@ -402,8 +458,11 @@ private:
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;
     indexer::NameUses uses_;
-    std::vector<Site> sites_;     // by file, then offset
-    std::vector<Site> elsewhere_; // that are another's, whoever took them for ours
+    std::vector<Site> sites_; // by file, then offset; not the kept ones
+    SitesByPlace kept_;
+    static constexpr std::uint32_t own_line = 0; // of the definition that was asked for
+    std::map<Place, std::uint32_t> definitions_; // each with its line
+    std::vector<Site> elsewhere_;                // that are another's, whoever took them for ours
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     RenamedKeys keys_;

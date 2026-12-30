@@ -222,16 +222,18 @@ answer. Token estimate:
 Source is re-read from disk on every answer and checked against the indexed content
 hash. A file that drifted is served whole (when it fits) or not at all, never sliced
 at stale line numbers. The write tools refuse a drifted file outright, and write
-nothing when any file of the edit cannot be replaced. One that turns out so half way (the disk
-filled, somebody saved the file) takes the others back with it: the very files that were there, never
-over a save that came since, and the answer says `nothing was written` with the cause. Where one cannot
-go back either, the answer is an error that lists it under `written, and not put back`, and the same
-call goes on from there: a rename writes the file with the definition last, so that the old name is
+nothing when any file of the edit cannot be replaced. One that turns
+out so half way (the disk filled, somebody saved the file) takes the others back with
+it: the very files that were there, never over a save that came since, and the answer
+says `nothing was written` with the cause. Where one cannot go back either, the answer
+is an error that lists it under `written, and not put back`, and the same call goes on
+from there: a rename writes the file with the definition last, so that the old name is
 found until all is done. That holds for a process that is killed half way too.
 
 Of the calls that write one workspace, of all sessions of the daemon, one runs at a time
-(`WorkspaceHost::writers`): the next one looks at the disk after it, and plans on what it left. A call
-that is not at its turn before its time is up has written nothing and says to ask again.
+(`WorkspaceHost::writers`): the next one looks at the disk after it, and plans on what it
+left. A call that is not at its turn before its time is up has written nothing and says
+to ask again. Another process is not kept out: what it saves stops the write as above.
 
 ## Tools
 
@@ -608,7 +610,10 @@ shows the diff and the same list, each line as `- path:line  <its text>`. The ca
 them and decides:
 
 - `keep: ["app/a.py:3", "docs/"]` leaves those as they are: a `path:line`, or a file or a
-  directory for every use in it.
+  directory for every use in it, the proven ones too. Those say a name that nothing has then, so the
+  answer lists them. A definition is no use: one that overrides the symbol is renamed with it wherever
+  it stands, and the answer says so. An entry that names no place the answer speaks of (a wrong line,
+  `a.py:3:7`, a slip in a path) is refused by name, for what it was to keep is about to be written.
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
 

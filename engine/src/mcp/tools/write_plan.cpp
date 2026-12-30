@@ -5,6 +5,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/common.hpp"
@@ -32,30 +33,57 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
-Keep::Keep(std::vector<std::string> places) : places_(std::move(places)) {
-    for (std::string_view place : places_) {
-        while (place.starts_with("./")) {
-            place.remove_prefix(2);
+namespace {
+
+/// `place` as the index spells its path, with its `:line` if it has one.
+std::string as_indexed(const std::filesystem::path& root, std::string_view place) {
+    const auto digits = place.find_last_not_of("0123456789") + 1; // npos + 1 is 0
+    const bool lined = digits != 0 && digits != place.size() && place[digits - 1] == ':';
+    const auto end = lined ? digits - 1 : place.size();
+    const auto path = indexer::path_below(root, place.substr(0, end));
+    return path ? *path + std::string(place.substr(end)) : std::string(place);
+}
+
+} // namespace
+
+Keep::Keep(const std::filesystem::path& root, std::vector<std::string> places)
+    : places_(std::move(places)), of_use_(places_.size()) {
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+        if (!places_[i].empty()) {
+            known_.emplace(as_indexed(root, places_[i]), i);
         }
-        place.remove_suffix(place.ends_with('/') ? 1 : 0);
-        known_.emplace(place);
     }
 }
 
 bool Keep::covers(std::string_view path, std::uint32_t line) const {
+    bool out = false;
+    const auto look_up = [&](std::string_view place) {
+        const auto [begin, end] = known_.equal_range(place);
+        for (auto it = begin; it != end; ++it) {
+            of_use_[it->second] = true;
+            out = true;
+        }
+    };
     if (known_.empty()) {
         return false;
     }
-    if (known_.contains(std::string(path) + ":" + std::to_string(line))) {
-        return true;
-    }
+    look_up(std::string(path) + ":" + std::to_string(line));
     for (auto end = path.size(); end != std::string_view::npos && end != 0;
          end = path.rfind('/', end - 1)) {
-        if (known_.contains(path.substr(0, end))) {
-            return true; // the file, or a directory it is in
+        look_up(path.substr(0, end)); // the file, or a directory it is in
+    }
+    look_up("");
+    return out;
+}
+
+std::vector<std::string> Keep::idle() const {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+        if (!of_use_[i]) {
+            out.push_back(places_[i]);
         }
     }
-    return false;
+    return out;
 }
 
 std::string Keep::json(const std::vector<std::string>& more) const {
@@ -166,6 +194,26 @@ void audit(const ToolEnv& env, const WriteRequest& request, const std::string& r
     }
 }
 
+std::optional<render::Frame> refuse_idle(const ToolEnv& env, const WriteRequest& request,
+                                         const Keep& keep) {
+    const auto idle = keep.idle();
+    if (idle.empty()) {
+        return std::nullopt;
+    }
+    render::Frame f;
+    f.status = "refused";
+    f.summary = request.target + ": keep names " + core::counted(idle.size(), "place") +
+                " with no use of it; nothing was written";
+    f.body =
+        "no use of it there (" + std::to_string(idle.size()) + "):\n" +
+        first_of(idle.size(), [&](std::size_t i) { return "- " + render::quote(idle[i]) + "\n"; }) +
+        "fix: write a place as an answer lists it, \"path:line\", or a file or a directory for "
+        "every use in it\n";
+    offer(f, request.again.without("apply").without("keep").without("allow_heuristic"));
+    audit(env, request, "refused_keep idle=" + std::to_string(idle.size()));
+    return f;
+}
+
 bool offer(render::Frame& frame, render::Call call) {
     if (render::to_string(call).size() > max_repeated) {
         return false;
@@ -239,9 +287,10 @@ bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::s
         all.append(each).append("\0\n", 2);
     }
     const auto shown = core::hash128(all);
+    const auto again = request.again.without("apply");
     const auto call =
         core::hash128(core::path_to_utf8(env.root) + "\n" +
-                      render::to_string(request.again.without("apply").without("keep")));
+                      render::to_string(request.keeps_edits ? again : again.without("keep")));
     if (request.apply) {
         const auto seen = env.session->take_preview(call);
         if (!seen || *seen == shown) {

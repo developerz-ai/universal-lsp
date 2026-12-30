@@ -256,7 +256,7 @@ TEST_F(LongFile, PlacesThatAreKeptAreFoundAmongAllThatAre) {
         std::size_t kept = 0;
         std::size_t listed = 0;
         const auto taken = steps_of([&] {
-            const mcp::detail::Keep keep(places);
+            const mcp::detail::Keep keep({}, places);
             mcp::detail::OpenSites open;
             for (const auto& site : sites) {
                 kept += keep.covers("a.py", site.line) ? 1U : 0U;

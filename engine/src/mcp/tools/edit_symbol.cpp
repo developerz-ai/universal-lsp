@@ -31,7 +31,7 @@ struct EditParams {
     std::string op;
     std::string text;
     bool apply = false;
-    detail::Keep keep{{}};
+    detail::Keep keep;
 };
 
 /// How many definitions of `facts` have the qualified name `name`.
@@ -63,6 +63,7 @@ std::string other_definitions(const ToolEnv& env, indexer::Row row) {
 struct LeftBehind {
     std::size_t count = 0;
     std::string lines; // `- path:line  code` each
+    bool all = true;   // every use there is was looked at
 };
 
 /// What still uses `row` once its file loses the bytes of `cut`, but for what
@@ -84,7 +85,8 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
             file == snap.row_file(row) && std::ranges::any_of(cut, [&](const edit::TextEdit& e) {
                 return at >= e.begin && at < e.end;
             });
-        if (goes || !seen.insert({file, line}).second || keep.covers(path, line)) {
+        const bool kept = keep.covers(path, line); // asked of what goes too: it is a use
+        if (goes || !seen.insert({file, line}).second || kept) {
             return;
         }
         if (out.count++ < listed) {
@@ -144,11 +146,13 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
         out.lines += "- +" + std::to_string(out.count - listed) + " more\n";
     }
     if (const auto pending = snap.status().pending; pending != 0) {
+        out.all = false;
         out.count += 1;
         out.lines +=
             "- " + core::counted(pending, "file") + " not indexed yet: there may be more\n";
     }
     if (!uses.complete || uses.more) {
+        out.all = false;
         out.count += 1;
         out.lines += std::string("- the search for other uses stopped early") +
                      (env.deadline.passed() ? " (asked again, it goes on from there)" : "") +
@@ -229,6 +233,13 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const bool removes = has == 0;
     const LeftBehind left =
         removes ? left_behind(env, *row, plan.edits, p.op == "delete", p.keep) : LeftBehind{};
+    request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));
+    request.apply = p.apply;
+    if (removes && left.all) {
+        if (auto refused = detail::refuse_idle(env, request, p.keep)) {
+            return std::move(*refused);
+        }
+    }
     const std::string left_text =
         left.count == 0
             ? std::string()
@@ -237,7 +248,6 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
                   "that may stay in keep (\"path:line\", or a file or directory)\n";
     request.notes =
         plan.notes + left_text + (has < had ? other_definitions(env, *row) : std::string());
-    request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));
     // What stops the edit itself, a parse error or a drifted file, is said first.
     request.apply = p.apply && left.count == 0;
     f = detail::commit(env, request);
@@ -293,7 +303,7 @@ ToolSpec edit_symbol_tool(const ToolContext& ctx) {
                     if (p.op != "delete" && !args.has("text")) {
                         args.fail("'text' is required for " + p.op, "pass the new text");
                     }
-                    p.keep = detail::Keep(args.list("keep"));
+                    p.keep = detail::Keep(env.root, args.list("keep"));
                     p.apply = args.flag("apply");
                     return edit_symbol(env, p);
                 });

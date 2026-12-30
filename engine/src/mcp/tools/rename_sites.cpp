@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <ranges>
 #include <set>
@@ -43,6 +44,29 @@ places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
         for (const auto& use : *uses) {
             add(use.file, use.line + 1);
         }
+    }
+    return out;
+}
+
+std::string kept_lines(const indexer::IndexSnapshot& snap, std::string_view name,
+                       const SitesByPlace& kept) {
+    std::string proven;
+    std::size_t count = 0;
+    for (const auto& [place, site] : kept) {
+        if (site.kind == Kind::proven && ++count <= listed) {
+            proven += "- " + place_of(snap, site) + "  " + site.code + "\n";
+        }
+    }
+    if (count > listed) {
+        proven += "- +" + std::to_string(count - listed) + " more\n";
+    }
+    std::string out;
+    if (!kept.empty()) {
+        out = "kept as they are: " + std::to_string(kept.size()) + "\n";
+    }
+    if (count != 0) {
+        out += "proven uses among them, which still say `" + std::string(name) + "` (" +
+               std::to_string(count) + "):\n" + proven;
     }
     return out;
 }
@@ -95,23 +119,19 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
 }
 
 std::vector<RenameSite> leave_proven_elsewhere(const indexer::IndexSnapshot& snap,
-                                               std::string_view name, const Keep& keep,
+                                               std::string_view name,
                                                std::vector<RenameSite>& sites) {
     std::vector<indexer::SitePlace> written;
-    std::vector<std::size_t> of; // each one's index among the sites
-    for (std::size_t i = 0; i < sites.size(); ++i) {
-        if (sites[i].kind == Kind::proven ||
-            !keep.covers(snap.files()[sites[i].file]->path, sites[i].line)) {
-            written.push_back({sites[i].file, sites[i].begin});
-            of.push_back(i);
-        }
-    }
+    written.reserve(sites.size());
+    std::ranges::transform(sites, std::back_inserter(written), [](const RenameSite& site) {
+        return indexer::SitePlace{site.file, site.begin};
+    });
     std::vector<RenameSite> out;
     std::vector<RenameSite> left;
     const auto elsewhere = indexer::proven_elsewhere(snap, name, written);
     auto next = elsewhere.begin();
     for (std::size_t i = 0; i < sites.size(); ++i) {
-        const bool leave = next != elsewhere.end() && of[*next] == i;
+        const bool leave = next != elsewhere.end() && *next == i;
         (leave ? out : left).push_back(std::move(sites[i]));
         next += leave ? 1 : 0;
     }

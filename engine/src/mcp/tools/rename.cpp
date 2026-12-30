@@ -107,7 +107,7 @@ ToolSpec rename_tool(const ToolContext& ctx) {
                     p.spec = args.text("handle");
                     p.new_name = args.text("new_name");
                     p.allow_heuristic = args.flag("allow_heuristic");
-                    p.keep = detail::Keep(args.list("keep"));
+                    p.keep = detail::Keep(env.root, args.list("keep"));
                     p.apply = args.flag("apply");
                     return rename(env, p);
                 });

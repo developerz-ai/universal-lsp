@@ -12,9 +12,10 @@
 #include "engine/mcp/code_tools.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -29,13 +30,18 @@ struct FilePlan {
 };
 
 /// The uses a caller has read and wants left as they are (`keep`): `path:line`,
-/// or a file or directory for every use in it.
+/// or a file or directory for every use in it, proven or not.
 class Keep {
 public:
-    explicit Keep(std::vector<std::string> places);
+    Keep() = default;
+    /// `places` below `root`, relative to it or absolute.
+    Keep(const std::filesystem::path& root, std::vector<std::string> places);
 
-    /// `line` is 1-based.
+    /// `line` is 1-based. Every entry that has the place is of use from then on.
     bool covers(std::string_view path, std::uint32_t line) const;
+
+    /// The entries that had none of the places asked of so far, as they were given.
+    std::vector<std::string> idle() const;
 
     bool empty() const noexcept { return places_.empty(); }
 
@@ -44,9 +50,10 @@ public:
 
 private:
     std::vector<std::string> places_;
-    /// Each as a path is written, a directory without its last slash: a rename may ask of ten
-    /// thousand places, and be told as many.
-    std::set<std::string, std::less<>> known_;
+    /// By how the index spells a path, a directory without its last slash, the root as "": a
+    /// rename may ask of ten thousand places, and be told as many. Each with its index.
+    std::multimap<std::string, std::size_t, std::less<>> known_;
+    mutable std::vector<bool> of_use_; // one call's, on its thread
 };
 
 struct WriteRequest {
@@ -59,6 +66,8 @@ struct WriteRequest {
     render::Call again;
     /// Under the diff, in the preview and after the write alike.
     std::string notes;
+    /// `keep` leaves out edits that the call makes without it.
+    bool keeps_edits = false;
     /// The file that is written last, an index into the snapshot's files: with its old text the
     /// same call finds what is left to do, should this one be killed half way.
     std::optional<std::uint32_t> last{};
@@ -85,6 +94,11 @@ bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& pl
 /// The one line a call of a write tool leaves in the log: `result`, and what else there is to say.
 void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result);
 
+/// The refusal of a call whose `keep` has entries where no use is: whatever they were to name, the
+/// call is about to write it. Nullopt when each has one. Only once every place was asked of.
+std::optional<render::Frame> refuse_idle(const ToolEnv& env, const WriteRequest& request,
+                                         const Keep& keep);
+
 /// Offers `call`. False where it is too long to be told again: its caller has it.
 bool offer(render::Frame& frame, render::Call call);
 
@@ -102,8 +116,8 @@ std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
 /// Whether `request` applies another thing than the session saw in the preview of the same call:
-/// `writes`, one for each file, is not what that showed. Then a preview is the answer again. What
-/// is shown, and what `keep` leaves out of it, is told in its notes and is no other thing.
+/// `writes`, one for each file, is not what that showed. Then a preview is the answer again. A
+/// `keep` that says more than the preview's makes no other call, unless it `keeps_edits`.
 bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes);
 
 /// Makes `preview`, of `what`, the answer to an apply that is_news.

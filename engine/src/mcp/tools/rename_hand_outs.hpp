@@ -23,13 +23,13 @@ struct RenamedKeys {
     std::vector<indexer::NameUse> stays;
 };
 
-/// Puts among `sites` (by file, then offset) the keys that go along, takes out those that stay, and
+/// Puts among `sites` (by file, then offset; without the kept ones, for whose sake a name stays)
+/// the keys that go along, takes out those that stay, and
 /// leaves no use proven that comes from a file which hands the name out in no way known. Nothing
 /// when `text` has none of a file: it drifted.
 std::optional<RenamedKeys> follow_hand_outs(const indexer::IndexSnapshot& snap, std::uint32_t node,
-                                            bool allowed, const Keep& keep,
-                                            const indexer::NameScan& scan, const TextOf& text,
-                                            std::vector<RenameSite>& sites);
+                                            bool allowed, const indexer::NameScan& scan,
+                                            const TextOf& text, std::vector<RenameSite>& sites);
 
 /// `the name it is handed out by, which stays, ...` and the places; "" for none.
 std::string stays_lines(const indexer::IndexSnapshot& snap,

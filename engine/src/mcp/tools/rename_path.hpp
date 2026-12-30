@@ -15,7 +15,7 @@ struct PathRename {
     std::string from; // as the caller wrote both
     std::string to;
     bool apply = false;
-    Keep keep{{}};
+    Keep keep;
 };
 
 /// The answer, or nullopt when `from` names no path: then it is a symbol's name.

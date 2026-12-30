@@ -25,6 +25,14 @@ public:
     std::string_view path(std::uint32_t file) override;
     std::optional<std::uint32_t> at(std::string_view path) override;
 
+    /// What the bare name of an annotation, reference `ref` of the file that asks, is where that
+    /// stands, if the module has another by it in the end. Python up to 3.13 reads an annotation
+    /// where it stands; from 3.14 on, below `from __future__ import annotations`, in quotes and in
+    /// a stub it is read once the module is there. Which of them runs a file no file says. Nothing
+    /// for any other reference, and where both find the same. `text`: that of the file.
+    std::optional<analysis::resolve::PythonBound> read_early(std::string_view text,
+                                                             std::uint32_t ref);
+
 private:
     const IndexSnapshot& snap_;
     std::uint32_t own_;

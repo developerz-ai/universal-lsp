@@ -263,4 +263,21 @@ TEST_F(EngineMcpSameNameRename, RelationsAndExploreSayWhichLineIsProven) {
     EXPECT_NE(all.find("- dock/use.ts:5 in `calls` (uncertain"), std::string::npos) << all;
 }
 
+// Two of a name in a.hpp, two in b.hpp. Line 5 can mean the first two and line 6 one of them and
+// both others: that `both` calls one of the two asked about is proven, and by line 5 alone.
+TEST_F(EngineMcpSameNameRename, RelationsOfASetSayWhichLineMeansNothingElse) {
+    write({"a.hpp:kit::open",
+           "open",
+           {{"dock/a.hpp", "#pragma once\nnamespace kit {\nint open(int a, int b = 0);\n"
+                           "int open(long a);\n}\n"},
+            {"dock/b.hpp", "#pragma once\nnamespace kit {\nint open(long a, long b);\n"
+                           "int open(char a, char b);\n}\n"}},
+           "dock/use.cpp",
+           "#include \"a.hpp\"\n#include \"b.hpp\"\nint any();\nint both() {\n"
+           "  int n = kit::open(any());\n  n += kit::open(any(), any());\n  return n;\n}\n",
+           0});
+    const auto in = call("relations", R"({"handle":"dock/a.hpp:kit::open"})").text;
+    EXPECT_NE(in.find("(any of its 2)  at line 5; uncertain at line 6\n"), std::string::npos) << in;
+}
+
 } // namespace

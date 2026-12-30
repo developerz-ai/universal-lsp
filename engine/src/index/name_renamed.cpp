@@ -12,17 +12,6 @@ using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::extract::kWholeModule;
 
-namespace {
-
-/// Whether what stands before a name in an import statement, `low as` or `low:`, is what it is a
-/// name for.
-bool given_behind(std::string_view before) {
-    before = before.substr(0, before.find_last_not_of(" \t\r\n") + 1); // npos + 1 is 0
-    return before.ends_with(':') || before.ends_with(" as") || before.ends_with("\nas");
-}
-
-} // namespace
-
 bool FileNames::by_another_name(const NameSubject& subject, std::uint32_t begin) {
     const auto& refs = facts_->refs;
     const auto import = import_at(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
@@ -71,7 +60,12 @@ bool FileNames::by_another_name(const NameSubject& subject, std::uint32_t begin)
         return false;
     }
     const auto& imports = facts_->imports;
-    const bool given = !import || given_behind(text_.substr(0, begin));
+    std::string_view before; // `as` of `{ low as open }`, `:` of `{ low: open }`
+    if (import) {
+        const auto statement = imports.range[*import].bytes.begin;
+        before = last_token(text_.substr(statement, begin - statement), false);
+    }
+    const bool given = !import || before == "as" || before == ":";
     for (std::uint32_t k = 0; k < imports.bound_count[rows.front()]; ++k) {
         const auto at = imports.first_bound[rows.front()] + k;
         const auto item = exported_item(*facts_, rows.front(), at);

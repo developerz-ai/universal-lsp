@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/added_definitions.hpp"
 #include "index/name_verdict.hpp"
 #include "index/single_refs.hpp"
 
@@ -201,7 +202,8 @@ std::optional<ProvenPlace> FileNames::proven(const AskedName& name, std::uint32_
         if (rows_[d] == kNoIndex || facts_->str(defs.name[d]) != name.text() ||
             (value && speech(language_->id()) == speech("javascript")) ||
             std::ranges::any_of(heads, [&](std::uint32_t head) { return head != d; }) ||
-            of_any_type(snap_, snap_.row_node(rows_[d])) || handed_on(d, name.text(), begin)) {
+            of_any_type(snap_, snap_.row_node(rows_[d])) || adds_to_another(*facts_, d) ||
+            handed_on(d, name.text(), begin)) {
             return std::nullopt;
         }
         return ProvenPlace{{rows_[d]}, true};
@@ -209,7 +211,7 @@ std::optional<ProvenPlace> FileNames::proven(const AskedName& name, std::uint32_
     const auto ref = reference(std::string(name.text()), begin);
     if (!ref || facts_->refs.keyword_owner(*ref) != nullptr ||
         facts_->refs.context[*ref] == RefContext::import || !heads_at(begin).empty() ||
-        !parameters_at(begin).empty()) {
+        !parameters_at(begin).empty() || read_early(*ref)) {
         return std::nullopt;
     }
     const auto alone = proven_alone(*ref);

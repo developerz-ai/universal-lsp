@@ -76,9 +76,26 @@ std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_
     if (rows.empty() || (!stated && nearer(subject, begin))) {
         return std::nullopt;
     }
-    return std::ranges::any_of(rows, [&](std::uint32_t row) {
-        return may_bind(subject, row, stated) || declared_beside(subject, row);
-    });
+    if (std::ranges::any_of(rows, [&](std::uint32_t row) {
+            return may_bind(subject, row, stated) || declared_beside(subject, row);
+        })) {
+        return true;
+    }
+    // `from b import run` above `from a import *`: the last to bind the name is meant.
+    const auto of_a_function = [&](std::uint32_t row) {
+        return enclosing(facts_->imports.range[row].bytes.begin) != kNone;
+    };
+    auto* const modules = python();
+    if (modules == nullptr || stated || subject.member || subject.nested ||
+        std::ranges::any_of(rows, of_a_function)) {
+        return false;
+    }
+    const auto ref = reference(subject.name, begin); // an annotation: see bound_elsewhere()
+    const bool type = ref && facts_->refs.context[*ref] == RefContext::type;
+    const auto has = python_bound(*modules, std::span(&file_, 1), subject.name,
+                                  type ? kNone : runs_at(*facts_, begin, enclosing(begin)));
+    return std::ranges::any_of(has.defs,
+                               [&](const auto& def) { return subject.in_file(def.file); });
 }
 
 bool FileNames::declared_beside(const NameSubject& subject, std::uint32_t import) {

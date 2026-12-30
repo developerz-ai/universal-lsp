@@ -188,14 +188,12 @@ void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> 
 }
 
 EdgeProof proof_of(const QueryEdge& edge) noexcept {
-    return !certain(edge)         ? EdgeProof::guess
-           : edge.candidates != 0 ? EdgeProof::whole_set
-                                  : EdgeProof::proven;
+    return certain(edge) ? EdgeProof::proven : EdgeProof::guess;
 }
 
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
-                                         EdgeProof edge) {
+                                         EdgeProof edge, std::span<const std::uint32_t> together) {
     std::vector<ReferenceSite> out;
     const NodeRef& from = snap.graph().ref(user);
     const auto& record = snap.files()[from.file];
@@ -203,8 +201,12 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
         return out;
     }
     const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
-    const SingleRefs single(snap, used.front(), [&](std::uint32_t node) {
+    const auto its = [&](std::uint32_t node) {
         return std::ranges::find(used, node) != used.end();
+    };
+    const SingleRefs single(snap, used.front(), its);
+    const SingleRefs of_all(snap, used.front(), [&](std::uint32_t node) {
+        return its(node) || std::ranges::find(together, node) != together.end();
     });
     const auto& facts = record->extracted->facts();
     for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
@@ -213,13 +215,14 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
             facts.refs.keyword_owner(i) != nullptr) {
             continue;
         }
-        const auto means = import ? RefMeaning::of_edge : single.of(from.file, i);
+        const auto means = import ? RefMeaning::open : single.of(from.file, i);
         if (means == RefMeaning::another) {
             continue;
         }
-        const bool certain = means == RefMeaning::subject ||
-                             (means == RefMeaning::of_edge && edge != EdgeProof::guess) ||
-                             (means == RefMeaning::one_of && edge == EdgeProof::whole_set);
+        const bool certain =
+            means == RefMeaning::subject ||
+            (means == RefMeaning::of_edge && edge == EdgeProof::proven) ||
+            (means == RefMeaning::one_of && of_all.of(from.file, i) == RefMeaning::subject);
         const auto& range = facts.refs.range[i];
         out.push_back({from.file, range.bytes.begin, range.bytes.end, certain, user,
                        range.start_line, import});

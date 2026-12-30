@@ -138,15 +138,58 @@ TEST_F(NameImports, TheOtherNamesOfAStatementSayNothingOfOne) {
     EXPECT_EQ(sites("accounts/models.py:Till"), Lines{});
 }
 
-// An annotation is looked up once the module is there, a base and a call where they stand.
-TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEnd) {
+// Up to 3.13 Python looks an annotation up where it stands, from 3.14 on once the module is there:
+// a rename of the class below wrote `till: Drawer`, which 3.13 has no name for there. A base and a
+// call are looked up where they stand by both.
+TEST_F(NameImports, AnAnnotationThatTwoPythonsReadApartIsOpen) {
     const std::string till = "class Till:\n    pass\n";
     load({{"kit.py", till},
           {"use.py", "from kit import Till\n\n\ndef line(till: Till):\n    return till\n\n\n"
                      "class Drawer(Till):\n    pass\n\n\n" +
                          till}});
-    EXPECT_EQ(sites("use.py:Till"), Lines{"use.py:4"});
-    EXPECT_EQ(sites("kit.py:Till"), (Lines{"use.py:1", "use.py:8"}));
+    EXPECT_EQ(sites("use.py:Till"), Lines{"use.py:4?"});
+    const auto kit = sites("kit.py:Till");
+    EXPECT_TRUE(kit.contains("use.py:1"));
+    EXPECT_TRUE(kit.contains("use.py:8"));
+    EXPECT_FALSE(kit.contains("use.py:4"));
+    EXPECT_TRUE(found("kit.py:Till").contains("use.py:4")) << "asked about in a rename of either";
+}
+
+TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEndWhereItSaysSo) {
+    const auto told = [&](const std::string& head, const std::string& type) {
+        load({{"kit.py", "class Till:\n    pass\n"},
+              {"use.py", head + "from kit import Till\n\n\ndef line(till: " + type +
+                             "):\n    return till\n\n\nclass Till:\n    pass\n"}});
+        return sites("use.py:Till");
+    };
+    EXPECT_EQ(told("from __future__ import annotations\n", "Till"), Lines{"use.py:5"});
+    EXPECT_EQ(told("from __future__ import (\n    annotations,\n)\n", "Till"), Lines{"use.py:7"});
+    EXPECT_EQ(told("", "\"Till\""), Lines{"use.py:4"});
+    EXPECT_EQ(told("from __future__ import division\n", "Till"), Lines{"use.py:5?"});
+}
+
+// `f()` is what the star binds. It proved the statement above the star, so a rename of a.py's `f`
+// wrote `from b import g` and left the call.
+TEST_F(NameImports, AStarBelowAnImportByNameTakesItsPlace) {
+    const std::string f = "def f():\n    pass\n";
+    load({{"a.py", f},
+          {"b.py", f},
+          {"use.py", "from b import f\nfrom a import *\n\nf()\n"},
+          {"later.py", "from b import f\nfrom a import *\n\n\ndef one():\n    f()\n"},
+          {"outer.py", "from lib import f\nfrom a import *\n\nf()\n"},
+          {"above.py", "from a import *\nfrom b import f\n\nf()\n"}});
+    EXPECT_EQ(sites("a.py:f"), (Lines{"later.py:6", "outer.py:4", "use.py:4"}));
+    EXPECT_EQ(sites("b.py:f"), (Lines{"above.py:2", "above.py:4"}));
+    EXPECT_EQ(taken("b.py:f"), (Lines{"later.py:1", "use.py:1"}));
+}
+
+// `open` is there what the file calls `low`.
+TEST_F(NameImports, ACommentBeforeAnAliasIsNoneOfTheStatement) {
+    load({{"a.py", "def open():\n    pass\n\n\ndef low():\n    pass\n"},
+          {"use.py", "from a import (\n    open as start,\n    low as  # it opens\n    open,\n)\n\n"
+                     "start()\nopen()\n"}});
+    EXPECT_FALSE(sites("a.py:open").contains("use.py:4"));
+    EXPECT_FALSE(taken("a.py:open").contains("use.py:4"));
 }
 
 // Which of the two runs the file does not say, and what a function of it imports it has not.

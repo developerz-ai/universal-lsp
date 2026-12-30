@@ -200,17 +200,16 @@ Has FileNames::handed(const NameSubject& subject, const NamePlace& place, std::u
     if (subject.member || subject.nested || subject.lexical) {
         return Has::untold;
     }
-    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     if (const auto import = import_at(begin, end)) {
-        const auto head =
-            before == std::string_view::npos ? std::string_view{} : text_.substr(0, before + 1);
-        const bool alias = head.ends_with("as") && before + 1 != begin &&
-                           (head.size() == 2 || !name_byte(head[head.size() - 3]));
+        const auto statement = facts_->imports.range[*import].bytes.begin;
+        const bool alias = last_token(text_.substr(statement, begin - statement),
+                                      language_->id() == "python") == "as";
         return alias ? Has::untold
                      : HandedOn(snap_, subject, words_.root(), python())
                            .taken(*facts_, file_, *import);
     }
     // `__all__ = ["open"]`: what this file calls by the name.
+    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     if (language_->id() != "python" || before == std::string_view::npos ||
         (text_[before] != '"' && text_[before] != '\'')) {
         return Has::untold;
@@ -228,6 +227,11 @@ PythonFiles* FileNames::python() {
     return python_.get();
 }
 
+std::optional<analysis::resolve::PythonBound> FileNames::read_early(std::uint32_t ref) {
+    auto* const modules = python();
+    return modules == nullptr ? std::nullopt : modules->read_early(text_, ref);
+}
+
 bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view name,
                                 std::uint32_t begin) {
     auto* const modules = python();
@@ -237,6 +241,9 @@ bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view nam
     const auto first = name.substr(0, name.find('.'));
     const auto ref = reference(subject.name, begin);
     const auto context = ref ? facts_->refs.context[*ref] : RefContext::read;
+    if (ref && read_early(*ref)) {
+        return true;
+    }
     // As the resolver has it (PythonUses::bound): an annotation is read once the module is there.
     const auto at = context == RefContext::type ? kNone : runs_at(*facts_, begin, enclosing(begin));
     auto has = python_bound(*modules, std::span(&file_, 1), first, at);

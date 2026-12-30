@@ -48,7 +48,13 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
 /// file would be parsed for each function in it.
 class UseSites {
 public:
-    UseSites(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), scan_(scan) {}
+    UseSites(const IndexSnapshot& snap, const NameScan& scan, SymbolNodes together)
+        : snap_(snap), scan_(scan) {
+        for (const auto node : together) {
+            const auto entity = snap.graph().entity(node);
+            together_.insert(together_.end(), entity.begin(), entity.end());
+        }
+    }
 
     void add(const UseEdge& edge) {
         Use& use = uses_.emplace_back(edge);
@@ -62,11 +68,18 @@ public:
         if (sites.empty() && name.ends_with('=')) { // Ruby's `x.level = 1` calls `level=`
             sites = named(edge, name.substr(0, name.size() - 1));
         }
+        const bool imports = !sites.empty() && sites.front().import;
+        if (imports) { // `go()` of `import { run as go }` says more, if the import is of it at all
+            use.sites = otherwise(edge);
+            if (!use.sites.empty()) {
+                return;
+            }
+        }
         const auto unproven = std::ranges::stable_partition(sites, &ReferenceSite::certain);
         std::vector<ReferenceSite> open(unproven.begin(), unproven.end());
         if (edge.proof == EdgeProof::guess) { // what is proven another edge says
             use.sites = std::move(open.empty() ? sites : open);
-            if (written_apart(snap_, use.sites)) {
+            if (imports || written_apart(snap_, use.sites)) {
                 ask(use, name, use.sites);
             }
             return;
@@ -96,10 +109,14 @@ public:
                 const auto said = all.subspan(use.first, use.asked);
                 use.edge.proof == EdgeProof::guess ? leave_others(use, said) : settle(use, said);
             }
-            out.push_back(
-                !use.named ? UseLines{}
-                           : UseLines{lines_of(use.sites.empty() ? otherwise(use.edge) : use.sites),
-                                      lines_of(use.open)});
+            if (!use.named) {
+                out.emplace_back();
+                continue;
+            }
+            auto lines = lines_of(use.sites.empty() ? otherwise(use.edge) : use.sites);
+            auto open = lines_of(use.open);
+            std::erase_if(open, [&](auto line) { return std::ranges::binary_search(lines, line); });
+            out.push_back({std::move(lines), std::move(open)});
         }
         return out;
     }
@@ -131,8 +148,8 @@ private:
     /// Where the user writes `name`; its imports, which stand for the whole file, for want of any
     /// other alone.
     std::vector<ReferenceSite> named(const UseEdge& edge, std::string_view name) const {
-        auto sites =
-            sites_between(snap_, edge.user, snap_.graph().entity(edge.used), name, edge.proof);
+        auto sites = sites_between(snap_, edge.user, snap_.graph().entity(edge.used), name,
+                                   edge.proof, together_);
         const bool used = std::ranges::any_of(sites, [](const auto& s) { return !s.import; });
         std::erase_if(sites, [&](const ReferenceSite& s) { return used && s.import; });
         return sites;
@@ -175,13 +192,14 @@ private:
     }
 
     /// Moves those of `use.open` to its proven ones that the text proves to be of the symbol, and
-    /// drops those that it says to be another's.
+    /// drops those that it says to be another's. Of an import it may leave that to the edge.
     static void settle(Use& use, std::span<const SiteMeaning> meanings) {
         std::vector<ReferenceSite> left;
         for (std::size_t i = 0; i < use.open.size(); ++i) {
+            const bool proven = meanings[i] == SiteMeaning::subject ||
+                                (meanings[i] == SiteMeaning::listed && use.open[i].import);
             if (meanings[i] != SiteMeaning::other) {
-                (meanings[i] == SiteMeaning::subject ? use.sites : left)
-                    .push_back(std::move(use.open[i]));
+                (proven ? use.sites : left).push_back(std::move(use.open[i]));
             }
         }
         use.open = std::move(left);
@@ -205,6 +223,7 @@ private:
 
     const IndexSnapshot& snap_;
     const NameScan& scan_;
+    std::vector<std::uint32_t> together_; // with what is one with each
     std::vector<Use> uses_;
     std::map<std::uint32_t, std::vector<SitePlace>> places_;        // asked about, by symbol
     std::map<std::uint32_t, std::vector<ReferenceSite>> otherwise_; // by symbol
@@ -216,16 +235,16 @@ private:
 } // namespace
 
 std::vector<UseLines> use_lines(const IndexSnapshot& snap, std::span<const UseEdge> edges,
-                                const NameScan& scan) {
-    UseSites uses(snap, scan);
+                                const NameScan& scan, SymbolNodes together) {
+    UseSites uses(snap, scan, together);
     for (const UseEdge& edge : edges) {
         uses.add(edge);
     }
     return uses.lines();
 }
 
-void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit,
-                const NameScan& scan) {
+void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit, const NameScan& scan,
+                SymbolNodes group) {
     for (auto* list : {&rel.incoming, &rel.outgoing}) {
         std::vector<UseEdge> edges;
         std::vector<std::size_t> at;
@@ -238,7 +257,8 @@ void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit,
                 at.push_back(i);
             }
         }
-        auto lines = use_lines(snap, edges, scan);
+        const bool uses = list == &rel.incoming;
+        auto lines = use_lines(snap, edges, scan, uses ? group : SymbolNodes{});
         for (std::size_t k = 0; k < at.size(); ++k) {
             (*list)[at[k]].use = std::move(lines[k]);
         }

@@ -69,6 +69,25 @@ TEST_F(UseLines, AClassAskedByItsNameIsNoOther) {
     EXPECT_EQ(lines("m.ts:f", "m.ts:Close.ID"), Lines{5});
 }
 
+TEST_F(UseLines, ALineThatIsProvenIsNotInDoubtToo) {
+    load({{"m.ts", "class Row { cut() {} }\nclass Col { cut() {} }\n"
+                   "function all(x: any, a: Row) {\n  a.cut(); x.cut();\n  x.cut();\n}\n"}});
+    const auto told = use("m.ts:all", "m.ts:Row.cut");
+    EXPECT_EQ(told.lines, Lines{4});
+    EXPECT_EQ(told.open, Lines{5});
+}
+
+// The import of the other one's `run` was named as where `f` calls this one.
+TEST_F(UseLines, AnImportOfAnotherIsNoUse) {
+    load({{"a.ts", "export function run() {}\n"},
+          {"b.ts", "export function run() {}\n"},
+          {"use.ts", "import { run as go } from './a';\nimport { run } from './b';\n"
+                     "export function f() {\n  go();\n}\n"}});
+    const auto told = use("use.ts:f", "a.ts:run");
+    EXPECT_EQ(told.lines, Lines{4});
+    EXPECT_EQ(told.open, Lines{});
+}
+
 // Nothing says which of the lines it is: all that it may be are told.
 TEST_F(UseLines, WhereNoneIsProvenAllThatMayBeAreNamed) {
     load({{"only.py", "class Kind:\n    def go_far(self):\n        pass\n"},

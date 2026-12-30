@@ -346,8 +346,10 @@ private:
     /// mean the symbol.
     std::optional<Span> by_a_use(const analysis::extract::FileFacts& facts,
                                  std::span<const ReferenceSite> here) const {
-        // A bare name may be what the file declares, or a member has from its object.
-        if (member_ || std::ranges::any_of(facts.defs.name, [&](analysis::extract::StrRef name) {
+        // A bare name may be what the file declares, a member has from its object, or an `import *`
+        // below the statement binds.
+        if (member_ || analysis::extract::bound_by_others_too(facts, name_) ||
+            std::ranges::any_of(facts.defs.name, [&](analysis::extract::StrRef name) {
                 return facts.str(name) == name_;
             })) {
             return std::nullopt;

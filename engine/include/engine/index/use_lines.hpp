@@ -27,11 +27,14 @@ struct UseEdge {
 /// symbol (UseLines::open). A file is read only where there is such another, or where the user of
 /// a guess writes the name in more than one way (`load`, `json.load`): what cannot be the symbol
 /// is left out then. For the edges an answer lists, not for all of a hub.
+/// `together`: the definitions that the question names beside those that the edges lead to. A line
+/// that can mean such a one and them, and nothing else, proves its edge.
 std::vector<UseLines> use_lines(const IndexSnapshot& snap, std::span<const UseEdge> edges,
-                                const NameScan& scan);
+                                const NameScan& scan, SymbolNodes together = {});
 
-/// Fills in Related::use of the first `limit` of `rel`, each way.
-void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit, const NameScan& scan);
+/// Fills in Related::use of the first `limit` of `rel`, each way. `group`: relations()'s.
+void tell_lines(const IndexSnapshot& snap, Relations& rel, std::size_t limit, const NameScan& scan,
+                SymbolNodes group = {});
 
 } // namespace ulsp::indexer
 

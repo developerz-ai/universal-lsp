@@ -91,6 +91,16 @@ INSTANTIATE_TEST_SUITE_P(
         Handed{"in the file that uses it",
                {kLow, {"use.ts", "import { low as open } from './low';\n" + kUses}},
                {"low.ts:1"}},
+        Handed{"in the file that uses it, behind a comment",
+               {kLow, {"use.ts", "import { low as /* keep */ open } from './low';\n" + kUses}},
+               {"low.ts:1"}},
+        Handed{
+            "in the file that uses it, on a line of its own",
+            {kLow, {"use.ts", "import {\n  low as // keep\n    open,\n} from './low';\n" + kUses}},
+            {"low.ts:1"}},
+        Handed{"in the file that loads it, behind a comment",
+               {kLow, {"use.ts", "const { low: /* keep */ open } = require('./low');\n" + kUses}},
+               {"low.ts:1"}},
         // Nobody says the name of a default, and who gives it one says the definition's.
         Handed{"but not to a default",
                {{"hub.ts", "export { default as open } from './a';\n"},

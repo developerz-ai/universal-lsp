@@ -105,6 +105,43 @@ INSTANTIATE_TEST_SUITE_P(
                    "Watch.tick",
                    {},
                    {"src/use.ts:2"}},
+        // `this.tick = ...` was a definition of nobody's, and a rename said nothing of it.
+        ObjectCase{
+            "GivenToAnObjectOfTheClass",
+            with("export class Own implements Clock {\n  zone = '';\n"
+                 "  tick(n: number) {\n    this.tick = (m) => m + n;\n    return n;\n  }\n}\n"
+                 "export class Late implements Clock {\n  zone = '';\n"
+                 "  tick!: Clock['tick'];\n"
+                 "  constructor() {\n    this.tick = (n) => n;\n  }\n}\n"
+                 "export class Bell {\n  tick() {\n    this.tick = () => 1;\n  }\n}\n"),
+            "Clock.tick",
+            {"src/use.ts:6", "src/use.ts:14"},
+            {"src/use.ts:19"}},
+        ObjectCase{"OfTheClassThatIsGivenAnother",
+                   with("export class Bell {\n  tick() {\n    this.tick = () => 1;\n  }\n}\n"),
+                   "Bell.tick",
+                   {"src/use.ts:5"},
+                   {}},
+        ObjectCase{"AddedToInAnotherFile",
+                   {{"src/ctx.ts", "export interface Render { (text: string): string }\n"},
+                    {"src/index.ts", "export type { Render } from './ctx';\n"},
+                    {"src/near.ts", "import './ctx';\ndeclare module './ctx' {\n"
+                                    "  interface Render { (text: number): string }\n}\n"},
+                    {"src/deep/far.ts", "import '../index';\ndeclare module '../index' {\n"
+                                        "  interface Render { (text: boolean): string }\n}\n"},
+                    {"lib/ctx.ts", "export interface Render { (): string }\n"},
+                    {"lib/near.ts", "import './ctx';\ndeclare module './ctx' {\n"
+                                    "  interface Render { (text: number): string }\n}\n"}},
+                   "src/ctx.ts:Render",
+                   {"src/near.ts:3", "src/deep/far.ts:3"},
+                   {"lib/ctx.ts:1", "lib/near.ts:3"}},
+        ObjectCase{"ThatAddsToOneOfAnotherFile",
+                   {{"src/ctx.ts", "export interface Render { (text: string): string }\n"},
+                    {"src/near.ts", "import './ctx';\ndeclare module './ctx' {\n"
+                                    "  interface Render { (text: number): string }\n}\n"}},
+                   "src/near.ts:Render",
+                   {"src/ctx.ts:1"},
+                   {}},
         ObjectCase{"WorkedOutOfAFunction",
                    {{"src/hub.ts", "export interface Hub { start(): void }\n"
                                    "export function createHub(): Hub { return null as never }\n"},

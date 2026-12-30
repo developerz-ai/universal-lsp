@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/added_definitions.hpp"
 
 #include <algorithm>
 #include <set>
@@ -197,6 +198,17 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
             return NameVerdict::open;
         }
+        const DefinitionOf here{file_, facts_.get(), d};
+        if (is_script(language_->id()) &&
+            std::ranges::any_of(subject.parts(), [&](const SymbolPart& part) {
+                const auto file = snap_.row_file(part.row);
+                const DefinitionOf its{file, &snap_.files()[file]->extracted->surface(),
+                                       snap_.row_def(part.row)};
+                return adds_to(snap_, words_.root(), here, its) ||
+                       adds_to(snap_, words_.root(), its, here);
+            })) {
+            return NameVerdict::open;
+        }
         // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.
         if (const auto types = types_around(begin);
             language_->id() == "ruby" && subject.member && !types.empty() &&
@@ -286,6 +298,12 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     const Reach scope = reach_of(subject, ref);
     if (scope.listed) {
         return NameVerdict::known;
+    }
+    // The edge says what an annotation is in the end, and not to all of Python it is that.
+    const auto early = subject.member || subject.nested ? std::nullopt : read_early(ref);
+    if (early && std::ranges::any_of(early->defs,
+                                     [&](const auto& def) { return subject.in_file(def.file); })) {
+        return NameVerdict::open;
     }
     if (scope.single && scope.others != 0) {
         return NameVerdict::explained; // proven of this very place

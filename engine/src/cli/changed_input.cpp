@@ -2,7 +2,9 @@
 
 #include "engine/cli/answer.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/render/affected.hpp"
+#include "engine/render/gone.hpp"
 
 #include <istream>
 #include <ostream>
@@ -49,7 +51,8 @@ std::vector<std::string> read_paths(const Session& s, const indexer::IndexSnapsh
 indexer::DiffSeeds read_diff(const Session& s, const indexer::IndexSnapshot& snap,
                              const std::string& from) {
     const std::string text = s.read_input(from);
-    auto changes = indexer::seeds_for_diff(snap, s.root(), text);
+    auto changes =
+        indexer::seeds_for_diff(snap, s.root(), text, {.threads = core::default_thread_count()});
     if (changes.files == 0 && text.find_first_not_of(" \t\r\n") != std::string::npos) {
         throw VerbFailure(Exit::usage, "the input of --diff is no unified diff",
                           "pipe `git diff`, or pass paths: `ulsp affected <path>...`");
@@ -66,6 +69,23 @@ std::string note_taken_whole(Session& s, const std::vector<std::string>& files) 
     d.set(s.data(), "taken_whole", list);
     const auto told = render::taken_whole(files);
     return told.empty() ? "" : told + "\n";
+}
+
+void note_gone(Session& s, const indexer::IndexSnapshot& snap, const indexer::DiffSeeds& changed,
+               render::Rendered& r) {
+    render::add_gone(snap, changed, {s.doc(), s.data()});
+    const auto count = render::gone_count(changed);
+    if (count.empty()) {
+        return;
+    }
+    std::string lines;
+    for (const auto& line : render::gone_lines(snap, changed.gone)) {
+        lines += "  gone: " + line + "\n";
+    }
+    const auto headline = r.summary.size(); // the text begins with it
+    r.text.insert(headline + 1, lines);
+    r.text.insert(headline, "; " + count);
+    r.summary += "; " + count;
 }
 
 } // namespace ulsp::cli

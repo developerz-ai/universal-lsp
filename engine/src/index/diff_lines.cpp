@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -218,6 +219,18 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
 
 } // namespace
 
+EarlierText lines_before(const DiffFile& diff) {
+    EarlierText out{.text = {}, .whole = false};
+    for (const DiffHunk& hunk : diff.hunks) {
+        for (const DiffLine& line : hunk.lines) {
+            if (line.mark != DiffMark::after) {
+                out.text.append(line.text).append("\n");
+            }
+        }
+    }
+    return out;
+}
+
 std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
                                           const core::Hash128& indexed) {
     const auto changes = [](const DiffHunk& hunk) {
@@ -244,13 +257,20 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
     // Of lines that were only taken out, without context, the new side has none to be right about.
     const bool says = std::ranges::any_of(
         diff.hunks, [](const DiffHunk& hunk) { return !lines_of(hunk, Side::after).empty(); });
+    const auto text_before = [text](const DiffFile& applied) {
+        auto whole = undone(applied, text);
+        return whole ? EarlierText{.text = std::move(*whole)} : lines_before(applied);
+    };
     if (lines.has(diff, Side::after) && (says || !before)) {
-        return at_its_numbers(diff, Side::after);
+        ChangedLines out = at_its_numbers(diff, Side::after);
+        out.before = text_before(diff);
+        return out;
     }
     if (before) {
         return at_its_numbers(diff, Side::before);
     }
     ChangedLines out;
+    DiffFile applied; // the hunks that the text has, where it has them
     for (const DiffHunk& hunk : diff.hunks) {
         Side side = Side::after;
         auto place = lines.only_place(lines_of(hunk, side));
@@ -262,6 +282,14 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
             return std::nullopt;
         }
         add_changed(hunk, side, *place, out);
+        if (side == Side::after) {
+            applied.hunks.push_back(hunk);
+            applied.hunks.back().after.first = *place;
+        }
+    }
+    if (!applied.hunks.empty()) {
+        std::ranges::sort(applied.hunks, {}, [](const DiffHunk& hunk) { return hunk.after.first; });
+        out.before = text_before(applied);
     }
     return out;
 }

@@ -14,6 +14,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/render/gone.hpp"
 #include "engine/workspace/config.hpp"
 #include "index/test_files.hpp"
 
@@ -128,6 +129,7 @@ Answer verb_affected(Session& s) {
         ask.depth = static_cast<std::uint32_t>(args.number("--depth"));
     }
     ask.unknown = !unknown.empty();
+    ask.gone = changed.gone;
     ask.threads = core::default_thread_count();
     ask.outside = indexer::outside_tests(*snap, workspace::Config::load(s.root(), ""));
     const bool sure = args.has("--sure");
@@ -204,6 +206,12 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
+    if (changed.gone_unread != 0) {
+        misses("a definition that the diff takes out of one of " +
+               core::counted(changed.gone_unread, "file") +
+               " was not looked for: the file took too long to read");
+    }
+    render::add_gone(*snap, changed, {s.doc(), s.data()});
     set_fields(s, *snap, tests, unknown, unseen, read);
     return a;
 }

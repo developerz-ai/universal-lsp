@@ -162,6 +162,7 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
     std::string before;
     std::string current;
     std::string headless; // named by `diff --git`, no `+++` line yet
+    std::string from;     // of `rename from`
     std::optional<OpenHunk> hunk;
     const auto end_hunk = [&] {
         if (hunk) {
@@ -171,11 +172,13 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
     };
     const auto end_file = [&] {
         end_hunk();
-        if (!headless.empty()) {
-            out[headless].whole = true; // binary, renamed, or its mode alone changed
+        if (!headless.empty()) { // binary, renamed, or its mode alone changed
+            out[headless].whole = true;
+            out[headless].from = from;
         }
         headless.clear();
         current.clear();
+        from.clear();
     };
     while (!diff.empty()) {
         const auto nl = diff.find('\n');
@@ -194,6 +197,8 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             headless = same_path(line.substr(11));
         } else if (line.starts_with("rename to ") || line.starts_with("copy to ")) {
             headless = read_path(line.substr(line.find(" to ") + 4));
+        } else if (line.starts_with("rename from ")) {
+            from = read_path(line.substr(12));
         } else if (line.starts_with("--- ")) {
             end_hunk();
             before = read_path(line.substr(4));
@@ -202,13 +207,13 @@ UnifiedDiff parse_unified_diff(std::string_view diff) {
             headless.clear();
             current = read_path(line.substr(4));
             strip_prefixes(before, current);
-            if (current == nowhere) { // deleted: the whole old file changed
-                current.clear();
-                if (!before.empty() && before != nowhere) {
-                    out[before].whole = true;
-                }
-            } else {
-                out[current]; // a file with no hunks still counts
+            const bool deleted = current == nowhere;
+            if (deleted) {
+                current = before == nowhere ? "" : before;
+            }
+            if (!current.empty()) { // a file with no hunks still counts
+                out[current].whole = out[current].whole || deleted;
+                out[current].from = from;
             }
         } else if (line.starts_with("@@") && !current.empty()) {
             end_hunk();

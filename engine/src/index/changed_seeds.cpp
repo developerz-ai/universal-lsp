@@ -4,6 +4,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
 #include "index/diff_lines.hpp"
+#include "index/gone_definitions.hpp"
 #include "index/unified_diff.hpp"
 
 #include <algorithm>
@@ -11,7 +12,9 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -103,26 +106,56 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
     return {seeds.begin(), seeds.end()};
 }
 
+namespace {
+
+/// The file at `path` as it was before `diff`, where that says it: all that a deleted one had, and
+/// what one had that it renames and leaves as it is.
+std::optional<EarlierText> before_whole(const DiffFile& diff, std::string_view text) {
+    if (!diff.hunks.empty()) {
+        auto out = lines_before(diff);
+        out.whole = true; // each of its lines went
+        return out;
+    }
+    return diff.from.empty() ? std::nullopt : std::optional(EarlierText{.text = std::string(text)});
+}
+
+} // namespace
+
 DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path& root,
-                         std::string_view diff) {
+                         std::string_view diff, const DiffAsk& ask) {
     DiffSeeds out;
     const auto files = parse_unified_diff(diff);
     out.files = files.size();
     LineRanges changes;
     std::set<std::uint32_t> tops;
+    std::vector<EarlierFile> earlier;
     for (const auto& [path, file] : files) {
         auto& ranges = changes[path]; // none: the whole file
         const auto indexed = snap.file_index(path);
+        const auto was = [&](EarlierText text) {
+            earlier.push_back({file.from.empty() ? path : file.from, path, std::move(text)});
+        };
+        const bool renamed = !file.from.empty();
+        if (renamed && snap.file_index(file.from)) {
+            changes[file.from]; // the index is of before the diff
+        }
+        const auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
+        const auto text = mapped ? mapped.value().view() : std::string_view{};
         const bool whole = file.whole || (file.hunks.empty() && !file.torn);
         if (whole || !indexed || snap.rows_of_file(*indexed).empty()) {
+            if (auto before = whole ? before_whole(file, text) : std::nullopt) {
+                was(std::move(*before));
+            }
             continue;
         }
-        const auto text = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
-        auto lines = changed_lines(file, text ? text.value().view() : std::string_view{},
-                                   snap.files()[*indexed]->content);
+        auto lines = changed_lines(file, text, snap.files()[*indexed]->content);
         if (!lines) {
             out.taken_whole.push_back(path);
+            was(lines_before(file));
             continue;
+        }
+        if (lines->before) {
+            was(std::move(*lines->before));
         }
         if (lines->top) {
             tops.insert(snap.file_node(*indexed));
@@ -135,6 +168,9 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
     const auto held = seeds_for_changes(snap, changes, out.unknown);
     tops.insert(held.begin(), held.end());
     out.nodes.assign(tops.begin(), tops.end());
+    auto gone = gone_from(snap, root, earlier, ask);
+    out.gone = std::move(gone.definitions);
+    out.gone_unread = gone.unread;
     return out;
 }
 

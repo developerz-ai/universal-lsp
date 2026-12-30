@@ -43,6 +43,8 @@ struct DiffFile {
     bool whole = false;
     /// A hunk has no numbers, or more lines than its header counts: some of it was not read.
     bool torn = false;
+    /// What it was called before, where the diff renames it; "" where it does not.
+    std::string from;
     std::vector<DiffHunk> hunks;
 };
 

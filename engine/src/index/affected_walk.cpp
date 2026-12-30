@@ -40,6 +40,44 @@ void AffectedWalk::start(std::uint32_t node) {
     }
 }
 
+/// The type of `file` that `gone` was a member of and that is still there; kNoRow for none.
+static AffectedWalk::Row still_there(const IndexSnapshot& snap, std::uint32_t file,
+                                     const GoneDefinition& gone) {
+    const auto& t = snap.symbols();
+    for (const auto row : snap.rows_of_file(file)) {
+        const std::string_view type = t.qualified_name(row);
+        if (!analysis::graph::names_type(t.kind[row]) || !gone.name.starts_with(type)) {
+            continue;
+        }
+        const auto rest = std::string_view(gone.name).substr(type.size());
+        const auto name = rest.find_first_not_of(".:#\\");
+        if (name != 0 && name != std::string_view::npos &&
+            rest.find_first_of(".:#\\", name) == std::string_view::npos) {
+            return row;
+        }
+    }
+    return SymbolTable::kNoRow;
+}
+
+void AffectedWalk::start(const GoneDefinition& gone) {
+    const auto file = snap_.file_index(gone.path);
+    if (const Row type = file ? still_there(snap_, *file, gone) : SymbolTable::kNoRow;
+        type != SymbolTable::kNoRow && made_.holds(type)) {
+        reach(snap_.row_node(type), 0); // as of a member that is there: had_by_name() says why
+        return;
+    }
+    for (const GoneUse& use : gone.uses) {
+        if (file && use.file != *file) {
+            left_[*file] = true;
+        }
+        if (ask_.depth == 0) {
+            deeper_ = true;
+        } else {
+            reach(use.user, 1);
+        }
+    }
+}
+
 /// `node` runs, or may, what was changed.
 void AffectedWalk::reach(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
     if (seen_[node] == kNoIndex) {

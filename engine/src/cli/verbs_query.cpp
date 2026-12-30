@@ -363,8 +363,8 @@ Answer verb_impact(Session& s) {
             several += names_several(*q.snap, spec, symbols) + "; this is the impact of them all\n";
         }
     }
-    const auto im =
-        indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"));
+    const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.has("--allow-heuristic"),
+                                    nullptr, changed.gone);
     const auto scan = name_scan(s);
     auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
                             args.number("--limit"), q.out);
@@ -377,6 +377,7 @@ Answer verb_impact(Session& s) {
     s.doc().set(s.data(), "names_not_checked",
                 s.doc().integer(static_cast<std::int64_t>(unchecked)));
     r.text += several + note_taken_whole(s, changed.taken_whole);
+    note_gone(s, *q.snap, changed, r);
     return from(r, note_unknown(s, changed.unknown));
 }
 

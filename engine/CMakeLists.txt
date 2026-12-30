@@ -372,6 +372,8 @@ add_library(ulsp_index
     src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
+    src/index/gone_definitions.cpp
+    src/index/gone_uses.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_layout.cpp
@@ -548,6 +550,7 @@ add_library(ulsp_index
     src/render/edge_notes.cpp
     src/render/budget.cpp
     src/render/choices.cpp
+    src/render/gone.cpp
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp

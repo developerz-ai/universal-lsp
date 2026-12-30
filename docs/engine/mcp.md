@@ -389,6 +389,18 @@ are wrong. Where they stand nowhere, or in several places, which definition chan
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
+What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
+no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
+and lists it apart, with where code still writes the name:
+
+```text
+gone (1):
+- function Delta (till/till.go:7 before the diff), still written at till/delta_test.go:5
+```
+
+Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
+them to it. `list: "tests"` has them too.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about

@@ -180,6 +180,7 @@ A list that is not every test file and is over half of them, 20 or more, says so
 | files changed on disk since the last `ulsp sync`: one may be a test                                 | `index.pending_files` |
 | `--limit` cut the list; `--depth` stopped the walk                                                  | `truncated`, `deeper` |
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
+| what the diff takes out of a file was not looked for: the file took too long to read                | `gone_unread`         |
 | it should be every test file, and the index knows none                                              | `all`, `total` 0      |
 
 ### Which tests start the program
@@ -209,6 +210,14 @@ The lines of a diff are looked for in the text that was indexed, whichever side 
 after `ulsp sync`, before it, or for a patch that is not applied. Of a file that does not have them
 every definition is taken as changed, and a line says so, of `affected` on stderr. The exit code stays,
 for the answer is about more than what changed and lacks nothing.
+
+A definition that the diff renames or deletes is in no index of the text after it, and who still
+calls it breaks for sure. So the text before the diff is put together again, and the name of what is
+gone from it looked for: a test that writes it is on the list, though not on the one of `--sure`, and
+`impact` says where (`gone: function Delta (till/till.go:7 before the diff), still written at
+till/delta_test.go:5`). A place that is proven to mean another definition of the name is none, nor is
+one whose import, package or type cannot be those of what is gone. The same holds of a file that the
+diff moves, for who imports it from where it was.
 
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.

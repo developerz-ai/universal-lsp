@@ -268,6 +268,11 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
             found.add_guesses_of(node);
         }
     }
+    for (const GoneUse& use : impact.written) {
+        if (tests.covers(use.file, snap.graph().ref(use.user).row)) {
+            found.add(use.file, use.line, TestClue::unexplained_use);
+        }
+    }
     for (const auto user : impact.guesses) { // and of what depends on them
         if (const auto file = snap.graph().ref(user).file; tests.runs_by_path(file)) {
             found.add(file, std::nullopt, TestClue::guessed_edge);

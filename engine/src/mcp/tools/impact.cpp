@@ -16,6 +16,7 @@
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/render/choices.hpp"
+#include "engine/render/gone.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/impact_lists.hpp"
@@ -122,11 +123,18 @@ constexpr std::size_t max_handles = 100;
 
 /// The question again with `name` set to `json`. One asked by a diff is asked by the
 /// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
-/// name, one is a whole file, or one is some places of a container: its handle asks about all.
+/// name, one is a whole file, or one is some places of a container: its handle asks about all. No
+/// handle is for what the diff takes away (`changed`): with that a short one is asked again whole.
 std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& p,
+                                        const indexer::DiffSeeds& changed,
                                         const std::vector<std::uint32_t>& seeds,
                                         std::string_view name, std::string json) {
+    constexpr std::size_t short_diff = 2048;
     render::Call call = env.call.without("cursor");
+    if (std::ranges::any_of(changed.gone, [](const auto& each) { return !each.uses.empty(); })) {
+        return p.diff.size() <= short_diff ? std::optional(call.with(name, std::move(json)))
+                                           : std::nullopt;
+    }
     if (!p.diff.empty()) {
         std::vector<std::string> handles;
         for (const auto& symbol : indexer::by_symbol(*env.snap, seeds)) {
@@ -145,19 +153,31 @@ std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& 
 /// The same for the tests to run. A changed path that is not indexed decides what they are, and no
 /// symbol names it: with one in a diff only the diff itself asks the same.
 std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactParams& p,
+                                              const indexer::DiffSeeds& changed,
                                               const std::vector<std::uint32_t>& seeds,
                                               const std::vector<std::string>& unknown,
                                               std::string_view name, std::string json) {
     if (!p.diff.empty() && !unknown.empty()) {
         return std::nullopt;
     }
-    return asked_again(env, p, seeds, name, std::move(json));
+    return asked_again(env, p, changed, seeds, name, std::move(json));
 }
 
-/// What stands before the dependents: the `changed` symbols, and the risk.
+/// `gone (2):` and what the diff takes away, which is no symbol of the index.
+std::string taken_away(const ToolEnv& env, const indexer::DiffSeeds& changes, std::size_t cap) {
+    if (changes.gone.empty()) {
+        return {};
+    }
+    return "\ngone (" + std::to_string(changes.gone.size()) + "):\n" +
+           some_of(render::gone_lines(*env.snap, changes.gone), cap / 6, "",
+                   [](const std::string& line) { return line; });
+}
+
+/// What stands before the dependents: the `changed` symbols, `gone` ones, and the risk.
 std::string change(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,
-                   const indexer::Impact& im, const indexer::TestEvidence& tests,
-                   const std::string& several, std::size_t cap) {
+                   const std::string& gone, const indexer::Impact& im,
+                   const indexer::TestEvidence& tests, const std::string& several,
+                   std::size_t cap) {
     return "changed (" + std::to_string(changed.size()) + "):\n" +
            some_of(changed, cap / 6, "",
                    [&](const std::vector<std::uint32_t>& symbol) {
@@ -167,7 +187,7 @@ std::string change(const ToolEnv& env, std::span<const std::vector<std::uint32_t
                        lines.pop_back(); // the last one ends once
                        return lines;
                    }) +
-           several + "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
+           several + gone + "\nrisk: " + indexer::risk(*env.snap, im, tests).describe() + "\n";
 }
 
 /// How to get the tests that have no room.
@@ -241,8 +261,11 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     std::string misfit; // the line that tells of the files that the diff does not fit
     std::size_t misfits = 0;
+    indexer::DiffSeeds changes;
     if (!p.diff.empty()) {
-        const auto changes = indexer::seeds_for_diff(snap, env.root, p.diff);
+        changes = indexer::seeds_for_diff(
+            snap, env.root, p.diff,
+            {.threads = env.threads_to_use(), .expired = detail::half_the_time(env)});
         if (changes.files == 0) {
             throw BadArgument("impact", "'diff' holds no file of a unified diff",
                               "pass `git diff` output, or file ranges in files_ranges");
@@ -259,17 +282,18 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     // Of a lockfile alone the tests are known, and nothing else.
     if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
-        auto run = tests_to_run(env, seeds, unknown, misfit, p.offset.value_or(0), p.limit);
+        auto run =
+            tests_to_run(env, seeds, changes.gone, unknown, misfit, p.offset.value_or(0), p.limit);
         if (run.next_cursor || run.cut) {
             if (auto call = tests_asked_again(
-                    env, p, seeds, unknown, run.cut ? "list" : "cursor",
+                    env, p, changes, seeds, unknown, run.cut ? "list" : "cursor",
                     render::quote(run.cut ? std::string("tests") : *run.next_cursor))) {
                 run.frame.next.push_back(std::move(*call));
             }
         }
         return std::move(run.frame);
     }
-    if (seeds.empty()) {
+    if (seeds.empty() && changes.gone.empty()) {
         f.status = "not_found";
         f.summary = "the change names nothing indexed";
         for (const auto& u : unknown) {
@@ -284,7 +308,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         return f;
     }
     const auto im = indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth,
-                                    p.allow_heuristic, detail::half_the_time(env));
+                                    p.allow_heuristic, detail::half_the_time(env), changes.gone);
     const auto changed = indexer::by_symbol(snap, im.seeds);
     if (im.cut) {
         f.status = "partial";
@@ -295,7 +319,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::size_t unproven = 0;
     std::string after;
     if (!p.offset) {
-        f.body = change(env, changed, im, tests, several, f.cap);
+        f.body = change(env, changed, taken_away(env, changes, f.cap), im, tests, several, f.cap);
         after = reached(env, changed, im, tests, unknown, f.cap, unproven);
     }
     auto pg = detail::page(items.size(), p.offset.value_or(0), p.limit);
@@ -320,7 +344,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::optional<render::Call> rest;
     if (const auto cursor = pg.next_cursor) {
         if (!im.cut) { // else the list is another one the next time
-            rest = asked_again(env, p, im.seeds, "cursor", render::quote(*cursor));
+            rest = asked_again(env, p, changes, im.seeds, "cursor", render::quote(*cursor));
         }
         f.body += "  ... " + std::to_string(items.size() - pg.end) + " more" +
                   (rest     ? ""
@@ -350,11 +374,14 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                          : "; " + std::to_string(unknown.size()) + " not indexed: " +
                                unknown.front() + (unknown.size() > 1 ? ", …" : "")) +
         (misfits == 0 ? "" : "; the diff does not fit " + core::counted(misfits, "file"));
+    if (const auto gone = render::gone_count(changes); !gone.empty()) {
+        f.summary += "; " + gone;
+    }
     if (meant != p.handles && !p.offset) {
         f.next.push_back(env.call.with("handles", render::quote(meant)));
     }
     if (im.uncertain != 0) {
-        if (auto call = asked_again(env, p, im.seeds, "allow_heuristic", "true")) {
+        if (auto call = asked_again(env, p, changes, im.seeds, "allow_heuristic", "true")) {
             f.next.push_back(std::move(*call));
         }
     }
@@ -362,7 +389,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         f.next.push_back(std::move(*rest));
     }
     if (after.find(all_tests) != std::string::npos) {
-        if (auto call = tests_asked_again(env, p, seeds, unknown, "list", render::quote("tests"))) {
+        if (auto call = tests_asked_again(env, p, changes, seeds, unknown, "list",
+                                          render::quote("tests"))) {
             f.next.push_back(std::move(*call));
         }
     }

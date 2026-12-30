@@ -119,6 +119,7 @@ indexer::SnapshotPtr ready(const FolderPtr& folder, const std::stop_token& stop)
 
 rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue& params = context.params();
+    const mcp::Deadline deadline(*service.options().clock, mcp::default_deadline, context.stop());
     std::vector<std::uint32_t> seeds;
     indexer::DiffSeeds changed;
     FolderPtr folder;
@@ -150,16 +151,17 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
                 seeds.push_back(snap->row_node(row));
             }
         } else {
-            changed =
-                indexer::seeds_for_diff(*snap, folder->root, params.require("diff").as_string());
+            changed = indexer::seeds_for_diff(
+                *snap, folder->root, params.require("diff").as_string(),
+                {.threads = 1, .expired = [&] { return deadline.passed(); }});
             seeds = std::move(changed.nodes);
         }
     }
     seeds = indexer::with_every_place(*snap, std::move(seeds));
     const rpc::JsonValue allow = params.field("allowHeuristic");
-    const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
-                                                   allow.present() && allow.as_bool());
-    const mcp::Deadline deadline(*service.options().clock, mcp::default_deadline, context.stop());
+    const indexer::Impact result =
+        indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
+                        allow.present() && allow.as_bool(), nullptr, changed.gone);
     const indexer::TestEvidence tests =
         indexer::test_evidence(*snap, result,
                                {.root = folder->root,
@@ -203,6 +205,24 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
         out.set(entry, "why", out.string(indexer::to_string(test.clue)));
         out.push(possible, entry);
     }
+    rpc::MutVal gone = out.array();
+    for (const indexer::GoneDefinition& each : changed.gone) {
+        rpc::MutVal entry = out.object();
+        out.set(entry, "name", out.string(each.name));
+        out.set(entry, "kind", out.string(each.kind));
+        out.set(entry, "uri", out.string(service.uri_for(*folder, each.path)));
+        out.set(entry, "line", out.integer(each.line == 0 ? 0 : each.line - 1));
+        rpc::MutVal uses = out.array();
+        for (const indexer::GoneUse& use : each.uses) {
+            rpc::MutVal place = out.object();
+            out.set(place, "uri",
+                    out.string(service.uri_for(*folder, snap->files()[use.file]->path)));
+            out.set(place, "line", out.integer(use.line));
+            out.push(uses, place);
+        }
+        out.set(entry, "uses", uses);
+        out.push(gone, entry);
+    }
     rpc::MutVal answer = out.object();
     out.set(answer, "seeds", out.integer(static_cast<std::int64_t>(result.seeds.size())));
     out.set(answer, "items", items);
@@ -217,6 +237,8 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "notIndexed", strings(changed.unknown)); // files of the diff, not answered for
     // Those that do not have its lines: every definition of them is among the seeds.
     out.set(answer, "takenWhole", strings(changed.taken_whole));
+    out.set(answer, "gone", gone); // no symbol of the index, so none of `seeds`
+    out.set(answer, "goneUnread", out.integer(static_cast<std::int64_t>(changed.gone_unread)));
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));
     out.set(answer, "deeper", out.boolean(result.deeper));

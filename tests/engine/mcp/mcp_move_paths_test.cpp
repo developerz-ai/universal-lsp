@@ -1,0 +1,103 @@
+// `rename` of a file whose language names files by their path: C and C++ includes, Ruby, PHP, Lua,
+// Sass, CSS and HTML.
+#include "moved_files.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::test::MovedFiles;
+using EngineMcpMovePaths = ulsp::test::MovedFilesTest;
+
+const MovedFiles kCases[] = {
+    {.test = "AHeaderBelowAnIncludeDirectory",
+     .from = "lib/include/till/open.hpp",
+     .to = "lib/include/till/core/open.hpp",
+     .files = {{"lib/include/till/open.hpp", "#pragma once\n#include \"lamp.hpp\"\n"
+                                             "#include <vector>\nint open_till();\n"},
+               {"lib/include/till/lamp.hpp", "#pragma once\n#include \"open.hpp\"\nint lit();\n"},
+               {"lib/src/open.cpp", "#include \"till/open.hpp\"\n#include <till/open.hpp>\n"
+                                    "int open_till() { return 1; }\n"}},
+     .after = {{"lib/include/till/core/open.hpp", "#pragma once\n#include \"../lamp.hpp\"\n"
+                                                  "#include <vector>\nint open_till();\n"},
+               {"lib/include/till/lamp.hpp",
+                "#pragma once\n#include \"core/open.hpp\"\nint lit();\n"},
+               {"lib/src/open.cpp", "#include \"till/core/open.hpp\"\n"
+                                    "#include <till/core/open.hpp>\n"
+                                    "int open_till() { return 1; }\n"}}},
+    // `lib/till.hpp` is found for "till.hpp" by its end alone, which no compiler does.
+    {.test = "ASourceThatLeavesTheHeaderBesideIt",
+     .from = "lib/till/open.cpp",
+     .to = "lib/core/open.cpp",
+     .files = {{"lib/till/open.cpp", "#include \"detail/lamp.hpp\"\nint open() { return 1; }\n"},
+               {"lib/till/detail/lamp.hpp", "#pragma once\nint lit();\n"},
+               {"CMakeLists.txt", "add_library(till lib/till/open.cpp)\n"}},
+     .after = {{"lib/core/open.cpp",
+                "#include \"../till/detail/lamp.hpp\"\nint open() { return 1; }\n"}},
+     .told = {"- CMakeLists.txt:1  add_library(till lib/till/open.cpp)\n"},
+     .back = false},
+    {.test = "Ruby",
+     .from = "lib/shop/till.rb",
+     .to = "lib/shop/core/till.rb",
+     .files = {{"lib/shop/till.rb", "require_relative \"lamp\"\nrequire \"json\"\n\n"
+                                    "def open_till\nend\n"},
+               {"lib/shop/lamp.rb", "def light\nend\n"},
+               {"lib/shop.rb", "require \"shop/till\"\nrequire_relative 'shop/till'\n"},
+               {"lib/a.rb", "require_relative './shop/till.rb'\n"}},
+     .after = {{"lib/shop/core/till.rb", "require_relative \"../lamp\"\nrequire \"json\"\n\n"
+                                         "def open_till\nend\n"},
+               {"lib/shop.rb", "require \"shop/core/till\"\nrequire_relative 'shop/core/till'\n"},
+               {"lib/a.rb", "require_relative './shop/core/till.rb'\n"}}},
+    {.test = "Php",
+     .from = "web/till.php",
+     .to = "web/core/till.php",
+     .files = {{"web/till.php", "<?php\nrequire_once __DIR__ . '/lamp.php';\n"
+                                "function open_till() {}\n"},
+               {"web/lamp.php", "<?php\nfunction light() {}\n"},
+               {"web/index.php", "<?php\nrequire __DIR__ . '/till.php';\ninclude('till.php');\n"
+                                 "require \"./till.php\";\n"}},
+     .after = {{"web/core/till.php", "<?php\nrequire_once __DIR__ . '/../lamp.php';\n"
+                                     "function open_till() {}\n"},
+               {"web/index.php", "<?php\nrequire __DIR__ . '/core/till.php';\n"
+                                 "include('core/till.php');\nrequire \"./core/till.php\";\n"}}},
+    {.test = "Lua",
+     .from = "lua/shop/till.lua",
+     .to = "lua/shop/core/till.lua",
+     .files = {{"lua/shop/till.lua",
+                "local lamp = require(\"shop.lamp\")\nreturn { lamp = lamp }\n"},
+               {"lua/shop/lamp.lua", "return {}\n"},
+               {"lua/init.lua", "local a = require(\"shop.till\")\nlocal b = require 'shop.till'\n"
+                                "local c = require(\"shop/till\")\nreturn { a, b, c }\n"}},
+     .after = {{"lua/init.lua",
+                "local a = require(\"shop.core.till\")\nlocal b = require 'shop.core.till'\n"
+                "local c = require(\"shop/core/till\")\nreturn { a, b, c }\n"}}},
+    // Sass calls a module what its file is called.
+    {.test = "Sass",
+     .from = "css/theme/colors.scss",
+     .to = "css/core/paint.scss",
+     .files = {{"css/theme/colors.scss", "@use \"base\";\n$red: base.$red;\n"},
+               {"css/theme/base.scss", "$red: red;\n"},
+               {"css/main.scss", "@use \"theme/colors\";\n@use \"./theme/colors\" as c;\n"
+                                 "@import 'theme/colors';\na { color: colors.$red; }\n"}},
+     .after = {{"css/core/paint.scss", "@use \"../theme/base\";\n$red: base.$red;\n"},
+               {"css/main.scss", "@use \"core/paint\" as colors;\n@use \"./core/paint\" as c;\n"
+                                 "@import 'core/paint';\na { color: colors.$red; }\n"}},
+     .back = false},
+    {.test = "APage",
+     .from = "web/js/till.js",
+     .to = "web/js/core/till.js",
+     .files = {{"web/js/till.js", "export const open = 1\n"},
+               {"web/index.html",
+                "<html><head><script src=\"js/till.js\"></script></head></html>\n"}},
+     .after = {{"web/index.html",
+                "<html><head><script src=\"js/core/till.js\"></script></head></html>\n"}}},
+};
+
+TEST_P(EngineMcpMovePaths, EveryImportFollowsTheFile) {
+    moves_there_and_back(GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, EngineMcpMovePaths, ::testing::ValuesIn(kCases),
+                         [](const auto& c) { return c.param.test; });
+
+} // namespace

@@ -1,0 +1,181 @@
+// `rename` of a Python module: `from app import till` names a file that no text search for its path
+// finds, and `import app.till` is said again wherever the module is used.
+#include "moved_files.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::test::MovedFiles;
+using EngineMcpMovePython = ulsp::test::MovedFilesTest;
+
+constexpr auto kTill = "def open():\n    return 1\n";
+
+const MovedFiles kCases[] = {
+    {.test = "EveryFormOfAnImport",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"app/a.py", "from .till import open\n"},
+               {"app/b.py", "from . import till\n\ntill.open()\n"},
+               {"app/c.py", "from app.till import open as shut\n"},
+               {"app/d.py", "from app import till as desk\n\ndesk.open()\n"},
+               {"app/e.py", "import app.till as desk\n\ndesk.open()\n"},
+               {"app/core/f.py", "from ..till import open\n"}},
+     .after = {{"app/a.py", "from .core.till import open\n"},
+               {"app/b.py", "from .core import till\n\ntill.open()\n"},
+               {"app/c.py", "from app.core.till import open as shut\n"},
+               {"app/d.py", "from app.core import till as desk\n\ndesk.open()\n"},
+               {"app/e.py", "import app.core.till as desk\n\ndesk.open()\n"},
+               {"app/core/f.py", "from .till import open\n"}}},
+    {.test = "ANewNameLeavesTheCodeBelowAsItIs",
+     .from = "app/till.py",
+     .to = "app/desk.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"app/b.py", "from . import till\n\ntill.open()\n"},
+               {"app/d.py", "from app import till as t\n"},
+               {"main.py", "from app import till\n\ntill.open()\n"}},
+     .after = {{"app/b.py", "from . import desk as till\n\ntill.open()\n"},
+               {"app/d.py", "from app import desk as t\n"},
+               {"main.py", "from app import desk as till\n\ntill.open()\n"}},
+     .back = false},
+    {.test = "ADottedImportAndWhatIsSaidByIt",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/lamp.py", kTill},
+               {"app/till.py", kTill},
+               {"main.py", "import app.till\nimport app.lamp\n\n\ndef run():\n"
+                           "    app.till.open()\n    app.lamp.open()\n"
+                           "    return \"app.till is a word\"\n\n\n"
+                           "def other(app):\n    return app.till\n"}},
+     .after = {{"main.py", "import app.core.till\nimport app.lamp\n\n\ndef run():\n"
+                           "    app.core.till.open()\n    app.lamp.open()\n"
+                           "    return \"app.till is a word\"\n\n\n"
+                           "def other(app):\n    return app.till\n"}},
+     .told = {"- main.py:8  return \"app.till is a word\"\n"}},
+    {.test = "OneNameOfSeveralGetsALineOfItsOwn",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", "VERSION = 1\n"},
+               {"app/core/__init__.py", ""},
+               {"app/lamp.py", kTill},
+               {"app/till.py", kTill},
+               {"a.py", "from app import till, lamp\n"},
+               {"b.py", "from app import (\n    lamp,\n    till,  # the desk\n)\n"},
+               {"c.py", "def run():\n    from app import VERSION, till  # late\n    till.open()\n"},
+               {"d.py", "from app import lamp, till; lamp.open()\n"}},
+     .after = {{"a.py", "from app import lamp\nfrom app.core import till\n"},
+               {"b.py", "from app import (\n    lamp,\n)\nfrom app.core import till  # the desk\n"},
+               {"c.py", "def run():\n    from app import VERSION  # late\n"
+                        "    from app.core import till\n    till.open()\n"},
+               {"d.py", "from app import lamp; from app.core import till; lamp.open()\n"}},
+     .back = false},
+    {.test = "ANameThatThePackageGivesIsNoFile",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", "from .till import till\n"},
+               {"app/core/__init__.py", ""},
+               {"app/till.py", "def till():\n    return 1\n"},
+               {"main.py", "from app import till\n\ntill()\n"}},
+     .after = {{"app/__init__.py", "from .core.till import till\n"}}},
+    {.test = "WhatAMovedModuleImports",
+     .from = "app/till.py",
+     .to = "app/core/desk.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/core/base.py", kTill},
+               {"app/lamp.py", kTill},
+               {"app/till.py", "import os\nfrom . import lamp\nfrom .lamp import open\n"
+                               "from .core.base import open as base\nfrom .gen import made\n"
+                               "from app.lamp import open as lit\n"}},
+     .after = {{"app/core/desk.py", "import os\nfrom .. import lamp\nfrom ..lamp import open\n"
+                                    "from .base import open as base\nfrom ..gen import made\n"
+                                    "from app.lamp import open as lit\n"}}},
+    {.test = "AProjectInADirectoryOfItsOwn",
+     .from = "backend/app/till.py",
+     .to = "backend/app/core/till.py",
+     .files = {{"backend/app/__init__.py", ""},
+               {"backend/app/core/__init__.py", ""},
+               {"backend/app/till.py", kTill},
+               {"backend/tests/test_till.py", "from app.till import open\n"}},
+     .after = {{"backend/tests/test_till.py", "from app.core.till import open\n"}}},
+    {.test = "AScriptAndTheModuleBesideIt",
+     .from = "tools/helper.py",
+     .to = "tools/lib/helper.py",
+     .files = {{"tools/helper.py", kTill}, {"tools/run.py", "import helper\n\nhelper.open()\n"}},
+     .after = {{"tools/run.py", "import lib.helper as helper\n\nhelper.open()\n"}},
+     .back = false},
+    {.test = "APackage",
+     .from = "app/desk",
+     .to = "app/shop/desk",
+     .files = {{"app/__init__.py", ""},
+               {"app/shop/__init__.py", ""},
+               {"app/lamp.py", kTill},
+               {"app/desk/__init__.py", "from .till import open\n"},
+               {"app/desk/till.py", "from ..lamp import open as lit\n\n\ndef open():\n    lit()\n"},
+               {"main.py", "from app import desk\nfrom app.desk import till\n"
+                           "from app.desk.till import open\n"}},
+     .after = {{"app/shop/desk/till.py",
+                "from ...lamp import open as lit\n\n\ndef open():\n    lit()\n"},
+               {"main.py", "from app.shop import desk\nfrom app.shop.desk import till\n"
+                           "from app.shop.desk.till import open\n"}}},
+    {.test = "AStringThatNamesTheModuleIsTold",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"tests/test_app.py", "from unittest.mock import patch\n\n"
+                                     "with patch(\"app.till.open\"):\n    pass\n"}},
+     .after = {},
+     .told = {"- tests/test_app.py:3  with patch(\"app.till.open\"):\n"}},
+};
+
+TEST_P(EngineMcpMovePython, EveryImportFollowsTheModule) {
+    moves_there_and_back(GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, EngineMcpMovePython, ::testing::ValuesIn(kCases),
+                         [](const auto& c) { return c.param.test; });
+
+class EngineMcpMovePythonOpen : public ulsp::test::FileMoves {
+protected:
+    void refuses(const std::map<std::string, std::string>& files, const std::string& from,
+                 const std::string& to, const std::string& told) {
+        write_all(files);
+        start();
+        const auto r = move(from, to, R"(,"apply":true)");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find(told), std::string::npos) << r.text;
+        expect_all(files, r.text);
+    }
+};
+
+// `import helper` finds it because both stand in one directory: elsewhere nothing says that Python
+// looks there.
+TEST_F(EngineMcpMovePythonOpen, AScriptThatLeavesTheModulesBesideIt) {
+    refuses({{"tools/helper.py", kTill}, {"tools/run.py", "import helper\n\nhelper.open()\n"}},
+            "tools/run.py", "scripts/run.py", "- tools/run.py:1  import helper\n");
+}
+
+TEST_F(EngineMcpMovePythonOpen, AModuleThatNoImportCanSay) {
+    refuses(
+        {{"app/__init__.py", ""}, {"app/till.py", kTill}, {"main.py", "import app.till as t\n"}},
+        "app/till.py", "app/my-till.py", "is no name that Python can import");
+}
+
+// Of the two `app`, the one that is gone with the import is used for more.
+TEST_F(EngineMcpMovePythonOpen, APackageThatTheImportNoLongerBrings) {
+    refuses({{"app/__init__.py", "VERSION = 1\n"},
+             {"shop/__init__.py", ""},
+             {"app/till.py", kTill},
+             {"main.py", "import app.till\n\napp.till.open()\nprint(app.VERSION)\n"}},
+            "app/till.py", "shop/till.py", "`app` is used here for more than this module");
+}
+
+} // namespace

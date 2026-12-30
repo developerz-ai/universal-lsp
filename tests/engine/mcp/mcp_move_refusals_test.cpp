@@ -1,0 +1,188 @@
+// What `rename` does not move, and says why: what is there already, what lies outside, what its
+// place says something of, and an import that no spelling keeps. Nothing is written then.
+#include "moved_files.hpp"
+
+#include <gtest/gtest.h>
+
+#include <utility>
+#include <vector>
+
+namespace {
+
+class EngineMcpMoveRefusals : public ulsp::test::FileMoves {
+protected:
+    /// Refused with `told`, whether it is asked to write or not, and every file is as it was.
+    std::string refuses(const std::string& from, const std::string& to, const std::string& told) {
+        std::string answer;
+        for (const std::string more : {"", R"(,"apply":true)"}) {
+            const auto r = move(from, to, more);
+            EXPECT_FALSE(r.is_error) << r.text;
+            EXPECT_FALSE(r.text.starts_with("status: applied\n")) << r.text;
+            EXPECT_FALSE(r.text.starts_with("status: preview\n")) << r.text;
+            EXPECT_NE(r.text.find(told), std::string::npos) << told << "\n" << r.text;
+            expect_all(files_, r.text);
+            answer = r.text;
+        }
+        return answer;
+    }
+
+    void begin(std::map<std::string, std::string> files) {
+        files_ = std::move(files);
+        write_all(files_);
+        start();
+    }
+
+    std::map<std::string, std::string> files_;
+};
+
+TEST_F(EngineMcpMoveRefusals, NothingIsOverwritten) {
+    begin({{"src/util.ts", "export const a = 1\n"}, {"src/taken.ts", "export const b = 1\n"}});
+    refuses("src/util.ts", "src/taken.ts",
+            "src/taken.ts is there already, and nothing is overwritten");
+}
+
+TEST_F(EngineMcpMoveRefusals, APathThatLeadsOut) {
+    begin({{"src/util.ts", "export const a = 1\n"}});
+    refuses("src/util.ts", "../util.ts", "\"../util.ts\" lies outside the workspace");
+    refuses("src/util.ts", "/etc/util.ts", "\"/etc/util.ts\" lies outside the workspace");
+    refuses("../src/util.ts", "src/b.ts", "\"../src/util.ts\" lies outside the workspace");
+}
+
+TEST_F(EngineMcpMoveRefusals, WhatIsNotThere) {
+    begin({{"src/util.ts", "export const a = 1\n"}, {"src/art.bin", "x"}});
+    refuses("src/utils.ts", "src/lib/utils.ts", "is no file or directory of the workspace");
+    refuses("src/art.bin", "src/lib/art.bin", "is not indexed, so what imports it is not known");
+}
+
+TEST_F(EngineMcpMoveRefusals, ANameThatMayBeMeantInTwoPlaces) {
+    begin({{"src/util.ts", "export const a = 1\n"}});
+    const auto r = refuses("src/util.ts", "tools.ts", "may be meant beside src/util.ts");
+    EXPECT_NE(r.find(R"("new_name":"src/tools.ts")"), std::string::npos) << r;
+    EXPECT_NE(r.find(R"("new_name":"./tools.ts")"), std::string::npos) << r;
+}
+
+TEST_F(EngineMcpMoveRefusals, ADirectoryIsNamedWithItsSlash) {
+    begin({{"src/util.ts", "export const a = 1\n"}, {"src/lib/b.ts", "import '../util'\n"}});
+    const auto r = refuses("src/util.ts", "src/lib", "src/lib is a directory");
+    EXPECT_NE(r.find(R"("new_name":"src/lib/")"), std::string::npos) << r;
+    const auto done = move("src/util.ts", "src/lib/", R"(,"apply":true)");
+    EXPECT_TRUE(done.text.starts_with("status: applied\n")) << done.text;
+    expect_all({{"src/lib/util.ts", "export const a = 1\n"}, {"src/lib/b.ts", "import './util'\n"}},
+               done.text);
+}
+
+TEST_F(EngineMcpMoveRefusals, ADirectoryIntoItself) {
+    begin({{"src/till/a.ts", "export const a = 1\n"}});
+    refuses("src/till", "src/till/old", "src/till/old is inside of what is to be moved");
+}
+
+TEST_F(EngineMcpMoveRefusals, AFileThatChangedSinceItWasIndexed) {
+    begin({{"src/util.ts", "export const a = 1\n"}, {"src/a.ts", "import './util'\n"}});
+    files_["src/a.ts"] = "// saved\nimport './util'\n";
+    write_all(files_); // and no watcher says so
+    refuses("src/util.ts", "src/lib/util.ts", "src/a.ts changed on disk since it was indexed");
+}
+
+// In these languages the path is a part of what the file declares.
+TEST_F(EngineMcpMoveRefusals, WhereThePlaceSaysWhatIsDeclared) {
+    begin({{"src/main/java/shop/Till.java", "package shop;\npublic class Till {}\n"},
+           {"shop/till.go", "package shop\n\nfunc Open() {}\n"},
+           {"src/till.rs", "pub fn open() {}\n"},
+           {"shop/Till.cs", "namespace Shop;\npublic class Till {}\n"},
+           {"composer.json", R"({"autoload":{"psr-4":{"Shop\\":"php/"}}})"},
+           {"php/Till.php", "<?php\nnamespace Shop;\nclass Till {}\n"},
+           {"config/application.rb", "module Shop\n  class Application < Rails::Application\n"
+                                     "  end\nend\n"},
+           {"app/models/till.rb", "class Till\nend\n"}});
+    const std::vector<std::pair<std::string, std::string>> kinds{
+        {"src/main/java/shop/Till.java", "change its `package`"},
+        {"shop/till.go", "change its `package` clause"},
+        {"src/till.rs", "change the `mod` that declares it"},
+        {"shop/Till.cs", "no import names a file"},
+        {"php/Till.php", "`Shop\\Till` is loaded from by its name, as composer.json"},
+        {"app/models/till.rb", "`Till` is loaded from by its name, as Zeitwerk does"},
+    };
+    for (const auto& [path, told] : kinds) {
+        const auto name = path.substr(path.rfind('/') + 1);
+        const auto dir = path.substr(0, path.rfind('/'));
+        refuses(path, dir + "/deep/" + name, told);
+    }
+}
+
+TEST_F(EngineMcpMoveRefusals, NotWhereItSaysTheSameThere) {
+    begin({{"shop/till.go", "package shop\n\nfunc Open() {}\n"},
+           {"config/application.rb", "module Shop\n  class Application < Rails::Application\n"
+                                     "  end\nend\n"},
+           {"app/models/till.rb", "class Till\nend\n"}});
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"shop/till.go", "shop/desk.go"}, {"app/models/till.rb", "app/services/till.rb"}}) {
+        const auto r = move(from, to, R"(,"apply":true)");
+        EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+        EXPECT_EQ(ulsp::test::slurp(repo() / to), files_.at(from)) << r.text;
+    }
+}
+
+TEST_F(EngineMcpMoveRefusals, AGoFileThatWouldBeInOtherBuilds) {
+    begin({{"shop/till.go", "package shop\n\nfunc Open() {}\n"}});
+    refuses("shop/till.go", "shop/till_test.go", "change its `package` clause");
+}
+
+// The one import is listed, and `keep` says that it is edited in the same change.
+TEST_F(EngineMcpMoveRefusals, AnImportThatNoSpellingKeeps) {
+    begin({{"packages/ui/package.json",
+            R"({"name":"@acme/ui","exports":{"./button":"./src/button.ts"}})"},
+           {"packages/ui/src/button.ts", "export const a = 1\n"},
+           {"packages/ui/src/b.ts", "import { a } from './button'\n"},
+           {"packages/web/package.json", R"({"name":"@acme/web"})"},
+           {"packages/web/a.ts", "import { a } from '@acme/ui/button'\n"}});
+    const std::string to = "packages/ui/lib/press.ts";
+    const auto preview = move("packages/ui/src/button.ts", to);
+    EXPECT_NE(preview.text.find("; 1 import cannot be followed, so apply is refused"),
+              std::string::npos)
+        << preview.text;
+    const auto r = move("packages/ui/src/button.ts", to, R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("- packages/web/a.ts:1  import { a } from '@acme/ui/button'\n"),
+              std::string::npos)
+        << r.text;
+    expect_all(files_, r.text);
+    const auto keep = std::string(R"(,"keep":["packages/web/a.ts:1"])");
+    EXPECT_NE(r.text.find(keep.substr(1)), std::string::npos) << r.text;
+    const auto kept = move("packages/ui/src/button.ts", to, keep + R"(,"apply":true)");
+    EXPECT_TRUE(kept.text.starts_with("status: applied\n")) << kept.text;
+    EXPECT_NE(kept.text.find("kept as they are: 1\n"), std::string::npos) << kept.text;
+    expect_all({{"packages/ui/src/b.ts", "import { a } from '../lib/press'\n"},
+                {"packages/web/a.ts", files_.at("packages/web/a.ts")}},
+               kept.text);
+}
+
+// A symbol is still what a name without a path says.
+TEST_F(EngineMcpMoveRefusals, ASymbolCalledWhatADirectoryIs) {
+    begin({{"store/a.py", "def store():\n    return 1\n"}});
+    const auto r = move("store", "shop");
+    EXPECT_NE(r.text.find("store → shop #"), std::string::npos) << r.text;
+}
+
+#if !defined(_WIN32)
+TEST_F(EngineMcpMoveRefusals, ALinkOnTheWayLeadsElsewhere) {
+    const ulsp::test::fs::path outside = repo().parent_path() / "outside";
+    ulsp::test::fs::create_directories(outside);
+    ulsp::test::spit(repo() / "src/util.ts", "export const a = 1\n");
+    ulsp::test::fs::create_directory_symlink(outside, repo() / "src/out");
+    begin({{"src/util.ts", "export const a = 1\n"}});
+    const auto r = move("src/util.ts", "src/out/util.ts", R"(,"apply":true)");
+    EXPECT_NE(r.text.find("is a symbolic link, which leads elsewhere"), std::string::npos)
+        << r.text;
+    EXPECT_TRUE(ulsp::test::fs::is_empty(outside)) << r.text;
+    expect_all(files_, r.text);
+}
+
+TEST_F(EngineMcpMoveRefusals, ADirectoryWithALinkInIt) {
+    ulsp::test::spit(repo() / "src/till/a.ts", "export const a = 1\n");
+    ulsp::test::fs::create_symlink("a.ts", repo() / "src/till/b.ts");
+    begin({{"src/till/a.ts", "export const a = 1\n"}});
+    refuses("src/till", "src/shop", "src/till/b.ts is a symbolic link");
+}
+#endif
+
+} // namespace

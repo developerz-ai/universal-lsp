@@ -57,12 +57,16 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
     const bool initialized = edge == EdgeKind::writes && language == "cpp";
-    if (to.def == kNone || !(rust || read_of_a_type || initialized)) {
+    const bool made = edge == EdgeKind::instantiates; // or a field is read: `new this.model()`
+    if (to.def == kNone || !(rust || read_of_a_type || initialized || made)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
+    }
+    if (made) {
+        return extract::names_type(kind) ? edge : EdgeKind::reads;
     }
     const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
     return extract::names_type(kind) ? of_a_type : edge;
@@ -227,7 +231,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         }
     };
     const TableReads::For noted(ws.names.reads, file);
-    ProvenRefs proven(ws, facts);
+    ProvenRefs proven(ws, facts, rec.attribute_suffix);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);

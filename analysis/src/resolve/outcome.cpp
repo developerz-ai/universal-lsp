@@ -107,6 +107,15 @@ bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     return false;
 }
 
+RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                         extract::UnseenNames unseen_names) {
+    const auto context = refs.context[ref];
+    return context == RefContext::instantiate && refs.receiver[ref].length != 0 &&
+                   unseen_names == extract::UnseenNames::es_module
+               ? RefContext::read
+               : context;
+}
+
 bool of_value(RefContext context) noexcept {
     return context == RefContext::call || context == RefContext::instantiate ||
            context == RefContext::read || context == RefContext::write ||

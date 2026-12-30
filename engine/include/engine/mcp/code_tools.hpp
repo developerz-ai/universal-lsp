@@ -26,7 +26,7 @@
 
 namespace ulsp::mcp {
 
-/// No snapshot to answer from yet: the workspace is still loading.
+/// No snapshot to answer from yet: the workspace is still loading, or others write to it.
 /// Answered as `isError` with `retry_after`.
 class IndexUnavailable final : public core::Error {
 public:

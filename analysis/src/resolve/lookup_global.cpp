@@ -53,6 +53,17 @@ bool out_of_reach(const extract::FileFacts& facts, std::uint32_t def,
 
 } // namespace
 
+bool Lookup::namespace_function(SymRef ref) const {
+    const auto& record = rec(ref.file);
+    const auto& facts = record.surface();
+    if (record.language != "cpp" || !extract::cpp_out_of_line(facts.defs, ref.def)) {
+        return false;
+    }
+    const auto name = facts.str(facts.defs.qualified_name[ref.def]);
+    const auto owner = ws_.strings.find(cpp_parent(name));
+    return owner && ws_.names.is_namespace(*owner);
+}
+
 Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_only,
                        std::uint32_t enclosing) {
     const auto entries = ws_.names.by_name(name);

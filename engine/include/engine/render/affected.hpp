@@ -32,6 +32,9 @@ std::string most_tests(const indexer::AffectedTests& tests);
 /// as changed`, of the `files` of indexer::DiffSeeds::taken_whole; "" for none.
 std::string taken_whole(const std::vector<std::string>& files);
 
+/// `the diff is cut short at a.py: ...`, of the `files` of indexer::DiffSeeds::cut; "" for none.
+std::string cut_short(const std::vector<std::string>& files);
+
 } // namespace ulsp::render
 
 #endif // ULSP_ENGINE_RENDER_AFFECTED_HPP

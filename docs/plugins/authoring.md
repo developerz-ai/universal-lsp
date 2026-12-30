@@ -464,6 +464,7 @@ extraction = {
   qualifier = "::",                                   -- joins Outer::inner; default "."
   module_qualifier = "\\",                            -- PHP's App\Models\User::find; default: qualifier
   setter_suffix = "=",                                -- `x.level = v` calls `level=` (Ruby); default: no call
+  attribute_suffix = "Attribute",                     -- `[Audit]` names `AuditAttribute` (C#); default: `Audit`
   keywords = {                                        -- tokens before the name
     { token = "pub", visibility = "public" },
     { token = "async", modifiers = { "async" } },

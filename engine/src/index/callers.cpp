@@ -6,6 +6,8 @@
 #include "index/aliases.hpp"
 #include "index/file_refs.hpp"
 #include "index/name_verdict.hpp"
+#include "index/short_names.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -99,12 +101,45 @@ Row type_called(const IndexSnapshot& snap, std::string_view qualified, std::stri
     return found.size() == 1 ? found.front() : SymbolTable::kNoRow;
 }
 
+/// What a reference is that code which uses `target` has, by the name of that or one of an import.
+/// An edge is of a function and a symbol: beside `new b.Till()` it covers `new a.Till()` too.
+class OfTarget {
+public:
+    /// `with`: the constructor asked about, kNoIndex for none.
+    OfTarget(const IndexSnapshot& snap, std::uint32_t target, std::uint32_t with, Aliases& aliases)
+        : row_(snap.graph().ref(target).row), aliases_(aliases),
+          single_(snap, target, [&snap, target, with](std::uint32_t node) {
+              const auto& g = snap.graph();
+              const auto same = [&](std::uint32_t other) {
+                  return other != kNoIndex && g.canonical(node) == g.canonical(other);
+              };
+              const auto made = constructed_type(snap, node);
+              return same(target) || same(with) ||
+                     (made != kNoIndex && g.canonical(made) == g.canonical(target));
+          }) {}
+
+    RefMeaning operator()(std::uint32_t source, std::uint32_t file, const FileFacts& facts,
+                          std::uint32_t ref) const {
+        const auto means = single_.of(file, ref);
+        return means == RefMeaning::of_edge && aliases_.at(row_, file, facts, ref)
+                   ? aliases_.which(row_, source, file, facts, ref)
+                   : means;
+    }
+
+private:
+    Row row_;
+    Aliases& aliases_;
+    SingleRefs single_;
+};
+
 /// The references `wanted(file, facts, ref)` takes in the code `edges` to `target` come from,
-/// a call's for a call. Each file is gone through once, however many of its functions there are,
-/// and with `read` once for all that is asked with it.
+/// a call's for a call, but for those that `means` says are another symbol's. Each file is gone
+/// through once, however many of its functions there are, and with `read` once for all that is
+/// asked with it.
 template <class Wanted>
 void sites_from(const IndexSnapshot& snap, Row target, const std::vector<QueryEdge>& edges,
-                FileRefs* read, Wanted&& wanted, std::vector<ReferenceSite>& out) {
+                FileRefs* read, const OfTarget& means, Wanted&& wanted,
+                std::vector<ReferenceSite>& out) {
     using Scopes = std::map<std::uint32_t, std::vector<const QueryEdge*>>;
     std::map<std::uint32_t, Scopes> files;
     for (const QueryEdge& e : edges) {
@@ -134,15 +169,20 @@ void sites_from(const IndexSnapshot& snap, Row target, const std::vector<QueryEd
                     surest = e;
                 }
             }
-            if (surest != nullptr) {
+            const auto meaning =
+                surest == nullptr ? RefMeaning::another : means(surest->node, there, facts, i);
+            if (meaning != RefMeaning::another) {
+                const bool proven =
+                    meaning == RefMeaning::of_edge || meaning == RefMeaning::subject;
                 const auto& range = facts.refs.range[i];
                 ReferenceSite site{.file = there,
                                    .begin = range.bytes.begin,
                                    .end = range.bytes.end,
-                                   .certain = certain(*surest),
+                                   .certain = certain(*surest) && proven,
                                    .source = surest->node,
                                    .line = range.start_line,
                                    .as = std::string(facts.str(facts.refs.name[i]))};
+                site.shared = certain(*surest) && !proven;
                 out.push_back(std::move(site));
             }
         };
@@ -350,25 +390,26 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
     const auto runs = [](const FileFacts& facts, std::uint32_t ref) {
         return analysis::extract::runs_constructor(facts.str(facts.refs.receiver[ref]));
     };
+    std::optional<Aliases> alone;
+    Aliases& aliases = read == nullptr ? alone.emplace(snap) : read->aliases();
     if (!types.empty()) {
         auto edges = snap.graph().entity_in(node);
         std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
         sites_from(
             snap, snap.graph().ref(node).row, edges, read,
+            OfTarget(snap, node, types.front(), aliases),
             [&](std::uint32_t, const FileFacts& facts, std::uint32_t ref) {
                 return runs(facts, ref);
             },
             out);
     }
-    std::optional<Aliases> alone;
-    Aliases& aliases = read == nullptr ? alone.emplace(snap) : read->aliases();
     for (const std::uint32_t type : types) {
         const Row row = snap.graph().ref(type).row;
         const auto name = snap.symbols().name(row);
         auto edges = snap.graph().entity_in(type);
         std::erase_if(edges, [](const QueryEdge& e) { return !is_call(e.kind); });
         sites_from(
-            snap, row, edges, read,
+            snap, row, edges, read, OfTarget(snap, type, node, aliases),
             [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
                 return facts.written(ref) == name || runs(facts, ref) ||
                        aliases.at(row, file, facts, ref);
@@ -417,9 +458,32 @@ std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t 
     auto edges = snap.graph().entity_in(node);
     std::erase_if(edges, [](const QueryEdge& e) { return !is_dependency(e.kind); });
     sites_from(
-        snap, row, edges, read,
+        snap, row, edges, read, OfTarget(snap, node, kNoIndex, aliases),
         [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-            return aliases.at(row, file, facts, ref) || by_accessor(snap, facts, ref, row);
+            return aliases.at(row, file, facts, ref) || by_accessor(snap, facts, ref, row) ||
+                   by_short_name(snap, facts, ref, row);
+        },
+        out);
+    in_order(out);
+    return out;
+}
+
+std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t node) {
+    std::vector<ReferenceSite> out;
+    const Row row = snap.graph().ref(node).row;
+    if (row == kNoIndex || short_name(snap, row).empty()) {
+        return out;
+    }
+    Aliases aliases(snap);
+    auto edges = snap.graph().entity_in(node);
+    std::erase_if(edges, [](const QueryEdge& e) {
+        return e.kind != EdgeKind::decorates && e.kind != EdgeKind::decorates_candidate;
+    });
+    sites_from(
+        snap, row, edges, nullptr, OfTarget(snap, node, kNoIndex, aliases),
+        [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
+            // `using Audit = Shop.AuditAttribute;` calls it that, whatever its name is.
+            return by_short_name(snap, facts, ref, row) && !aliases.at(row, file, facts, ref);
         },
         out);
     in_order(out);

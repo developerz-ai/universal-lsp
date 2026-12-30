@@ -42,12 +42,63 @@ TEST(UnifiedDiff, AFileWithNoHunksChangedWhole) {
                            "--- a/dead.py\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x = 1\n");
     std::vector<std::string> whole;
     for (const auto& [path, file] : diff) {
-        if (file.whole && file.hunks.empty() && !file.torn) {
+        if (file.whole && !file.torn) {
             whole.push_back(path);
         }
     }
     EXPECT_EQ(whole, (std::vector<std::string>{"dead.py", "logo.png", "new.py", "run.sh"}));
     EXPECT_EQ(diff.size(), whole.size());
+    EXPECT_EQ(diff.at("new.py").from, "old.py");
+    EXPECT_EQ(diff.at("run.sh").from, "") << "the name is of the file before it";
+    ASSERT_EQ(diff.at("dead.py").hunks.size(), 1U) << "all that is left of it";
+    EXPECT_EQ(indexer::lines_before(diff.at("dead.py")).text, "x = 1\n");
+}
+
+// Its header counts what `| head` took away. A header alone is not one that was cut, unless the
+// others have their lines; and a blank line at the end is lost with the space there.
+TEST(DiffLines, AHunkThatLacksLinesIsCutShort) {
+    const std::string_view now = "a\nc\n\nd\n";
+    const auto cut = [&](const std::string& text, const std::string& path = "x") {
+        return indexer::cut_short(parse_unified_diff(text).at(path), now);
+    };
+    const std::string whole = "@@ -1,4 +1,4 @@\n a\n-b\n+c\n \n d\n";
+    EXPECT_FALSE(cut(kHead + whole));
+    EXPECT_TRUE(cut(kHead + whole.substr(0, whole.size() - 3))) << "` d` is no blank line";
+    EXPECT_TRUE(cut(kHead + "@@ -1,4 +1,4 @@\n a\n-b\n")) << "the sides lack one more, one less";
+    EXPECT_TRUE(
+        cut(kHead + "@@ -1,4 +1,4 @@\n a\n-b\n" + "--- a/y\n+++ b/y\n@@ -1 +1 @@\n-a\n+b\n"))
+        << "whatever comes next";
+    EXPECT_FALSE(cut(kHead + "@@ -1,3 +1,3 @@\n a\n-b\n+c")) << "but for a blank line";
+    EXPECT_FALSE(cut(kHead + "@@ -1,4 +1,4 @@\n")) << "headers alone";
+    EXPECT_TRUE(cut(kHead + "@@ -1 +1 @@\n-b\n+c\n@@ -3,2 +3,2 @@\n")) << "one of them alone";
+    EXPECT_TRUE(cut(kHead + "@@ -1 +1 @@\n-b\n+c\n@@ -3,2 +3")) << "in the header";
+    const std::string next = kHead + whole + "diff --git a/lib/y.py b/lib/";
+    EXPECT_TRUE(cut(next, "lib/y.py")) << "in the name of the next file";
+    EXPECT_FALSE(cut(next)) << "of which x is none";
+}
+
+// The index of the text after a diff has nothing of what it took out: only the diff tells that.
+TEST(DiffLines, TheTextBeforeIsPutTogetherWhereTheIndexHasTheOneAfter) {
+    const auto before = [](const std::string& hunks, std::string_view now,
+                           std::optional<std::string_view> indexed = {}) {
+        const auto text = kHead + hunks;
+        const auto diff = parse_unified_diff(text);
+        const auto lines =
+            indexer::changed_lines(diff.at("x"), now, core::hash128(indexed.value_or(now)));
+        EXPECT_TRUE(lines.has_value());
+        return lines ? lines->before : std::nullopt;
+    };
+    const std::string hunk = "@@ -2,2 +2,2 @@\n-b\n+c\n d\n";
+    const auto applied = before(hunk, "a\r\nc\r\nd\r\n");
+    ASSERT_TRUE(applied.has_value());
+    EXPECT_EQ(applied->text, "a\r\nb\r\nd\r\n");
+    EXPECT_TRUE(applied->whole);
+    const auto moved = before(hunk + "@@ -7,2 +7,1 @@\n-e\n f\n", "a\nz\nc\nd\nf\n");
+    ASSERT_TRUE(moved.has_value()) << "at other lines than it says";
+    EXPECT_EQ(moved->text, "a\nz\nb\nd\ne\nf\n");
+    EXPECT_EQ(before(hunk, "a\nb\nd\n"), std::nullopt) << "not applied";
+    EXPECT_EQ(before(hunk, "a\nc\nd\n", "a\nb\nd\n"), std::nullopt) << "not indexed yet";
+    EXPECT_EQ(before("@@ -2,2 +2,2 @@\n", "a\nc\nd\n"), std::nullopt) << "no line to go by";
 }
 
 TEST(UnifiedDiff, ReadsEveryPrefixAndQuotingGitWrites) {

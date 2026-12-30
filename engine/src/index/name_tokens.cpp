@@ -127,6 +127,11 @@ std::string_view last_token(std::string_view code, bool hash) {
     return last;
 }
 
+bool cascaded(std::string_view text, std::size_t at) {
+    const auto before = text.substr(0, text.find_last_not_of(" \t\r\n", at - 1) + 1);
+    return before.ends_with("..") && !before.ends_with("...");
+}
+
 bool sets_fields(std::string_view called) {
     constexpr std::array<std::string_view, 15> names{
         "replace",          "_replace", "copy",   "evolve", "assoc", "filter",

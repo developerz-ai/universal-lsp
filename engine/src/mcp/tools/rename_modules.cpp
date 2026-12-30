@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <iterator>
 #include <set>
+#include <utility>
 
 namespace ulsp::mcp::detail {
 
@@ -14,7 +15,8 @@ using How = indexer::ModuleSpelling::How;
 using Kind = RenameSite::Kind;
 
 bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
-                   const TextOf& text, FoundSites& found, std::vector<indexer::NameUse>& otherwise,
+                   const TextOf& text, SitesByPlace& found,
+                   std::vector<indexer::NameUse>& otherwise,
                    std::vector<indexer::NameUse>& hidden) {
     if (env.deadline.passed()) {
         return true; // the search has not finished then, and nothing is written

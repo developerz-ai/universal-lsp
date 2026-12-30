@@ -10,15 +10,13 @@
 namespace ulsp::mcp::detail {
 
 std::optional<RenamedKeys> follow_hand_outs(const indexer::IndexSnapshot& snap, std::uint32_t node,
-                                            bool allowed, const Keep& keep,
-                                            const indexer::NameScan& scan, const TextOf& text,
-                                            std::vector<RenameSite>& sites) {
+                                            bool allowed, const indexer::NameScan& scan,
+                                            const TextOf& text, std::vector<RenameSite>& sites) {
     using Kind = RenameSite::Kind;
     const auto place = [](const auto& at) { return std::pair(at.file, at.begin); };
     std::vector<indexer::SitePlace> written;
     for (const RenameSite& site : sites) {
-        if (site.kind == Kind::proven ||
-            (allowed && !keep.covers(snap.files()[site.file]->path, site.line))) {
+        if (site.kind == Kind::proven || allowed) {
             written.push_back({site.file, site.begin});
         }
     }

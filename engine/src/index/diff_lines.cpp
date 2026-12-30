@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -49,14 +50,20 @@ public:
         }
     }
 
-    /// Whether every hunk has its lines of `side` at the numbers of its header.
+    /// Whether `hunk` has its lines of `side` at the numbers of its header, and `blank` ones after
+    /// them.
+    bool has(const DiffHunk& hunk, Side side, std::size_t blank = 0) const {
+        Lines wanted = lines_of(hunk, side);
+        wanted.resize(wanted.size() + blank);
+        const std::size_t first = span_of(hunk, side).first - 1U;
+        return first <= lines_.size() && wanted.size() <= lines_.size() - first &&
+               std::ranges::equal(wanted, std::span(lines_).subspan(first, wanted.size()));
+    }
+
+    /// The same of every hunk.
     bool has(const DiffFile& diff, Side side) const {
-        return std::ranges::all_of(diff.hunks, [&](const DiffHunk& hunk) {
-            const Lines wanted = lines_of(hunk, side);
-            const std::size_t first = span_of(hunk, side).first - 1U;
-            return first <= lines_.size() && wanted.size() <= lines_.size() - first &&
-                   std::ranges::equal(wanted, std::span(lines_).subspan(first, wanted.size()));
-        });
+        return std::ranges::all_of(diff.hunks,
+                                   [&](const DiffHunk& hunk) { return has(hunk, side); });
     }
 
     /// The first line of the only place that `wanted` has here, 1-based. nullopt: there is none,
@@ -218,6 +225,36 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
 
 } // namespace
 
+bool cut_short(const DiffFile& diff, std::string_view text) {
+    if (diff.cut) {
+        return true;
+    }
+    const auto lacks = [](const DiffHunk& hunk) {
+        return hunk.missing_before != 0 || hunk.missing_after != 0;
+    };
+    if (std::ranges::none_of(diff.hunks, lacks)) {
+        return false;
+    }
+    const TextLines lines(text);
+    return std::ranges::any_of(diff.hunks, [&](const DiffHunk& hunk) {
+        return lacks(hunk) && (hunk.missing_before != hunk.missing_after ||
+                               !(lines.has(hunk, Side::after, hunk.missing_after) ||
+                                 lines.has(hunk, Side::before, hunk.missing_before)));
+    });
+}
+
+EarlierText lines_before(const DiffFile& diff) {
+    EarlierText out{.text = {}, .whole = false};
+    for (const DiffHunk& hunk : diff.hunks) {
+        for (const DiffLine& line : hunk.lines) {
+            if (line.mark != DiffMark::after) {
+                out.text.append(line.text).append("\n");
+            }
+        }
+    }
+    return out;
+}
+
 std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
                                           const core::Hash128& indexed) {
     const auto changes = [](const DiffHunk& hunk) {
@@ -244,13 +281,20 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
     // Of lines that were only taken out, without context, the new side has none to be right about.
     const bool says = std::ranges::any_of(
         diff.hunks, [](const DiffHunk& hunk) { return !lines_of(hunk, Side::after).empty(); });
+    const auto text_before = [text](const DiffFile& applied) {
+        auto whole = undone(applied, text);
+        return whole ? EarlierText{.text = std::move(*whole)} : lines_before(applied);
+    };
     if (lines.has(diff, Side::after) && (says || !before)) {
-        return at_its_numbers(diff, Side::after);
+        ChangedLines out = at_its_numbers(diff, Side::after);
+        out.before = text_before(diff);
+        return out;
     }
     if (before) {
         return at_its_numbers(diff, Side::before);
     }
     ChangedLines out;
+    DiffFile applied; // the hunks that the text has, where it has them
     for (const DiffHunk& hunk : diff.hunks) {
         Side side = Side::after;
         auto place = lines.only_place(lines_of(hunk, side));
@@ -262,6 +306,14 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
             return std::nullopt;
         }
         add_changed(hunk, side, *place, out);
+        if (side == Side::after) {
+            applied.hunks.push_back(hunk);
+            applied.hunks.back().after.first = *place;
+        }
+    }
+    if (!applied.hunks.empty()) {
+        std::ranges::sort(applied.hunks, {}, [](const DiffHunk& hunk) { return hunk.after.first; });
+        out.before = text_before(applied);
     }
     return out;
 }

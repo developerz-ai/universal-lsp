@@ -3,6 +3,7 @@
 #include "engine/index/name_uses.hpp"
 
 #include "engine/core/helpers.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
@@ -21,11 +22,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <iterator>
 #include <map>
 #include <numeric>
 #include <set>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -178,6 +182,41 @@ std::vector<std::optional<NameSubject>> subjects_of(const IndexSnapshot& snap,
     return out;
 }
 
+/// NameUses::passed_over by the source that is over the size limit.
+void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
+                     const FileJudge& judge, std::span<const std::size_t> members, ScanTime& time,
+                     ScanMisses& misses, std::vector<NameUses>& out) {
+    constexpr std::uintmax_t most_searched = std::uintmax_t{64}
+                                             << 20; // else it is told unlooked at
+    const auto& large = snap.status().too_large;
+    if (large == nullptr || pass.abroad || scan.only) {
+        return;
+    }
+    for (const UnreadFile& file : *large) {
+        const auto* language = snap.languages().detect(file.path, {});
+        if (language == nullptr || !reads(language->id(), pass)) {
+            continue;
+        }
+        if (time.over()) {
+            misses.late(kNoIndex);
+            continue;
+        }
+        std::error_code gone;
+        const auto size =
+            std::filesystem::file_size(scan.root / core::path_from_utf8(file.path), gone);
+        if (gone) {
+            continue;
+        }
+        std::optional<std::vector<std::size_t>> named;
+        if (size <= most_searched) {
+            named = judge.writers(FileText(scan, file.path).view());
+        }
+        for (const auto i : named ? std::span<const std::size_t>(*named) : members) {
+            out[i].passed_over.push_back(file);
+        }
+    }
+}
+
 } // namespace
 
 std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
@@ -187,7 +226,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     // the names they can use bare.
     std::map<Pass, std::vector<std::size_t>> passes;
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
-    ThroughBases through(snap);
+    ThroughBases through(snap, scan);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
@@ -304,6 +343,10 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             for (const auto i : judged.left) {
                 misses.left(i, judged.file);
             }
+            for (const auto i : judged.passed) {
+                const auto& record = *snap.files()[judged.file];
+                out[i].passed_over.push_back({record.path, why_unread(record)});
+            }
             if (judged.late) {
                 misses.late(judged.file);
             } else if (judged.whole && active != 0) {
@@ -370,6 +413,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 misses.late(files[at]);
             }
         }
+        pass_over_large(snap, scan, pass, judge, members, time, misses, out);
         std::map<std::uint32_t, std::vector<Asking>> by_file;
         for (const auto i : members) {
             const NameSubject& subject = *subjects[i];
@@ -415,6 +459,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::ranges::sort(uses.presumed, by_place);
         std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
+        std::ranges::sort(uses.passed_over, {}, &UnreadFile::path);
+        const auto again = std::ranges::unique(uses.passed_over, {}, &UnreadFile::path);
+        uses.passed_over.erase(again.begin(), again.end()); // one writes both names of a symbol
     }
     return out;
 }

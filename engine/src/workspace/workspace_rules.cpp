@@ -5,6 +5,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/workspace/workspace.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/git_rules.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -15,25 +16,38 @@
 
 namespace ulsp::workspace {
 
-void Workspace::rebuild_ignores() {
-    static_cast<void>(refresh_tracked()); // everything is walked again as it is
-    auto tree = std::make_unique<IgnoreTree>();
-    const IgnoreLayer* top = git_ ? load_base_layers(*tree, *git_, git_env_)
-                                  : tree->adopt(std::make_unique<IgnoreLayer>());
+std::string detail::prefix_for(const std::filesystem::path& root,
+                               const std::optional<GitLayout>& git) {
+    if (!git) {
+        return {};
+    }
+    const std::string rel = root.lexically_relative(git->work_root).generic_string();
+    return rel.empty() || rel == "." ? std::string() : rel + "/";
+}
+
+const IgnoreLayer* detail::layers_above(IgnoreTree& tree, const std::optional<GitLayout>& git,
+                                        const GitEnv& env, std::string_view prefix) {
+    const IgnoreLayer* top =
+        git ? load_base_layers(tree, *git, env) : tree.adopt(std::make_unique<IgnoreLayer>());
     // `.gitignore` files between the git root and the workspace root apply too.
-    for (std::size_t slash = 0; git_ && slash < prefix_.size(); ++slash) {
-        if (slash != 0 && prefix_[slash - 1] != '/') {
+    for (std::size_t slash = 0; git && slash < prefix.size(); ++slash) {
+        if (slash != 0 && prefix[slash - 1] != '/') {
             continue;
         }
-        const std::string dir = prefix_.substr(0, slash);
-        if (auto text =
-                read_git_rules(git_->work_root, std::filesystem::path(dir) / ".gitignore")) {
-            top = tree->adopt(
+        const std::string dir(prefix.substr(0, slash));
+        if (auto text = read_git_rules(git->work_root, std::filesystem::path(dir) / ".gitignore")) {
+            top = tree.adopt(
                 std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
         }
     }
+    return top;
+}
+
+void Workspace::rebuild_ignores() {
+    static_cast<void>(refresh_tracked()); // everything is walked again as it is
+    auto tree = std::make_unique<IgnoreTree>();
+    above_root_ = detail::layers_above(*tree, git_, git_env_, prefix_);
     ignores_ = std::move(tree);
-    above_root_ = top;
 }
 
 std::optional<TrackedFiles> Workspace::refresh_tracked() {

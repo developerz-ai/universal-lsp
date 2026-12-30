@@ -136,6 +136,46 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     EXPECT_FALSE(edge[5].suffix_only) << "an absolute path under the workspace is exact";
 }
 
+// The number of a line is of the text that ran: `get`'s old line is in another function now.
+TEST_F(AgentQueries, ATraceNamesTheFunctionWhereTheLineIsAnothers) {
+    using Named = indexer::ResolvedFrame::Named;
+    spit(repo() / "moved.py", "def alpha():\n    return 1\n\n\ndef bravo():\n    return 2\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto frame = [&](int line, const std::string& in) {
+        const auto all = indexer::resolve_trace(
+            *snap_, repo(),
+            parse_trace("  File \"/srv/moved.py\", line " + std::to_string(line) + in + "\n"));
+        EXPECT_EQ(all.size(), 1U);
+        return all.at(0);
+    };
+    const auto there = frame(6, ", in bravo");
+    EXPECT_EQ(there.named, Named::there);
+    const auto moved = frame(6, ", in alpha");
+    EXPECT_EQ(moved.named, Named::elsewhere);
+    ASSERT_TRUE(moved.symbol && moved.at_line);
+    EXPECT_EQ(name(*moved.symbol), "alpha");
+    EXPECT_EQ(name(*moved.at_line), "bravo");
+    const auto gone = frame(6, ", in delta");
+    EXPECT_EQ(gone.named, Named::nowhere);
+    ASSERT_TRUE(gone.symbol);
+    EXPECT_EQ(name(*gone.symbol), "bravo");
+    const auto behind = frame(900, "");
+    EXPECT_EQ(behind.lines, 6U);
+    EXPECT_FALSE(behind.symbol);
+    EXPECT_EQ(frame(3, "").lines, 0U) << "between two definitions";
+    // Ruby says that `each` runs where it is called: the frame below has the place.
+    spit(repo() / "till.rb", "def each\nend\n\ndef open(all)\n  all.each { |x| x }\nend\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto ruby = indexer::resolve_trace(
+        *snap_, repo(), parse_trace("till.rb:5:in `each'\ntill.rb:5:in `open'\n"));
+    ASSERT_EQ(ruby.size(), 2U);
+    EXPECT_EQ(ruby[0].named, Named::there);
+    ASSERT_TRUE(ruby[0].symbol);
+    EXPECT_EQ(name(*ruby[0].symbol), "open");
+}
+
 TEST_F(AgentQueries, TraceKeepsWholeNodeLocationsAndNormalizesWindowsSlashes) {
     spit(repo() / "my dir/main.js", "function spaced() {\n  return 1;\n}\n");
     index_ = open();

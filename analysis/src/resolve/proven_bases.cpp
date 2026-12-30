@@ -105,7 +105,11 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
             const auto context =
                 ref.value ? extract::RefContext::instantiate : extract::RefContext::type;
             const auto o = base_of(ws_, by_name(name, context, enclosing), ref.value);
-            return o.provenance == provenance ? o.definition() : std::nullopt;
+            const auto base = o.provenance == provenance ? o.definition() : std::nullopt;
+            // What `const Base = mixin(Till)` gives its classes is not known.
+            const bool known =
+                base && extract::owns_members(rec(base->file).surface().defs.kind[base->def]);
+            return known ? base : std::nullopt;
         }
         // A base is named from the scope around the class: in C++, looked up inside it, finding
         // the base would need the base; in the others what a class inherits is not seen in its

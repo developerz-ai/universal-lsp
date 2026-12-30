@@ -161,8 +161,15 @@ Outcome meant_as(Workspace& ws, Outcome o, RefContext context) {
 }
 
 Outcome base_of(Workspace& ws, Outcome o, bool value) {
-    return value && !o.certain() ? values_of(ws, std::move(o))
-                                 : meant_as(ws, std::move(o), RefContext::inherit);
+    if (value && !o.certain()) {
+        o = values_of(ws, std::move(o));
+    }
+    if (const auto base = value ? o.definition() : std::nullopt) {
+        if (const auto made = made_by(ws.records[base->file], base->def)) {
+            o.targets.front().def = *made;
+        }
+    }
+    return meant_as(ws, std::move(o), RefContext::inherit);
 }
 
 std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class) {

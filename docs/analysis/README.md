@@ -779,6 +779,9 @@ count as changed.
   constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
   `namespace Iterable` of functions is the library's. A class `extends` a value
   (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both.
+- **A constant of TypeScript that has no value**, `declare const NAME: string`, `export const repo: Repo;`
+  in a `.d.ts`, one of `declare module "db" { }` or of a namespace, is a definition as any other is, and
+  its written type says whose members it has.
 - **A check in front of a use** (`resolve/type_guards.cpp`): behind `isOpen(desk)`, which says
   `d is OpenDesk` (`Defs::type` `is:OpenDesk`), `desk.hasTill()`, which says `this is OpenDesk`, and
   `desk instanceof OpenDesk`, a member that `OpenDesk` declares again is a guess between the two.

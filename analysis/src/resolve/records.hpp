@@ -109,6 +109,11 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
 /// (`interface Kit {}`, `const Kit = { run() {} }`). It is what the name means as a value.
 std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def);
 
+/// ES modules: the interface or alias that says what constant `def` makes, where both are declared:
+/// `interface Row {}` beside `const Row: { new (): Row }`. Nothing where the constant's type is not
+/// written: what the class of `const Row = mixin(Base)` makes may be another type.
+std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def);
+
 /// The import that place `at` of Imports::bound_names is of.
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);
 

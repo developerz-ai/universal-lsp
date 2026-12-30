@@ -255,17 +255,17 @@ the behaviour changes, so that change updates it and this page.
 ## TypeScript: certain and wrong
 
 Found by asking TypeScript's own checker about four projects
-([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
-brackets are those of three folders of VS Code, unless another project is named.
+([the count](../engine/real-projects.md#typescripts-own-checker)): what is left of it. Each names the
+suite that pins it.
 
 - **What is declared for all files is certain in one project alone**: that of the nearest
   `tsconfig.json` that takes the file, by its `files`, `include` and `exclude`, and without one that of
   the nearest `package.json`. What another project declares is a guess, also where the program has it by
   an import of that one (`import "@app/till"`), by `references` or by a `tsconfig.test.json`: none of
   those is read. A member of `window` that two parts of `Window` have is a guess, and `globalThis.x`,
-  `self.x` and a global `var` on `window` are not followed. Of all that a script may say is there,
-  `declare const window: Desk` alone is a definition here: every `window` is that one then, and a guess.
-  Pinned: `GlobalTypes`, `ProjectConfig`.
+  `self.x` and a global `var` on `window` are not followed. What a script says is there,
+  `declare const window: Desk`, `declare const NAME: string`, is certain in its own file and a guess in
+  every other. Pinned: `GlobalTypes`, `ProjectConfig`, `DeclaredConstants`.
 - **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
   `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
   `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
@@ -275,6 +275,10 @@ brackets are those of three folders of VS Code, unless another project is named.
   stays the one of `Desk`, certain and wrong. So it does for a value that is taken over,
   `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
   64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
+- **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an interface
+  has its name, `declare const Row: { new (): Row }`, that interface is the base, by convention: the
+  type's `new` is not read. Pinned: `DeclaredConstants`.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.

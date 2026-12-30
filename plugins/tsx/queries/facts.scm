@@ -505,27 +505,64 @@
 (required_parameter "readonly" pattern: (identifier) @name) @definition.field.member
 (optional_parameter (accessibility_modifier) pattern: (identifier) @name) @definition.field.member
 (optional_parameter "readonly" pattern: (identifier) @name) @definition.field.member
-; What a namespace declares with a value: `export const PI = 3.14`.
+; What a namespace declares that is no function: `export const PI = 3.14`, `const NAME: string`.
 (internal_module
   body: (statement_block [
     (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
-      (string) (template_string) (number) (true) (false) (null) (object) (array)
-      (identifier) (member_expression) (new_expression) (binary_expression)
-      (call_expression)]) @definition.constant)
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.constant)
+    (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant)
     (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
-      (string) (template_string) (number) (true) (false) (null) (object) (array)
-      (identifier) (member_expression) (new_expression) (binary_expression)
-      (call_expression)]) @definition.constant))]))
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.constant))
+    (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant))]))
 (internal_module
   body: (statement_block [
-    (lexical_declaration (variable_declarator name: (identifier) @name value: [
-      (string) (template_string) (number) (true) (false) (null) (object) (array)
-      (identifier) (member_expression) (new_expression) (binary_expression)
-      (call_expression)]) @definition.variable)
-    (export_statement (lexical_declaration (variable_declarator name: (identifier) @name value: [
-      (string) (template_string) (number) (true) (false) (null) (object) (array)
-      (identifier) (member_expression) (new_expression) (binary_expression)
-      (call_expression)]) @definition.variable))]))
+    (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.variable)
+    (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable)
+    (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.variable))
+    (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))
+    (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
+      (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+      (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+      (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+      (parenthesized_expression) (call_expression) (as_expression) (satisfies_expression)
+      (non_null_expression)]) @definition.variable))
+    (export_statement (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable))]))
+; `declare module "db" { export const repo: Repo; }`: a file cannot say what they hold.
+(module name: (string)
+  body: (statement_block [
+    (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant)
+    (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant))]))
+(module name: (string)
+  body: (statement_block [
+    (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+    (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable))
+    (export_statement (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable))]))
 (import_alias . (identifier) @import.name . [(identifier) (nested_identifier)] @import.source) @import
 ((comment)* @doc
   .
@@ -675,12 +712,20 @@
 (ambient_declaration "global" (statement_block [
   (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
-; `declare const window: Desk`: one that is not the browser's (resolve/global_types.cpp). No other
-; name that is declared so is a definition.
-((program (ambient_declaration [
-  (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
-  (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
-  (#eq? @name "window"))
+; `declare const NAME: string`, which another tool puts there, and what a `.d.ts` says of its file:
+; `export const repo: Repo;`, `export declare let open: Repo;`.
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant))
+  (ambient_declaration (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant))
+  (export_statement (ambient_declaration (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant)))])
+(program [
+  (ambient_declaration [
+    (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)])
+  (export_statement (ambient_declaration [
+    (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable)
+    (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))])
 
 ; A local of the name is what is called, not a function elsewhere.
 [

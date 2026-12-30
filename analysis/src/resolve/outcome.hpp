@@ -177,7 +177,7 @@ Outcome values_of(Workspace& ws, Outcome o);
 /// else, as `Iterable<Row>` is the library's beside a `namespace Iterable` of functions.
 Outcome meant_as(Workspace& ws, Outcome o, extract::RefContext context);
 /// The same for the base of a type. `value`: a class `extends` it, and of a class and an interface
-/// that is the class; an interface alone says what the constant beside it makes.
+/// that is the class; of a constant and an interface the one that made_by() says.
 Outcome base_of(Workspace& ws, Outcome o, bool value);
 
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`

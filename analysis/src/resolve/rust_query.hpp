@@ -84,6 +84,7 @@ private:
     struct Open {
         std::optional<Answer> answer;
         RustFound declared;
+        bool cut = false; // by a cycle or the limit: of this question alone, as what is made of it
     };
 
     RustFound look(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,

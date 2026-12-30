@@ -142,6 +142,16 @@ void ProjectConfig::remove(std::string_view path) {
     }
 }
 
+void ProjectConfig::move_compiled(const std::function<std::string(std::string_view path)>& now) {
+    for (auto& [dir, db] : compile_dbs_) {
+        std::map<std::string, std::vector<std::string>, std::less<>> moved;
+        for (auto& [file, dirs] : db.by_file) {
+            moved.emplace(now(file), std::move(dirs));
+        }
+        db.by_file = std::move(moved);
+    }
+}
+
 core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view content) {
     const std::string dir(paths::dirname(path));
     const auto base = paths::basename(path);

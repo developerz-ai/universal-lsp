@@ -1001,9 +1001,14 @@ count as changed.
   re-resolves (`resolve/invalidation.hpp`). An import that names nothing it brings
   (C#'s `using X;`, `import x.*`, a Go package's path, `require`, `#include`) decides
   what the bases and the types written in its file mean: when one that has a target in
-  the workspace comes or goes, or in C and C++ moves (`include_signature`), whoever
+  the workspace comes or goes, in C and C++ moves (`include_signature`), or trades places with
+  another of its name (two Go packages called `store`, of which a use means the first), whoever
   asked for a class with such a base or member re-resolves
-  (`dependents_of_open_imports`). In ECMAScript a name with more definitions than a
+  (`dependents_of_open_imports`). An import that names what it brings says which of those of the
+  name it is (`ImportBinding`), and one that is asked again and leads where it did resolves its file
+  all the same when it got there by a file or a name it did not wait for (`waits_for_more`).
+  What a Rust macro makes of an item depends on which macro is above the call that is given it:
+  `rust_shown` says that of every `use`, definition and call. In ECMAScript a name with more definitions than a
   lookup looks through (128) concerns fewer than all who asked for it: those that got to
   the class or the object it is in, or import the file (`resolve/definition_readers.hpp`).
   A member of a type written in place concerns those that asked for the function or the value it
@@ -1029,7 +1034,12 @@ count as changed.
   save, the updated graph says what a fresh one says, and waits for at least what
   that one waits for. Every run is made on a graph extracted in place and on one
   restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
-  thousands of saves; what one ever found is a row in `invalidation_test.cpp`.
+  thousands of saves; what one ever found is a row in `invalidation_test.cpp` or
+  `shown_saves_test.cpp`. `ULSP_RANDOM_SAVES=deep` gives the same tests thousands of seeds, for a
+  release, and `ULSP_RANDOM_SAVES=1149,357` those alone (`random_seeds.hpp`).
+  In a debug build a rule that looks a name up in the workspace's tables and does not note it
+  throws (`resolve/table_reads.hpp`). What a file shows by no name of a definition, an order or a
+  relation, has no such check: `FileSurface` has to have it, and `dependents_of_change` to tell.
   `crowded_names_test.cpp` and, for Python, `crowded_members_test.cpp` do the same where 130
   classes have each name, with a row for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.

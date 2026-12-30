@@ -7,6 +7,8 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <set>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::cache {
@@ -27,6 +29,10 @@ void ask_for(const core::MappedFile& file, const std::string& name, std::uint64_
                                 std::to_string(offset) + " on cannot be read back from the disk");
     }
 }
+
+/// Where a chunk is: its pack, offset and length. An empty one begins where the next does, so
+/// without the length the two are one.
+using Place = std::tuple<std::uint32_t, std::uint64_t, std::uint64_t>;
 
 bool plain_pack_name(std::string_view name) {
     return name.starts_with("pack-") && name.ends_with(".ulp") &&
@@ -212,13 +218,13 @@ void PackWriter::compact() {
         }
         return it->second;
     };
-    std::map<std::pair<std::uint32_t, std::uint64_t>, ChunkRef> moved;
+    std::map<Place, ChunkRef> moved;
     for (auto& s : sections_) {
         for (auto& c : s.chunks) {
             if (c.pack == fresh) {
                 continue;
             }
-            const auto at = std::pair{c.pack, c.offset};
+            const Place at{c.pack, c.offset, c.length};
             if (const auto it = moved.find(at); it != moved.end()) {
                 c = it->second;
                 continue;
@@ -242,10 +248,10 @@ PackIndex PackWriter::finish(const FaultHook& fault) {
     const auto fresh = static_cast<std::uint32_t>(previous_.packs.size());
     // Live bytes per old pack this checkpoint still names.
     std::map<std::uint32_t, std::uint64_t> live;
-    std::map<std::pair<std::uint32_t, std::uint64_t>, bool> counted;
+    std::set<Place> counted;
     for (const auto& s : sections_) {
         for (const auto& c : s.chunks) {
-            if (c.pack != fresh && counted.emplace(std::pair{c.pack, c.offset}, true).second) {
+            if (c.pack != fresh && counted.emplace(c.pack, c.offset, c.length).second) {
                 live[c.pack] += c.length;
             }
         }

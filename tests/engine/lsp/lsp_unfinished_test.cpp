@@ -51,7 +51,8 @@ protected:
                R"("newName":"other","context":{"includeDeclaration":true},)" +
                R"("range":{"start":)" + position(0, 0) + R"(,"end":)" + position(3, 0) + "}," +
                R"("positions":[)" + position(line, character) + R"(],"previousResultId":"1",)" +
-               R"("timeoutMs":0,"item":{"name":"parseConfig","kind":12,"uri":")" + doc +
+               R"("files":[{"oldUri":")" + doc + R"(","newUri":")" + uri("src/later.ts") +
+               R"("}],)" + R"("timeoutMs":0,"item":{"name":"parseConfig","kind":12,"uri":")" + doc +
                R"(","data":{"folder":")" + folder +
                R"(","path":"src/config.ts","qualifiedName":"parseConfig"}}})";
     }

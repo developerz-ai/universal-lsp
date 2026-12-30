@@ -24,7 +24,7 @@ export interface CorpusRepo {
   subdir?: string;
   /** Languages the repo is chosen to exercise (documentation, and the report's column). */
   languages: string[];
-  /** Smoked by `bin/check --deep` (scripts/lib/deep.ts). */
+  /** Smoked by the deep run (scripts/lib/deep.ts). */
   deep?: boolean;
   /** The SCIP indexer `bin/qa scip` grounds accuracy on. */
   scip?: ScipSpec;

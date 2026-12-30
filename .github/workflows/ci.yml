@@ -40,8 +40,8 @@ concurrency:
 #   a version bump       the guards and the script tests: release.yml builds and runs the tag
 # The lanes wait for the guards and the script tests, three quarters of a minute, so a tree those
 # refuse costs four jobs.
-# Nothing runs on a schedule. What is too slow for a pull request is `bin/check --deep`
-# (scripts/lib/deep.ts), run before a release.
+# Nothing runs on a schedule. What is too slow for a pull request is deep.yml
+# (scripts/lib/deep.ts), run before a release, which waits for it.
 #
 # RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
 # job, which uses the release's macOS and Windows labels.

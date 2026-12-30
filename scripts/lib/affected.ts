@@ -179,6 +179,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/cmd.ts',
   'scripts/lib/compile-commands.ts',
   'scripts/lib/ctest-list.ts',
+  'scripts/lib/ctest-regex.ts',
   'scripts/lib/donor-runs.ts',
   'scripts/lib/dz-cutover.ts',
   'scripts/lib/gate.ts',

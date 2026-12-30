@@ -53,6 +53,24 @@ TEST_F(LspMultiRoot, EachDocumentResolvesInItsOwnFolder) {
     EXPECT_EQ(config[0].require("uri").as_string(), uri("src/config.ts"));
 }
 
+// The editor moves it, and nobody else says that the imports stay behind.
+TEST_F(LspMultiRoot, AFileThatGoesToAnotherFolderIsNotFollowedAndThatIsSaid) {
+    const auto r = request("workspace/willRenameFiles",
+                           R"({"files":[{"oldUri":")" + uri("src/config.ts") + R"(","newUri":")" +
+                               uri("lib/config.ts", other()) + R"("}]})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().is_null());
+    const auto said = log_.wait(
+        [](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage";
+        },
+        "a message");
+    EXPECT_NE(said.find("src/config.ts leaves or enters a folder of the workspace"),
+              std::string::npos)
+        << said;
+}
+
 TEST_F(LspMultiRoot, WorkspaceSymbolsSearchEveryFolder) {
     EXPECT_EQ(symbol_files("greet"),
               (std::set<std::string>{uri("lib/greeting.py", other()), uri("go/main.go")}));

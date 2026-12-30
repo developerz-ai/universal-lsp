@@ -138,7 +138,8 @@ ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
             resolve_python_saves_test.cpp resolve_python_circles_test.cpp
-            resolve_exports_saves_test.cpp awaited_files_saves_test.cpp
+            resolve_exports_saves_test.cpp shown_saves_test.cpp asked_saves_test.cpp
+            awaited_files_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -167,6 +168,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
+            import_files_test.cpp
             resolve_quoted_programs_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
@@ -262,7 +264,7 @@ ulsp_add_test(analysis_def_extents_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
-    SOURCES packed_edges_test.cpp short_list_test.cpp
+    SOURCES packed_edges_test.cpp short_list_test.cpp table_reads_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 

@@ -199,7 +199,8 @@ bool csharp_global(const extract::FileFacts& facts, std::uint32_t def) {
 }
 
 Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, RefContext context,
-                            std::uint32_t enclosing, std::optional<std::string_view> before) {
+                            std::uint32_t enclosing, std::optional<std::string_view> before,
+                            std::optional<SymRef> heir) {
     if (context == RefContext::call) {
         return {}; // `Foo()` calls a method; only `new Foo()` names a type
     }
@@ -211,10 +212,17 @@ Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, R
     }
     auto space =
         scope == extract::kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[scope]);
+    const auto named = [&](std::string_view in) {
+        auto types = types_named(ws, importer, qualify(in, name), context);
+        std::erase_if(types, [&](SymRef type) {
+            return heir && (type == *heir || parts_of_one(ws, *heir, type));
+        });
+        return types;
+    };
     // Each enclosing namespace outward: its own types hide those of the
     // namespaces its using-directives name.
     while (space != before) {
-        auto found = types_named(ws, importer, qualify(space, name), context);
+        auto found = named(space);
         std::vector<SymRef> guess;
         if (!csharp_nearest(ws, file, found)) {
             guess = std::exchange(found, {}); // unless a using of this scope shows one
@@ -227,8 +235,7 @@ Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, R
                                       : facts.str(facts.defs.qualified_name[in]) == space &&
                                             encloses(facts, in, enclosing);
                 if (here && !importer.imports[row].external) {
-                    const auto types = types_named(
-                        ws, importer, qualify(importer.imports[row].original, name), context);
+                    const auto types = named(importer.imports[row].original);
                     found.insert(found.end(), types.begin(), types.end());
                 }
             }

@@ -204,6 +204,17 @@ TEST(CppSteps, ClassesThatAreOpen) {
         [](const std::string& text) { (void)parse::prefix_macros(text); }, 1000);
 }
 
+// One that starts a variable has braces, and what is behind one may ask for the next.
+TEST(CppSteps, MacrosThatDoNotClose) {
+    for (const std::string one :
+         {"int a FOO( = {\n", "int a FOO( = f() {\n", "int a FOO( = {{\n",
+          "int a FOO( = {struct a, {\n", "int a FOO( = {}\n", "} int a FOO( = \n"}) {
+        grows_with_its_input(
+            [&](int n) { return repeated(n, [&](int) { return one; }); },
+            [](const std::string& text) { EXPECT_TRUE(parse::prefix_macros(text).empty()); }, 1000);
+    }
+}
+
 // Each is given up where the next one starts, and not looked for to the end of the text.
 TEST(CppSteps, MalformedEnumMacros) {
     for (const std::string one : {"typedef NS_ENUM(int);\n", "typedef NS_ENUM(int;\n",

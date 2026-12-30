@@ -85,15 +85,64 @@ std::optional<SymRef> Lookup::proven_base(BaseRow at) {
     return base;
 }
 
+// No class is its own base. C# tells `Till` from `Till<T>` by how many types it takes, which no
+// fact says of a base: it is the nearest of the name that is no part of the class. In Kotlin an
+// `import a.Till` is nearer than the package, where the class itself is. The other languages
+// refuse the name there.
+std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view base,
+                                        std::uint32_t cls) {
+    const bool csharp = self_.language == "csharp";
+    if ((!csharp && self_.language != "kotlin") || cls == extract::kNone ||
+        !extract::names_type(facts_.defs.kind[cls]) || facts_.str(facts_.defs.name[cls]) != base) {
+        return std::nullopt;
+    }
+    constexpr auto context = extract::RefContext::type;
+    const auto name = consult(base);
+    const bool named = !self_.imports_by_name.find(name).empty(); // by an import
+    const auto around = facts_.defs.parent[cls];
+    if (!csharp) {
+        return named && of.empty() ? std::optional(imported(name, base, context, around))
+                                   : std::nullopt;
+    }
+    const SymRef heir{file_, cls};
+    if (of.empty() && around != extract::kNone && extract::names_type(facts_.defs.kind[around])) {
+        std::vector<SymRef> beside; // the other types of the class around it
+        for (const auto& e : ws_.names.by_qname(self_.def_qname[cls])) {
+            ++ws_.candidates_examined;
+            if (e.family == self_.family && reachable(e) && accepts(context, e.kind) &&
+                e.ref != heir && !detail::parts_of_one(ws_, heir, e.ref)) {
+                beside.push_back(e.ref);
+            }
+        }
+        if (!beside.empty()) {
+            return Outcome::of(std::move(beside), graph::Provenance::resolved);
+        }
+    }
+    const auto whole = of.empty() ? std::string(base) : std::string(of) + "." + std::string(base);
+    auto o = detail::csharp_visible_type(ws_, file_, whole, context, cls, std::nullopt, heir);
+    if (o.kind == Outcome::Kind::none) {
+        return Outcome::park(); // a library's
+    }
+    if (named) {
+        o.demote(); // `using Till = Lib.Till;` may be nearer
+    }
+    return o;
+}
+
 std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     const auto& facts = self_.surface();
     const auto name = ref.name;
     const auto enclosing = ref.enclosing;
     const auto qualifier = ref.receiver;
     const bool ruby = self_.language == "ruby";
+    at_ = ref.begin;
+    if (const auto other = namesake(qualifier, name, enclosing)) {
+        return other->certain() && other->provenance == graph::Provenance::resolved
+                   ? std::optional(other->targets.front())
+                   : std::nullopt;
+    }
     if (qualifier.empty()) {
         auto provenance = graph::Provenance::resolved;
-        at_ = ref.begin;
         if (self_.language == "python" && enclosing != extract::kNone) {
             // Read where the class stands, and an annotation is not (PythonUses::as_bound).
             const auto o = by_name(name, extract::RefContext::inherit, enclosing);
@@ -125,7 +174,6 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return provenance == graph::Provenance::resolved || ruby ? base : std::nullopt;
     }
     if (self_.language == "cpp" || ruby) {
-        at_ = ref.begin;
         auto provenance = graph::Provenance::resolved;
         return type_named(cpp_join(qualifier, name),
                           enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing],
@@ -133,7 +181,6 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     }
     if (self_.language == "csharp") {
         // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
-        at_ = ref.begin;
         consult(name);
         const auto o = detail::csharp_visible_type(ws_, file_,
                                                    std::string(qualifier) + "." + std::string(name),
@@ -144,7 +191,6 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     }
     if (self_.language == "java" || self_.language == "kotlin") {
         // What a class is built on is named from outside it.
-        at_ = ref.begin;
         return PackagePaths(*this).base(qualifier, name,
                                         enclosing == extract::kNone ? enclosing
                                                                     : facts.defs.parent[enclosing]);
@@ -154,7 +200,6 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     }
     const auto receiver = consult(qualifier);
     const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
-    at_ = ref.begin;
     std::vector<std::uint32_t> held;
     if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
         imports_in_view(receiver, scope, held).size() != 1) {

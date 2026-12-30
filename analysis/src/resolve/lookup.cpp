@@ -173,6 +173,11 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     const auto enclosing = scope_of(facts_, ref);
     at_ = refs.range[ref].bytes.begin;
+    if (context == RefContext::inherit) {
+        if (auto other = namesake(receiver, text, enclosing)) {
+            return *std::move(other);
+        }
+    }
     const bool c = c_family(self_.language);
     if (self_.language == "ruby") {
         ruby().ask(ref);

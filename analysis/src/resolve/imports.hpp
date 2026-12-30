@@ -132,7 +132,7 @@ std::vector<SymRef> swift_likely_bases(Workspace& ws, FileId file, BaseRow row,
                                        FlatSet<Sid>& consulted);
 /// Parts of type `def` may stand in other files: Swift's extensions, C#'s where it says `partial`.
 bool in_parts(const FileRecord& r, std::uint32_t def);
-/// Types `a` and `b`, of two files, are parts of one: both say `partial`, have one name and the
+/// Types `a` and `b` are parts of one: both say `partial`, have one name and the
 /// same type parameters, and one project may compile both. Whoever asks notes the name.
 bool parts_of_one(Workspace& ws, SymRef a, SymRef b);
 /// How near the project of `other` is to that of `file`, cached per batch.
@@ -145,10 +145,12 @@ bool csharp_global(const extract::FileFacts& facts, std::uint32_t def);
 bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found);
 /// A type by its short name: each enclosing namespace outward, its own types
 /// first, then those of the namespaces its using-directives name. `before`: only those
-/// nearer than what is written in that namespace ("": outside of every one).
+/// nearer than what is written in that namespace ("": outside of every one). `heir`: the class
+/// that is built on the type, and so is none of its parts.
 Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name,
                             extract::RefContext context, std::uint32_t enclosing,
-                            std::optional<std::string_view> before = std::nullopt);
+                            std::optional<std::string_view> before = std::nullopt,
+                            std::optional<SymRef> heir = std::nullopt);
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// `alias Shop.Repo`: the files defining the module.

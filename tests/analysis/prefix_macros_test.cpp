@@ -174,7 +174,9 @@ TEST(PrefixMacros, AWordOnALineOfItsOwnInABodyIsAStatement) {
 
 // Clang's thread annotations, abseil's and Qt's: read as what is declared, they take its place.
 TEST(PrefixMacros, AWordBehindWhatIsDeclaredIsOne) {
-    for (const std::string macro : {"KEY(mu)", "KEY(1, \"a\")", "KEY(!mu, a->b)", "KEY(f(a))"}) {
+    for (const std::string macro : {"KEY(mu)", "KEY(1, \"a\")", "KEY(!mu, a->b)", "KEY(f(a))",
+                                    // neovim's `EXTERN pos_T saved_cursor INIT( = { 0, 0, 0 });`
+                                    "KEY( = {0, 0})", "KEY( = {.a = {{1}, 2}, .b = '}'})"}) {
         for (const std::string declared :
              {"int n @;", "Foo n @;", "ns::Foo n @;", "Foo* n @;", "Box<int> n @;", "char n[4] @;",
               "Foo n @ = 1;", "int a, n @;", "struct Foo* n @;", "static Foo n @;", "int f() @;",

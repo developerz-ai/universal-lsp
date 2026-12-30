@@ -248,6 +248,8 @@ private:
     /// under a using, or under a global using of every project that compiles this file (yes), or of
     /// one that may (maybe; csharp_projects.hpp); and its assembly seen here (csharp_sees).
     Reach csharp_in_scope(SymRef e, std::uint32_t enclosing);
+    /// What `class Till : Till` is built on, never itself (proven_bases.cpp); nullopt: any other.
+    std::optional<Outcome> namesake(std::string_view of, std::string_view base, std::uint32_t cls);
     /// C#: the types of the name a global using of this file's project shows.
     Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
     /// Namespace `space` in scope at `enclosing`; the global-using part cached per batch.

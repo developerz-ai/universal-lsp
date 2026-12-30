@@ -231,6 +231,8 @@ private:
 
     const FileRecord& rec(FileId file) const;
     const AbsentHeaders& absent();
+    /// The looking file has a use of `name` at `offset`, which no local variable takes.
+    bool read_at(std::string_view name, std::uint32_t offset) const;
     /// The type `name` in C, or with `tag` the one of that tag, where the workspace has one alone
     /// and an #include names the header that it is in, but no directory is known to have it.
     Outcome of_absent_header(Sid name, bool tag);

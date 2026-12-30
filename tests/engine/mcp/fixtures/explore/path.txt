@@ -1,5 +1,5 @@
 status: ok
-summary: 14 symbols across 7 files; source for 1, ≈270 tokens
+summary: 14 symbols across 7 files; source for 1, ≈239 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: src/log.ts Store.get**
@@ -28,12 +28,8 @@ Found 14 symbols across 7 files.
 
 **Not shown above — explore these names for their source**
 
-- src/main.ts: main:4
 - src/log.ts: log:3, restart:7
-- pkg/service.py: serve:4
 - pkg/store.py: Store:1, open_store:6
-- tests/test_service.py: test_serve:4
-- ... and 2 more files
 
-next: explore {"query":"main log restart serve Store open_store"}
+next: explore {"query":"log restart"}
 next: impact {"handles":["#d4ad72"]}

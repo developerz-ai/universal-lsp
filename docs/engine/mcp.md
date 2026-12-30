@@ -823,6 +823,17 @@ means each of them, and the best three are answered for.
 `src/till.py:open_till` is the one in that file; when it has none, the file is shown and the
 summary counts the name among those not found.
 
+**A file that the query names is read for the rest of it** (`engine/src/index/file_answers.hpp`), its
+code, its strings and its comments: `hierarchy.cpp incomingCalls` leads with the function there that
+registers `"callHierarchy/incomingCalls"`, though no definition is called so. The up to three
+definitions that write the most of what is asked come first, a name as typed counting for two words of
+the question and what is on one line together counting twice. No word of the question that is a name
+elsewhere comes before them. The summary says where such a name stands: `no symbol is called
+"incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. What names more than eight files names none, and
+two names that the file defines need no reading of it. A path alone is answered by what is in the file,
+not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
+lines, and one that was not read by why.
+
 Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it
 (`letterify`), what has it from one of its words on (`NOTE_LETTERS`), what has it anywhere
@@ -883,8 +894,11 @@ Two shapes. **Focused** — a query term names a symbol exactly, or the query is
 (its best answers, up to 5): these symbols'
 uses (each site's line, as grep shows it) and callees replace the neighbours'
 bodies, and only the named symbols' source is shown (at most 3 per name; a body over
-60 lines shows its first 40 and its last, split by a gap); walked neighbours get a
-quarter of the source budget, and only for a question or when some term named nothing. The source
+60 lines shows its first 40 and its last, split by a gap, or, where the query's other words stand
+further down, its first 12, up to three such lines with six around each, and its last); walked
+neighbours get a quarter of the source budget, and only for a question or when some term named
+nothing. Under `Not shown above` a query of names has what is left of them and of the files shown, and
+`next: explore` asks for the former alone. The source
 asked for is the last thing a budget cuts: it has half of it if it needs that, best match first,
 and the best one is shown up to where the budget ends. Of the uses
 what fits is listed, those of the best match first; a list that is cut ends in a line that says so
@@ -892,8 +906,8 @@ what fits is listed, those of the best match first; a list that is cut ends in a
 uses have no room at all are named. A blast radius that is cut ends in `- +3 more`. **Otherwise** a
 `**Relationships**` section (`**calls:**` / `- A → B`, resolved edges only — candidate
 edges are guesses) and source chosen by score per character. Namespaces and modules
-span whole files: their source is never shown, and the ranking walk does not spread
-through them.
+span whole files: their source is never shown, the ranking walk does not spread
+through them, and one that several files open answers no question where anything else does.
 
 Of two files called the same that define nearly the same, in the answer to a question the
 better one is shown and the other named in a line (`scheduler/multi_thread_alt/queue.rs

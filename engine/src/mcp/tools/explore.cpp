@@ -7,14 +7,17 @@
 #include "engine/index/explore_rank.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/source_block.hpp"
+#include "index/explore_walk.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/explore_blast.hpp"
+#include "mcp/tools/explore_files.hpp"
 #include "mcp/tools/explore_sites.hpp"
 #include "mcp/tools/explore_source.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <map>
+#include <ranges>
 #include <set>
 
 namespace ulsp::mcp {
@@ -100,6 +103,102 @@ std::string unknown_words(const indexer::ExploreRanking& ranking) {
     return out;
 }
 
+/// Names asked for that no symbol has, and where a file that was asked about writes each.
+std::string written_words(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 3;
+    std::string out;
+    for (std::size_t i = 0; i < ranking.written.size() && i < shown; ++i) {
+        const auto& at = ranking.written[i];
+        out += (i == 0 ? "; no symbol is called " : ", ") + render::quote(at.what) +
+               " (written at " + snap.files()[at.file]->path + ":" + std::to_string(at.line) + ")";
+    }
+    return out;
+}
+
+/// What the list of dependents is about where the query names no symbol: what is in the files it
+/// names, or else the best of what was found.
+std::vector<Row> unnamed_blast(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking) {
+    constexpr std::size_t shown = 5;
+    std::vector<Row> out;
+    for (const auto& r : ranking.symbols) {
+        if (out.size() < shown && !indexer::container(snap.symbols(), r.row) &&
+            std::ranges::binary_search(ranking.files, snap.row_file(r.row))) {
+            out.push_back(r.row);
+        }
+    }
+    return out.empty() ? std::vector<Row>{ranking.symbols.front().row} : out;
+}
+
+struct NotShown {
+    std::string text; // the list, "" when there is nothing in it
+    std::string ask;  // the names that a query for their source has; "" for what nobody asked for
+};
+
+/// What was ranked and has no source here; `told`: indices into the ranking that have.
+NotShown not_shown(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking,
+                   const std::set<std::size_t>& told, bool focused) {
+    constexpr std::size_t names_asked = 6;
+    constexpr std::size_t names_per_file = 6;
+    // A test's name may be a sentence: no query finds it, its handle does.
+    constexpr std::size_t longest_name = 48;
+    // Beside names that were typed, only what is in the files shown: who uses them and what they
+    // call is above, and what else is near them nobody asked for.
+    const bool names_alone = focused && !ranking.question && ranking.unmatched.empty();
+    std::set<std::uint32_t> shown(ranking.files.begin(), ranking.files.end());
+    for (const std::size_t i : told) {
+        shown.insert(snap.row_file(ranking.symbols[i].row));
+    }
+    std::map<std::string, std::vector<std::string>> hidden;
+    std::vector<std::string> order;
+    std::vector<std::string> names;
+    for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
+        const auto& symbol = ranking.symbols[i];
+        const auto file = snap.row_file(symbol.row);
+        const bool beside = names_alone && !shown.contains(file);
+        if (told.contains(i) ||
+            (!symbol.named && (beside || indexer::container(snap.symbols(), symbol.row)))) {
+            continue;
+        }
+        const auto v = indexer::view(snap, snap.row_node(symbol.row));
+        if (!hidden.contains(v.path)) {
+            order.push_back(v.path);
+        }
+        hidden[v.path].push_back(v.name + ":" + std::to_string(v.line));
+        const bool asked = symbol.named || std::ranges::binary_search(ranking.files, file);
+        std::string name = v.name.size() > longest_name || v.name.find(' ') != v.name.npos
+                               ? indexer::symbol_handle(snap, symbol.row)
+                               : v.name;
+        if (names.size() < names_asked && (asked || !names_alone) &&
+            std::ranges::find(names, name) == names.end()) {
+            names.push_back(std::move(name));
+        }
+    }
+    NotShown out;
+    if (hidden.empty()) {
+        return out;
+    }
+    out.text = "**Not shown above — explore these names for their source**\n\n";
+    // Focused, the neighbours are context, not the answer: fewer listed.
+    const std::size_t files_listed = focused ? 5 : 12;
+    for (const auto& path : order | std::views::take(files_listed)) {
+        const auto& in = hidden[path];
+        out.text += "- " + path + ": ";
+        for (std::size_t n = 0; n < in.size() && n < names_per_file; ++n) {
+            out.text += (n == 0 ? "" : ", ") + in[n];
+        }
+        out.text += in.size() > names_per_file
+                        ? ", +" + std::to_string(in.size() - names_per_file) + " more\n"
+                        : "\n";
+    }
+    if (order.size() > files_listed) {
+        out.text += "- ... and " + std::to_string(order.size() - files_listed) + " more files\n";
+    }
+    for (const auto& name : names) {
+        out.ask += (out.ask.empty() ? "" : " ") + name;
+    }
+    return out;
+}
+
 /// The call that asks `params`: a `next:` that asks the same again keeps its bounds.
 render::Call call_of(const ExploreParams& params) {
     render::Call out{"explore", {{"query", render::quote(params.query)}}};
@@ -122,7 +221,12 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const std::size_t max_files = params.max_files.value_or(tier.files);
     render::Frame f;
     f.cap = budget;
-    const auto ranking = indexer::rank_for_explore(snap, params.query, ranked_limit);
+    const auto ranking = indexer::rank_for_explore(snap, env.root, params.query, ranked_limit);
+    std::string head =
+        "**Exploration: " + params.query.substr(0, params.query.find('\n')) + "**\n\n";
+    if (ranking.symbols.empty() && !ranking.files.empty()) {
+        return detail::about_files(env, ranking.files, std::move(head), budget);
+    }
     if (ranking.symbols.empty() || !ranking.found) {
         f = detail::not_found(snap, params.query, call_of(params), "query");
         f.cap = budget;
@@ -132,9 +236,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     auto files = detail::files_of(snap, ranking.symbols);
     const std::size_t files_found = files.size();
 
-    std::string head = "**Exploration: " + params.query.substr(0, params.query.find('\n')) +
-                       "**\n\nFound " + std::to_string(ranking.symbols.size()) +
-                       " symbols across " + std::to_string(files.size()) + " files.\n\n";
+    head += "Found " + std::to_string(ranking.symbols.size()) + " symbols across " +
+            std::to_string(files.size()) + " files.\n\n" + detail::not_read(snap, ranking.files);
     std::vector<Row> blast;
     const bool code_named = std::ranges::any_of(files, &detail::FileGroup::code);
     for (const auto& r : ranking.symbols) {
@@ -144,7 +247,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
     }
     if (blast.empty()) {
-        blast.push_back(ranking.symbols.front().row);
+        blast = unnamed_blast(snap, ranking);
     }
     // Focused: the query names symbols. Their uses (each site's line) and
     // their callees replace the walked neighbours' source and relationships.
@@ -154,7 +257,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         std::map<std::string, std::size_t, std::less<>> per_name;
         for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
             const Row row = ranking.symbols[i].row;
-            if (ranking.symbols[i].named && !detail::container(t, row) &&
+            if (ranking.symbols[i].named && !indexer::container(t, row) &&
                 per_name[std::string(t.name(row))]++ < focus_per_name) {
                 focus.insert(i);
                 focus_rows.push_back(row);
@@ -229,7 +332,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
                 told.insert(i);
                 continue;
             }
-            const auto body = detail::body_runs(t, row);
+            const auto body = detail::body_runs(t, ranking.symbols[i]);
             runs.insert(runs.end(), body.begin(), body.end());
             if (body.size() == 1) { // else its middle is left out
                 f.sources.push_back(
@@ -263,42 +366,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         remaining -= std::min(remaining, header.size() + block.size() + 1);
     }
 
-    std::map<std::string, std::vector<std::string>> hidden;
-    std::vector<std::string> hidden_order;
-    std::vector<std::string> hidden_names;
-    for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
-        if (told.contains(i)) {
-            continue;
-        }
-        const auto v = indexer::view(snap, snap.row_node(ranking.symbols[i].row));
-        if (!hidden.contains(v.path)) {
-            hidden_order.push_back(v.path);
-        }
-        hidden[v.path].push_back(v.name + ":" + std::to_string(v.line));
-        if (hidden_names.size() < 6 &&
-            std::find(hidden_names.begin(), hidden_names.end(), v.name) == hidden_names.end()) {
-            hidden_names.push_back(v.name);
-        }
-    }
-    std::string rest;
-    if (!hidden.empty()) {
-        rest = "**Not shown above — explore these names for their source**\n\n";
-        // Focused, the neighbours are context, not the answer: fewer listed.
-        const std::size_t files_listed = focused ? 5 : 12;
-        for (std::size_t i = 0; i < hidden_order.size() && i < files_listed; ++i) {
-            const auto& names = hidden[hidden_order[i]];
-            rest += "- " + hidden_order[i] + ": ";
-            for (std::size_t n = 0; n < names.size() && n < 6; ++n) {
-                rest += (n == 0 ? "" : ", ") + names[n];
-            }
-            rest += names.size() > 6 ? ", +" + std::to_string(names.size() - 6) + " more\n" : "\n";
-        }
-        if (hidden_order.size() > files_listed) {
-            rest +=
-                "- ... and " + std::to_string(hidden_order.size() - files_listed) + " more files\n";
-        }
-    }
-
+    const NotShown left = not_shown(snap, ranking, told, focused);
+    std::string rest = left.text;
     for (const auto& [file, of] : ranking.twins) {
         rest += "- " + snap.files()[file]->path + " defines nearly the same as " +
                 snap.files()[of]->path + "\n";
@@ -318,13 +387,9 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         (ranking.unmatched.empty()
              ? ""
              : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
-        unknown_words(ranking);
-    if (!hidden_names.empty()) {
-        std::string q;
-        for (const auto& n : hidden_names) {
-            q += (q.empty() ? "" : " ") + n;
-        }
-        f.next.push_back({"explore", {{"query", render::quote(q)}}});
+        written_words(snap, ranking) + unknown_words(ranking);
+    if (!left.ask.empty()) {
+        f.next.push_back({"explore", {{"query", render::quote(left.ask)}}});
     }
     f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, blast.front())}));
     return f;

@@ -32,6 +32,31 @@ bool holds_code(std::span<const RecordPtr> indexed,
     });
 }
 
+std::string why_unread(const FileRecord& record) {
+    if (record.is_config()) {
+        return {};
+    }
+    const Extracted& extracted = *record.extracted;
+    if (!extracted.failure.empty()) {
+        return "its extraction failed: " + extracted.failure;
+    }
+    if (!extracted.summary().unparsed) {
+        return {};
+    }
+    using analysis::extract::SkipReason;
+    switch (extracted.facts().skip) {
+    case SkipReason::minified:
+        return "minified, its lines are too long for source";
+    case SkipReason::too_large:
+        return "too large to parse";
+    case SkipReason::binary:
+        return "binary";
+    case SkipReason::none:
+        break;
+    }
+    return "not parsed";
+}
+
 std::vector<UnreadKind> unread_kinds(const workspace::FileTable& files,
                                      std::span<const RecordPtr> indexed) {
     std::set<std::string_view> read;

@@ -1,5 +1,5 @@
 // What a repository holds that ulsp does not read. Of one in a language it has no grammar for,
-// every answer is empty: the front ends say why.
+// every answer is empty, and so is one about a file that is no source: the front ends say why.
 #ifndef ULSP_ENGINE_INDEX_UNREAD_FILES_HPP
 #define ULSP_ENGINE_INDEX_UNREAD_FILES_HPP
 
@@ -20,6 +20,10 @@ bool records_calls(const analysis::parse::Language& language);
 /// Whether one of `indexed` is in a language that records calls.
 bool holds_code(std::span<const RecordPtr> indexed,
                 const analysis::parse::LanguageRegistry& languages);
+
+/// Why no symbol of `record`, a file in a language that ulsp reads, is in the index: `minified (its
+/// lines are too long for source)`. "" for one that was read, whatever it defines.
+std::string why_unread(const FileRecord& record);
 
 struct UnreadKind {
     /// ".zig", or the name of a file that has no extension: "Justfile".

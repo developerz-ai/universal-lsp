@@ -51,14 +51,19 @@ void RubyLookup::walk_built_on(Sid name, RubyBuiltOn& out) {
         const auto [known, fresh] = met.try_emplace(called);
         if (fresh) {
             out.names.push_back(called);
+            std::vector<SymRef> classes;
             for (const auto& e : ws_.names.by_name(called)) {
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && class_like(e.kind)) {
-                    out.classes.push_back(e.ref);
+                    classes.push_back(e.ref);
                 } else if (e.family == self_.family && e.kind == DefKind::constant) {
                     known->second.push_back(e.ref);
                 }
             }
+            if (classes.size() <= most_classes) { // else it does not look at them
+                classes = in_own_order(ws_, std::move(classes));
+            }
+            out.classes.insert(out.classes.end(), classes.begin(), classes.end());
         }
         return known->second;
     };

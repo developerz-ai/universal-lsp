@@ -35,11 +35,13 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    import_rename
     indent
     keep
     known_places
     late
     memory
+    module_rename
     move_disk
     move_doubt
     move_names
@@ -55,6 +57,7 @@ set(_suites
     passed_over
     presumed
     qualified_rename
+    quoted_rename
     rails_rename
     rank_lower
     reopened

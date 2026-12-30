@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <charconv>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -232,7 +233,7 @@ std::vector<SymRef> Signatures::can_mean(std::span<const SymRef> targets,
 
 std::optional<TypeIn> Signatures::given(std::span<const SymRef> targets,
                                         std::optional<std::string_view> passed, const TypeIn* on) {
-    const auto all = can_mean(targets, passed, on);
+    const auto all = in_own_order(in_.ws_, can_mean(targets, passed, on));
     constexpr int kDeepest = 2; // what one gives may be what one of several others gives
     if (all.size() > 1 && in_.walks_ > kDeepest) {
         return std::nullopt;
@@ -291,7 +292,7 @@ std::optional<TypeIn> Signatures::given_bare(const Outcome& callee, std::string_
         }
     }
     std::vector<SymRef> those;
-    for (const auto t : all) {
+    for (const auto t : in_own_order(in_.ws_, std::move(all))) {
         const bool extends =
             t.def != extract::kNone &&
             (in_.rec(t.file).surface().defs.modifiers[t.def] & extract::modifier::receiver) != 0;

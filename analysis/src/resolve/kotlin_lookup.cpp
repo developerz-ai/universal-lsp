@@ -463,7 +463,7 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref, Call* call) {
             o = Outcome::of(std::move(called), Provenance::resolved);
         }
     }
-    o.demote_if([&](SymRef t) {
+    o.demote_if(in_.ws_, [&](SymRef t) {
         return t.def != kNone && (unseen_extension(t, called_as) ||
                                   (bare && extension(t) && !around(t, enclosing).object));
     });

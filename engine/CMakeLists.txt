@@ -374,7 +374,12 @@ add_library(ulsp_index
     src/index/file_refs.cpp
     src/index/file_tables.cpp
     src/index/files_ahead.cpp
+    src/index/elixir_aliases.cpp
+    src/index/elixir_files.cpp
     src/index/known_words.cpp
+    src/index/module_places.cpp
+    src/index/module_spellings.cpp
+    src/index/namespace_ends.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
@@ -519,6 +524,7 @@ add_library(ulsp_index
     src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
+    src/lsp/rename_modules.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
     src/lsp/rename_sites.cpp
@@ -556,6 +562,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
+    src/mcp/tools/rename_modules.cpp
     src/mcp/tools/rename_sites.cpp
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/rename_taken.cpp

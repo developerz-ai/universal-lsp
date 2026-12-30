@@ -393,7 +393,8 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
             // One that is not here says nothing, one of Swift that most likely is stays a doubt.
             const auto bases =
                 proven ? std::vector{*proven}
-                       : detail::swift_likely_bases(in_.ws_, at.file, row, in_.consulted_);
+                       : in_own_order(in_.ws_, detail::swift_likely_bases(in_.ws_, at.file, row,
+                                                                          in_.consulted_));
             for (const auto base : bases) {
                 // A C# class has no method of an interface's.
                 if ((language == "csharp" && is_interface(base) && !is_interface(cls)) ||
@@ -402,7 +403,8 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
                 }
                 in_.ws_.candidates_examined.step(); // a class asked
                 classes.push_back(base);
-                const auto members = in_.direct_members(base, name, context, false);
+                const auto members =
+                    in_own_order(in_.ws_, in_.direct_members(base, name, context, false));
                 for (const auto member : members) {
                     if (inherits(of, member) && stands_beside(member, found, members)) {
                         found.push_back(member);
@@ -421,8 +423,9 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         in_.reading_ == Reading::value || (o.in_doubt && o.targets.size() > 1)) {
         return; // a guess by the name alone has them all
     }
-    auto found = o.targets;
-    for (const auto target : o.targets) {
+    auto found = in_own_order(in_.ws_, o.targets);
+    for (std::size_t i = 0; i < o.targets.size(); ++i) {
+        const auto target = found[i];
         if (target.def == kNone) {
             continue;
         }
@@ -441,7 +444,7 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
             if (in_.self_.language == "kotlin" && context == RefContext::call &&
                 refs.receiver[ref].length == 0) {
                 const auto outside = in_.by_name(in_.facts_.str(refs.name[ref]), context, kNone);
-                for (const auto function : outside.targets) {
+                for (const auto function : in_own_order(in_.ws_, outside.targets)) {
                     if (!outside.in_doubt && stands_beside(function, found)) {
                         found.push_back(function);
                     }

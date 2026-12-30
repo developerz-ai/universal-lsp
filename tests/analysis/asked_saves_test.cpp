@@ -120,6 +120,7 @@ const std::string kTop = "class Other:\n    def run(self): ...\n\n"
 const std::string kPhp = "<?php\nnamespace App;\n";
 const std::string kPhpUser = "class User extends Base { function posts() { return 1; } }\n";
 const std::string kPhpRead = kPhp + "function go(User $user) { return $user->posts; }\n";
+const std::string kPhpArea = "function area(): Shape { return new Shape(); }\n";
 const std::string kPhpModel = "Illuminate\\Database\\Eloquent\\Model";
 
 const std::vector<test::Save> kSaves{
@@ -274,6 +275,24 @@ const std::vector<test::Save> kSaves{
      {{"shape.php", "<?php\ninterface Shape { function area(); }\n"},
       {"use.php", "<?php\nfunction go($it) { return $it->area; }\n"}},
      {{"circle.php", "<?php\nclass Circle implements Shape { function area() { return 1; } }\n"}}},
+    // The type of a call that may mean three is what all of them give, and nobody says what the one
+    // in lib gives. What stands above it there decides nothing, nor is it news to who calls it.
+    {"PhpAFunctionComesAboveTheOneWithoutAType",
+     {{"lib/text.php", kPhp + "function area() {}\n"},
+      {"src/a.php", kPhp + kPhpArea + "interface Shape { function go(); }\n"},
+      {"src/b.php", kPhp + kPhpArea},
+      {"use.php", "<?php\nnamespace Web;\nuse function App\\area;\n"
+                  "function go() { area()->go(); }\n"}},
+     {{"lib/text.php", kPhp + "function format() {}\nfunction area() {}\n"}},
+     test::Save::Changes::nothing},
+    // Two files say what the class is built on, which no program can: one of them has it, and not
+    // because it was there first.
+    {"RubyAnotherSuperclassComesBeforeTheOneThereIs",
+     {{"b.rb", "class Till < Two\nend\n"},
+      {"kit.rb", "class One\n  def tally\n  end\nend\n\n"
+                 "class Two\n  def tally\n  end\nend\n"},
+      {"use.rb", "class Till\n  def go\n    tally\n  end\nend\n"}},
+     {{"a.rb", "class Till < One\nend\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

@@ -2,8 +2,10 @@
 #include "analysis/parse/children.hpp"
 #include "arguments.hpp"
 #include "generator.hpp"
+#include "seen_names.hpp"
 
 #include <algorithm>
+#include <functional>
 
 namespace ulsp::analysis::types::detail {
 
@@ -181,7 +183,7 @@ TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
         return constant(n);
     }
     auto* b = lookup(text(n));
-    if (b == nullptr) {
+    if (b == nullptr || of_star(scopes_, *b, ts_node_start_byte(n))) {
         if (rules_.self_calls && std::ranges::find(rules_.implicit_parameters, text(n)) ==
                                      rules_.implicit_parameters.end()) {
             return self_call(n, {});
@@ -416,10 +418,15 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     const auto* bound = bare ? lookup(text(callee)) : nullptr;
     const bool several = bound != nullptr && bound->several; // `args` may move what it stands in
     // What a function of another file gives, or one of several here: the resolver holds each
-    // against what is passed.
+    // against what is passed. In a language whose classes name their members bare, that of this
+    // class.
+    const auto inner = std::find_if(scopes_.rbegin(), scopes_.rend(), std::mem_fn(&Scope::members));
+    const auto at = several                                          ? bound->declared
+                    : rules_.bare_members && inner != scopes_.rend() ? inner->begins
+                                                                     : kNoId;
     const auto as_resolved = [&] {
-        return called_as(solver_, store_.external(store_.intern(text(callee))), n, args,
-                         why(n, "call"));
+        const auto name = at == kNoId ? std::string(text(callee)) : seen_name(text(callee), at);
+        return called_as(solver_, store_.external(store_.intern(name)), n, args, why(n, "call"));
     };
     if (bound != nullptr && bound->overloaded) {
         for (const auto a : arg_nodes) {

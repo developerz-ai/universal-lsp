@@ -42,6 +42,29 @@ TEST_F(EngineMcpElixirModules, WhoAnswersForACallback) {
               "defimpl Size, for: List do\n  def other(x), do: length(x)\nend\n");
 }
 
+/// `alias Shop.Desk` and `alias Shop.Desk.{Low, Till}` write no whole name of the module, so
+/// nothing was told of it, nor of the tests that run it.
+TEST_F(EngineMcpElixirModules, AModuleIsUsedByWhoCallsItsFunctions) {
+    spit(repo() / "mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n");
+    for (const std::string name : {"Till", "Low"}) {
+        spit(repo() / "lib" / (name + ".ex"),
+             "defmodule Shop.Desk." + name + " do\n  def open(x), do: x\nend\n");
+    }
+    spit(repo() / "test/braces_test.exs",
+         "defmodule BracesTest do\n  use ExUnit.Case\n  alias Shop.Desk.{Low, Till}\n\n"
+         "  test \"opens\" do\n    assert Till.open(1)\n  end\nend\n");
+    spit(repo() / "test/parent_test.exs",
+         "defmodule ParentTest do\n  use ExUnit.Case\n  alias Shop.Desk\n\n"
+         "  test \"opens\" do\n    assert Desk.Till.open(1)\n  end\nend\n");
+    start();
+    const auto uses = call("relations", R"({"handle":"Shop.Desk.Till","direction":"references"})");
+    const auto runs = call("impact", R"({"handles":["Shop.Desk.Till"],"list":"tests"})");
+    for (const std::string file : {"test/braces_test.exs", "test/parent_test.exs"}) {
+        EXPECT_NE(uses.text.find(file), std::string::npos) << uses.text;
+        EXPECT_NE(runs.text.find(file), std::string::npos) << runs.text;
+    }
+}
+
 TEST_F(EngineMcpElixirModules, ARenameFollowsAFunctionNamedByItsModule) {
     const auto text = [](const std::string& f) {
         return "defmodule Tele do\n  def go do\n    attach(&__MODULE__." + f +

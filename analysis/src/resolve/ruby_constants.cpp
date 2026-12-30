@@ -139,7 +139,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
             std::erase_if(held, [&](SymRef h) {
                 return !class_like(rec(h.file).surface().defs.kind[h.def]);
             });
-            at = std::move(held);
+            at = in_own_order(ws_, std::move(held));
             rest = next == std::string_view::npos ? std::string_view{}
                                                   : rest.substr(next + self_.sep.size());
         }
@@ -155,7 +155,7 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
         return o.kind == Outcome::Kind::none ? none : o;
     }
     std::vector<SymRef> found;
-    for (const auto a : *held) {
+    for (const auto a : in_own_order(ws_, *held)) {
         const auto& facts = rec(a.file).surface();
         std::string q(facts.str(facts.defs.qualified_name[a.def]));
         if (cut != std::string_view::npos) {

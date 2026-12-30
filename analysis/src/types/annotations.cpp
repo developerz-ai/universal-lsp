@@ -1,5 +1,6 @@
 // Type annotations: the type a type node spells, by its row's form.
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -89,10 +90,9 @@ TermId Generator::annotation(TSNode n, int depth) {
         return store_.prim(name);
     }
     case AnnotationForm::named: {
-        auto name = text(n);
-        if (name.size() >= 2 && (name.front() == '"' || name.front() == '\'') &&
-            name.back() == name.front()) {
-            name = name.substr(1, name.size() - 2); // Python's forward reference `'Repo'`
+        const auto name = text(n);
+        if (rules_.style == Style::python && parse::type_of(n) == "string") {
+            return unnamed_.quoted(n, depth);
         }
         if (name.find('<') != std::string_view::npos) {
             return store_.unknown(); // C# `Shop.Box<Order>`: a path to a type that is applied

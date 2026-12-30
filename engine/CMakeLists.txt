@@ -457,6 +457,7 @@ add_library(ulsp_index
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
+    src/lsp/file_renames.cpp
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
@@ -488,6 +489,7 @@ add_library(ulsp_index
     src/lsp/types.cpp
     src/lsp/unsaved.cpp
     src/lsp/wire.cpp
+    src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/changes.cpp

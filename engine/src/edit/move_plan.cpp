@@ -28,6 +28,10 @@ std::string path_after(const std::vector<PathMove>& moves, std::string_view path
     return std::string(path);
 }
 
+bool imports_files(std::string_view language) noexcept {
+    return import_style(language) != ImportStyle::none;
+}
+
 namespace {
 
 using analysis::extract::FileFacts;

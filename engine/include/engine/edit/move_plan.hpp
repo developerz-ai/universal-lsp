@@ -34,6 +34,9 @@ struct PathMove {
 /// Where `path` is after `moves`.
 std::string path_after(const std::vector<PathMove>& moves, std::string_view path);
 
+/// Whether an import of `language` names a file, so that a move of one is planned here.
+bool imports_files(std::string_view language) noexcept;
+
 /// What the plan reads. An editor has texts that no disk holds yet.
 struct MoveSources {
     /// The facts of an indexed file, which outlive the plan.

@@ -37,7 +37,8 @@ public:
                                        std::string_view name);
 
     /// Of `file`, no less than the references in definition `scope` that may be `target` by
-    /// whatever name: its own, that of an import or of an accessor, or none, as `super(1)`.
+    /// whatever name: its own, that of an import or of an accessor, an attribute's short one, or
+    /// none, as `super(1)`.
     std::vector<std::uint32_t> of_symbol(std::uint32_t file, std::uint32_t scope,
                                          analysis::index::Row target);
 

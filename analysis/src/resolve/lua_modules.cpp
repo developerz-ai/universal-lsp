@@ -1,0 +1,173 @@
+#include "lua_modules.hpp"
+
+#include "imports.hpp"
+#include "records.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+using graph::Provenance;
+
+/// NamespaceAliases::name of what a file returns: the word itself, which names nothing else.
+constexpr std::string_view kReturned = "return";
+
+/// `Till` of a `Till.open`, `Till.Row` of a `Till.Row.open`; empty for a function of no table.
+std::string_view table_of(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto whole = facts.str(facts.defs.qualified_name[def]);
+    const auto name = facts.defs.name[def].length;
+    return whole.size() > name ? whole.substr(0, whole.size() - name - 1) : std::string_view{};
+}
+
+/// The file has a variable `table` that no other file sees.
+bool keeps_table(const FileRecord& record, Sid table) {
+    const auto& visibility = record.surface().defs.visibility;
+    return !record.bound.find(table).empty() ||
+           std::ranges::any_of(record.by_name.find(table), [&](std::uint32_t row) {
+               return visibility[row] == extract::Visibility::file;
+           });
+}
+
+} // namespace
+
+bool speaks_lua(std::string_view language) noexcept {
+    return language == "lua" || language == "luau";
+}
+
+std::string_view returned_table(const extract::FileFacts& facts) {
+    const auto& aliases = *facts.namespace_aliases;
+    return speaks_lua(facts.language) && aliases.size() == 1 ? facts.str(aliases.target.front())
+                                                             : std::string_view{};
+}
+
+bool returns_import(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto table = returned_table(facts);
+    const auto& im = facts.imports;
+    for (auto k = im.first_bound[i]; !table.empty() && k < im.first_bound[i] + im.bound_count[i];
+         ++k) {
+        // One in a function or a block ends there, and the last statement does not see it.
+        if (facts.str(im.bound_names[k]) == table && im.bound_visible[k].end == extract::kNone) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> added_to(const extract::FileFacts& facts) {
+    std::vector<std::string> out;
+    const auto& im = facts.imports;
+    if (!speaks_lua(facts.language) || im.bound_names.empty()) {
+        return out;
+    }
+    std::vector<std::string_view> tables;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (const auto table = table_of(facts, d); !table.empty()) {
+            tables.push_back(table);
+        }
+    }
+    std::ranges::sort(tables);
+    for (std::uint32_t k = 0; k < im.bound_names.size(); ++k) {
+        if (const auto name = facts.str(im.bound_names[k]);
+            std::ranges::binary_search(tables, name)) {
+            out.push_back(std::string(name) + '\x1f' +
+                          std::string(facts.str(im.spec[import_of(im, k)])));
+        }
+    }
+    return out;
+}
+
+std::vector<SymRef> LuaModules::of_returned(std::span<const FileId> files, Sid name,
+                                            extract::RefContext context) {
+    std::vector<SymRef> found;
+    std::vector<FileId> left(files.begin(), files.end());
+    for (std::size_t at = 0; at < left.size(); ++at) { // a file once: modules may return each other
+        const auto file = left[at];
+        const auto& there = in_.rec(file);
+        if (!there.live) {
+            continue;
+        }
+        const auto& facts = there.surface();
+        const auto table = returned_table(facts);
+        const auto before = found.size();
+        for (const auto row : there.exports.find(name)) {
+            ++in_.ws_.candidates_examined;
+            if (!table.empty() && table_of(facts, row) == table &&
+                accepts(context, facts.defs.kind[row])) {
+                found.push_back({file, row});
+            }
+        }
+        for (const auto i : there.star_exports) {
+            if (found.size() != before) {
+                break; // what it adds itself is nearer
+            }
+            for (const auto next : in_.leads_to(file, i)) {
+                if (std::ranges::find(left, next) == left.end()) {
+                    left.push_back(next);
+                }
+            }
+        }
+    }
+    return found;
+}
+
+Outcome LuaModules::member(std::span<const FileId> files, std::string_view receiver,
+                           std::string_view name, extract::RefContext context, Outcome found) {
+    in_.consult(kReturned);
+    if (auto own = of_returned(files, in_.consult(name), context); !own.empty()) {
+        return Outcome::of(std::move(own), Provenance::resolved);
+    }
+    // `return make(Till)`, or nothing returned: of the functions called so, `Till`'s where that is
+    // what this file calls the module too.
+    std::vector<SymRef> own;
+    std::ranges::copy_if(found.targets, std::back_inserter(own), [&](SymRef t) {
+        return t.def != extract::kNone && returned_table(in_.rec(t.file).surface()).empty() &&
+               table_of(in_.rec(t.file).surface(), t.def) == receiver;
+    });
+    if (!own.empty()) {
+        return Outcome::of(std::move(own), Provenance::resolved);
+    }
+    found.demote_if([&](SymRef t) {
+        const auto& there = in_.rec(t.file).surface();
+        return t.def != extract::kNone && !returned_table(there).empty() &&
+               !table_of(there, t.def).empty();
+    });
+    return found;
+}
+
+bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
+    std::vector<std::uint32_t> held;
+    const auto rows = in_.imports_in_view(table, enclosing, held);
+    if (rows.empty()) {
+        return !in_.unimported(target);
+    }
+    if (target.def == extract::kNone) {
+        return false;
+    }
+    const auto& there = in_.rec(target.file);
+    std::vector<FileId> modules;
+    for (const auto row : rows) {
+        const auto& targets = in_.self_.imports[row].targets;
+        modules.insert(modules.end(), targets.begin(), targets.end());
+    }
+    for (const auto k : there.bound.find(table)) {
+        const auto i = import_of(there.surface().imports, k);
+        const auto& given = in_.leads_to(target.file, i);
+        if (std::ranges::any_of(given, [&](FileId module) {
+                return std::ranges::find(modules, module) != modules.end();
+            })) {
+            return true;
+        }
+    }
+    // A global table, which only the files of Lua share.
+    const auto name = in_.ws_.strings.str(table);
+    return in_.self_.language == "lua" && !keeps_table(there, table) && !modules.empty() &&
+           std::ranges::all_of(modules, [&](FileId module) {
+               const auto& m = in_.rec(module);
+               return returned_table(m.surface()) == name && !keeps_table(m, table);
+           });
+}
+
+} // namespace ulsp::analysis::resolve

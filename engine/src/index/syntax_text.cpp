@@ -2,7 +2,9 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/tree_walk.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -122,6 +124,35 @@ std::deque<SyntaxText::Tree> SyntaxText::embed(const std::stop_token& stop) cons
         tree.ranges = std::move(region.ranges);
     }
     return out;
+}
+
+const SyntaxText::NoCode& SyntaxText::no_code(const Tree& tree) const {
+    tree.walked.call([&] {
+        const TSNode root = ts_tree_root_node(tree.tree.get());
+        NoCode out;
+        std::vector<std::optional<bool>> known; // by grammar symbol, whether it is a comment
+        analysis::extract::ProseFinder prose(root, text_, false);
+        (void)analysis::parse::walk_tree(
+            root,
+            [&](TSNode node) {
+                const std::size_t symbol = ts_node_symbol(node);
+                known.resize(std::max(known.size(), symbol + 1));
+                if (!known[symbol]) {
+                    known[symbol] =
+                        analysis::parse::type_of(node).find("comment") != std::string_view::npos;
+                }
+                const auto begin = ts_node_start_byte(node);
+                if (*known[symbol] && (out.comments.empty() || begin >= out.comments.back().end)) {
+                    out.comments.push_back({begin, ts_node_end_byte(node)});
+                }
+                prose.enter(node);
+                return true;
+            },
+            [&] { prose.leave(); });
+        out.prose = prose.take();
+        tree.no_code = std::move(out);
+    });
+    return tree.no_code;
 }
 
 const analysis::parse::LocalsIndex* SyntaxText::locals(const Tree& tree,

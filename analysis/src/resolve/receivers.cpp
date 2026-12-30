@@ -6,6 +6,7 @@
 #include "global_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
 #include "python_uses.hpp"
@@ -31,7 +32,7 @@ bool is_final(const FileRecord& in, std::uint32_t def) {
 
 } // namespace
 
-Outcome Lookup::members(Outcome o) const {
+Outcome Lookup::members(Outcome o, bool declared) const {
     if (!o.found()) {
         return o;
     }
@@ -45,13 +46,20 @@ Outcome Lookup::members(Outcome o) const {
         return o;
     }
     // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
-    // function, whatever the last name spells.
+    // function, whatever the last name spells. Nor is a value the class it is called as: whose
+    // `f` that is, `auto x = make();` does not say. A variable may have a struct of its own.
     std::erase_if(o.targets, [&](SymRef r) {
         const auto& f = rec(r.file).surface();
         return (f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def)) ||
                namespace_function(r);
     });
-    return Outcome::of(std::move(o.targets), o.provenance);
+    o = Outcome::of(std::move(o.targets), o.alone);
+    o.demote_if([&](SymRef r) {
+        const auto& defs = rec(r.file).surface().defs;
+        const auto owner = defs.parent[r.def];
+        return !declared && (owner == extract::kNone || extract::names_type(defs.kind[owner]));
+    });
+    return o;
 }
 
 Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uint32_t enclosing) {
@@ -268,13 +276,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o.kind = Outcome::Kind::external;
             return o;
         }
-        if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
+        if (auto o =
+                members(qualified(receiver.substr(cut + 1), name, context, extract::kNone), false);
             o.kind != Outcome::Kind::none) {
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (outside == Tri::maybe || self_.language == "java" || self_.language == "kotlin" ||
-                 unimported(o.targets.front()) ||
+                (outside == Tri::maybe || self_.members_only || self_.language == "java" ||
+                 self_.language == "kotlin" || unimported(o.targets.front()) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {
                 o.demote();
@@ -322,7 +331,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     const auto receiver_binding =
         path ? extract::VisibleBinding{}
              : facts_.binding_at(bindings_around(receiver_sid, enclosing), enclosing, at_);
-    if (const auto b = receiver_binding.row) {
+    // C's `node *node`: of the type that it is called as, which is found by that name below.
+    const bool of_its_name =
+        receiver_binding.row && facts_.str(facts_.bindings.type[*receiver_binding.row]) == receiver;
+    if (const auto b = receiver_binding.row; b && !of_its_name) {
         Provenance p = Provenance::resolved;
         auto type = facts_.str(facts_.bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
@@ -422,7 +434,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
-            o = members(std::move(o));
+            o = members(std::move(o), of_its_name);
         }
         // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
         if (imported_too && self_.unseen_names == extract::UnseenNames::package &&
@@ -435,7 +447,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         ClosedSets(*this).of_path(o);
         if (self_.language == "python") { // which knows what a star brings, too
             o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
-        } else if (own || !imported_too) {
+        } else if (imported_too && speaks_lua(self_.language)) {
+            o.demote_if(
+                [&](SymRef t) { return !LuaModules(*this).added(t, receiver_sid, enclosing); });
+        } else if (own || !imported_too || self_.unseen_names == extract::UnseenNames::module) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {
@@ -455,6 +470,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             types = {}; // `mod route;` beside a variable `route`: `route.call()` is a value's
         }
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
+            o.demote_if([&](SymRef) { return self_.members_only && !path; });
             return o;
         }
     }

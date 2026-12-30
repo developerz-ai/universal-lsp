@@ -175,7 +175,10 @@
 //                                         with the path)
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
-//                                         names are exported, not bound
+//                                         names are exported, not bound. Without a source: what
+//                                         others know the file's own names by, `open` of
+//                                         `export { make as open }`, `return` of the `return Till`
+//                                         that ends a file of Lua
 //   @import.project                       beside @import: the statement holds in
 //                                         every file of the project (C# `global
 //                                         using`, at a Rust crate's root `extern
@@ -454,6 +457,9 @@ struct ExtractionRules {
     /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an
     /// assignment calls nothing.
     std::string setter_suffix;
+    /// `[Audit]` may name the type `Audit` plus this (C# `Attribute`); empty: a decorator names
+    /// what it writes.
+    std::string attribute_suffix;
     std::vector<KeywordRule> keywords;
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).

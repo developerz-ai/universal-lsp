@@ -165,9 +165,29 @@ private:
 bool accepts(extract::RefContext context, extract::DefKind kind,
              Reading reading = Reading::either) noexcept;
 
+/// Which of the two reference `ref` of `facts` names.
+Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language);
+
+/// How reference `ref` is looked for. `new api.Till()` makes what a module has, `new this.model()`
+/// what a field holds: in ECMAScript any member, and what it is found to be says which of the two.
+/// `class A extends B`, beside an `interface B`: as `new B()` means it.
+extract::RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                                  extract::UnseenNames unseen_names);
+
 /// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.
 bool of_value(extract::RefContext context) noexcept;
+
+/// ECMAScript: `o`, what a name may be, for a use of it as a value: `const Kit` and not the
+/// `interface Kit` beside it. An interface alone stays.
+Outcome values_of(Workspace& ws, Outcome o);
+
+/// The same for a use as `context`. A type and a base are no namespace: parked where it is none
+/// else, as `Iterable<Row>` is the library's beside a `namespace Iterable` of functions.
+Outcome meant_as(Workspace& ws, Outcome o, extract::RefContext context);
+/// The same for the base of a type. `value`: a class `extends` it, and of a class and an interface
+/// that is the class; of a constant and an interface the one that made_by() says.
+Outcome base_of(Workspace& ws, Outcome o, bool value);
 
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of

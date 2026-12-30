@@ -1,5 +1,6 @@
 #include "mcp/tools/explore_files.hpp"
 
+#include "engine/core/one_line.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/source_block.hpp"
 #include "mcp/tools/common.hpp"
@@ -33,6 +34,46 @@ std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::ui
     }
     out += more == 0 ? "" : ", +" + std::to_string(more) + " more";
     return out.empty() ? out : out + ". No symbol and no use in it is known.\n\n";
+}
+
+static std::string sentence(const indexer::AbsentFile& file) {
+    return "`" + core::one_line(file.path) + "` is not indexed: " + file.why;
+}
+
+std::string not_indexed(const indexer::IndexSnapshot& snap,
+                        std::span<const indexer::AbsentFile> files) {
+    std::string out;
+    for (const auto& file : files | std::views::take(files_shown)) {
+        out += sentence(file) + ".";
+        for (std::size_t i = 0; i < file.called.size(); ++i) {
+            out += (i == 0 ? " Files called so: " : ", ") + snap.files()[file.called[i]]->path;
+        }
+        out += "\n";
+    }
+    if (files.size() > files_shown) {
+        out += "+" + std::to_string(files.size() - files_shown) + " more files are not either\n";
+    }
+    return out.empty() ? out : out + "\n";
+}
+
+render::Frame absent_files(const indexer::IndexSnapshot& snap,
+                           std::span<const indexer::AbsentFile> files, std::string head,
+                           const render::Call& again, std::size_t budget) {
+    render::Frame f;
+    f.cap = budget;
+    f.status = "not_found";
+    f.summary = sentence(files.front()) +
+                (files.size() == 1 ? "" : "; +" + std::to_string(files.size() - 1) + " more");
+    f.body = std::move(head) + not_indexed(snap, files);
+    for (const auto& file : files) {
+        if (!file.called.empty()) {
+            f.next.push_back(
+                again.with("query", render::quote(snap.files()[file.called.front()]->path)));
+            return f;
+        }
+    }
+    f.next.push_back({"map", {}});
+    return f;
 }
 
 render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> files,

@@ -27,6 +27,7 @@ return {
   },
 
   extraction = {
+    attribute_suffix = "Attribute", -- `[Audit]` is an `AuditAttribute`
     keywords = {
       { token = "public", visibility = "public" },
       { token = "protected", visibility = "protected" },

@@ -200,7 +200,8 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.single && scope.others != 0) {
         return NameVerdict::explained; // proven of this very place
     }
-    if (const auto told = elixir_meaning(subject, ref)) {
+    // Its module's name is the one it stands in, and no other says what it is not.
+    if (const auto told = subject.given_out ? std::nullopt : elixir_meaning(subject, ref)) {
         return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
     }
     if ((scope.along || scope.again) && scope.others == 0 &&
@@ -247,14 +248,18 @@ bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
     if (subject.grouped != analysis::index::SymbolTable::kNoRow) {
         return out_of_group(subject, begin);
     }
-    const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
-    if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+    constexpr auto none = analysis::index::SymbolTable::kNoRow;
+    const bool quoted = subject.quoted != none;
+    const bool blocked = subject.blocked != none;
+    if (!quoted && !blocked && subject.enclosing == none) {
         return false;
     }
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def = def_of(quoted ? subject.quoted : subject.enclosing);
+    const auto def = def_of(quoted    ? subject.quoted
+                            : blocked ? subject.blocked
+                                      : subject.enclosing);
     if (def == kNone) {
         return false; // renamed since it was indexed
     }
@@ -262,8 +267,8 @@ bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
         const auto name = facts_->defs.name_range[def].bytes;
         return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
-    const auto span = facts_->defs.range[def].bytes;
-    return begin < span.begin || begin >= span.end;
+    const auto span = blocked ? facts_->block_of(def) : facts_->defs.range[def].bytes;
+    return !span.empty() && (begin < span.begin || begin >= span.end);
 }
 
 bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
@@ -272,6 +277,9 @@ bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
     if (subject.confined.empty() || !enforces_private(language) ||
         place.kind == Place::Kind::quoted) {
         return false; // JavaScript names what is private in TypeScript, and so may a string
+    }
+    if (language == "kotlin" && place.kind == Place::Kind::label) {
+        return false; // `Till(limit = 5)` of a `private val limit`: the parameter is not private
     }
     const auto types = types_around(begin);
     if (std::ranges::find(types, subject.confined) != types.end()) {

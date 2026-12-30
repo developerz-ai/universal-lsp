@@ -159,7 +159,7 @@ RustFound RustPaths::Query::macros_of_crates(FileId file, std::string_view name)
         trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(root))));
         for (const auto& use : paths_.uses(root).all) {
             if (use.of_crate) {
-                for (const auto crate : crate_named({root, {}}, use.path.front()).refs) {
+                for (const auto crate : extern_crate({root, {}}, use).refs) {
                     exported(crate.file, name, out);
                 }
             }

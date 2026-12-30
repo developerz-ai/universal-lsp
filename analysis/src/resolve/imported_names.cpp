@@ -3,9 +3,11 @@
 // spec means is imports.cpp's.
 #include "ambient_modules.hpp"
 #include "closed_sets.hpp"
+#include "imported_values.hpp"
 #include "imports.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "one_of.hpp"
 #include "paths.hpp"
 #include "records.hpp"
@@ -376,7 +378,7 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             (takes || item.empty())) {
             // `export default new Till()`: a Till, whatever is called as the import is. `require`
             // gives what CommonJS adds to it as well, `module.exports.open = ..`.
-            if (auto made = of_made(imp.targets, takes, name, context);
+            if (auto made = ImportedValues(*this).of_made(imp.targets, takes, name, context);
                 made.kind != Outcome::Kind::none) {
                 if (!made.found()) { // and never what the class of the name has for certain
                     auto other = in_exports(imp.targets, name, context);
@@ -402,7 +404,8 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (item.empty() && context == extract::RefContext::call &&
             out.kind == Outcome::Kind::none && holds_functions(self_.language)) {
             // Go's `var New = errors.New`: the module's variable is what is called.
-            if (auto value = in_exports(imp.targets, name, extract::RefContext::read);
+            if (auto value =
+                    values_of(ws_, in_exports(imp.targets, name, extract::RefContext::read));
                 value.certain() && value.targets.front().def != extract::kNone &&
                 may_hold_function(rec(value.targets.front().file)
                                       .surface()
@@ -415,19 +418,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (by_default) {
             out.demote();
         }
-        if (self_.language == "lua" || self_.language == "luau") {
-            // `local utils = require "utils"; utils.load()`: of a module's functions called
-            // `load`, the one of its table `utils`.
-            const auto whole = std::string(ws_.strings.str(receiver)) + "." + std::string(name);
-            std::vector<SymRef> own;
-            std::ranges::copy_if(out.targets, std::back_inserter(own), [&](SymRef t) {
-                const auto& there = rec(t.file).surface();
-                return t.def != extract::kNone &&
-                       there.str(there.defs.qualified_name[t.def]) == whole;
-            });
-            if (!own.empty()) {
-                out = Outcome::of(std::move(own), graph::Provenance::resolved);
-            }
+        if (speaks_lua(self_.language)) {
+            out = LuaModules(*this).member(imp.targets, ws_.strings.str(receiver), name, context,
+                                           std::move(out));
         }
         if (exclusive) {
             one_of.add(out);

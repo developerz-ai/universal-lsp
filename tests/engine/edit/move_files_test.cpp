@@ -1,5 +1,5 @@
 // edit::move_files moves files and writes who names them: whatever stops it, everything is as it
-// was, or both the old file and the new are there and the same call goes on.
+// was, or, where that cannot be, both the old file and the new are there and the same call goes on.
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/edit/move_files.hpp"
@@ -17,6 +17,7 @@
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -188,15 +189,33 @@ TEST_F(EngineMoveFiles, AFileThatChangedStopsItBeforeAnythingIsDone) {
     }
 }
 
-TEST_F(EngineMoveFiles, StoppedHalfWayBothAreThereAndTheSameCallGoesOn) {
+TEST_F(EngineMoveFiles, StoppedHalfWayEverythingIsAsItWas) {
     const auto stopped = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("b.ts")) {
+            throw ulsp::core::IoError("test", "the disk is full", "make room");
+        }
+    });
+    EXPECT_FALSE(stopped.moved);
+    EXPECT_FALSE(stopped.failed);
+    ASSERT_EQ(stopped.blocked.size(), 1U);
+    EXPECT_EQ(stopped.blocked[0].file, 2U); // one move, and the second of the edits
+    expect_untouched();
+}
+
+// Nor can a.ts be put back: it names the new file, which has to stay for it.
+TEST_F(EngineMoveFiles, WhereThatCannotBeBothAreThereAndTheSameCallGoesOn) {
+    bool full = false;
+    const auto stopped = moved(moves(), edits(), {}, [&](const fs::path& path) {
+        full = full || path == at("b.ts");
+        if (full) {
             throw ulsp::core::IoError("test", "the disk is full", "make room");
         }
     });
     EXPECT_TRUE(stopped.moved);
     ASSERT_TRUE(stopped.failed);
     EXPECT_EQ(stopped.written, 1U);
+    ASSERT_EQ(stopped.stuck.size(), 1U);
+    EXPECT_EQ(stopped.stuck[0].file, 1U);                // after the one move
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n"); // b.ts needs it
     EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
     EXPECT_EQ(slurp(at("b.ts")), "import './util'\n");
@@ -286,6 +305,26 @@ TEST_F(EngineMoveFiles, ALinkThatComesInThePlaceOfTheNewDirectory) {
     EXPECT_TRUE(out.moved);
     EXPECT_EQ(out.left.size(), 1U);
     EXPECT_EQ(slurp(at("a.ts")), "import './util'\n");
+}
+#endif
+
+#if !defined(_WIN32)
+// To move a file is no write to it, as `mv` has it. To write another text into the new one is.
+TEST_F(EngineMoveFiles, AReadOnlyFileMovesWithTheTextItHas) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes any file";
+    }
+    fs::permissions(at("util.ts"), fs::perms{0444});
+    const auto changed = moved(moves(), edits());
+    EXPECT_FALSE(changed.moved);
+    ASSERT_EQ(changed.blocked.size(), 1U);
+    EXPECT_NE(changed.blocked[0].problem.find("util.ts"), std::string::npos);
+    expect_untouched();
+    const std::vector<FileMove> as_it_is{
+        {at("util.ts"), at("lib/util.ts"), "import './log'\n", std::nullopt}};
+    EXPECT_TRUE(moved(as_it_is, {}).moved);
+    EXPECT_EQ(slurp(at("lib/util.ts")), "import './log'\n");
+    EXPECT_EQ(fs::status(at("lib/util.ts")).permissions(), fs::perms{0444});
 }
 #endif
 

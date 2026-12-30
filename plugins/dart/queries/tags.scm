@@ -95,3 +95,9 @@
   ])
   .
   (selector (argument_part)))
+; super.f(x): the name stands beside `super`, in no selector.
+((super)
+  .
+  (unconditional_assignable_selector (identifier) @name @reference.call)
+  .
+  (selector (argument_part)))

@@ -57,6 +57,9 @@ struct NamePlace {
     bool pattern = false;
     /// C#'s `new { run }`: a name that is read, and that of the member that has the value.
     bool projected = false;
+    /// A bare name among what Rust's or C's macro is given, or a function of C, which reads the
+    /// same and is the `receiver` then: what a macro makes of a name no tree says.
+    bool given = false;
     /// Where the variable of a `local` is declared.
     std::uint32_t declared = 0;
     /// Beside a module the statement loads: `const { run } = await import('./run')`,

@@ -29,6 +29,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/support/strings.hpp"
+#include "analysis/types/passed.hpp"
 
 #include <cstdint>
 #include <limits>
@@ -167,6 +168,10 @@ public:
     TermId shallow(TermId id);
     TermId shallow_const(TermId id) const;
 
+    PassedArguments& passed() noexcept { return passed_; }
+
+    const PassedArguments& passed() const noexcept { return passed_; }
+
     /// The var term of root `id`.
     TermId var_term(VarId id) const { return var_terms_[id]; }
 
@@ -189,6 +194,7 @@ private:
     /// Hash-consing: hash -> newest term with it; `chain_` links older ones.
     FlatMap<std::uint64_t, TermId> by_hash_;
     std::pmr::vector<TermId> chain_{&arena_};
+    PassedArguments passed_;
 };
 
 } // namespace ulsp::analysis::types

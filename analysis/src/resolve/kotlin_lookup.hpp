@@ -57,6 +57,12 @@ public:
     /// that is not sure. `call`: the arguments, where it is a call.
     void limit(Outcome& o, std::uint32_t ref, Call* call);
 
+    /// Whether a bare call in `enclosing` of a function of that name can mean `function`: false for
+    /// an extension of a type that nothing around is of, `fun String.kit()` in a class; none where
+    /// that is not told. Asked over the whole facts of a file: what a block runs on is read from
+    /// its calls, and a surface has none.
+    std::optional<bool> extends_what_is_around(SymRef function, std::uint32_t enclosing);
+
 private:
     /// What a block runs on.
     struct Receiver {
@@ -120,9 +126,14 @@ private:
     const Hierarchy& hierarchy(SymRef cls);
     /// Whether `on` is of the type that extension `of` is written for.
     bool fits(const Receiver& on, SymRef of);
-    /// The object around `enclosing` that `extension` is called on where nothing is written before
-    /// it; none where that is not told.
-    std::optional<Receiver> called_bare(SymRef extension, std::uint32_t enclosing);
+
+    /// What `extension` is called on where nothing is written before it.
+    struct CalledOn {
+        bool told = true; // false: something around `enclosing` may be of its type
+        std::optional<Receiver> object{};
+    };
+
+    CalledOn around(SymRef extension, std::uint32_t enclosing);
     /// `name` on `on` may mean something that is not here: a member, which comes before any
     /// extension, of a library's class or of one that is built on it; or a library's extension.
     bool may_have_other(const Receiver& on, SymRef extension, std::string_view name);

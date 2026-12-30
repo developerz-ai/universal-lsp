@@ -101,7 +101,12 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
         const std::string_view type = ts_node_type(c);
         if (type == r.field) {
             const auto key = field(c, r.key);
-            const auto value = expr(field(c, r.value), depth + 1);
+            const auto written = field(c, r.value);
+            const auto* vr = script() ? rule(written) : nullptr;
+            TermId result = kNoId;
+            const auto value = vr != nullptr && vr->role == Role::function
+                                   ? function(written, *vr, kNoId, depth + 1, &result)
+                                   : expr(written, depth + 1);
             const auto* kr = rule(key);
             if (ts_node_is_null(key) ||
                 (kr != nullptr && kr->role != Role::identifier && kr->role != Role::literal)) {
@@ -118,14 +123,24 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
             labels.push_back(store_.intern(label));
             types.push_back(value);
             site(key, SiteKind::member, value);
+            if (result != kNoId) { // `find: () => new Row()`: what a call of it gives
+                site(key, SiteKind::def_type, result);
+            }
         } else if (type == r.shorthand) {
             labels.push_back(store_.intern(text(c)));
             auto* b = lookup(text(c));
             types.push_back(b == nullptr ? store_.unknown() : b->read());
             hand_on(types.back());
-        } else {
-            (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
+        } else { // a spread or a method: the shape is not all known
             closed = false;
+            const auto* mr = script() ? rule(c) : nullptr;
+            if (mr == nullptr || mr->role != Role::function) {
+                (void)expr(c, depth + 1);
+                continue;
+            }
+            TermId result = kNoId;
+            (void)function(c, *mr, kNoId, depth + 1, &result);
+            site(field(c, mr->name), SiteKind::def_type, result);
         }
     }
     return closed ? store_.record(labels, types) : store_.unknown();

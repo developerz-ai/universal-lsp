@@ -51,6 +51,8 @@ struct NamespaceDirectives {
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
 /// Kotlin: the class `@file:JvmName("Util")` puts the file's functions in, with no target.
+/// Lua: what a file returns, and so `require` gives, where that is a variable: `return` with the
+/// target `Till` of `return Till`.
 struct NamespaceAliases {
     std::vector<StrRef> name;
     std::vector<StrRef> target;
@@ -174,7 +176,8 @@ struct CppFacts {
     std::vector<std::uint32_t> inline_namespaces;
     /// Argument-dependent lookup: (call reference row, a class-typed
     /// argument's type as spelled), sorted by row; `?` for an argument whose
-    /// type the file does not show.
+    /// type the file does not show. Swift: a call and what it writes before its
+    /// arguments (extract/swift_labels.hpp).
     std::vector<std::uint32_t> argument_call;
     std::vector<StrRef> argument_type;
     CppGiven given;

@@ -7,7 +7,7 @@
 #include "analysis/rank/score.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "engine/index/callers.hpp"
-#include "engine/index/path_scope.hpp"
+#include "index/asked_files.hpp"
 #include "index/explore_terms.hpp"
 #include "index/explore_walk.hpp"
 #include "index/file_answers.hpp"
@@ -33,27 +33,6 @@ std::string without_route(std::string_view query, const analysis::search::Parsed
     }
     const auto method = asked.method.empty() ? path : std::min(out.rfind(asked.method, path), path);
     out.erase(method, path + asked.path.size() - method);
-    return out;
-}
-
-/// The files `text` is the path of: that one, or all that end in it (`till.py`) or are in it
-/// (`src/shop`).
-std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_view text) {
-    if (const auto file = snap.file_index(text)) {
-        return {*file};
-    }
-    while (text.ends_with('/')) {
-        text.remove_suffix(1);
-    }
-    std::vector<std::uint32_t> out;
-    for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
-        const std::string_view path = snap.files()[f]->path;
-        const bool ends = path.size() > text.size() && path.ends_with(text) &&
-                          path[path.size() - text.size() - 1] == '/';
-        if (!text.empty() && (ends || is_within(path, text))) {
-            out.push_back(f);
-        }
-    }
     return out;
 }
 
@@ -128,7 +107,13 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
     constexpr double beside_weight = 0.25;
 
     ExploreRanking out;
-    const auto asked = snap.search().read(query);
+    auto asked = snap.search().read(query);
+    auto of_files = asked_files(snap, root, query, asked.question);
+    if (of_files.query != query) { // `./src//till.py`
+        query = of_files.query;
+        asked = snap.search().read(query);
+    }
+    out.absent = std::move(of_files.absent);
     const auto lower = ranked_lower(snap);
     // `Session Manager` is SessionManager, before anything called Session or Manager.
     auto joined = snap.search().joined(asked, lower);
@@ -264,6 +249,10 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
         resolved_terms.push_back({std::move(rows), term.kind != QueryTerm::Kind::name, as_code});
     }
     out.files.assign(files.begin(), files.end());
+    if (!out.absent.empty() && !out.question && files.empty() && resolved_terms.empty() &&
+        joined.empty()) {
+        return out; // the words of its path are no names to look for
+    }
     if (!files.empty() && resolved_terms.empty() &&
         std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
         return out; // asked for what is in files, and there is nothing in them to rank

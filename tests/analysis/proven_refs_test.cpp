@@ -204,4 +204,25 @@ TEST(ProvenRefs, FollowADefinitionThatTakesAnotherRow) {
     EXPECT_EQ(test::differs(g, files, {}, extracted), "");
 }
 
+// C#'s `[Audit]` is an `AuditAttribute`, and so is one of another namespace beside it.
+TEST(ProvenRefs, AnAttributeStandsBesideAnotherOfItsWholeName) {
+    const auto in_use = [](const std::string& use) {
+        return apart({{"Shop.cs", "namespace Shop;\npublic class AuditAttribute { }\n"},
+                      {"Web.cs", "namespace Web;\npublic class AuditAttribute { }\n"},
+                      {"Use.cs", use}},
+                     "Use.cs");
+    };
+    const auto makes = [](const std::string& made) {
+        return "namespace Web;\nclass A {\n  [Audit]\n  object F() {\n    return new " + made +
+               "();\n  }\n}\n";
+    };
+    EXPECT_EQ(in_use(makes("Shop.AuditAttribute")),
+              "Audit@3 Web.AuditAttribute, AuditAttribute@5 Shop.AuditAttribute");
+    EXPECT_EQ(in_use(makes("AuditAttribute")), "") << "both are the same one";
+    EXPECT_EQ(in_use("using Trail = Shop.AuditAttribute;\nnamespace Web;\nclass A {\n"
+                     "  [Trail]\n  [Audit]\n  void F() { }\n}\n"),
+              "Audit@5 Web.AuditAttribute")
+        << "nothing there is written AuditAttribute";
+}
+
 } // namespace

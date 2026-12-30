@@ -262,7 +262,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         const bool import = refs.context[*ref] == RefContext::import;
         // `from os import run` in this function: the name is not ours here, whatever
         // the edge says.
-        if (const auto told = elixir_meaning(subject, *ref)) {
+        if (const auto told = subject.given_out ? std::nullopt : elixir_meaning(subject, *ref)) {
             return told;
         }
         if (import) {
@@ -275,7 +275,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (language_->id() == "swift" && may_ask(begin, budget) && other_labels(subject, begin)) {
             return SiteMeaning::other;
         }
-        if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
+        if (refs.receiver[*ref].length == 0 &&
+            (out_of_scope(subject, begin) || !imported(subject, begin).value_or(true))) {
             return SiteMeaning::other;
         }
         // A buffer that is not what was indexed has it of all that the scope writes.

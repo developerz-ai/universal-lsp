@@ -50,6 +50,15 @@ inline std::optional<FileId> file_id(const fs::path& path) {
     return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
 }
 
+/// Refuses a file that this account may not write: to swap another in its place asks its directory
+/// alone.
+inline void require_writable(const fs::path& path) {
+    if (::access(path.c_str(), W_OK) != 0 &&
+        (errno == EACCES || errno == EPERM || errno == EROFS)) {
+        cannot("write", path, errno, writable_fix);
+    }
+}
+
 /// A fresh 0700 directory in `parent`, gone with everything the staging wrote
 /// (RAII). Not a core::PrivateDir, which refuses a parent that a shared group
 /// may write: one a team edits. Someone who may write there can rename or

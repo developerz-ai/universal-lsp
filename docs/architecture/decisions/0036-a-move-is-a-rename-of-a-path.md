@@ -36,8 +36,9 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   resolved among the files as they will be. One import that leads elsewhere takes the edit of that
   file back and is told. So nothing has to be undone after a write.
 - **New files first, old files last** (`engine/edit/move_files.hpp`). Between, both are there and
-  every import finds one of them. A process that dies half way leaves a workspace that works, and
-  the same call goes on, for a new file that holds the planned text counts as done. No journal.
+  every import finds one of them. A file that cannot be written takes those before it back, and the
+  new files go. A process that dies half way leaves a workspace that works, and the same call goes on,
+  for a new file that holds the planned text counts as done. No journal.
 - **An old file goes in one place, by a proof that is made without it** (`take_away` in
   `engine/src/edit/move_entries.cpp`). It is taken into a `.ulsp-tmp-*` directory first. With it out of
   its place the new file is read: reached by directories alone, another file than the old one (device
@@ -48,8 +49,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 - **The directory of an old file that is out of its place is named by both texts**, their hashes. So a
   call after a kill finishes that file or puts it back without the plan of the one that was killed.
   What is staged beside is cleared when it holds a text that the plan writes, or the beginning of one.
-  Another edit may be at work there, and an old text may be the one copy of a save: of a process killed
-  while it swaps two files, that one directory stays.
+  Another edit may be at work there, and an old text may be the one copy of a save: the files that a
+  killed process had written already each leave their old one beside them.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
   The directories are made with the mode of the old ones, empty ones too.

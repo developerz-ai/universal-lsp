@@ -109,6 +109,22 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     return o;
 }
 
+/// `member`, called `Till.open` in another file, is of a class `Till` that is written there, and
+/// not of the class `scope` of that name: each has its own. Ruby opens a class again, and C# writes
+/// a `partial` one in several files.
+static bool of_a_class_apart(Workspace& ws, SymRef scope, SymRef member, FlatSet<Sid>& consulted) {
+    const auto& here = ws.records[scope.file];
+    const auto& there = ws.records[member.file];
+    const auto& defs = there.surface().defs;
+    const auto in = defs.parent[member.def];
+    if (member.file == scope.file || here.language == "ruby" || in == extract::kNone ||
+        !extract::names_type(defs.kind[in]) || there.def_qname[in] != here.def_qname[scope.def]) {
+        return false;
+    }
+    consulted.insert(here.def_name[scope.def]); // told when that one is a part no more
+    return !detail::parts_of_one(ws, scope, {member.file, in});
+}
+
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto& defs = facts_.defs;
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
@@ -137,6 +153,11 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
                          e.ref.file == file_ ? place(enclosing) : extract::kNone)) {
                 found.push_back(e.ref);
             }
+        }
+        if (extract::names_type(defs.kind[scope])) { // no namespace, which any file adds to
+            std::erase_if(found, [&](SymRef member) {
+                return of_a_class_apart(ws_, {file_, scope}, member, consulted_);
+            });
         }
         if (self_.language == "ruby") {
             ruby().prefer_home(q, found);

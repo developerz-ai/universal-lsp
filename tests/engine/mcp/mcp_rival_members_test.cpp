@@ -74,12 +74,12 @@ class Use {
   func <!undock!>() {}
   func undock(n: Int) {}
   func inside() {
-    self.<~undock~>()
+    self.<<undock>>()
     self.undock(n: 1)
   }
 }
 func both(t: Till) {
-  t.<~undock~>()
+  t.<<undock>>()
   t.undock(n: 1)
 }
 )"}}},

@@ -4,10 +4,17 @@
 // that are not proven: mcp_write_guard_test.cpp. Plus the pure edit layer (apply,
 // unified diff, error count).
 #include "engine/edit/text_edit.hpp"
+#include "engine/index/queries.hpp"
+#include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
 
 #if !defined(_WIN32)
 #include <unistd.h>
@@ -22,6 +29,14 @@ std::string body_of(const std::string& text) {
     const auto start = text.find("\n\n");
     const auto end = text.rfind("\nnext: ");
     return text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+/// What a tool is given, for a call into one with a fault in it.
+ulsp::mcp::ToolEnv env_of(ulsp::session::Session& session, const std::filesystem::path& root) {
+    static const ulsp::core::SystemClock clock;
+    auto& host = session.workspace("");
+    return {host.latest(), root,  ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
+            nullptr,       &host, {}};
 }
 
 class EngineMcpWrite : public ulsp::test::McpFixture {
@@ -45,12 +60,7 @@ protected:
     }
 
     ulsp::render::Frame commit(const ulsp::mcp::detail::WriteRequest& request) {
-        auto& host = session_->workspace("");
-        const ulsp::core::SystemClock clock;
-        const ulsp::mcp::ToolEnv env{
-            host.latest(), repo(), ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
-            nullptr,       &host,  {}};
-        return ulsp::mcp::detail::commit(env, request);
+        return ulsp::mcp::detail::commit(env_of(*session_, repo()), request);
     }
 };
 
@@ -125,10 +135,10 @@ TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
     EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
 }
 
-TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
+// Half a rename is worse than none: a definition with its new name, and its users without.
+TEST_F(EngineMcpWrite, AWriteThatFailsMidwayPutsBackWhatItWrote) {
     auto request = two_files();
     ASSERT_EQ(request.files.size(), 2U);
-    const std::string store = request.files[1].before;
     request.fault = [](const std::filesystem::path& path) {
         if (path.filename() == "store.py") {
             throw ulsp::core::IoError("test", "cannot replace store.py", "injected");
@@ -136,12 +146,11 @@ TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
     };
     const auto frame = commit(request);
     EXPECT_EQ(frame.status, "error");
-    EXPECT_EQ(frame.summary, "open_store: wrote 1 of 2 files, then cannot replace store.py");
-    EXPECT_NE(frame.body.find("written: pkg/service.py\nnot written: pkg/store.py\n"),
-              std::string::npos)
+    EXPECT_EQ(frame.summary, "open_store: nothing was written: cannot replace store.py");
+    EXPECT_NE(frame.body.find("retry: after the fix, same call\n"), std::string::npos)
         << frame.body;
-    EXPECT_TRUE(slurp(repo() / "pkg/service.py").starts_with("# renamed\n"));
-    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), request.files[1].before);
 }
 
 #if !defined(_WIN32)
@@ -158,6 +167,52 @@ TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
     EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
 }
 #endif
+
+class EngineMcpStoppedRename : public ulsp::test::McpFixture {};
+
+// One user cannot go back: it has the new name, and the definition, which is written last, the old
+// one. So the same call finds the symbol, and does the rest.
+TEST_F(EngineMcpStoppedRename, NamesWhatIsWrittenAndTheSameCallDoesTheRest) {
+    ulsp::test::spit(repo() / "desk/a.py", "def load(x):\n    return x\n");
+    const std::string use = "from desk.a import load\n\nload(1)\n";
+    const std::string used = "from desk.a import fetch\n\nfetch(1)\n";
+    ulsp::test::spit(repo() / "desk/b.py", use);
+    ulsp::test::spit(repo() / "desk/c.py", use);
+    start();
+    ulsp::mcp::detail::RenameParams params;
+    params.new_name = "fetch";
+    params.apply = true;
+    bool stopped = false;
+    params.fault = [&](const std::filesystem::path& path) {
+        const auto name = path.filename();
+        stopped = stopped || name == "a.py";
+        if (name == "a.py" || (stopped && name == "b.py")) {
+            throw ulsp::core::IoError("test", "cannot replace " + name.string(), "injected");
+        }
+    };
+    const auto env = env_of(*session_, repo());
+    const auto rows = ulsp::indexer::resolve_symbol(*env.snap, "desk/a.py:load");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto frame = ulsp::mcp::detail::rename_symbol(env, params, rows.front());
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_NE(frame.summary.find("stopped half way, and 1 of 3 files could not be put back: "
+                                 "cannot replace a.py"),
+              std::string::npos)
+        << frame.summary;
+    EXPECT_NE(frame.body.find("written, and not put back (1), every other file is as it was:\n"
+                              "- desk/b.py  cannot replace b.py\n"),
+              std::string::npos)
+        << frame.body;
+    EXPECT_EQ(slurp(repo() / "desk/b.py"), used);
+    EXPECT_EQ(slurp(repo() / "desk/c.py"), use);
+
+    const auto rest =
+        call("rename", R"({"handle":"desk/a.py:load","new_name":"fetch","apply":true})");
+    EXPECT_TRUE(rest.text.starts_with("status: applied\n")) << rest.text;
+    EXPECT_EQ(slurp(repo() / "desk/a.py"), "def fetch(x):\n    return x\n");
+    EXPECT_EQ(slurp(repo() / "desk/b.py"), used);
+    EXPECT_EQ(slurp(repo() / "desk/c.py"), used);
+}
 
 /// Its files are there before the index is built.
 class EngineMcpCppWrite : public ulsp::test::McpFixture {};
@@ -234,6 +289,23 @@ TEST(EngineEditText, SyntaxErrorsAreCounted) {
     ASSERT_NE(ts, nullptr);
     EXPECT_EQ(ulsp::edit::syntax_error_count(*ts, "const a = 1;\n"), 0U);
     EXPECT_GT(ulsp::edit::syntax_error_count(*ts, "const a = (1;\nfunction ( {\n"), 0U);
+}
+
+// The parser takes a suite with nothing in it, and Python does not.
+TEST(EngineEditText, AnEmptySuiteOfPythonIsASyntaxError) {
+    const auto* python = ulsp::analysis::parse::LanguageRegistry::builtin().find("python");
+    ASSERT_NE(python, nullptr);
+    for (const auto& [text, errors] : std::vector<std::pair<std::string, std::size_t>>{
+             {"def f():\n    return 1\n", 0},
+             {"def f(): return 1\n", 0},
+             {"class A: ...\n", 0},
+             {"def f():\n    \"\"\"Doc.\"\"\"\n", 0},
+             {"def f():\n", 1},
+             {"def f():\n    # nothing yet\n", 1},
+             {"class A:\n    def f(self):\n    x = 1\n", 1},
+             {"if a:\nb = 1\n", 1}}) {
+        EXPECT_EQ(ulsp::edit::syntax_error_count(*python, text), errors) << text;
+    }
 }
 
 } // namespace

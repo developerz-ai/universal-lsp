@@ -123,6 +123,8 @@ void CliJson::question_commands() {
                                     "int put(int a, int b) { return put(a + b); }\n");
     spit(repo() / "web/store.js", "export default function createStore() {}\n");
     spit(repo() / "web/boot.js", "import make from './store';\nmake();\n");
+    // `not_read`: a bundle, which is searched for the name and not parsed.
+    spit(repo() / "web/app.js", "createStore();let all='" + std::string(8000, 'x') + "'");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     for (const std::string command : {"symbol", "relations", "impact"}) {
         answers(command, {command, "many/m1.py:_spare"});
@@ -182,6 +184,17 @@ void CliJson::question_commands() {
     // `tests_not_indexed`, and Bash, whose plugin does not say what a test is.
     answers("affected", {"affected", "tests/run.unheard", "--diff", "-"}, Exit::verdict_false,
             diff);
+    // `gone`: the diff renames what another file still calls.
+    spit(repo() / "pkg/coin.py", "def flip():\n    return 1\n");
+    spit(repo() / "pkg/purse.py", "from pkg.coin import toss\n\n\ndef pay():\n    toss()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const std::string renames = "--- a/pkg/coin.py\n+++ b/pkg/coin.py\n@@ -1,2 +1,2 @@\n"
+                                "-def toss():\n+def flip():\n     return 1\n";
+    answers("impact", {"impact", "--diff", "-"}, Exit::ok, renames);
+    answers("affected", {"affected", "--diff", "-"}, Exit::ok, renames);
+    const std::string cut = renames.substr(0, renames.find("     return")); // `cut`
+    answers("impact", {"impact", "--diff", "-"}, Exit::verdict_false, cut);
+    answers("affected", {"affected", "--diff", "-"}, Exit::verdict_false, cut);
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);

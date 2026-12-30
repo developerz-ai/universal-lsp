@@ -25,22 +25,48 @@ constexpr auto by_place = [](SymRef at) { return std::pair(at.file, at.def); };
 
 } // namespace
 
-ProvenRefs::ProvenRefs(Workspace& ws, const extract::FileFacts& facts)
-    : ws_(ws), facts_(facts), meant_(facts.refs.size()) {
+ProvenRefs::ProvenRefs(Workspace& ws, const extract::FileFacts& facts,
+                       std::string_view attribute_suffix)
+    : ws_(ws), facts_(facts), meant_(facts.refs.size()), attribute_suffix_(attribute_suffix) {
     const auto rows = std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(meant_.size()));
     if (facts.language == "php" && std::ranges::any_of(rows, [&](std::uint32_t r) {
             return facts.written(r).size() != facts.refs.name[r].length;
         })) {
         for (const auto r : rows) {
-            behind_path_.try_emplace(facts.written(r), facts.refs.name[r].offset);
+            one_name_.try_emplace(facts.written(r), facts.refs.name[r].offset);
+        }
+    }
+    if (attribute_suffix.empty()) {
+        return;
+    }
+    FlatMap<std::string_view, std::uint32_t> brief;
+    for (const auto r : rows) {
+        if (facts.refs.context[r] == RefContext::decorate) {
+            brief.try_emplace(facts.written(r), facts.refs.name[r].offset);
+        }
+    }
+    for (std::uint32_t r = 0; r < meant_.size() && !brief.empty(); ++r) {
+        const auto written = facts.written(r);
+        if (!written.ends_with(attribute_suffix)) {
+            continue;
+        }
+        const auto at = brief.find(written.substr(0, written.size() - attribute_suffix.size()));
+        if (at != brief.end()) {
+            one_name_.try_emplace(written, at->second);
         }
     }
 }
 
+std::string ProvenRefs::whole_name(std::uint32_t ref) const {
+    return attribute_suffix_.empty() || facts_.refs.context[ref] != RefContext::decorate
+               ? std::string()
+               : std::string(facts_.written(ref)).append(attribute_suffix_);
+}
+
 std::uint64_t ProvenRefs::key(std::uint32_t ref) const {
     // A name is in the file's strings once (extract::FileFacts).
-    const auto at = behind_path_.find(facts_.written(ref));
-    const auto name = at == behind_path_.end() ? facts_.refs.name[ref].offset : at->second;
+    const auto at = one_name_.find(facts_.written(ref));
+    const auto name = at == one_name_.end() ? facts_.refs.name[ref].offset : at->second;
     return std::uint64_t{facts_.refs.enclosing[ref]} << 32U | name;
 }
 
@@ -108,22 +134,27 @@ void ProvenRefs::join_unsaid() {
         lengths |= std::uint64_t{1} << (u.name.size() % 64);
     }
     const auto& refs = facts_.refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto written = facts_.written(r);
-        if ((lengths >> (written.size() % 64) & 1U) == 0) {
-            continue;
+    const auto join = [&](std::uint32_t r, std::string_view name) {
+        if ((lengths >> (name.size() % 64) & 1U) == 0) {
+            return;
         }
         const auto here =
-            std::ranges::equal_range(unsaid_, std::pair(written, refs.enclosing[r]), {},
+            std::ranges::equal_range(unsaid_, std::pair(name, refs.enclosing[r]), {},
                                      [](const Unsaid& u) { return std::pair(u.name, u.scope); });
         if (here.empty()) {
-            continue;
+            return;
         }
         Group& group = groups_[key(r)];
         const bool one = group.last != kNone && !group.apart && here.size() == 1 &&
                          meant_[group.last].to == here.front().to;
         group.unsaid = group.unsaid || !one;
         group.apart = group.apart || !one;
+    };
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        join(r, facts_.written(r));
+        if (const auto whole = whole_name(r); !whole.empty()) {
+            join(r, whole);
+        }
     }
 }
 

@@ -95,6 +95,8 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
             }
             return kept.size() < kMaxGuesses;
         });
+        std::erase_if(
+            kept, [&](const Symbol& s) { return out_of_sight(s, *ask.view, cursor, ask.stop); });
     }
     found = std::move(kept);
 }

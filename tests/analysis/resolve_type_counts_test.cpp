@@ -1,0 +1,108 @@
+// C#, Kotlin: a call that writes types, `Get<Row>(1)`, means a method that declares as many. One of
+// C# that writes none means no method of which no parameter names the type: nothing says what that
+// is.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+using Files = std::map<std::string, std::string>;
+using Lines = std::vector<std::string>;
+
+/// What `from` calls, as `file:line of the method`; `?` in front of a guess.
+Lines called(const Files& files, const std::string& from) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    Lines out;
+    for (const auto& e : g.dump_edges()) {
+        const auto call = e.find(" -calls");
+        if (e.starts_with(from) && call == from.size()) {
+            const bool certain = e.find("[resolved]") != std::string::npos;
+            out.push_back((certain ? "" : "?") + e.substr(e.find("-> ") + 3));
+        }
+    }
+    return out;
+}
+
+/// `Pipe` in two files, each with a `Get` of its own, and `run` in a method of the first.
+Files parts(const std::string& run) {
+    return {{"One.cs", "partial class Pipe {\n  object Get(int t) { return null; }\n"
+                       "  void Run() { " +
+                           run + " }\n}\n"},
+            {"Two.cs", "partial class Pipe {\n  T Get<T>(int t) { return default; }\n}\n"}};
+}
+
+TEST(TypeCounts, TellThePartsOfAPartialClassApart) {
+    EXPECT_EQ(called(parts("Get<int>(1);"), "One.cs:Pipe.Run"), Lines{"Two.cs:Pipe.Get"});
+    EXPECT_EQ(called(parts("this.Get<int>(1);"), "One.cs:Pipe.Run"), Lines{"Two.cs:Pipe.Get"});
+    EXPECT_EQ(called(parts("Get(1);"), "One.cs:Pipe.Run"), Lines{"One.cs:Pipe.Get"});
+}
+
+// `Pipe<T>` is another class, whatever its parts have.
+TEST(TypeCounts, OfAClassSayWhichPartsAreOne) {
+    const auto of = [](const std::string& types, const std::string& other, const char* call) {
+        const auto type = [](const std::string& of_it) { return "partial class Pipe" + of_it; };
+        return called({{"One.cs", type(types) + " {\n  void Run() { " + call + " }\n}\n"},
+                       {"Two.cs", type(other) + " {\n  void Put(int t) {}\n}\n"}},
+                      "One.cs:Pipe.Run");
+    };
+    const Lines certain{"Two.cs:Pipe.Put"};
+    for (const auto* call : {"Put(1);", "this.Put(1);"}) {
+        SCOPED_TRACE(call);
+        EXPECT_EQ(of("", "", call), certain);
+        EXPECT_EQ(of("<T>", "<T>", call), certain);
+        EXPECT_EQ(of("<K, V>", "<K,V>", call), certain);
+        EXPECT_NE(of("", "<T>", call), certain);
+        EXPECT_NE(of("<T>", "", call), certain);
+        EXPECT_NE(of("<T>", "<K, V>", call), certain);
+    }
+}
+
+/// The method a call of `Run` means, by what it returns: one of `open`, `one` and `two`.
+Lines meant(const std::string& methods, const std::string& call) {
+    return called({{"Pipe.cs", "class Pipe {\n  void Run() { " + call +
+                                   " }\n}\n"
+                                   "static class Ext {\n" +
+                                   methods + "}\n"}},
+                  "Pipe.cs:Pipe.Run");
+}
+
+TEST(TypeCounts, AreThoseTheMethodDeclares) {
+    const std::string none = "  public static void Till(int a) {}\n";
+    const std::string one = "  public static void Till<T>(int a) {}\n";
+    const std::string told = "  public static void Till<T>(List<T> a) {}\n";
+    const Lines certain{"Pipe.cs:Ext.Till"};
+    const Lines guess{"?Pipe.cs:Ext.Till"};
+    EXPECT_EQ(meant(none, "Ext.Till(1);"), certain);
+    EXPECT_EQ(meant(one, "Ext.Till<int>(1);"), certain);
+    EXPECT_EQ(meant(one, "Ext.Till<List<int>>(1);"), certain);
+    EXPECT_EQ(meant(told, "Ext.Till(1);"), certain);
+    // The code is being written: what is there is still the likely one.
+    EXPECT_EQ(meant(none, "Ext.Till<int>(1);"), guess);
+    EXPECT_EQ(meant(one, "Ext.Till<int, int>(1);"), guess);
+    EXPECT_EQ(meant(one, "Ext.Till(1);"), guess);
+}
+
+TEST(TypeCounts, OfKotlinSayNothingWhereTheCallWritesNone) {
+    const Files files{{"box.kt", "class Box<T>(val x: T) {\n  constructor() : this(TODO())\n"
+                                 "  fun <R> map(f: (T) -> R): R = f(x)\n}\n"
+                                 "class Till { fun map(n: Int) = n }\n"
+                                 "fun <T> make(): T = TODO()\nfun make(n: Int): Int = n\n"
+                                 "fun boxes() { Box<Int>(1) }\nfun empty() { Box<Int>() }\n"
+                                 "fun typed() { make<Int>() }\nfun told(): Int { return make() }\n"
+                                 "fun mapped(b: Box<Int>) { b.map<Int> { 1 } }\n"}};
+    EXPECT_EQ(called(files, "box.kt:boxes"), Lines{"box.kt:Box"});
+    EXPECT_EQ(called(files, "box.kt:empty"), Lines{"box.kt:Box"});
+    EXPECT_EQ(called(files, "box.kt:typed"), Lines{"box.kt:make"});
+    EXPECT_EQ(called(files, "box.kt:told"), Lines{"box.kt:make"});
+    EXPECT_EQ(called(files, "box.kt:mapped"), Lines{"box.kt:Box.map"});
+}
+
+} // namespace

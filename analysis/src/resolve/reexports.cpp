@@ -2,8 +2,10 @@
 // walk through it.
 #include "analysis/extract/block_scopes.hpp"
 #include "closed_sets.hpp"
+#include "imported_values.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
 #include "python_uses.hpp"
@@ -88,6 +90,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
         return out;
     }
     std::ranges::move(bound_lines(facts), std::back_inserter(out));
+    std::ranges::move(added_to(facts), std::back_inserter(out));
     std::ranges::move(alias_lines(facts), std::back_inserter(out));
     return out;
 }
@@ -182,6 +185,21 @@ bool Lookup::says_default(std::span<const FileId> files) {
     });
 }
 
+const std::vector<FileId>& Lookup::leads_to(FileId file, std::uint32_t import) {
+    const auto key = (std::uint64_t{file} << 32U) | import;
+    auto it = ws_.reexport_targets.find(key);
+    if (it == ws_.reexport_targets.end()) {
+        const auto& r = rec(file);
+        auto res = resolve_import({.language = r.language,
+                                   .importer = ws_.files.path(file),
+                                   .spec = r.surface().str(r.surface().imports.spec[import]),
+                                   .bound = {}},
+                                  ws_);
+        it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
+    }
+    return it->second;
+}
+
 void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                           std::vector<std::pair<FileId, Sid>>& visited,
                           Workspace::ExportWalk& out) {
@@ -203,20 +221,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t 
         // What statement `i` brings in as `called`, in the module it names.
         const auto pass_on = [&](std::uint32_t i, std::string_view called, Sid as) {
             ws_.candidates_examined.step();
-            const auto key = (std::uint64_t{f} << 32U) | i;
-            auto it = ws_.reexport_targets.find(key);
-            if (it == ws_.reexport_targets.end()) {
-                auto res = resolve_import({.language = r.language,
-                                           .importer = ws_.files.path(f),
-                                           .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
-                                          ws_);
-                it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
-            }
+            const auto targets = leads_to(f, i); // a copy: the recursion may rehash the map
             // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
             // module does not say what its default is, most likely one called `run`, unproven.
             auto there = exported_name(r, i, as);
-            const auto targets = it->second; // a copy: the recursion may rehash the map
             if (there == extract::kWholeModule) {
                 std::ranges::copy_if(targets, std::back_inserter(out.modules), [&](FileId module) {
                     return std::ranges::find(out.modules, module) == out.modules.end();
@@ -295,6 +303,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const std::vector<std::string>& but) {
     if (language == "rust") {
         out.insert(ws.strings.intern(rust_uses_of(importer)));
+        if (std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; })) {
+            out.insert(ws.strings.intern(rust_crates_of(importer)));
+        }
         // A file a `#[path]` names, or named before, has another place in the crate: it
         // asked for what its own path says (RustPaths::Query::depend_on_place).
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -315,6 +326,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 name && !std::ranges::binary_search(but, line)) {
                 out.insert(*name);
             }
+        }
+        for (const auto& line : added_to(facts)) {
+            out.insert(ws.strings.intern(line.substr(0, line.find('\x1f'))));
         }
         const auto lines = but.empty() ? std::vector<std::string>{} : alias_lines(facts);
         for (std::uint32_t a = 0; a < names.size(); ++a) {
@@ -381,7 +395,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     if (const auto walk = ws_.export_walks.find(key);
         walk != ws_.export_walks.end() && !walk->second.made.empty()) {
         const auto made = walk->second.made; // a copy: the next lookup may add a walk
-        if (auto o = of_made(made, true, name, context); o.found()) {
+        if (auto o = ImportedValues(*this).of_made(made, true, name, context); o.found()) {
             return o;
         }
     }

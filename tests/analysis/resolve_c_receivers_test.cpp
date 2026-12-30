@@ -104,6 +104,19 @@ TEST(CReceivers, AVariableNamedAsItsTypeHasIt) {
               Targets{"main.c:1"});
     EXPECT_EQ(uses("struct node { int n; };\nint run(struct node *node) { return node->n; }\n"),
               Targets{"main.c:1"});
+    const std::string two = "typedef struct { int n; } node;\ntypedef struct { int n; } other;\n";
+    EXPECT_EQ(uses(two + "int run(void) { node *node = 0; return node->n; }\n"),
+              Targets{"main.c:1"});
+    // Of another type it has nothing of the one it is called as.
+    EXPECT_EQ(uses(two + "int run(other *node) { return node->n; }\n"),
+              (Targets{"? main.c:2", "main.c:2"}));
+}
+
+// One that is declared elsewhere says nothing here: `node` is a tag, and no type of its own.
+TEST(CReceivers, AVariableOfAHeaderIsNotTheStructOfItsName) {
+    EXPECT_EQ(uses("#include \"vt.h\"\nint run(void) { return node->n; }\n",
+                   {{"vt.h", "struct node { int n; };\nextern struct far *node;\n"}}),
+              (Targets{"? vt.h:1", "vt.h:2"}));
 }
 
 // A field's type is the file's, whatever the function that reads the field calls so too.

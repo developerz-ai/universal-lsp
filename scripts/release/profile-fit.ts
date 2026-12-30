@@ -268,8 +268,14 @@ async function main(build: string): Promise<number> {
         now.set(key, (now.get(key) ?? new Set()).add(hash));
       }
   };
-  const [taken] = await Promise.all([
-    hot && output(hot.using, hot.cwd).then(takenIn),
+  // Only to say whose fault a bad fit is. Apple's clang crashes as it writes this down, after a build
+  // with the same options that went well: that is no reason to stop a release whose profile fits.
+  const [answer] = await Promise.all([
+    hot &&
+      output(hot.using, hot.cwd).then(takenIn, (error: unknown) => {
+        if (error instanceof ToolError) return error;
+        throw error;
+      }),
     ...Array.from({ length: availableParallelism() }, worker),
   ]);
 
@@ -277,6 +283,9 @@ async function main(build: string): Promise<number> {
   const said =
     `the profile fits ${percent(fit.functions)} of the functions in its ${files.length} hottest ` +
     `file(s), and ${percent(fit.counts)} of what was counted in them`;
+  const taken = answer instanceof ToolError ? undefined : answer;
+  if (answer instanceof ToolError)
+    warn(`the compiler does not say what it takes of the profile: ${answer.message}`);
   const took =
     taken &&
     `with the options of the build the compiler has ${built[0]}: counts for ${taken.counts} of its ` +
@@ -288,7 +297,7 @@ async function main(build: string): Promise<number> {
       warn(
         `${said}. A new one gives back what code has changed since, and not what is of another CPU: ${FIX}`,
       );
-    console.log(`   ${took}`);
+    if (took) console.log(`   ${took}`);
     return 0;
   }
 
@@ -306,7 +315,7 @@ async function main(build: string): Promise<number> {
     const asked = [...counted.keys()].filter((name) => built.includes(fileOf(name) ?? ''));
     if (fit.known === 0) nothingInCommon('function(s)', asked, 'compiler', names);
     else console.error(`   compared ${fit.asked} function(s): ${fit.known} have the same name`);
-    console.error(`   ${took}`);
+    if (took) console.error(`   ${took}`);
   }
   // Which of the two it is: the options bring nothing, or the profile is of other code.
   console.error(

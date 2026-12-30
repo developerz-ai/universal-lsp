@@ -153,7 +153,8 @@ TEST(MemberReads, MeanNoMethodWhereACallIsWrittenAsOne) {
     expect(kotlin, "a.kt:Held.call -calls[resolved]-> a.kt:Held.run");
 
     // Laravel's `$this->ropes` runs `ropes()`, where nothing declares such a property.
-    const auto php = edges({{"a.php", "<?php\nclass Base { protected $size = 1; }\n"
+    const auto php = edges({{"a.php", "<?php\nuse Illuminate\\Database\\Eloquent\\Model;\n"
+                                      "class Base extends Model { protected $size = 1; }\n"
                                       "class Till extends Base {\n"
                                       "  function size() { return $this->size; }\n"
                                       "  function ropes() { return 1; }\n"

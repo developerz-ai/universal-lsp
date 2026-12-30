@@ -205,7 +205,8 @@ std::vector<Row> resolve_operator(const IndexSnapshot& snap,
 
 } // namespace
 
-std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec,
+                                Spelling spelling) {
     const auto& t = snap.symbols();
     std::vector<Row> rows;
     if (spec.starts_with('#')) {
@@ -214,7 +215,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         return rows;
     }
     if (const auto asked = arity_written(spec)) {
-        rows = resolve_symbol(snap, asked->name);
+        rows = resolve_symbol(snap, asked->name, spelling);
         keep_arity(snap, asked->count, rows);
         if (!rows.empty()) {
             return rows;
@@ -304,7 +305,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
                 named.push_back(r);
             } else if (t.name(r) == name || t.qualified_name(r) == name) {
                 named.push_back(r);
-            } else if (loosely_named(t.name(r), name)) {
+            } else if (spelling == Spelling::forgiven && loosely_named(t.name(r), name)) {
                 loose.push_back(r);
             }
         }
@@ -323,7 +324,8 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         qualified.find('/') == std::string::npos) {
         std::string respelled = qualified;
         std::ranges::replace(respelled, ':', '.');
-        return resolve_symbol(snap, file.empty() ? respelled : std::string(file) + ":" + respelled);
+        return resolve_symbol(snap, file.empty() ? respelled : std::string(file) + ":" + respelled,
+                              spelling);
     }
     keep_side(snap, written, rows);
     rank_rows(t, rows);
@@ -332,8 +334,9 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     return rows;
 }
 
-std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec) {
-    const auto rows = resolve_symbol(snap, spec);
+std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                            Spelling spelling) {
+    const auto rows = resolve_symbol(snap, spec, spelling);
     const auto& t = snap.symbols();
     // For each row the first one it is the same symbol as, itself when there is none.
     std::vector<std::size_t> first(rows.size());

@@ -27,7 +27,7 @@ ref call UserCard @13:11-13:19 in=Page
 ref call describe @16:1-16:9
 ref call it @17:3-17:5 in=renders
 ref call UserCard @17:23-17:31 in=renders
-ref write title @17:34-17:39 in=renders recv=?{} rpath=UserCard(0)
+ref write title @17:34-17:39 in=renders recv=?{} rpath=UserCard;o(0)
 import "react" @1:1-1:34 names=useState
 import "./button" @2:1-2:35 names=Button
 export default = Page @260-386

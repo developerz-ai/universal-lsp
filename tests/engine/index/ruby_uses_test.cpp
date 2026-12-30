@@ -6,6 +6,7 @@
 #include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -38,6 +39,51 @@ TEST_F(SpelledUses, AListOfWordsNamesEach) {
     EXPECT_EQ(quoted("Till.shut"), (Places{"use.rb:2"})) << "as `\"shut\"` is";
     EXPECT_EQ(unexplained("Till.count"), Places{});
     EXPECT_EQ(quoted("Till.count"), Places{});
+}
+
+/// Ruby takes any sign for the ends of such a list, and Elixir eight pairs. (`=` the grammar does
+/// not read as one, and `_` is a part of the word that is looked for.)
+TEST_F(SpelledUses, AListOfWordsMayStandBetweenAnySigns) {
+    const std::string method = "class Till\n  def open\n  end\nend\n";
+    std::string text;
+    int line = 0;
+    std::map<std::string, Places> wanted;
+    for (const std::string kind : {"i", "I", "w", "W"}) {
+        for (const std::string signs :
+             {"()", "[]", "{}", "<>", "||", "''", "\"\"", "``", "!!", "//", "--", "++", "**",
+              "^^", "~~", "@@", "##", "$$", "%%", "&&",   ",,", "..", "::", ";;", "??", "\\\\"}) {
+            text += "z = %" + kind + signs[0] + "open shut" + signs[1] + "\n";
+            text += "z = %" + kind + signs[0] + "shut open" + signs[1] + "\n";
+            for (int i = 0; i < 2; ++i) {
+                wanted[kind].insert("use.rb:" + std::to_string(++line));
+            }
+        }
+    }
+    load({{"till.rb", method}, {"use.rb", text}});
+    wanted["i"].merge(wanted["I"]);
+    wanted["w"].merge(wanted["W"]);
+    EXPECT_EQ(unexplained("Till.open"), wanted["i"]);
+    EXPECT_EQ(quoted("Till.open"), wanted["w"]);
+}
+
+TEST_F(SpelledUses, APartOfAWordIsNoneOfTheList) {
+    load({{"till.rb", "class Till\n  def open\n  end\nend\n"},
+          {"use.rb", "z = %i'un-open open-it x.open'\nz = %I'open#{1} #{1}open a#{1}'\n"
+                     "z = %I'#{1} open'\n"}});
+    EXPECT_EQ(unexplained("Till.open"), (Places{"use.rb:3"}));
+}
+
+TEST_F(SpelledUses, ASigilMayStandBetweenAnyOfItsSigns) {
+    std::string text = "defmodule Use do\n";
+    Places wanted;
+    int line = 1;
+    for (const std::string signs : {"()", "[]", "{}", "<>", "||", "''", "\"\"", "//"}) {
+        text += "  @a" + std::to_string(line) + " ~w" + signs[0] + "open shut" + signs[1] + "a\n";
+        wanted.insert("use.ex:" + std::to_string(++line));
+    }
+    text += "  def one(x), do: ~w(open#{x} shut)a\n  def two(x), do: ~w(#{x}open shut)a\nend\n";
+    load({{"till.ex", "defmodule Till do\n  def open(x), do: x\nend\n"}, {"use.ex", text}});
+    EXPECT_EQ(unexplained("Till.open"), wanted);
 }
 
 TEST_F(SpelledUses, ASetterIsCalledByItsAttribute) {

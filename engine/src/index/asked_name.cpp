@@ -68,8 +68,7 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
         out.insert(out.end(), of_any_type_.begin(), of_any_type_.end());
     }
     for (const Row row : place.rows) {
-        if (setter(t.name(row), text_) ||
-            (t.name(row).starts_with('@') && t.name(row).substr(1) == text_)) {
+        if (setter(t.name(row), text_)) {
             return std::nullopt; // `till.total = 1` is of `total=`, and `total` has to do with it
         }
         const auto node = snap_.row_node(row);

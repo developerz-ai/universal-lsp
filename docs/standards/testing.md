@@ -54,7 +54,7 @@ labels and `-R` select as they always did, and a plain `ctest` still gives each 
   So does one that asks for the most memory its process has held, which a neighbour raises: that
   test would pass whatever its own work took (guard: `scripts/lint/peak-memory.ts`).
 - `bun run scripts/ctest.ts --preset dev --shuffle 3` proves the others: every suite whole in one
-  process, in three other orders. `bin/check --deep` runs it before a release.
+  process, in three other orders. `deep.yml` runs it before a release.
 - What a suite sets up for its tests (`SetUpTestSuite`, a function's static) is made once per
   process and counts for the first test that needs it.
 
@@ -184,14 +184,15 @@ Each layer has one home, cheapest first:
 | clang-tidy, the checks that can fail a run                             | `bin/check` = CI                                               | every PR, on what it reaches               |
 | Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
 | Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |
-| Corpus smoke (`bin/qa smoke`) on the manifest's `deep` rows            | `bin/check --deep`, release build                              | before a release                           |
-| An index after a pull (`bin/qa pull`), four projects                   | `bin/check --deep`, release build                              | before a release                           |
-| SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
+| Corpus smoke (`bin/qa smoke`) on the manifest's `deep` rows            | `deep.yml`, release build                                      | before a release                           |
+| An index after a pull (`bin/qa pull`), four projects                   | `deep.yml`, release build                                      | before a release                           |
+| SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `deep.yml`, release build                                      | before a release                           |
 | SCIP ground truth, Rust: it runs the corpus project's build scripts    | `rust-truth.yml`, a disposable machine                         | every engine release, before it is built   |
-| Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
-| ulsp built with GCC 13, the oldest that is promised, and questioned    | `bin/check --deep`, release build                              | before a release                           |
-| TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
-| Fuzz, every libFuzzer target, 30 min each                              | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
+| Soak (`bin/qa soak 10`)                                                | `deep.yml`, release build                                      | before a release                           |
+| ulsp built with GCC 13, the oldest that is promised, and questioned    | `deep.yml`, release build                                      | before a release                           |
+| TSan over the `concurrency`-labelled suites                            | `deep.yml` (`bin/dev tsan <regex>` for one)                    | before a release                           |
+| Random saves (`scripts/random-saves.ts`), 18,000 of them               | `deep.yml`, dev build                                          | before a release                           |
+| Fuzz, every libFuzzer target, 30 min each                              | `deep.yml` (`bin/dev fuzz <target>` for one)                   | before a release; crashes become seeds     |
 | The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
 | The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |
@@ -201,7 +202,8 @@ Each layer has one home, cheapest first:
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a
 model CLI, and its timings are machine-noisy. **Nothing on GitHub runs on a schedule**
 (`scripts/workflow-triggers.test.ts`): a check too slow for a pull request is a step of
-`bin/check --deep` (`scripts/lib/deep.ts`), which the releaser runs, and one that needs
+`scripts/lib/deep.ts`, which `deep.yml` runs before a release and every release waits for
+([releasing.md](../engine/releasing.md#the-deep-checks)), and one that needs
 macOS or Windows runs in CI or at the release. A red deep run is a defect to triage,
 never a run to retry. A QA failure that reproduces becomes a failing test in the
 fixing PR (fuzz crash → seed, smoke crash → fixture, differential "ours wrong" →

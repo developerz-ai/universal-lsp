@@ -4,14 +4,14 @@ Five minutes? The table, [Fail one, fix one](#fail-one-fix-one) and
 [Sharing a machine](#sharing-a-machine-and-a-checkout). The rest is looked up. What CI runs and costs:
 [ci.md](ci.md).
 
-| Question                                   | Command                     | Cost                                      |
-| ------------------------------------------ | --------------------------- | ----------------------------------------- |
-| did my last edit format + pass the guards? | `bin/check --files <paths>` | seconds                                   |
-| does the C++ I changed compile?            | `bin/dev parse`             | seconds a file, no build                  |
-| does this suite pass?                      | `bin/dev test <regex>`      | what it compiles, then seconds            |
-| may I push?                                | `bin/check --changed`       | a C++ change: 15 minutes of CPU           |
-| is the whole repo green here?              | `heavy bin/check`           | 17-47 min on every core; before a release |
-| can this be released?                      | `bin/check --deep`          | hours                                     |
+| Question                                   | Command                     | Cost                                              |
+| ------------------------------------------ | --------------------------- | ------------------------------------------------- |
+| did my last edit format + pass the guards? | `bin/check --files <paths>` | seconds                                           |
+| does the C++ I changed compile?            | `bin/dev parse`             | seconds a file, no build                          |
+| does this suite pass?                      | `bin/dev test <regex>`      | what it compiles, then seconds                    |
+| may I push?                                | `bin/check --changed`       | a C++ change: 15 minutes of CPU                   |
+| is the whole repo green here?              | `heavy bin/check`           | 17-47 min on every core; before a release         |
+| can this be released?                      | `gh workflow run deep.yml`  | an hour on GitHub; `bin/check --deep` here, hours |
 
 Answering an inner-loop question with an outer-loop command is the largest avoidable waste here: an
 agent pays it on **every edit**. **As a workstream of a large work you run the first two rows and single script
@@ -147,7 +147,7 @@ Every check has to earn its seconds. A loop that runs over its budget is a bug t
 | Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `bun run scripts/ctest.ts --preset dev-lite -R <regex>` |
 | `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build; the guards read the tree once for all of them            |
 | `bin/check --changed`                     | ≤ 30 s                     | of a change that builds nothing; a C++ one adds the dev build and suite                            |
-| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                                               |
+| Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`deep.yml`)                                                       |
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                                |
 | A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [what CI runs](ci.md)                                                                          |
 
@@ -200,8 +200,8 @@ function runs, under callgrind.
 - `dev-lite`: the same on a low-RAM box, `-Og -g1`. `bin/dev build dev-lite`, then
   `bun run scripts/ctest.ts --preset dev-lite`. Not `-O1`: gcc then warns of correct code in two allocation tests.
 - `asan`: ASan + UBSan with clang, part of the full gate. `bin/dev asan`
-- `tsan`: ThreadSanitizer; not in the gate, `--deep` runs it on the label `concurrency`. `bin/dev tsan [regex]`
-- `fuzz`: clang, the libFuzzer targets under ASan + UBSan. `bin/dev fuzz <target>|all [secs]`; the targets are the
+- `tsan`: ThreadSanitizer; not in the gate, `deep.yml` runs it on the label `concurrency`. `bin/dev tsan [regex]`
+- `fuzz`: clang, the libFuzzer targets under ASan + UBSan. `bin/dev fuzz <target>|all [secs] [--part 2/3]`; the targets are the
   `fuzz_*.cpp` under `tests/`
 - `trace`: clang `-ftime-trace`, one JSON per object. `bin/dev build-times --trace`
 - `bench`: Release with frame pointers. `bin/dev bench`, `bin/dev profile`

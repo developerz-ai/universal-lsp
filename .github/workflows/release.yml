@@ -11,7 +11,7 @@ name: Release
 # to reason about engine version numbers. Each tag kind releases only its own
 # product. A run from anything but such a tag is refused by the first step of `tag`.
 #
-#   tag ─┬─ verify                 CI's verdict on what is tagged
+#   tag ─┬─ verify                 the verdicts on what is tagged: CI's, and an engine's deep checks
 #        ├─ build, macos           an engine tag
 #        └─ graph-lite             a graph-lite tag
 #   sign, once all of those of its kind are green, and only then what writes and publishes
@@ -95,7 +95,8 @@ jobs:
     name: CI passed on what is tagged
     needs: tag
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    # More than its steps wait together: each says itself what never came.
+    timeout-minutes: 230
     permissions:
       contents: read
       checks: read
@@ -118,14 +119,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60
-      # The one check before a release that no machine of ours may run (rust-truth.yml says
-      # why), started at this tag beside this workflow.
+      # The one check that no machine of ours may run (rust-truth.yml says why), started at this
+      # tag beside this workflow.
       - name: Rust ground truth passed at the tag
         if: startsWith(github.ref_name, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'SCIP ground truth (Rust)' --timeout-min 45
+      # Fuzzing, the soak, the thread check and the rest of deep.yml, started at this tag as well.
+      # Green at once when they passed on main before the release PR was merged; else it is an hour.
+      - name: The deep checks passed on this code
+        if: startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'Deep checks' --timeout-min 120
 
   # Every file of the release but its signatures. The same workflow is its own rehearsal, on a
   # pull request that changes the recipe.

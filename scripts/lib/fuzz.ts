@@ -1,7 +1,9 @@
-/** The libFuzzer targets the build defines, read from the CMake files that define them. */
-import { readFileSync } from 'node:fs';
+/** The libFuzzer targets the build defines, read from the CMake files that define them, and how one runs. */
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { Glob } from 'bun';
 
 import { REPO_ROOT } from './git.ts';
+import { fail } from './log.ts';
 
 const DEFINED_IN = [
   'tests/engine/fuzz/CMakeLists.txt',
@@ -30,4 +32,21 @@ export function fuzzTargets(root = REPO_ROOT): string[] {
       );
     return found;
   }).sort();
+}
+
+/** The command that fuzzes one built target, from every checked-in seed and its own finds. */
+export function fuzzArgv(target: string, secs: string): string[] {
+  const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
+  const binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
+  if (binary === undefined) {
+    fail(`built no executable named ${target} under build/fuzz/tests`);
+    process.exit(1);
+  }
+  for (const dir of [`tmp/fuzz/${target}`, 'tmp/fuzz/crashes'])
+    mkdirSync(`${REPO_ROOT}/${dir}`, { recursive: true });
+  const seeds = ['engine', 'graph-lite', 'analysis']
+    .map((part) => `tests/${part}/fuzz/corpus/${target}`)
+    .filter((dir) => existsSync(`${REPO_ROOT}/${dir}`));
+  const limits = [`-max_total_time=${secs}`, '-close_fd_mask=2'];
+  return [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds];
 }

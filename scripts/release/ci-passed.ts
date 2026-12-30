@@ -12,7 +12,7 @@
  *   bun run scripts/release/ci-passed.ts --sha <commit> [--check <name>] [--timeout-min 60]
  *
  * --check waits for another check, on that commit alone: what release-please.yml started at the
- * tag and the release must not ship without (RUST_TRUTH_CHECK).
+ * tag and the release must not ship without (RUST_TRUTH_CHECK, DEEP_CHECK).
  *
  * Needs GH_TOKEN with `checks: read`, GITHUB_REPOSITORY and the commits' history.
  */
@@ -25,6 +25,8 @@ import { releaseOnly } from '../lib/release-only.ts';
 export const REQUIRED_CHECK = 'Aggregate CI';
 /** The job of rust-truth.yml: its own run, because it executes code no release job may share. */
 export const RUST_TRUTH_CHECK = 'SCIP ground truth (Rust)';
+/** The last job of deep.yml: every group of the deep run is green, here or on the same code before. */
+export const DEEP_CHECK = 'Deep checks';
 
 export type CheckRun = { status: string; conclusion: string | null };
 export type Verdict = 'passed' | 'failed' | 'pending';
@@ -43,11 +45,12 @@ export function verdict(runs: CheckRun[]): Verdict {
 /** More commits than this in a row that build nothing is a history somebody should look at. */
 const MAX_UNBUILT = 50;
 
-/**
- * `sha` and the commits under it, down to the first whose push run built and tested the code:
- * the ones whose verdicts together say that the code at `sha` passed.
- */
-export async function commitsToJudge(sha: string, root = REPO_ROOT): Promise<string[]> {
+/** `sha` and the commits under it, down to the first of which `differs` says yes. */
+async function downFrom(
+  sha: string,
+  root: string,
+  differs: (changed: string[], parent: string, at: string) => Promise<boolean>,
+): Promise<string[]> {
   const git = async (...argv: string[]) => {
     const done = await run(['git', ...argv], root);
     if (done.code !== 0)
@@ -60,15 +63,38 @@ export async function commitsToJudge(sha: string, root = REPO_ROOT): Promise<str
     const changed = (await git('diff', '-z', '--no-renames', '--name-only', parent, at))
       .split('\0')
       .filter(Boolean);
-    if (computeAffected(changed).buildNeeded && !(await releaseOnly(parent, at, root)))
-      return commits;
+    if (await differs(changed, parent, at)) return commits;
     commits.push(parent);
     at = parent;
   }
   throw new Error(`none of the ${MAX_UNBUILT} commits up to ${sha} builds anything`);
 }
 
-async function checkRuns(repo: string, sha: string, check: string): Promise<CheckRun[]> {
+/**
+ * `sha` and the commits under it, down to the first whose push run built and tested the code:
+ * the ones whose verdicts together say that the code at `sha` passed.
+ */
+export const commitsToJudge = (sha: string, root = REPO_ROOT): Promise<string[]> =>
+  downFrom(
+    sha,
+    root,
+    async (changed, parent, at) =>
+      computeAffected(changed).buildNeeded && !(await releaseOnly(parent, at, root)),
+  );
+
+/**
+ * `sha` and the commits under it that the deep checks cannot tell from it: between them there is
+ * nothing but versions and prose. Less than CI's lanes skip: a script or a baseline builds nothing,
+ * and the deep checks are made of them.
+ */
+export const sameToDeepChecks = (sha: string, root = REPO_ROOT): Promise<string[]> =>
+  downFrom(sha, root, async (changed, parent, at) => {
+    const prose = changed.every((file) => /^docs\/|\.md$/.test(file));
+    if (prose && !computeAffected(changed).buildNeeded) return false;
+    return !(await releaseOnly(parent, at, root));
+  });
+
+export async function checkRuns(repo: string, sha: string, check: string): Promise<CheckRun[]> {
   const name = encodeURIComponent(check);
   const res = await run([
     'gh',

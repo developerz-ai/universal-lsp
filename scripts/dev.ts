@@ -6,16 +6,16 @@
  * (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { Glob } from 'bun';
 
 import { lockBuild, onRunner, takeTurn } from './lib/build-turn.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, quietly, run, runOrThrow, stillRunning } from './lib/cmd.ts';
-import { fuzzTargets } from './lib/fuzz.ts';
+import { fuzzArgv, fuzzTargets } from './lib/fuzz.ts';
 import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { planEnv, planWorkers } from './lib/mem-budget.ts';
+import { partArg, partOf } from './lib/part.ts';
 import { runPool } from './lib/pool.ts';
 import { presetNames } from './lib/presets.ts';
 import { languageParams, plainTests, suitesOf } from './lib/suites.ts';
@@ -172,10 +172,13 @@ async function listChanges(before: Map<string, string>, held: TreeLock) {
   }
 }
 
-async function fuzz([name = '', secs = '60']: string[]) {
-  if (!/^[1-9]\d*$/.test(secs))
-    usageExit(`'${secs}' is not a number of seconds`, 'bin/dev fuzz <target>|all [seconds]');
-  const targets = name === 'all' ? fuzzTargets() : [name];
+async function fuzz(usage: string, { args: [name = '', secs = '60'], values }: Parsed) {
+  if (!/^[1-9]\d*$/.test(secs)) usageExit(`'${secs}' is not a number of seconds`, usage);
+  const part = partArg(values['--part'], usage);
+  const all = name === 'all' ? fuzzTargets() : [name];
+  if (part.total > all.length)
+    usageExit(`${part.total} parts of ${all.length} target(s): one would fuzz nothing`, usage);
+  const targets = partOf(all, part);
   using held = await lock('fuzz');
   await configure('fuzz', held);
   await compile('fuzz', held, ['--target', ...targets]);
@@ -194,23 +197,6 @@ async function fuzz([name = '', secs = '60']: string[]) {
     return result.code;
   });
   process.exit(codes.some((code) => code !== 0) ? 1 : 0);
-}
-
-/** The command that fuzzes one built target, from every checked-in seed and its own finds. */
-function fuzzArgv(target: string, secs: string): string[] {
-  const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
-  const binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
-  if (binary === undefined) {
-    fail(`built no executable named ${target} under build/fuzz/tests`);
-    process.exit(1);
-  }
-  for (const dir of [`tmp/fuzz/${target}`, 'tmp/fuzz/crashes'])
-    mkdirSync(`${REPO_ROOT}/${dir}`, { recursive: true });
-  const seeds = ['engine', 'graph-lite', 'analysis']
-    .map((part) => `tests/${part}/fuzz/corpus/${target}`)
-    .filter((dir) => existsSync(`${REPO_ROOT}/${dir}`));
-  const limits = [`-max_total_time=${secs}`, '-close_fd_mask=2'];
-  return [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds];
 }
 
 /**
@@ -327,13 +313,16 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    usage: 'bin/dev fuzz <target>|all [seconds]',
+    usage: 'bin/dev fuzz <target>|all [seconds] [--part <index>/<total>]',
     about:
-      'one libFuzzer target under ASan + UBSan for 60 s, or every one side by side; ' +
-      'crashes land in tmp/fuzz/crashes',
+      'one libFuzzer target under ASan + UBSan for 60 s, or every one side by side, or a part of ' +
+      'them; crashes land in tmp/fuzz/crashes',
     args: [1, 2],
+    valued: ['--part'],
     builds: true,
-    run: ({ args }) => fuzz(args),
+    run(parsed) {
+      return fuzz(this.usage, parsed);
+    },
   },
   {
     usage: 'bin/dev run <target> [args...]',

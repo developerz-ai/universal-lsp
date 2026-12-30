@@ -267,9 +267,10 @@ void hold(Service& service, const Context& ctx, const DocView& view, const Curso
           const std::stop_token& stop, bool alone, std::vector<Symbol>& found) {
     std::vector<Symbol> kept;
     std::set<Row> others;
-    if (!found.empty()) {
+    if (ctx.file && !found.empty()) {
         const std::array place{indexer::SitePlace{*ctx.file, cursor.begin, false}};
         std::vector<indexer::SymbolPlaces> asked;
+        asked.reserve(found.size());
         for (const Symbol& each : found) {
             asked.push_back({ctx.snap->row_node(each.row), place});
         }
@@ -337,8 +338,11 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
 
 void hold_to_text(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
                   const std::stop_token& stop, std::vector<Symbol>& found) {
+    if (found.empty() || !ctx.file) {
+        return;
+    }
     const auto& record = *ctx.snap->files()[*ctx.file];
-    if (found.empty() || record.is_config() ||
+    if (record.is_config() ||
         Unsaved(record.extracted->facts(), view.facts(stop), cursor.name, {}).of(cursor.index) !=
             Told::nothing) {
         return;
@@ -348,7 +352,7 @@ void hold_to_text(Service& service, const Context& ctx, const DocView& view, con
 
 void hold_in_sight(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
                    const std::stop_token& stop, std::vector<Symbol>& found) {
-    const bool indexed = std::ranges::find(found, kNoRow, &Symbol::row) == found.end();
+    const bool indexed = ctx.file && std::ranges::find(found, kNoRow, &Symbol::row) == found.end();
     if (!ctx.snap || (!found.empty() && (cursor.kind != Cursor::Kind::reference || !indexed))) {
         return; // nothing says more of it
     }

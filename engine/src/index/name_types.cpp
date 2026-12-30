@@ -110,11 +110,28 @@ bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
 }
 
-/// The types that say nothing of a value: what is asked of one was found out some other way.
-bool holds_any(std::string_view type) {
-    static constexpr auto kNames = std::to_array<std::string_view>(
-        {"Any", "AnyObject", "AnyRef", "Object", "any", "dynamic", "mixed", "object", "unknown"});
-    return std::ranges::find(kNames, type) != kNames.end();
+/// Whether `type` says nothing of a value whose member is written, for that was found out some
+/// other way: by a check above it, or as it runs. Java has neither: `t.dock()` of an `Object t` is
+/// no `dock` of ours, and C# asks `t is Till till` for a name of its own.
+bool holds_any(std::string_view type, std::string_view language) {
+    static constexpr auto kNames =
+        std::to_array<std::pair<std::string_view, std::string_view>>({{"csharp", "dynamic"},
+                                                                      {"dart", "Object"},
+                                                                      {"dart", "dynamic"},
+                                                                      {"kotlin", "Any"},
+                                                                      {"luau", "any"},
+                                                                      {"luau", "unknown"},
+                                                                      {"php", "mixed"},
+                                                                      {"php", "object"},
+                                                                      {"python", "Any"},
+                                                                      {"python", "object"},
+                                                                      {"swift", "AnyObject"},
+                                                                      {"typescript", "Object"},
+                                                                      {"typescript", "any"},
+                                                                      {"typescript", "object"},
+                                                                      {"typescript", "unknown"}});
+    const auto spoken = is_script(language) ? "typescript" : language;
+    return std::ranges::find(kNames, std::pair(spoken, type)) != kNames.end();
 }
 
 /// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
@@ -405,8 +422,8 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
         it->second = gives_one(type, subject) ? ByType::another : ByType::presumed;
         return it->second;
     }
-    const bool another = !holds_any(type) && !brought && !worked_out(type, language_->id()) &&
-                         !inherits_outside(type, subject) &&
+    const bool another = !holds_any(type, language_->id()) && !brought &&
+                         !worked_out(type, language_->id()) && !inherits_outside(type, subject) &&
                          !any_place(text_, type, [&](std::string_view rest, std::size_t) {
                              return any_word(arguments(rest), may_be);
                          });

@@ -5,6 +5,7 @@
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/written_refs.hpp"
 #include "index/file_text.hpp"
 #include "index/name_verdict.hpp"
 
@@ -454,9 +455,10 @@ std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
     std::vector<std::vector<ReferenceSite>> out;
     std::vector<InDoubt> doubts;
     std::vector<SymbolPlaces> asked;
+    WrittenRefs written(snap);
     for (std::size_t n = 0; n < nodes.size(); ++n) {
-        out.push_back(
-            reference_sites(snap, nodes[n], together.empty() ? SymbolNodes{} : together[n]));
+        out.push_back(reference_sites(snap, nodes[n],
+                                      together.empty() ? SymbolNodes{} : together[n], &written));
         doubts.push_back(in_doubt(snap, nodes[n], out.back(), scan, guesses));
     }
     for (std::size_t n = 0; n < nodes.size(); ++n) {

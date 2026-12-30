@@ -22,7 +22,8 @@ namespace {
 
 using indexer::LoadReport;
 
-constexpr int files = 600;
+/// No file below 64 KiB is mapped, and `index.ulix`, the smallest, has some 80 bytes for each.
+constexpr int files = 1200;
 
 /// Whether this kernel can be asked for a page before it is read (5.14).
 bool pages_can_be_asked_for() {
@@ -76,9 +77,9 @@ private:
 class UnreadableCacheTest : public IndexFixture, public testing::WithParamInterface<const char*> {
 protected:
     UnreadableCacheTest() {
-        for (int i = 0; i < files; ++i) { // no file below 64 KiB is mapped
+        for (int i = 0; i < files; ++i) {
             std::string text;
-            for (int k = 0; k < 6; ++k) {
+            for (int k = 0; k < 3; ++k) {
                 const auto name = core::hash64(std::to_string(i) + "." + std::to_string(k));
                 text += "export function fn" + std::to_string(name) + "(): void {}\n";
             }

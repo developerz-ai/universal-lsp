@@ -92,6 +92,18 @@ std::size_t room_beside(const render::Frame& frame, const render::Call& again);
 /// What of `room` the names of files may take that have no room for their diffs (BoundedDiff).
 std::size_t room_for_names(const std::vector<std::string>& paths);
 
+/// What `edits` write in the file at `path`, on whatever lines that is by now.
+std::string written_in(std::string_view path, std::string_view before,
+                       const std::vector<edit::TextEdit>& edits);
+
+/// Whether `request` applies another thing than the session saw in the preview of the same call:
+/// `writes`, one for each file, is not what that showed. Then a preview is the answer again. What
+/// is shown, and what `keep` leaves out of it, is told in its notes and is no other thing.
+bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes);
+
+/// Makes `preview`, of `what`, the answer to an apply that is_news.
+void refuse_news(render::Frame& preview, const WriteRequest& request, const std::string& what);
+
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 
 } // namespace ulsp::mcp::detail

@@ -582,7 +582,14 @@ it had no profile, so an old one is less good and never wrong. What it costs: 4 
 for the hashes of their functions, and prints which share of the functions, and of all that was counted in
 them, finds its counts (`scripts/release/profile-fit.ts`, about a minute). Under 90 % it warns, under 60 %
 the build is red. Fifty commits after a profile was taken it was the same; another version of clang found
-60 to 87 %; another path leaves less than half. At a tag red means a version nobody gets, so rehearse.
+60 to 87 %; another path leaves less than half. The two CPUs of a system share a profile: on macOS it fits
+99 % on arm64, where it is taken, and 87 % of the functions and 75 % of the counts on x64, which a new one
+does not change. At a tag red means a version nobody gets, so rehearse.
+
+**When it is red** it says what it compared, with the first name of each side where nothing is in common,
+and for the hottest file how many functions got counts with the very options of the build. None there: the
+fault is in what `cmake/ReleaseStatic.cmake` tells the compiler. Some: the profile is of other code or of
+another path. The path is the one in `build.ninja`. On Windows `compile_commands.json` spells it another way.
 
 | `-DULSP_PROFILE=`  | The binary                                                           |
 | ------------------ | -------------------------------------------------------------------- |

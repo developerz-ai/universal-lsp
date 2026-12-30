@@ -1422,3 +1422,24 @@ name alone, and who asks of thousands of files, as the rename of a hub does, kee
 Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as large takes at most 12
 times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is
 told alone, over the fixtures of every language).
+
+## Measured: patterns that start at the root (2026-12-30)
+
+`(program [(lexical_declaration ...) (export_statement ...)])` says "at the top level", and keeps a
+match open for each alternative from the first node of a file to its last; at every node tree-sitter
+compares all that are open. The `facts` query of TypeScript, TSX and JavaScript had 25 such
+alternatives in 1.6.0, and 1.7 was about to have 34. They start at the declaration now, and
+`#has-parent?` asks where it stands:
+
+| `facts` query of TypeScript, 196 files of vscode | open at the root | processor time |
+| ------------------------------------------------ | ---------------- | -------------- |
+| 1.6.0                                            | 25               | 1.00           |
+| with nine more, for `declare const` and `x as T` | 34               | 1.09 to 1.12   |
+| none                                             | 0                | 0.87           |
+
+Smallest of six runs in turn over the same trees, with the WebAssembly build of tree-sitter: a ratio
+of the query alone, whose matches cost more there than in `ulsp`, and no time of an index. That both
+find the same definitions was compared on the same sources, on the compiler's own test cases, bun and
+React.
+
+Guard: `scripts/lint/root-patterns.ts`. PHP and Lua have 6 alternatives each, the most of the others.

@@ -169,7 +169,6 @@ public:
     /// listed again, for the line that names the other symbol is as long.
     std::map<std::size_t, std::size_t> taken_off(std::vector<Site>& sites,
                                                  std::vector<Site>& tests) const {
-        constexpr std::size_t few = 3;
         std::map<std::size_t, std::size_t> out;
         if (section_.empty()) {
             return out;
@@ -200,6 +199,8 @@ public:
     }
 
 private:
+    static constexpr std::size_t few = 3;
+
     static bool is_guess(const Site& site) { return !site.certain && !site.unread; }
 
     std::optional<std::size_t> section_of(const Site& site) const {

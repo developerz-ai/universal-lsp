@@ -303,14 +303,24 @@ TEST_F(LspOrder, ADefinitionIsTheSameOneInAnIndexThatWasPublishedAnew) {
     const auto snap = session_->workspace("").latest();
     const auto rows = snap->exact("parseConfig");
     ASSERT_FALSE(rows.empty());
-    const auto again = indexer::IndexSnapshot::restatus(*snap, snap->status());
+    using indexer::IndexSnapshot;
+    // One is what a saved cache makes of it: the model is copied to hold the search that was
+    // written.
+    const std::vector published{
+        IndexSnapshot::restatus(*snap, snap->status()),
+        IndexSnapshot::make(std::make_shared<const indexer::ReadModel>(snap->model()),
+                            snap->status(), snap.get(), snap->shared_languages())};
     using lsp::detail::Symbol;
     const Symbol one{.folder = {}, .snap = snap, .row = rows.front(), .view = {}, .name = {}};
-    const Symbol other{.folder = {}, .snap = again, .row = rows.front(), .view = {}, .name = {}};
-    EXPECT_TRUE(lsp::detail::same_definition(one, other));
     const Symbol file{.folder = {}, .snap = snap, .view = {}, .name = {}, .module = 0};
-    const Symbol same{.folder = {}, .snap = again, .view = {}, .name = {}, .module = 0};
-    EXPECT_TRUE(lsp::detail::same_definition(file, same));
+    for (const auto& again : published) {
+        EXPECT_TRUE(lsp::detail::same_index(snap, again));
+        const Symbol other{
+            .folder = {}, .snap = again, .row = rows.front(), .view = {}, .name = {}};
+        EXPECT_TRUE(lsp::detail::same_definition(one, other));
+        const Symbol same{.folder = {}, .snap = again, .view = {}, .name = {}, .module = 0};
+        EXPECT_TRUE(lsp::detail::same_definition(file, same));
+    }
     EXPECT_FALSE(lsp::detail::same_definition(one, file));
 }
 

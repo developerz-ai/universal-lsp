@@ -6,6 +6,7 @@
 #include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/patterns.hpp"
+#include "lsp/receivers.hpp"
 #include "lsp/type_imports.hpp"
 
 #include <algorithm>
@@ -208,7 +209,8 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
 /// `this.store`, `self.store`: a member of the instance the method runs on.
 bool on_itself(const FileFacts& facts, std::uint32_t ref) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
-    return receiver == "this" || receiver == "self" || receiver == "$this";
+    return (receiver == "this" || receiver == "self" || receiver == "$this") &&
+           own_word(receiver, facts.language);
 }
 
 /// The definition in the class around it that a member of the instance itself is, or kNone.

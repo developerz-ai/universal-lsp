@@ -62,14 +62,19 @@ std::vector<Symbol> meant(Asked& ask, std::uint32_t ref);
 /// declares for itself the value is called, `const run = dock; run()`.
 bool may_be_called(const Symbol& symbol);
 
-/// What tells ends apart: a definition of a snapshot, with all that declares it, or of a document
-/// alone; or a file.
-/// Whether both are of the same files. The index is published anew when its status alone is
-/// another, after any file that is written: the address of a snapshot says nothing.
-inline bool same_index(const indexer::SnapshotPtr& a, const indexer::SnapshotPtr& b) {
-    return a && b && &a->model() == &b->model();
+/// What an index is known by: the list of its files, which each change makes anew. The address of a
+/// snapshot, or of its model, says nothing: the index is published anew when its status alone is
+/// another, after any file that is written, and once more when it was saved.
+inline const void* identity(const indexer::IndexSnapshot& snap) {
+    return snap.files().data();
 }
 
+inline bool same_index(const indexer::SnapshotPtr& a, const indexer::SnapshotPtr& b) {
+    return a && b && identity(*a) == identity(*b);
+}
+
+/// What tells ends apart: a definition of an index, with all that declares it, or of a document
+/// alone; or a file.
 struct EndKey {
     const void* in = nullptr;
     std::uint32_t node = kNone;

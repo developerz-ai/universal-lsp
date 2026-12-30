@@ -114,7 +114,8 @@ std::vector<std::string_view> assigned(const Declared& type,
         const auto name = facts.str(facts.refs.name[r]);
         const auto on = facts.str(facts.refs.receiver[r]);
         if (facts.refs.context[r] != analysis::extract::RefContext::write ||
-            (on != "self" && on != "this" && on != analysis::extract::kOwnAttribute) ||
+            (on != analysis::extract::kOwnAttribute &&
+             ((on != "self" && on != "this") || !own_word(on, facts.language))) ||
             std::ranges::find(declared, name, &Declared::name) != declared.end()) {
             continue;
         }

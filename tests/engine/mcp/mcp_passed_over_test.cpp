@@ -125,6 +125,20 @@ class Big: Till {
   func no() { self.<~open~>(1) }
 }
 )"}}},
+        // A type that is defined here hides the one of the standard library, and may be made of
+        // any.
+        {"OwnOverloadOfATypeDefinedHereSwift",
+         {{"Till.swift", R"(struct Int: ExpressibleByStringLiteral {
+  init(stringLiteral value: String) {}
+}
+class Till {
+  func <~open~>(_ s: String) {}
+}
+class Big: Till {
+  func <!open!>(_ n: Int) {}
+  func go() { self.<~open~>("x") }
+}
+)"}}},
         {"OwnOverloadBesideADefaultSwift", {{"Till.swift", R"(class Till {
   func <~open~>(_ s: String, twice: Bool = false) {}
 }

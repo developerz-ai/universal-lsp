@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <functional>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -18,6 +19,8 @@
 namespace ulsp::indexer {
 namespace {
 
+using analysis::graph::names_type;
+using analysis::graph::NodeKind;
 using analysis::parse::type_of;
 
 /// The child of `node` that the grammar calls `type`; null of null, and where there is none.
@@ -36,9 +39,6 @@ TSNode part(TSNode node, std::string_view type) {
 /// Whether `literal`, as the grammar calls it, makes no `type`: told of the plain types of the
 /// standard library alone, for another may be made of any.
 bool never_of(std::string_view literal, std::string_view type) {
-    while (type.ends_with('?') || type.ends_with('!')) {
-        type.remove_suffix(1);
-    }
     constexpr std::array<std::string_view, 10> wholes{
         "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"};
     const bool whole = std::ranges::find(wholes, type) != wholes.end();
@@ -58,7 +58,7 @@ bool never_of(std::string_view literal, std::string_view type) {
 /// A parameter of `(a:Int,_:Int...)`.
 struct Parameter {
     std::string_view label;
-    std::string_view type;
+    std::string_view type; // of an optional the one it may hold; empty: one that is defined here
     bool several = false;
 
     bool may_be(const SwiftArgument& argument) const {
@@ -68,8 +68,10 @@ struct Parameter {
 };
 
 /// Whether a call that gives `given` may be one of a method that takes `parameters`. One that is
-/// left out may have a default, or be the closure behind the call.
-bool may_take(std::string_view parameters, const std::vector<SwiftArgument>& given) {
+/// left out may have a default, or be the closure behind the call. `defined`: whether a type of
+/// that name is, for that one hides the standard library's.
+bool may_take(std::string_view parameters, const std::vector<SwiftArgument>& given,
+              const std::function<bool(std::string_view)>& defined) {
     std::vector<Parameter> takes;
     std::size_t begin = 1;
     int depth = 0;
@@ -80,7 +82,11 @@ bool may_take(std::string_view parameters, const std::vector<SwiftArgument>& giv
             const bool several = one.ends_with("...");
             one.remove_suffix(several ? 3 : 0);
             const auto label = one.substr(0, one.find(':'));
-            takes.push_back({label, one.substr(std::min(label.size() + 1, one.size())), several});
+            auto type = one.substr(std::min(label.size() + 1, one.size()));
+            while (type.ends_with('?') || type.ends_with('!')) {
+                type.remove_suffix(1);
+            }
+            takes.push_back({label, defined(type) ? std::string_view{} : type, several});
             begin = i + 1;
         }
         const bool closes = c == ')' || c == ']' || (c == '>' && parameters[i - 1] != '-');
@@ -154,7 +160,14 @@ bool FileNames::other_labels(const NameSubject& subject, std::uint32_t begin) {
         parameters.empty()
             ? std::nullopt
             : syntax().given(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
-    return given && !may_take(parameters, *given);
+    const auto& t = snap_.symbols();
+    const auto defined = [&](std::string_view type) {
+        return std::ranges::any_of(snap_.exact(type), [&](Row other) {
+            return t.name(other) == type &&
+                   (names_type(t.kind[other]) || t.kind[other] == NodeKind::type); // `typealias`
+        });
+    };
+    return given && !may_take(parameters, *given, defined);
 }
 
 } // namespace ulsp::indexer

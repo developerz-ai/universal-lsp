@@ -28,9 +28,8 @@ inline void PrintTo(const EdgeCase& c, std::ostream* out) {
     *out << c.what;
 }
 
-inline std::string edge(const EdgeCase& c) {
-    graph::CodeGraph g(parse::LanguageRegistry::builtin(), kFixtureRoot);
-    load(g, c.files);
+/// What `g` says of it.
+inline std::string edge(const EdgeCase& c, const graph::CodeGraph& g) {
     std::string found = "none";
     for (const auto& e : g.dump_edges()) {
         if (e.starts_with(c.from + " -") && e.ends_with("-> " + c.to) &&
@@ -43,6 +42,12 @@ inline std::string edge(const EdgeCase& c) {
         }
     }
     return found;
+}
+
+inline std::string edge(const EdgeCase& c) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), kFixtureRoot);
+    load(g, c.files);
+    return edge(c, g);
 }
 
 } // namespace ulsp::analysis::test

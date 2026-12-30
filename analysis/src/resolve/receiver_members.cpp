@@ -173,6 +173,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             passed_over(ws_, e.ref, side_, owner.file)) {
             continue;
         }
+        if (e.ref.file == owner.file && detail::of_another_class(ws_, owner, e.ref, consulted_)) {
+            continue;
+        }
         if (o.members_only) {
             const auto& facts = rec(e.ref.file).surface();
             if (in_class(facts, e.ref.def)) {

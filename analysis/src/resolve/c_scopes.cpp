@@ -121,7 +121,7 @@ Outcome CppLookup::c_name(std::string_view name, RefContext context, Site site, 
 }
 
 bool CppLookup::read_at(std::string_view name, std::uint32_t offset) const {
-    const auto& facts = rec(root_).surface();
+    const auto& facts = lookup_.facts_; // the record may have a surface, which holds no read
     const auto& refs = facts.refs;
     const auto begin = [](const extract::Range& range) { return range.bytes.begin; };
     const auto rows = std::ranges::equal_range(refs.range, offset, {}, begin);

@@ -305,7 +305,7 @@ ulsp_add_test(analysis_types_solver_test
 
 # How deep a walk may go is the stack's (PLATFORM_SUITES).
 ulsp_add_test(analysis_types_limits_test
-    SOURCES types/limits_test.cpp
+    SOURCES types/limits_test.cpp types/type_depth_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

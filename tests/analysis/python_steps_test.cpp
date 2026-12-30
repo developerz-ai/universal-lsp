@@ -55,6 +55,35 @@ TEST_P(PythonSteps, AreNoneForEachStatementInTheFileItself) {
     EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
 }
 
+/// A base gives its objects a `store`, `n` classes below it read theirs, each in a file of its own,
+/// and give them another by `fill`.
+std::uint64_t below_one(int n, const std::string& fill) {
+    return ulsp::test::steps_of([&] {
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        test::feed(g, "store.py", "class Store:\n    def open(self):\n        pass\n");
+        test::feed(g, "box.py",
+                   "from store import Store\n\n\nclass Box:\n    def __init__(self):\n"
+                   "        self.store = Store()\n");
+        for (int i = 0; i < n; ++i) {
+            const auto k = std::to_string(i);
+            test::feed(g, "low" + k + ".py",
+                       "from box import Box\n\n\nclass Low" + k + "(Box):\n" + fill +
+                           "    def go(self):\n        self.store.open()\n");
+        }
+        (void)g.settle();
+    });
+}
+
+// Who may write an attribute is asked for each class that it is read of (written_elsewhere.cpp),
+// and not of each class for each other one.
+TEST(PythonGivenSteps, AreAsManyAsTheClassesThatReadIt) {
+    for (const std::string fill :
+         {"", "    def fill(self, store):\n        self.store = store\n\n"}) {
+        const auto cost = [&](int n) { return below_one(n, fill); };
+        EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear) << fill;
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(Of, PythonSteps,
                          testing::Values("def run():\n    pass\n", "run = other()\n",
                                          "if FAST:\n    run = other()\n",

@@ -224,6 +224,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_lists_test.cpp resolve_python_annotations_test.cpp
             resolve_python_arms_test.cpp resolve_python_cls_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
+            resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

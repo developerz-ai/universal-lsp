@@ -93,10 +93,18 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(
         Case{"PythonField", "a.py", kPythonBox, kPythonEdge, "b.py",
              "from a import Box, First\n\nbox = Box()\nbox.api = First()\nbox.use()\n"},
-        Case{"PythonObjectNothingTypes", "a.py", kPythonBox, kPythonEdge, "b.py",
+        // What the body of a class has, a framework may make something else of in each object.
+        Case{"PythonObjectNothingTypes", "a.py", kPythonField, kPythonEdge, "b.py",
              "def put(box, other):\n    box.api = other\n"},
-        Case{"PythonTupleTarget", "a.py", kPythonBox, kPythonEdge, "b.py",
+        Case{"PythonTupleTarget", "a.py", kPythonField, kPythonEdge, "b.py",
              "def put(box, pair):\n    box.api, n = pair\n"},
+        Case{"PythonReturnedField", "a.py",
+             kPythonField + "\n    def give(self):\n        return self.api\n\n\n"
+                            "def use(box: Box):\n    box.give().run()\n",
+             "a.py:use -calls[resolved]-> a.py:Second.run", "b.py",
+             "def put(box, other):\n    box.api = other\n"},
+        Case{"PythonClassHandedOn", "a.py", kPythonBox, kPythonEdge, "b.py",
+             "def shop(cls):\n    cls.api = make()\n    return cls\n"},
         Case{"PythonSubclass", "a.py", kPythonBox, kPythonEdge, "b.py",
              "from a import Box, First\n\n\nclass Low(Box):\n    def put(self):\n"
              "        self.api = First()\n"},
@@ -133,11 +141,6 @@ INSTANTIATE_TEST_SUITE_P(
              "b.py", "from a import box\n\n\ndef put(other):\n    box.api = other\n"},
         Case{"PythonModuleHeldInAVariable", "shop/a.py", kPythonVariable, kPythonVariableEdge,
              "b.py", "import shop\n\n\ndef put(other):\n    till = shop.a\n    till.api = other\n"},
-        Case{"PythonReturnedField", "a.py",
-             kPythonBox + "\n    def give(self):\n        return self.api\n\n\n"
-                          "def use(box: Box):\n    box.give().run()\n",
-             "a.py:use -calls[resolved]-> a.py:Second.run", "b.py",
-             "def put(box, other):\n    box.api = other\n"},
         Case{"JavaScriptField", "a.js", kScriptBox, kScriptEdge, "b.js",
              "import { Box, First } from './a.js';\nconst box = new Box();\n"
              "box.api = new First();\n"},
@@ -188,6 +191,9 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"PythonObjectOfAnotherClass", "a.py", kPythonBox, kPythonEdge, "b.py",
              "class Shop:\n    pass\n\n\ndef put(other):\n    shop = Shop()\n"
              "    shop.api = other\n"},
+        // What a method gives `self` is what the object has: nobody says that `box` is a Box.
+        Case{"PythonGivenByAMethod", "a.py", kPythonBox, kPythonEdge, "b.py",
+             "def put(box, pair, other):\n    box.api = other\n    box.api, n = pair\n"},
         // What a base gives, `Box` gives anew.
         Case{"PythonValueOfABase", "a.py",
              "from b import Base\n\n\n" + kPython +

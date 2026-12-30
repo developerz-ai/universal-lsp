@@ -240,6 +240,59 @@ INSTANTIATE_TEST_SUITE_P(
                               "if NEW:\n" + kNewTill + "else:\n" + kOldTill +
                                   "\n\nclass Box(Till):\n    pass\n")));
 
+const std::string kKeep = "from kit import Till\n\n\nclass Keep:\n    kind = Till\n\n"
+                          "    def __init__(self):\n        self.till = self.kind()\n\n"
+                          "    def go(self):\n        self.till.open()\n";
+const std::string kFake = "from keep import Keep\nfrom kit import Fake\n\n\n";
+
+/// far.py reads what an object of `Tall`, a class below the `Keep` of keep.py, was given; `path` is
+/// `before` and then `after`.
+test::Save given(const char* what, const std::string& path, const std::string& before,
+                 const std::string& after) {
+    test::Project files{{"kit.py", kTill + "class Fake:\n    def open(self):\n        return 2\n"},
+                        {"keep.py", kKeep},
+                        {"mid.py", kFake + "class Mid(Keep):\n    pass\n"},
+                        {"make.py", kFake + "def make():\n    return Fake()\n"},
+                        {"far.py", "from mid import Mid\n\n\nclass Tall(Mid):\n"
+                                   "    def went(self):\n        self.till.open()\n"}};
+    files[path] = before;
+    return {what, files, {{path, after}}};
+}
+
+const std::string kPut =
+    "from make import make\n\n\ndef put(x):\n    it = make()\n    it.till = x\n";
+
+// What a method gives its object, and who else writes it (resolve/written_elsewhere.cpp).
+INSTANTIATE_TEST_SUITE_P(
+    OfWhatAnObjectIsGiven, PythonSave,
+    testing::Values(
+        given("a class between gives it another", "mid.py", kFake + "class Mid(Keep):\n    pass\n",
+              kFake + "class Mid(Keep):\n    def fill(self):\n        self.till = Fake()\n"),
+        given("a class between holds another class", "mid.py",
+              kFake + "class Mid(Keep):\n    pass\n",
+              kFake + "class Mid(Keep):\n    kind = Fake\n"),
+        given("a class below gives it another", "low.py", "LIMIT = 3\n",
+              "from far import Tall\nfrom kit import Fake\n\n\nclass Low(Tall):\n"
+              "    def fill(self):\n        self.till = Fake()\n"),
+        given("somebody writes it on a Keep", "put.py", "def put(keep, x):\n    keep.till = x\n",
+              kFake + "def put(keep: Keep, x):\n    keep.till = x\n"),
+        given("the class holds another one", "keep.py", kKeep,
+              "from kit import Fake as Till\n" + kKeep.substr(kKeep.find('\n') + 1)),
+        given("its body gives it one, which any write may change", "keep.py",
+              kKeep + "\n\ndef put(far, x):\n    return far\n",
+              kKeep + "\n\ndef put(far, x):\n    far.till = x\n")));
+
+TEST(PythonSaves, WhatAFunctionGivesThatIsWrittenOn) {
+    test::Save save = given("the function makes a Tall from now on", "make.py",
+                            kFake + "def make():\n"
+                                    "    return Fake()\n",
+                            "from far import Tall\n\n\ndef make():\n    return Tall()\n");
+    save.before["put.py"] = kPut;
+    for (const auto start : {test::Start::extracted, test::Start::restored}) {
+        test::leaves_what_a_fresh_graph_says(save, start);
+    }
+}
+
 // Who guesses at `self.side` asks each class that has a `side` for its base, by the names that are
 // there where the class stands. An import that is moved past it changes no answer yet, but who
 // asked waits for where the import leads from then on: here to the file itself.

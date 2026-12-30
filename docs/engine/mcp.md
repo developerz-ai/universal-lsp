@@ -529,7 +529,7 @@ A string is no use, but a framework may look the name up by it, or run it: `"run
 is a call) a name that no sentence has by chance, `liveCounts` or `live_counts`. "None found" is
 the strongest: each place that spells the name was read and is something else, and no file
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
-about the source that is left out of the index: the `index:` line counts that. `map` with
+about the source that a rule leaves out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
@@ -539,6 +539,14 @@ A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
 TypeScript casts to `any`. A name built at run time and a caller outside the workspace stay invisible.
+
+A place is ruled out by what is proven of that place: that the directory differs, that an import or a
+type is called as the variable before it, or that a definition stands in a function says nothing
+where the language goes by something else. Four uses are still taken for another's, and a "none found"
+does not know them: a keyword that Python gives to a function which hands it on
+(`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
+object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
+field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
 
 ### Writes that cannot be proven
 

@@ -33,6 +33,7 @@ set(_suites
     known_places
     late
     memory
+    named_file
     naming
     next
     overrides

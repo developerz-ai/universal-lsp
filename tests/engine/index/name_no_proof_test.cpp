@@ -165,5 +165,122 @@ TEST_F(NameNoProof, ATypeInABaseIsOfNoPackage) {
                 "src/main/scala/mall/Use.scala:3"}});
 }
 
+/// `one` 40 times, each `#` its number: with a method of one name, more than a guess has
+/// candidates, so no edge tells of a call.
+std::string forty(const std::string& one) {
+    std::string out;
+    for (int i = 0; i < 40; ++i) {
+        for (const char c : one) {
+            out += c == '#' ? std::to_string(i) : std::string(1, c);
+        }
+    }
+    return out;
+}
+
+const std::string kPyDesks = forty("class Desk#:\n    def dock(self): return 1\n");
+const std::string kTsDesks = forty("export class Desk# { dock() { return 1 } }\n");
+const std::string kGoDesks =
+    "package desk\n" + forty("type Desk# struct{}\nfunc (d *Desk#) Dock() int { return 1 }\n");
+const std::string kSwiftDesks = forty("class Desk# { func dock() -> Int { 1 } }\n");
+const std::string kTill = "pub struct Till;\nimpl Till { pub fn cash(&self) -> u32 { 1 } }\n";
+
+Case python(const std::string& what, const std::string& code, int line) {
+    return {what,
+            {{"desk.py", kPyDesks}, {"user.py", "import queue\n" + code}},
+            "Desk3.dock",
+            "user.py:" + std::to_string(line)};
+}
+
+Case script(const std::string& what, const std::string& code) {
+    return {what,
+            {{"package.json", "{}"},
+             {"desk.ts", kTsDesks},
+             {"user.ts", "import path from 'path'\n" + code + "\n"}},
+            "Desk3.dock",
+            "user.ts:2"};
+}
+
+Case go(const std::string& what, const std::string& code) {
+    return {
+        what,
+        {{"go.mod", "module shop\ngo 1.22\n"},
+         {"desk/desk.go", kGoDesks},
+         {"user/user.go", "package user\nimport \"net/url\"\nvar _ = url.Parse\n" + code + "\n"}},
+        "Desk3.Dock",
+        "user/user.go:4"};
+}
+
+Case rust(const std::string& what, const std::string& code) {
+    return {what,
+            {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+             {"src/lib.rs", kTill},
+             {"tests/t.rs", "use std::io;\n" + code + "\n"}},
+            "Till::cash",
+            "tests/t.rs:2"};
+}
+
+// `io` is a value here, whatever `use std::io` brings in.
+TEST_F(NameNoProof, AVariableIsNotTheModuleThatIsCalledSo) {
+    all_told(
+        {rust("a parameter", "fn f(io: impl X) -> io::Result<()> { io.cash(); Ok(()) }"),
+         rust("a variable in a macro", "fn f() { let io = open(); assert_eq!(io.cash(), 0); }"),
+         python("a parameter", "def send(queue):\n    return queue.dock()\n", 3),
+         python("a target of with",
+                "def send():\n    with pick() as queue:\n        queue.dock()\n", 4),
+         python("one of a comprehension",
+                "def send(all):\n    return [queue.dock() for queue in all]\n", 3),
+         python("bound again", "queue = pick(queue)\nqueue.dock()\n", 3),
+         script("a parameter", "export function send(path) { return path.dock() }"),
+         script("one that may not be", "export function send(path) { return path?.dock() }"),
+         script("what it has", "export function send(path) { return path.box.dock() }"),
+         go("a variable", "func send() int { url := pick(); return url.Dock() }"),
+         {"swift",
+          {{"Package.swift", "// swift-tools-version:5.5\n"},
+           {"Sources/A/desk.swift", kSwiftDesks},
+           {"Sources/A/user.swift", "import os\nfunc send(os: Any) { os.dock() }\n"}},
+          "Desk3.dock",
+          "Sources/A/user.swift:2"}});
+}
+
+TEST_F(NameNoProof, TheModuleItselfHasNoMethodOfOurs) {
+    none_told({rust("a path", "fn f() { let io = open(); io::cash(); }"),
+               python("the module", "def send():\n    return queue.dock()\n", 3),
+               python("one that may not be there", "if old:\n    queue = None\nqueue.dock()\n", 4),
+               script("the module", "export function send() { return path.dock() }"),
+               script("below it", "export const send = () => path.posix.dock()"),
+               go("the variable that is not yet",
+                  "func send() { url, err := url.Dock(); use(url, err) }")});
+}
+
+// `till` is what somebody called a value, not the type that is called so and has its own `cash`.
+TEST_F(NameNoProof, AVariableIsNotTheTypeThatIsCalledSo) {
+    const std::string header = "struct till { int cash; };\nstruct box { int cash; };\n";
+    const auto c = [&](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"till.h", header}, {"till.c", "#include \"till.h\"\n" + code + "\n"}},
+                    "box::cash",
+                    "till.c:2"};
+    };
+    const std::string classes = "class till:\n    def cash(self): return 1\n"
+                                "class box:\n    def cash(self): return 1\n";
+    const auto py = [&](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"till.py", classes}, {"use.py", "from till import till\n" + code + "\n"}},
+                    "box.cash",
+                    "use.py:2"};
+    };
+    all_told({c("a macro's variable", "int f(void) { EACH(till) { g(till->cash); } return 0; }"),
+              c("a field", "int f(struct far *a) { return a->till->cash; }"),
+              py("a parameter", "def f(till): return till.cash()"),
+              py("a field", "def f(a): return a.till.cash()")});
+    none_told({py("the class", "till.cash"),
+               {"a path",
+                {{"till.hpp", "struct till { static int cash(); };\n"
+                              "struct box { static int cash(); };\n"},
+                 {"use.cpp", "#include \"till.hpp\"\nint f() { return till::cash(); }\n"}},
+                "box::cash",
+                "use.cpp:2"}});
+}
+
 } // namespace
 } // namespace ulsp::test

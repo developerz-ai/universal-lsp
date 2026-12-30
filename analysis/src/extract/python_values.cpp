@@ -1,5 +1,6 @@
 #include "python_values.hpp"
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
@@ -111,6 +112,8 @@ private:
             statement(ts_node_named_child(node, 0), type_of(parse::parent_of(node)) == "module");
         } else if (is == "assignment") {
             assignment(node);
+        } else if (is == "if_statement" || is == "try_statement") {
+            arms(node, is == "if_statement");
         } else if (is == "for_statement" || is == "augmented_assignment") {
             give(field(node, "left"));
         } else if (is == "named_expression") {
@@ -133,6 +136,69 @@ private:
             return in_values_; // a module of tables is one large list
         }
         return is != "lambda" && is != "for_in_clause"; // whose names are their own
+    }
+
+    /// Whether `node` is a statement of the module that runs once at most: in no function, class or
+    /// loop.
+    bool runs_once(TSNode node) const {
+        if (const auto at = ts_node_start_byte(node); at >= body_.begin && at < body_.end) {
+            return false;
+        }
+        for (auto up = parse::parent_of(node); type_of(up) != "module"; up = parse::parent_of(up)) {
+            const auto is = type_of(up);
+            const bool goes_on = is == "block" || is == "if_statement" || is == "elif_clause" ||
+                                 is == "else_clause" || is == "try_statement" ||
+                                 is == "except_clause" || is == "except_group_clause" ||
+                                 is == "finally_clause" || is == "with_statement";
+            if (!goes_on) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The arms of an `if` or of a `try`, unless they are of no interest to any name: imports
+    /// alone, which each name of has its place, or none that binds one (`if __name__ ==
+    /// "__main__":`).
+    void arms(TSNode node, bool on_condition) {
+        std::vector<PythonValue> found;
+        bool binds = false;
+        bool more = false; // than imports
+        const auto add = [&](Text label, TSNode body) {
+            if (type_of(body) != "block") {
+                return;
+            }
+            for (const TSNode each : parse::named_children(body)) {
+                const auto is = type_of(each);
+                const bool import = is == "import_statement" || is == "import_from_statement";
+                const bool assigns = is == "expression_statement" &&
+                                     type_of(ts_node_named_child(each, 0)).ends_with("assignment");
+                const bool none = is == "expression_statement" || is == "comment" ||
+                                  is == "pass_statement" || is == "raise_statement";
+                binds = binds || assigns || !none;
+                more = more || !(import || is == "comment" || is == "pass_statement");
+            }
+            found.push_back({label, body, kArm});
+        };
+        add(on_condition ? kIfArm : kTryArm, field(node, on_condition ? "consequence" : "body"));
+        for (const TSNode each : parse::named_children(node)) {
+            const auto is = type_of(each);
+            if (is == "elif_clause") {
+                add(kElseArm, field(each, "consequence"));
+            } else if (is == "else_clause") {
+                add(on_condition ? kElseArm : kExceptArm, field(each, "body"));
+            } else if (is.starts_with("except")) {
+                if (type_of(ts_node_child(each, 1)).starts_with('*')) {
+                    return; // `except* OSError:`, of which several may run
+                }
+                for (const TSNode part : parse::named_children(each)) {
+                    add(kExceptArm, part); // but what it catches
+                }
+            }
+        }
+        if (binds && more && runs_once(node)) {
+            std::ranges::move(found, std::back_inserter(out_));
+        }
     }
 
     /// The body of a function or a class: its names are its own, but by `global`, and it can only

@@ -92,10 +92,26 @@ PythonName named(Workspace& ws, FileId file, Sid sid) {
     if (out.again && !out.crowded && !path.ends_with(".pyi") && !postponed(ws, r)) {
         out.between = extract::read_between(facts, ws.strings.str(sid), out.all);
     }
+    if (out.all.size() > 1 && !out.crowded) {
+        const auto& arms = python_arms(ws, file);
+        out.in_arms = !arms.empty() && std::ranges::any_of(out.all, [&](const TopBinding& b) {
+            return arms.around(b.begin);
+        });
+    }
     return out;
 }
 
 } // namespace
+
+const extract::PythonArms& python_arms(Workspace& ws, FileId file) {
+    static const extract::PythonArms kNoArms;
+    const auto& r = ws.records[file];
+    const auto name = ws.strings.find(extract::kArm);
+    if (!name || r.module_words->find(*name).empty()) {
+        return kNoArms;
+    }
+    return ws.python.arms.try_emplace(file, r.surface()).first->second;
+}
 
 PythonName& python_name(Workspace& ws, FileId file, Sid name) {
     const auto key = (std::uint64_t{file} << 32U) | name;

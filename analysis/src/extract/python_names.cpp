@@ -1,5 +1,7 @@
 #include "analysis/extract/python_names.hpp"
 
+#include "analysis/extract/python_arms.hpp"
+
 #include <algorithm>
 #include <iterator>
 #include <tuple>
@@ -33,7 +35,7 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
 
 bool says_of_a_module(std::string_view label) noexcept {
     return label == kListedName || gives_a_value(label) || label == kOnlyTyped ||
-           label == kPostponed;
+           label == kPostponed || is_arm(label);
 }
 
 bool gives_a_value(std::string_view label) noexcept {
@@ -47,21 +49,29 @@ bool keeps_its_values(DefKind kind) noexcept {
 TopBinding bound_by_definition(const FileFacts& facts, std::uint32_t def) {
     const auto& range = facts.defs.range[def];
     if (!keeps_its_values(facts.defs.kind[def])) {
-        return {
-            .by = By::definition, .row = def, .end = range.bytes.end, .sure = range.start_col == 0};
+        return {.by = By::definition,
+                .row = def,
+                .end = range.bytes.end,
+                .sure = range.start_col == 0,
+                .begin = range.bytes.begin,
+                .column = range.start_col};
     }
     const bool given = !only_typed(facts, def);
     return {.by = By::variable,
             .row = def,
             .end = given ? range.bytes.end : 0,
-            .sure = given && range.start_col == 0};
+            .sure = given && range.start_col == 0,
+            .begin = range.bytes.begin,
+            .column = range.start_col};
 }
 
 TopBinding bound_by_value(const FileFacts& facts, std::uint32_t value, std::uint32_t def) {
     const bool later = facts.str(facts.literals.label[value]) == kGivenLater;
+    const auto& range = facts.literals.range[value];
     return {.by = def == kNone ? By::value : By::variable,
             .row = def,
-            .end = later ? kNone : facts.literals.range[value].bytes.end};
+            .end = later ? kNone : range.bytes.end,
+            .begin = range.bytes.begin};
 }
 
 TopBinding bound_by_import(const FileFacts& facts, std::uint32_t row, std::uint32_t name) {
@@ -74,7 +84,9 @@ TopBinding bound_by_import(const FileFacts& facts, std::uint32_t row, std::uint3
             .name = name,
             // `global run` in the function around it: seen in the whole file.
             .end = runs_with_module(facts, row) ? im.range[row].bytes.end : kNone,
-            .sure = runs_with_module(facts, row) && im.range[row].start_col == 0};
+            .sure = runs_with_module(facts, row) && im.range[row].start_col == 0,
+            .begin = im.range[row].bytes.begin,
+            .column = im.range[row].start_col};
 }
 
 bool bound_at_top(const FileFacts& facts, std::uint32_t name) {

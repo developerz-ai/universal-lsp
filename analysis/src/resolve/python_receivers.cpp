@@ -236,7 +236,7 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
     // Most are `self`, a variable or a class of the file: nothing that the module says is another,
     // and nobody else has a say.
     if (const auto& its = python_name(in_.ws_, in_.file_, sid);
-        !its.imported && !its.of_package && in_.self_.star_exports.empty() &&
+        !its.imported && !its.of_package && !its.in_arms && in_.self_.star_exports.empty() &&
         its.only_defined == (its.defined || its.given)) {
         return o;
     }

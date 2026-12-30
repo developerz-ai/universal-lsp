@@ -40,6 +40,10 @@ struct TopBinding {
     std::uint32_t end = kNone;
     /// It runs whatever else does. An indented one may not: `except ImportError:`.
     bool sure = false;
+    /// Where it begins, or for a value the name. `column`: kNone where the statement does more than
+    /// bind the name, as an assignment may.
+    std::uint32_t begin = 0;
+    std::uint32_t column = kNone;
 
     bool operator==(const TopBinding&) const = default;
 };

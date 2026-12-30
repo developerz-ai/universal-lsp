@@ -156,6 +156,9 @@ private:
     std::optional<FileId> module_called(Sid name, std::uint32_t enclosing);
     /// Import `row` gives the name what one lookup in the module finds.
     bool plainly_taken(Sid name, std::uint32_t row);
+    /// The arm of an `if` or a `try` that code of `enclosing` stands in, by a place of it, where a
+    /// statement in one binds the name; else kNone.
+    std::uint32_t in_arm(Sid name, std::uint32_t enclosing) const;
     /// One value for all the code between the same two statements.
     std::uint32_t between(Sid name, std::uint32_t at) const;
 

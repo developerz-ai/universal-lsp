@@ -162,10 +162,10 @@ std::vector<std::string> bound_lines(const extract::FileFacts& facts) {
 }
 
 Workspace::ExportWalk python_exports(Workspace& ws, std::span<const FileId> files, Sid sid,
-                                     std::uint32_t at) {
+                                     std::uint32_t at, std::uint32_t from) {
     Workspace::ExportWalk out;
     LiveModules modules(ws, out);
-    const auto bound = python_bound(modules, files, ws.strings.str(sid), at);
+    const auto bound = python_bound(modules, files, ws.strings.str(sid), at, from);
     take(ws, bound, out);
     out.several = bound.things > 1;
     once(out);

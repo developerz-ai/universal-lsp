@@ -32,7 +32,9 @@ enum class How : std::uint8_t {
 
 class Walk {
 public:
-    Walk(PythonModules& modules, PythonBound& out) : modules_(modules), out_(out) {}
+    /// `from`: see python_bound().
+    Walk(PythonModules& modules, PythonBound& out, std::uint32_t from = kNone)
+        : modules_(modules), out_(out), from_(from) {}
 
     /// What `file` has by `name` for code that runs at `at`. `more`: something stands above in one
     /// of those that ask, so whether this one binds the name for sure matters.
@@ -135,11 +137,16 @@ private:
                 all.push_back({.by = By::file,
                                .row = i,
                                .end = with_module ? facts.imports.range[i].bytes.end : kNone,
-                               .sure = with_module && facts.imports.range[i].start_col == 0});
+                               .sure = with_module && facts.imports.range[i].start_col == 0,
+                               .begin = facts.imports.range[i].bytes.begin,
+                               .column = facts.imports.range[i].start_col});
             }
         }
         std::erase_if(all, [at](const TopBinding& b) { return b.end != kNone && b.end > at; });
         extract::in_order(all);
+        if (from_ != kNone && depth_ == 1) {
+            modules_.arms(file, name).leave(all, from_);
+        }
         auto has = Binds::no;
         const bool holds = // else each value is the one variable's
             std::ranges::any_of(all, [](const auto& b) { return b.by == By::definition; });
@@ -401,6 +408,7 @@ private:
     std::map<std::pair<FileId, std::string>, std::pair<bool, bool>> defined_;
     std::map<FileId, bool> given_a_list_;
     std::set<std::string, std::less<>> folders_;
+    std::uint32_t from_;
     std::uint32_t led_back_ = 0; // how often somebody was asked again
     int depth_ = 0;
 };
@@ -426,9 +434,9 @@ bool differs(const std::vector<TopBinding>& all) {
 }
 
 PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
-                         std::string_view name, std::uint32_t at) {
+                         std::string_view name, std::uint32_t at, std::uint32_t from) {
     PythonBound out;
-    Walk walk(modules, out);
+    Walk walk(modules, out, from);
     const auto how = at == kNone ? How::taken : How::here;
     for (const auto file : files) {
         out.sure = walk.of(file, name, at, how, false) == Binds::surely || out.sure;

@@ -18,6 +18,18 @@ namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 
+std::uint32_t PythonUses::in_arm(Sid name, std::uint32_t enclosing) const {
+    if (!python_name(in_.ws_, in_.file_, name).in_arms) {
+        return extract::kNone;
+    }
+    const auto& defs = in_.self_.surface().defs;
+    auto at = in_.place(enclosing);
+    for (auto def = enclosing; def != extract::kNone; def = defs.parent[def]) {
+        at = defs.range[def].bytes.begin; // one place for all of a function
+    }
+    return at == extract::kNone ? at : python_arms(in_.ws_, in_.file_).from(at);
+}
+
 std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_view name,
                                                   RefContext context) {
     const auto cut = in.type.rfind('.');
@@ -53,9 +65,14 @@ std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_
             });
         }
     };
+    const auto& arms = python_arms(in_.ws_, in_.file_);
+    const auto from = in_.place(in.enclosing);
     for (const auto place : its.between) {
         if (own) {
             break;
+        }
+        if (arms.apart(from, place)) {
+            continue; // what stands there runs in no program that this does
         }
         in_.at_ = place;
         const auto early = bare ? in_.by_name(in.type, RefContext::inherit, extract::kNone)

@@ -502,6 +502,11 @@ count as changed.
   (`if`, `try`) may not run. If that leaves one thing the name is that, for certain. If it leaves
   several, or what a module that is not here may have, those that are known are candidates: of
   `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
+  - Code in an arm of an `if` or a `try` runs in no program in which another arm of it did, and what
+    its own arm binds in a statement of its own is as sure as at the top (`extract::PythonArms`,
+    rows of `FileFacts::literals`). What a `try` bound may stand when an `except` runs, and an
+    `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
+    is (`Statements::read_in_arms`).
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
     stands above it. A base is looked up where it stands. An annotation is so too before Python

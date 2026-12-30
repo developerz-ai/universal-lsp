@@ -104,6 +104,21 @@ PythonModules::Called PythonModules::lead(FileId file, std::uint32_t row) {
     return out;
 }
 
+const extract::PythonArms& PythonModules::arms(FileId file, std::string_view name) {
+    const auto known = known_.arms.find(file);
+    if (known != known_.arms.end() && known->second.empty()) {
+        return known->second;
+    }
+    depends(On::order, file, name);
+    const auto* its = facts(file);
+    return known != known_.arms.end()
+               ? known->second
+               : known_.arms
+                     .emplace(file,
+                              its == nullptr ? extract::PythonArms() : extract::PythonArms(*its))
+                     .first->second;
+}
+
 bool PythonModules::is_package(FileId file) {
     return paths::basename(path(file)) == "__init__.py";
 }

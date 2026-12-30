@@ -6,6 +6,7 @@
 // (PythonModules::halts). Of a name it asked too who asks for a class that has it as its base, by
 // what stands above that class. An import of a library, and one more function anywhere in a file,
 // are no news to any of these.
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/resolve/python_bound.hpp"
 #include "invalidation.hpp"
 #include "paths.hpp"
@@ -63,7 +64,7 @@ class Statements {
 public:
     Statements(Workspace& ws, FileId file, const extract::FileFacts& facts)
         : modules_(ws, file, facts), file_(file), facts_(facts),
-          postponed_(extract::postponed(facts)) {
+          postponed_(extract::postponed(facts)), arms_(facts) {
         const auto& im = facts.imports;
         const auto folder = paths::dirname(ws.files.path(file));
         const bool package = modules_.is_package(file);
@@ -81,6 +82,7 @@ public:
             }
         }
         read_above_all();
+        read_in_arms();
     }
 
     /// The names that it says something of.
@@ -133,6 +135,9 @@ public:
                 const auto above = std::ranges::upper_bound(binds, place, {}, &TopBinding::end);
                 out += '\x1c' + std::to_string(above - binds.begin());
             }
+        }
+        if (const auto armed = armed_.find(name); armed != armed_.end() && binds.size() > 1) {
+            out += '\x1b' + arms_.words(binds, armed->second.at, armed->second.by);
         }
         if (const auto early = early_.find(name); early != early_.end()) {
             const auto bound = std::views::keys(all);
@@ -222,6 +227,25 @@ private:
         }
     }
 
+    /// Who asks what `Box` of `if NEW: class Box(Base)` has asks for the `Base` of that arm.
+    void read_in_arms() {
+        const auto& refs = facts_.refs;
+        const bool starred = !extract::TopNames(facts_).stars().empty();
+        for (std::uint32_t r = 0; !arms_.empty() && r < refs.size(); ++r) {
+            const auto at = refs.range[r].bytes.begin;
+            if (!arms_.around(at)) {
+                continue;
+            }
+            const auto path = facts_.str(refs.receiver[r]);
+            const auto name =
+                path.empty() ? facts_.str(refs.name[r]) : path.substr(0, path.find('.'));
+            armed_[std::string(name)].add(at, made_at(at));
+            if (starred) {
+                armed_["*"].add(at, std::string(name) + ' ' + made_at(at));
+            }
+        }
+    }
+
     /// The last definition that starts by `at`: in the module's own code, what a statement makes.
     std::string made_at(std::uint32_t at) const {
         const auto& defs = facts_.defs; // in the order of the text
@@ -273,6 +297,20 @@ private:
     /// By name, where what runs with the module reads it above some statement that binds one, and
     /// for what; "*": any name.
     std::map<std::string, std::vector<std::pair<std::uint32_t, std::string>>, std::less<>> early_;
+
+    /// The same of what reads it in an arm of an `if` or a `try`, whenever that runs.
+    struct Read {
+        std::vector<std::uint32_t> at;
+        std::vector<std::string> by;
+
+        void add(std::uint32_t place, std::string in) {
+            at.push_back(place);
+            by.push_back(std::move(in));
+        }
+    };
+
+    extract::PythonArms arms_;
+    std::map<std::string, Read, std::less<>> armed_;
 };
 
 } // namespace

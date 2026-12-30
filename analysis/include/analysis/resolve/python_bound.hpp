@@ -6,6 +6,7 @@
 #ifndef ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 #define ULSP_ANALYSIS_RESOLVE_PYTHON_BOUND_HPP
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
@@ -48,6 +49,7 @@ public:
         FlatMap<FileId, std::vector<FileId>> beside;
         /// What an import may run of the circle of the file it stands in, but for that file.
         std::map<std::uint64_t, FlatSet<FileId>> within;
+        std::map<FileId, extract::PythonArms> arms;
         /// By module << 32 | reader: the places of halts().
         FlatMap<std::uint64_t, std::vector<std::uint32_t>> halts;
 
@@ -116,6 +118,8 @@ public:
     std::vector<FileId> run_with(FileId file);
     /// The modules that import each other and `file`, itself among them.
     const std::vector<FileId>& circle_of(FileId file);
+    /// The arms at the top of `file`, for who asks what it has by `name` in one.
+    const extract::PythonArms& arms(FileId file, std::string_view name);
     /// Two modules may import each other. The first to be read is then taken from before it is read
     /// to its end: the places of `module` where `reader`, which imports it, may do so for `name`,
     /// each the import that led there.
@@ -184,9 +188,11 @@ struct PythonBound {
 };
 
 /// What `files`, the ones of a module, have by `name`. `at`: for code that runs at that place of
-/// it (extract::runs_at), which finds what stands above.
+/// it (extract::runs_at), which finds what stands above. `from`: for code that stands there, in an
+/// arm of an `if` or not, whenever it runs.
 PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
-                         std::string_view name, std::uint32_t at = extract::kNone);
+                         std::string_view name, std::uint32_t at = extract::kNone,
+                         std::uint32_t from = extract::kNone);
 
 /// What import `row` of `file` takes by `item`, as its module calls it; "": the module itself.
 PythonBound python_taken(PythonModules& modules, FileId file, std::uint32_t row,

@@ -46,9 +46,10 @@ void Collector::add_macro_call(TSNode name) {
     refs_.push_back({.context = RefContext::macro, .name = name});
 }
 
-void Collector::add_value(std::string_view label, TSNode name) {
+void Collector::add_value(std::string_view label, TSNode name, std::string_view text) {
     postponed_ = postponed_ || label == kPostponed;
-    literals_.push_back({label, name, std::string(parse::node_text(name, source_))});
+    literals_.push_back(
+        {label, name, std::string(text.empty() ? parse::node_text(name, source_) : text)});
 }
 
 void Collector::join_import_parts() {

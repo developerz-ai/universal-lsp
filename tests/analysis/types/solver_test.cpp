@@ -356,7 +356,7 @@ TEST(TypesSolver, TwoFunctionsThatGiveEachOthersValueGiveOneType) {
         solver.agree(std::vector<TermId>{first, other ? unknown : row}, second, here(), true);
         solver.solve();
         solver.finish();
-        EXPECT_EQ(show(s, solver, first), "Row");
+        EXPECT_EQ(show(s, solver, first), "Row<>");
         EXPECT_EQ(show(s, solver, unknown), "?");
     }
 }

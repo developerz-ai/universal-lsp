@@ -2,6 +2,7 @@
 
 #include "daemon/cache_sweeper.hpp"
 #include "daemon/control_response.hpp"
+#include "daemon/descriptor_limit.hpp"
 #include "daemon/event_loop.hpp"
 #include "daemon/sessions.hpp"
 #include "daemon/spawn.hpp"
@@ -483,6 +484,7 @@ int serve_daemon(DaemonConfig config, std::optional<core::FileLock> instance, co
         throw core::IoError("daemon", "cannot ignore SIGPIPE / SIGHUP", "report the platform");
     }
 #endif
+    raise_descriptor_limit();
     Server server(std::move(config), std::move(instance), log, clock);
     return server.run();
 }

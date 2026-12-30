@@ -44,6 +44,7 @@ export const MACOS_SOURCES = [
   'engine/src/core/private_',
   'engine/src/core/stdio.cpp',
   'engine/src/core/thread_pool.cpp',
+  'engine/src/daemon/descriptor_limit.cpp',
   'engine/src/daemon/service',
   'engine/src/daemon/socket',
   'engine/src/daemon/spawn',

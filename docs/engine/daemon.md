@@ -335,6 +335,9 @@ else:
   them all from the start, 60 worktrees on 8 cores were at the 1024 that the unit allowed, and
   the next one could not be opened. A pool that gets no more goes on with those it has.
   `engine_thread_limit_test`.
+- **Open files.** A session takes one, a workspace about three. At its start the daemon raises
+  its limit to what the system allows, 65,536 at most (macOS 10,240): a shell gives 1024, macOS
+  256. `engine_descriptor_limit_test`.
 - **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.

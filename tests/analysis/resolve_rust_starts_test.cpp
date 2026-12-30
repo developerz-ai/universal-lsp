@@ -1,0 +1,119 @@
+// Where a Rust path starts: a `use` in a block at another one of it, or at an item of it, and the
+// name of a crate at an `extern crate` of the root before the manifest's crate of that name.
+#include "edge_cases.hpp"
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::EdgeCase;
+
+class RustStarts : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(RustStarts, WhereTheNameIsBound) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+std::string package(const std::string& name, const std::string& rest = {}) {
+    return "[package]\nname = \"" + name + "\"\nedition = \"2021\"\n" + rest;
+}
+
+/// `body` in `run` of a module that has a module `a` of its own, in a crate with another.
+EdgeCase block(const char* what, const std::string& body, const std::string& to,
+               const char* expected, const std::string& manifest = package("app")) {
+    std::map<std::string, std::string> files{
+        {"src/lib.rs", "pub mod a;\npub mod c;\npub mod user;\n"},
+        {"src/a.rs", "pub fn f() {}\npub struct Till;\nimpl Till { pub fn open() {} }\n"},
+        {"src/c.rs", "pub mod a {\n    pub fn f() {}\n}\n"},
+        {"src/user.rs", "mod a {\n    pub fn f() {}\n}\npub fn run() { " + body + " }\n"}};
+    if (!manifest.empty()) {
+        files["Cargo.toml"] = manifest;
+    }
+    return {what, files, "src/user.rs:run", to, expected};
+}
+
+const std::string kCrates = "src/a.rs:f";
+const std::string kModules = "src/user.rs:a::f";
+
+INSTANTIATE_TEST_SUITE_P(
+    AUseOfABlock, RustStarts,
+    ::testing::Values(
+        block("at another one", "use crate::a; use a::f; f();", kCrates, "certain"),
+        block("and not in the module", "use crate::a; use a::f; f();", kModules, "none"),
+        block("whichever comes first", "use a::f; use crate::a; f();", kCrates, "certain"),
+        block("by another name", "use crate::a as z; use z::f; f();", kCrates, "certain"),
+        block("a type", "use crate::a; use a::Till; Till::open();", "src/a.rs:Till::open",
+              "certain"),
+        block("a glob", "use crate::a; use a::*; f();", kCrates, "certain"),
+        block("of the block around", "use crate::a; { use a::f; f(); }", kCrates, "certain"),
+        block("one after another", "use crate::c; use c::a; use a::f; f();", "src/c.rs:a::f",
+              "certain"),
+        block("at a module of the block", "mod z { pub fn f() {} } use z::f; f();",
+              "src/user.rs:z::f", "certain"),
+        block("at one that some builds have", "#[cfg(unix)] use crate::a; use a::f; f();", kCrates,
+              "candidate"),
+        block("or at the module's then", "#[cfg(unix)] use crate::a; use a::f; f();", kModules,
+              "candidate"),
+        block("at the module, where the block has none", "use a::f; f();", kModules, "certain"),
+        block("round in a ring", "use a::b; use b::a; b::f();", kModules, "none"),
+        block("at the root in 2015", "use c::a; use a::f; f();", kCrates, "certain",
+              "[package]\nname = \"app\"\nedition = \"2015\"\n"),
+        block("at either, where no manifest says", "use crate::a; use a::f; f();", kCrates,
+              "candidate", "")));
+
+/// `body` in a module of a crate whose manifest has `kit` and `other`, both with a `far()`, and
+/// whose root begins with `root`.
+std::map<std::string, std::string> crates(const std::string& root, const std::string& body) {
+    return {{"Cargo.toml", package("app", "[dependencies]\nkit = { path = \"kit\" }\n"
+                                          "other = { path = \"other\" }\n")},
+            {"kit/Cargo.toml", package("kit")},
+            {"kit/src/lib.rs", "pub fn far() {}\n"},
+            {"other/Cargo.toml", package("other")},
+            {"other/src/lib.rs", "pub fn far() {}\n"},
+            {"src/lib.rs", root + "mod user;\n"},
+            {"src/user.rs", body}};
+}
+
+EdgeCase crate(const char* what, const std::string& root, const std::string& body,
+               const std::string& to, const char* expected) {
+    return {what, crates(root, "fn run() { " + body + " }\n"), "src/user.rs:run",
+            to + "/src/lib.rs:far", expected};
+}
+
+const std::string kAsKit = "extern crate other as kit;\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    ACratesName, RustStarts,
+    ::testing::Values(
+        crate("the root gives it", kAsKit, "kit::far();", "other", "certain"),
+        crate("not the manifest", kAsKit, "kit::far();", "kit", "none"),
+        crate("in a use", kAsKit, "use kit::far; far();", "other", "certain"),
+        crate("behind two colons", kAsKit, "::kit::far();", "other", "certain"),
+        crate("the manifest, where the root says nothing", "", "kit::far();", "kit", "certain"),
+        crate("the manifest, where the root says the same", "extern crate kit;\n", "kit::far();",
+              "kit", "certain"),
+        crate("either, where some builds have it", "#[cfg(unix)]\n" + kAsKit, "kit::far();", "kit",
+              "candidate"),
+        crate("or the other then", "#[cfg(unix)]\n" + kAsKit, "kit::far();", "other", "candidate"),
+        crate("another crate by its own name", kAsKit + "extern crate kit as z;\n", "z::far();",
+              "kit", "certain"),
+        crate("the crate itself", "extern crate self as kit;\npub fn far() {}\n", "kit::far();",
+              "kit", "none")));
+
+TEST(RustCratesName, FollowsASaveOfTheRoot) {
+    const std::string body = "fn run() { kit::far(); }\n";
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, crates("", body));
+    for (const std::string& root : {kAsKit, std::string(), "extern crate self as kit;\n" + body}) {
+        const auto files = crates(root, body);
+        test::feed(g, "src/lib.rs", files.at("src/lib.rs"));
+        g.settle();
+        graph::CodeGraph fresh{parse::LanguageRegistry::builtin()};
+        test::load(fresh, files);
+        EXPECT_EQ(test::reference_edges(g), test::reference_edges(fresh)) << root;
+    }
+}
+
+} // namespace

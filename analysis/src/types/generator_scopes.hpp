@@ -8,9 +8,11 @@
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +55,9 @@ struct Binding {
     bool hoisted = false;
     /// The type its first signature says it gives, as it is written; empty: none.
     std::string_view gives{};
+    /// Python: where the first statement ends that declares it, a class or a function of the
+    /// block; 0 of anything else.
+    std::uint32_t ends = 0;
     /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
     /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
     /// it says nothing of it.
@@ -111,6 +116,13 @@ struct Scope {
     /// by name: what it inherits hides the members of a class around it.
     TermId inherits = kNoId;
 };
+
+/// Python: whether code at `at` runs before the module declares `name`, and below a star: what it
+/// finds there is the star's. The body of a function runs later.
+inline bool of_star(std::span<const Scope> scopes, const Binding& name, std::uint32_t at) {
+    return at < name.ends && scopes.front().imported.contains("*") &&
+           std::ranges::none_of(scopes, &Scope::function);
+}
 
 struct Fn {
     TermId result = 0;

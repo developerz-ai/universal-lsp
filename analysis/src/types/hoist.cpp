@@ -241,6 +241,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         }
         const auto existing = scopes_.back().names.find(text(name));
         const bool known = existing != scopes_.back().names.end();
+        const auto end = python ? ts_node_end_byte(c) : 0;
+        const auto ends = known ? existing->second.ends : end;
         if (r->role == Role::function && known) {
             auto& first = existing->second;
             first.overloaded = first.overloaded || first.constant;
@@ -257,7 +259,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .arity = kNoId,
                                  .hoisted = rules_.closed_classes,
                                  .gives = script() && scopes_.size() == 1 ? returned(c, source_)
-                                                                          : std::string_view{}});
+                                                                          : std::string_view{},
+                                 .ends = ends});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
             if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`
@@ -278,7 +281,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .scheme = std::nullopt,
                                  .arity = kNoId,
                                  .constant = true, // read in an isolated body too (PHP)
-                                 .overloaded = function || callable_companion(c, *r)});
+                                 .overloaded = function || callable_companion(c, *r),
+                                 .ends = ends});
         }
     }
 }

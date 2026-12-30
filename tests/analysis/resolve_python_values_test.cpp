@@ -358,4 +358,26 @@ INSTANTIATE_TEST_SUITE_P(
                  "shop/tills.py:open",
                  "certain"}));
 
+const std::string kOwnTill = "class Till:\n    def open(self):\n        return 1\n\n\n";
+const std::string kOfIt = "def go():\n    it.open()\n";
+
+/// `go` calls `open` of what `text` says `it` is, below a library's star.
+EdgeCase below_star(const char* what, const std::string& text, const std::string& expected) {
+    return {
+        what, {{"a.py", "from lib import *\n\n" + text}}, "a.py:go", "a.py:Till.open", expected};
+}
+
+// The module runs from its first line down: above its class Till, `Till` is what the star brings.
+INSTANTIATE_TEST_SUITE_P(
+    OfAStar, PythonValues,
+    ::testing::Values(
+        below_star("made above the class", "it = Till()\n\n\n" + kOwnTill + kOfIt, "candidate"),
+        below_star("made below it", kOwnTill + "it = Till()\n\n\n" + kOfIt, "certain"),
+        below_star("given by a function that is called above its `def`",
+                   "it = make()\n\n\n" + kOwnTill + "def make():\n    return Till()\n\n\n" + kOfIt,
+                   "candidate"),
+        below_star("made by a function that stands above the class, and runs once it is there",
+                   "def make():\n    return Till()\n\n\n" + kOwnTill + "it = make()\n\n\n" + kOfIt,
+                   "certain")));
+
 } // namespace

@@ -45,13 +45,20 @@ Outcome Lookup::members(Outcome o) const {
         return o;
     }
     // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
-    // function, whatever the last name spells.
+    // function, whatever the last name spells. Nor is a value the class it is called as: whose
+    // `f` that is, `auto x = make();` does not say. A variable may have a struct of its own.
     std::erase_if(o.targets, [&](SymRef r) {
         const auto& f = rec(r.file).surface();
         return (f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def)) ||
                namespace_function(r);
     });
-    return Outcome::of(std::move(o.targets), o.provenance);
+    o = Outcome::of(std::move(o.targets), o.alone);
+    o.demote_if([&](SymRef r) {
+        const auto& defs = rec(r.file).surface().defs;
+        const auto owner = defs.parent[r.def];
+        return owner == extract::kNone || extract::names_type(defs.kind[owner]);
+    });
+    return o;
 }
 
 Outcome Lookup::global_past(SymRef owner, Sid name, RefContext context, std::uint32_t enclosing) {
@@ -272,8 +279,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (outside == Tri::maybe || self_.language == "java" || self_.language == "kotlin" ||
-                 unimported(o.targets.front()) ||
+                (outside == Tri::maybe || self_.members_only || self_.language == "java" ||
+                 self_.language == "kotlin" || unimported(o.targets.front()) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {
                 o.demote();
@@ -457,6 +464,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             types = {}; // `mod route;` beside a variable `route`: `route.call()` is a value's
         }
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
+            o.demote_if([&](SymRef) { return self_.members_only && !path; });
             return o;
         }
     }

@@ -609,6 +609,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
   is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
+- **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
+  `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
+  type is told it is of that alone. Pinned: `AValueIsNotTheClassItIsCalledAs`,
+  `resolve_cpp_receiver_doubt_test.cpp`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
   call of that. Go, Java and Scala ask first (`Collector::hide_untyped_locals`); Kotlin's facts say

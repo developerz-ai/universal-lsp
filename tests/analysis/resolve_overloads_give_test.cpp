@@ -1,0 +1,244 @@
+// What a call of one of several functions of a name gives, `u.kit().read()`, where nothing says
+// which of them it is: the type that all of them give, those a class inherits too, or none.
+#include "edge_cases.hpp"
+
+#include <map>
+#include <ostream>
+#include <string>
+#include <tuple>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::EdgeCase;
+
+/// A language: the two classes with a method `read`, `Use` with a function of each kind, and who
+/// calls them. `@` is what a second function of the name gives, `Kit` or `Kot`.
+struct Spoken {
+    const char* name;
+    const char* ext;
+    const char* made;
+    const char* use;
+    const char* callers;
+    const char* sep = ".";
+    const char* read = "read";
+};
+
+const Spoken kJava{"Java", ".java",
+                   "class Kit { int read() { return 1; } }\n"
+                   "class Kot { int read() { return 1; } }\n",
+                   "class Use {\n"
+                   "  Kit kit() { return null; }\n"
+                   "  @ kit(int a) { return null; }\n"
+                   "  static Kit far() { return null; }\n"
+                   "  static @ far(int a) { return null; }\n"
+                   "  void bare() { var k = kit(); k.read(); }\n"
+                   "}\n",
+                   "class Ask {\n"
+                   "  void held(Use u) { var k = u.kit(); k.read(); }\n"
+                   "  void chained(Use u) { u.kit(1).read(); }\n"
+                   "  void shared() { var k = Use.far(); k.read(); }\n"
+                   "}\n"};
+
+const Spoken kCSharp{"C#",
+                     ".cs",
+                     "class Kit { public int Read() { return 1; } }\n"
+                     "class Kot { public int Read() { return 1; } }\n",
+                     "class Use {\n"
+                     "  public Kit Make() { return null; }\n"
+                     "  public @ Make(int a) { return null; }\n"
+                     "  public static Kit Far() { return null; }\n"
+                     "  public static @ Far(int a) { return null; }\n"
+                     "  void bare() { var k = Make(); k.Read(); }\n"
+                     "}\n",
+                     "class Ask {\n"
+                     "  void held(Use u) { var k = u.Make(); k.Read(); }\n"
+                     "  void chained(Use u) { u.Make(1).Read(); }\n"
+                     "  void shared() { var k = Use.Far(); k.Read(); }\n"
+                     "}\n",
+                     ".",
+                     "Read"};
+
+const Spoken kKotlin{"Kotlin", ".kt",
+                     "class Kit { fun read() = 1 }\n"
+                     "class Kot { fun read() = 1 }\n",
+                     "class Use {\n"
+                     "  fun kit(): Kit = Kit()\n"
+                     "  fun kit(a: Int): @ = @()\n"
+                     "  fun bare() { val k = kit(); k.read() }\n"
+                     "}\n"
+                     "fun far(): Kit = Kit()\n"
+                     "fun far(a: Int): @ = @()\n",
+                     "class Ask {\n"
+                     "  fun held(u: Use) { val k = u.kit(); k.read() }\n"
+                     "  fun chained(u: Use) { u.kit(1).read() }\n"
+                     "  fun shared() { val k = far(); k.read() }\n"
+                     "}\n"};
+
+const Spoken kSwift{"Swift", ".swift",
+                    "class Kit { func read() -> Int { return 1 } }\n"
+                    "class Kot { func read() -> Int { return 1 } }\n",
+                    "class Use {\n"
+                    "  func kit() -> Kit { return Kit() }\n"
+                    "  func kit(_ a: Int) -> @ { return @() }\n"
+                    "  static func far() -> Kit { return Kit() }\n"
+                    "  static func far(_ a: Int) -> @ { return @() }\n"
+                    "  func bare() { let k = kit(); k.read() }\n"
+                    "}\n",
+                    "class Ask {\n"
+                    "  func held(u: Use) { let k = u.kit(); k.read() }\n"
+                    "  func chained(u: Use) { u.kit(1).read() }\n"
+                    "  func shared() { let k = Use.far(); k.read() }\n"
+                    "}\n"};
+
+const Spoken kCpp{"C++",
+                  ".cpp",
+                  "struct Kit { int read() { return 1; } };\n"
+                  "struct Kot { int read() { return 1; } };\n",
+                  "struct Use {\n"
+                  "  Kit kit() { return {}; }\n"
+                  "  @ kit(int a) { return {}; }\n"
+                  "  void bare() { auto k = kit(); k.read(); }\n"
+                  "};\n"
+                  "Kit far() { return {}; }\n"
+                  "@ far(int a) { return {}; }\n",
+                  "struct Ask {\n"
+                  "  void held(Use u) { auto k = u.kit(); k.read(); }\n"
+                  "  void chained(Use u) { u.kit(1).read(); }\n"
+                  "  void shared() { auto k = far(); k.read(); }\n"
+                  "};\n",
+                  "::"};
+
+/// `second` for each `@` of `text`.
+std::string with(std::string text, const std::string& second) {
+    for (auto at = text.find('@'); at != std::string::npos; at = text.find('@', at)) {
+        text.replace(at, 1, second);
+    }
+    return text;
+}
+
+struct Asked {
+    const char* from;
+    bool one_file;
+};
+
+void PrintTo(const Spoken& in, std::ostream* out) {
+    *out << in.name;
+}
+
+void PrintTo(const Asked& asked, std::ostream* out) {
+    *out << asked.from << (asked.one_file ? " in its file" : " in another");
+}
+
+class OverloadsGive : public ::testing::TestWithParam<std::tuple<Spoken, Asked>> {
+protected:
+    static std::string edge(const std::string& second, const std::string& to) {
+        const auto& [in, asked] = GetParam();
+        const std::string ext = in.ext;
+        const bool cpp = ext == ".cpp";
+        const auto use = in.made + with(in.use, second);
+        const bool bare = std::string(asked.from) == "bare";
+        std::map<std::string, std::string> files{{"use" + ext, use}};
+        if (asked.one_file) {
+            files["use" + ext] += in.callers;
+        } else {
+            files["ask" + ext] = (cpp ? "#include \"use.cpp\"\n" : "") + std::string(in.callers);
+        }
+        const auto at = (bare || asked.one_file ? "use" : "ask") + ext;
+        const std::string owner = bare ? "Use" : "Ask";
+        const EdgeCase one{in.name, files, at + ":" + owner + in.sep + asked.from,
+                           "use" + ext + ":" + to + in.sep + in.read, ""};
+        return test::edge(one);
+    }
+};
+
+TEST_P(OverloadsGive, TheTypeOfAllOfThem) {
+    EXPECT_EQ(edge("Kit", "Kit"), "certain");
+    EXPECT_NE(edge("Kit", "Kot"), "certain");
+}
+
+TEST_P(OverloadsGive, NothingWhereTheyDiffer) {
+    EXPECT_NE(edge("Kot", "Kit"), "certain");
+    EXPECT_NE(edge("Kot", "Kot"), "certain");
+}
+
+std::string name_of(const ::testing::TestParamInfo<std::tuple<Spoken, Asked>>& each) {
+    const auto& [in, asked] = each.param;
+    const std::string name = in.name;
+    return (name == "C#"    ? "CSharp"
+            : name == "C++" ? "Cpp"
+                            : name) +
+           "_" + asked.from + (asked.one_file ? "_InItsFile" : "_InAnother");
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    InEach, OverloadsGive,
+    ::testing::Combine(::testing::Values(kJava, kCSharp, kKotlin, kSwift, kCpp),
+                       ::testing::Values(Asked{"bare", true}, Asked{"held", true},
+                                         Asked{"chained", true}, Asked{"shared", true},
+                                         Asked{"bare", false}, Asked{"held", false},
+                                         Asked{"chained", false}, Asked{"shared", false})),
+    name_of);
+
+/// `Low` is built on `Use`, of another file, and `go` asks a `Low` for its kit.
+EdgeCase low(const char* what, const std::string& ext, const std::string& use,
+             const std::string& own, const std::string& asks, const char* to,
+             const char* expected) {
+    const bool sharp = ext == ".cs";
+    const std::string read = sharp ? ".Read" : ".read";
+    return {what,
+            {{"use" + ext, use}, {"low" + ext, own}, {"ask" + ext, asks}},
+            "ask" + ext + (sharp ? ":Ask.Go" : ":Ask.go"),
+            "use" + ext + ":" + to + read,
+            expected};
+}
+
+const std::string kJavaUse = std::string(kJava.made) + "class Use { Kot kit() { return null; } }\n";
+const std::string kJavaAsk = "class Ask { void go(Low u) { u.kit().read(); } }\n";
+const std::string kKotlinUse =
+    std::string(kKotlin.made) + "open class Use { open fun kit(): Kot = Kot() }\n";
+const std::string kKotlinAsk = "class Ask { fun go(u: Low) { u.kit().read() } }\n";
+const std::string kCSharpUse =
+    std::string(kCSharp.made) + "class Use { public virtual Kot Make() { return null; } }\n";
+const std::string kCSharpAsk = "class Ask { void Go(Low u) { u.Make().Read(); } }\n";
+const std::string kSwiftUse =
+    std::string(kSwift.made) + "class Use { func kit() -> Kot { return Kot() } }\n";
+const std::string kSwiftAsk = "class Ask { func go(u: Low) { u.kit().read() } }\n";
+
+class OverloadsOfABase : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(OverloadsOfABase, AreAskedToo) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideItsOwn, OverloadsOfABase,
+    ::testing::Values(
+        low("Java, of another type", ".java", kJavaUse,
+            "class Low extends Use { Kit kit(int a) { return null; } }\n", kJavaAsk, "Kit",
+            "candidate"),
+        low("Java, of the same", ".java", kJavaUse,
+            "class Low extends Use { Kot kit(int a) { return null; } }\n", kJavaAsk, "Kot",
+            "certain"),
+        low("Java, one that it overrides", ".java",
+            std::string(kJava.made) + "class Use { Object kit(int a) { return null; } }\n",
+            "class Low extends Use { Kit kit(int a) { return null; } }\n",
+            "class Ask { void go(Low u) { u.kit(1).read(); } }\n", "Kit", "certain"),
+        low("Kotlin, of another type", ".kt", kKotlinUse,
+            "class Low : Use() { fun kit(a: Int): Kit = Kit() }\n", kKotlinAsk, "Kit", "candidate"),
+        low("Kotlin, of the same", ".kt", kKotlinUse,
+            "class Low : Use() { fun kit(a: Int): Kot = Kot() }\n", kKotlinAsk, "Kot", "certain"),
+        low("C#, of another type", ".cs", kCSharpUse,
+            "class Low : Use { public Kit Make(int a) { return null; } }\n", kCSharpAsk, "Kit",
+            "candidate"),
+        low("C#, of the same", ".cs", kCSharpUse,
+            "class Low : Use { public Kot Make(int a) { return null; } }\n", kCSharpAsk, "Kot",
+            "certain"),
+        low("Swift, of another type", ".swift", kSwiftUse,
+            "class Low: Use { func kit(_ a: Int) -> Kit { return Kit() } }\n", kSwiftAsk, "Kit",
+            "candidate"),
+        low("Swift, of the same", ".swift", kSwiftUse,
+            "class Low: Use { func kit(_ a: Int) -> Kot { return Kot() } }\n", kSwiftAsk, "Kot",
+            "certain")));
+
+} // namespace

@@ -55,6 +55,8 @@ in the buffer's facts by identity (qualified name, kind, ordinal —
 open files are re-read from their buffers. The index itself follows the disk
 through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
+A request about a file that is not open reads it from the disk, by the rule of the index: a regular
+file of at most 4 MiB. Any other (a pipe, a directory) is refused, and the message says why.
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
 An edge of the graph was proved of the text the index read. In a buffer that holds another, a

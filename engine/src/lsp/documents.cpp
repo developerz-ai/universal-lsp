@@ -4,14 +4,14 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/crash/activity.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/lsp/uri.hpp"
 #include "lsp/locals.hpp"
+#include "workspace/read_text.hpp"
 
 #include <array>
-#include <fstream>
-#include <sstream>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -349,15 +349,19 @@ ViewPtr Documents::view(std::string_view uri) const {
         return open;
     }
     const fs::path path = uri_to_path(uri).value_or(fs::path{});
-    std::ifstream in(path, std::ios::binary);
-    if (path.empty() || !in) {
-        throw core::ProtocolError(std::string(seam),
-                                  std::string(uri) + " is neither open nor a readable file",
-                                  "send textDocument/didOpen with the document's text");
+    const auto refuse = [&](const std::string& why) {
+        return core::ProtocolError(std::string(seam), std::string(uri) + why,
+                                   "send textDocument/didOpen with the document's text");
+    };
+    if (workspace::over_index_limit(path)) {
+        throw refuse(" is not open, and over the limit of " +
+                     std::to_string(workspace::max_index_bytes) + " bytes for a file");
     }
-    std::ostringstream bytes;
-    bytes << in.rdbuf();
-    const std::string text = std::move(bytes).str();
+    const auto file = core::MappedFile::open(path); // which waits for no pipe
+    if (!file) {
+        throw refuse(" is neither open nor a readable file");
+    }
+    const std::string text(file.value().view());
     const fs::path canonical = fs::weakly_canonical(path);
     Languages registry = languages_(canonical);
     const Language* language = detect(*registry, canonical, override_of(canonical), {}, text);

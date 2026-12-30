@@ -4,6 +4,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -239,7 +240,11 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
     const std::string key = core::path_to_utf8(folder.root / core::path_from_utf8(relative));
     auto found = disk_.find(key);
     if (found == disk_.end()) {
-        auto mapped = core::MappedFile::open_beneath(folder.root, core::path_from_utf8(relative));
+        const auto path = core::path_from_utf8(relative);
+        if (workspace::over_index_limit(folder.root / path)) {
+            return std::nullopt; // grown since it was indexed, which has it no more either
+        }
+        auto mapped = core::MappedFile::open_beneath(folder.root, path);
         if (!mapped) {
             return std::nullopt; // deleted since it was indexed
         }

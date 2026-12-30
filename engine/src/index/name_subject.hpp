@@ -261,6 +261,8 @@ bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_vi
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
 std::string_view last_part(std::string_view chain);
+/// `a.b::c` -> `a`.
+std::string_view first_part(std::string_view chain);
 /// `a::run<T*>` -> `a::run`: a specialization is a case of its template.
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.

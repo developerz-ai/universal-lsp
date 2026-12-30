@@ -380,6 +380,7 @@ add_library(ulsp_index
     src/index/name_attributes.cpp
     src/index/name_runs.cpp
     src/index/name_bindings.cpp
+    src/index/name_members.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_proven.cpp
@@ -503,6 +504,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
+    src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp

@@ -6,9 +6,6 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
-#include <array>
-#include <deque>
-#include <set>
 
 namespace ulsp::indexer {
 
@@ -17,38 +14,10 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::extract::UnseenNames;
-using analysis::graph::names_type;
-using analysis::graph::NodeKind;
 
 namespace {
 
 constexpr std::string_view script_speech = "typescript"; // speech() of JavaScript's family
-
-/// The receivers that mean the object or type the code is in.
-bool self_word(std::string_view word) {
-    constexpr std::array<std::string_view, 9> words{"self",  "this", "cls",    "super", "Self",
-                                                    "$this", "@",    "static", "base"};
-    return std::ranges::find(words, word) != words.end();
-}
-
-/// The receivers a script reads its own globals and exports through.
-bool module_word(std::string_view word) {
-    constexpr std::array<std::string_view, 9> words{"exports",    "module", "globalThis",
-                                                    "window",     "global", "require",
-                                                    "__import__", "import", "import_module"};
-    return std::ranges::find(words, word) != words.end();
-}
-
-/// Whether a module is a value like any other there, which a call may be handed. A
-/// script's is too, but `x.run` there reads a plain object unless `x` is a loaded module.
-bool module_is_value(std::string_view language) {
-    return language == "python" || language == "lua";
-}
-
-/// `a.b::c` -> `a`; the last component is `c`.
-std::string_view first_part(std::string_view chain) {
-    return chain.substr(0, chain.find_first_of(".:?-!& \t\r\n"));
-}
 
 } // namespace
 
@@ -167,125 +136,6 @@ bool FileNames::declares(std::string_view name) {
     };
     return named(facts_->defs.name) || named(facts_->params.name) || named(facts_->bindings.name) ||
            syntax().declares(name);
-}
-
-/// `x.run`, `x::run`, whatever `x` is.
-NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
-                               std::uint32_t begin) {
-    if (subject.lexical) {
-        return NameVerdict::explained;
-    }
-    const bool path = place.kind == Place::Kind::path;
-    const bool any = subject.member || subject.nested; // declared in a type
-    if (place.receiver == "?") {
-        return any || path ? NameVerdict::open : NameVerdict::explained;
-    }
-    const auto root = first_part(place.receiver);
-    const auto last = last_part(place.receiver);
-    if (subject.member && subject.language == "elixir") { // a struct's key
-        return module_written(root) ? NameVerdict::explained : NameVerdict::open;
-    }
-    if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
-        return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
-    }
-    if (path && language_->id() == "rust" &&
-        (root == "self" || root == "super" || root == "crate")) {
-        return NameVerdict::open; // a module of this crate, no object
-    }
-    if (self_word(root) && root.size() == place.receiver.size()) {
-        return own(subject, root, begin);
-    }
-    if (!any && has_its_own(subject)) { // `exports.run = run;`
-        const auto handed =
-            syntax().hand_out(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
-        if (handed && handed->given && handed->module) {
-            return NameVerdict::explained;
-        }
-    }
-    if (module_word(root)) {
-        return NameVerdict::open;
-    }
-    if (any && last != subject.owner && subject.namesake_in(last)) {
-        return NameVerdict::explained; // `Color.RED`: that type has its own
-    }
-    if (const auto rows = binding(root, begin); !rows.empty()) {
-        // `kit.box.size()`: that `kit` has a `size` of its own says nothing of what a box has.
-        const bool of_a_value =
-            any && is_script(language_->id()) && root.size() != place.receiver.size();
-        return std::ranges::any_of(rows,
-                                   [&](std::uint32_t row) {
-                                       return of_a_value
-                                                  ? !outside(facts_->str(facts_->imports.spec[row]))
-                                                  : brings(subject, row);
-                                   })
-                   ? NameVerdict::open
-                   : NameVerdict::explained;
-    }
-    if (behind_its_package(subject, place.receiver) ||
-        (!import_at(begin, begin + static_cast<std::uint32_t>(subject.name.size())) &&
-         import_writes(root, subject))) {
-        return NameVerdict::open;
-    }
-    const auto at = static_cast<std::uint32_t>(root.data() - text_.data());
-    const auto end = at + static_cast<std::uint32_t>(root.size());
-    const bool value =
-        self_word(root) || syntax().at(at, end).kind == Place::Kind::local || declares(root);
-    if (!value && (brought_unseen(root, subject) || companion(root))) {
-        return NameVerdict::open;
-    }
-    if (!value) {
-        const auto& spoken = place.language == nullptr ? *language_ : *place.language;
-        const bool type_like = !root.empty() && root.front() >= 'A' && root.front() <= 'Z';
-        if ((path || type_like) && type_parameter(text_, root)) {
-            return NameVerdict::open; // `T::run()`
-        }
-        if (path && type_like && in_a_macros_body(begin, true)) {
-            return NameVerdict::open; // gtest's `TestFixture::run()`: the macro declares it
-        }
-        // `console`, `string`: a language that has values of its own. In Rust and C a
-        // value nothing declares stands in a macro, which no tree describes.
-        const bool own_values = !spoken.rules().receivers.implicit_self && spoken.id() != "rust" &&
-                                speech(spoken.id()) != "c";
-        if ((path || type_like || own_values) && outside(root)) {
-            return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
-        }
-    } else if (!path) {
-        std::vector<std::uint32_t> bound;
-        for (std::uint32_t i = 0; i < facts_->bindings.size(); ++i) {
-            if (facts_->str(facts_->bindings.name[i]) == root) {
-                bound.push_back(i);
-            }
-        }
-        // `api = Api()` says what `api` is where nothing else may be assigned to it, as to
-        // TypeScript's `let api: any`.
-        const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
-        const auto seen = facts_->binding_at(bound, enclosing(at), at);
-        if (seen.row && !holds_anything(spoken) && speech(spoken) != speech("typescript") &&
-            root.size() == place.receiver.size()) {
-            if (excludes(facts_->str(facts_->bindings.type[*seen.row]), subject)) {
-                return NameVerdict::explained;
-            }
-        }
-    }
-    if (any || path) {
-        return NameVerdict::open;
-    }
-    const auto& t = snap_.symbols();
-    const bool scope = std::ranges::any_of(snap_.exact(last), [&](Row row) {
-        return t.name(row) == last && (t.kind[row] == NodeKind::module || names_type(t.kind[row]));
-    });
-    if (scope || (value && (place.loaded || holds_module(text_, root)))) {
-        return NameVerdict::open;
-    }
-    // A value's member: of a type that has one of that name, where the workspace has
-    // any, and else maybe of a module.
-    const auto& spoken = place.language == nullptr ? *language_ : *place.language;
-    const bool members = std::ranges::any_of(
-        subject.namesakes(), [](const auto& other) { return !other.second.empty(); });
-    // Go's `struct { Till }` has a field of the type's name, no definition of its own.
-    const bool embedded = subject.type && spoken.id() == "go";
-    return value && !members && (embedded || module_is_value(spoken.id())) ? NameVerdict::open
-                                                                           : NameVerdict::explained;
 }
 
 /// C++'s `Low() : Till(1)`, where a field stands, a base or the class itself: whether it may be the

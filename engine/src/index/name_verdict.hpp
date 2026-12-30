@@ -20,6 +20,7 @@
 #include "index/name_syntax.hpp"
 #include "index/named_files.hpp"
 #include "index/parse_budget.hpp"
+#include "index/place_verdict.hpp"
 #include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
@@ -44,37 +45,6 @@ struct RustTaken;
 namespace ulsp::indexer {
 
 class IndexedRust;
-
-enum class NameVerdict : std::uint8_t {
-    known,     // a reference the index lists, or the symbol's own definition
-    explained, // means something else
-    quoted,    // a string that spells it
-    along,     // the symbol by another definition: a constructor, or one more of its own
-    again,     // a definition that may be the symbol's too, or a use of that one
-    taken,     // an import statement that takes it, proven, and no edge says so
-    open,
-};
-
-/// What the function is called that a script's `module.exports = function make() {}` hands
-/// out, its name or none: `make` is a definition in it.
-inline constexpr std::string_view module_function = "exports";
-
-/// Whether `text` declares `name` as a type parameter: `<T: Shop>`, `where T: Shop`,
-/// `<T extends Shop>`, `template <class T>`, `T = TypeVar(...)`, Go's `[T Shop]`. What
-/// a type parameter has as members its text does not say.
-bool type_parameter(std::string_view text, std::string_view name);
-
-/// What a file has at its top level under the subject's name.
-enum class Has : std::uint8_t {
-    untold,
-    either, // the subject or another of the name, and nothing says which
-    subject,
-    another, // a definition of the name that is not the subject's
-};
-
-/// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
-/// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
-std::string_view taken_from(std::string_view spec, std::string_view bound);
 
 class FileNames {
 public:
@@ -286,6 +256,7 @@ private:
     /// PythonFiles::read_early() of reference `ref`; nothing in another language.
     std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    // name_members.cpp
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
     bool may_initialize(const NameSubject& subject, std::uint32_t begin);

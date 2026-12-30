@@ -43,6 +43,10 @@ std::string_view last_part(std::string_view chain) {
     return at == std::string_view::npos ? chain : chain.substr(at + 1);
 }
 
+std::string_view first_part(std::string_view chain) {
+    return chain.substr(0, chain.find_first_of(".:?-!& \t\r\n"));
+}
+
 std::string_view owner_part(std::string_view qualified) {
     qualified = qualified.substr(0, analysis::extract::operator_in(qualified));
     const auto end = qualified.find_last_of(".:\\");

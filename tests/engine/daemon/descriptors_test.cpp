@@ -6,6 +6,7 @@
 #include "../core/temp_dir.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
@@ -95,6 +96,7 @@ TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
     session::WorkspaceRegistry registry(o);
     const fs::path repo = scratch.path() / "repo";
     test::make_chain_repo(repo, "alpha", 40);
+    const core::BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first one
     const auto before = threads();
     const session::Lease lease = registry.acquire(repo);
     ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);

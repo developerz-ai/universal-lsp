@@ -47,6 +47,7 @@ std::vector<std::ptrdiff_t> threads_as_eight_begin(BackgroundPool& pool) {
 }
 
 TEST(EnginePoolThreads, AreThoseItsTasksNeededAtOnceAndOneToSpare) {
+    const BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first other one
     const auto before = threads();
     BackgroundPool pool(8);
     EXPECT_EQ(threads(), before + 1);

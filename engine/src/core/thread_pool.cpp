@@ -160,9 +160,27 @@ std::jthread Lane::start_if_short_locked() {
     }
 }
 
-bool Lane::one_too_many_locked() const noexcept {
-    return idle_ > 1 && idle_ + free_slots_.size() == threads_.size() && fifo_.empty() &&
-           window_.empty();
+bool Lane::rest() {
+    std::vector<std::jthread> ended; // joined once the lock is released
+    {
+        const std::scoped_lock lock(mutex_);
+        const bool idle =
+            idle_ + free_slots_.size() == threads_.size() && fifo_.empty() && window_.empty();
+        if (!idle || std::exchange(worked_, false)) {
+            return false;
+        }
+        for (const std::size_t slot : free_slots_) {
+            if (threads_[slot].joinable()) {
+                ended.push_back(std::move(threads_[slot]));
+            }
+        }
+        resting_ = idle_ > 1;
+        if (!resting_) {
+            return !ended.empty();
+        }
+    }
+    ready_.notify_all();
+    return !ended.empty();
 }
 
 Lane::~Lane() {
@@ -220,6 +238,7 @@ void Lane::push(QueuedTask task) {
         const std::scoped_lock lock(mutex_);
         if (!stopping_) {
             fifo_.push_back(std::move(task));
+            resting_ = false;
             ended = start_if_short_locked();
             ready_.notify_one();
             return;
@@ -253,8 +272,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
         std::optional<QueuedTask> task;
         {
             std::unique_lock lock(mutex_);
-            if ((worked || released != release_) && fifo_.empty() && window_.empty() &&
-                !one_too_many_locked()) {
+            if ((worked || released != release_) && fifo_.empty() && window_.empty()) {
                 // Going idle: an idle thread runs no allocator code, so what its
                 // tasks freed would stay resident until it works again. Once per
                 // idle spell, or once asked — never a timer (zero idle wake-ups).
@@ -266,11 +284,11 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
             }
             if (!ready_.wait(lock, stop, [&] {
                     return !fifo_.empty() || !window_.empty() || released != release_ ||
-                           one_too_many_locked();
+                           (resting_ && slot != last_);
                 })) {
                 return;
             }
-            if (one_too_many_locked()) {
+            if (resting_ && slot != last_) {
                 --idle_;
                 free_slots_.push_back(slot); // allocates nothing: all of them were in there
                 return;                      // its heap goes with it
@@ -288,15 +306,11 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
 }
 
 void Lane::ran(std::size_t slot) {
-    {
-        const std::scoped_lock lock(mutex_);
-        running_[slot] = std::stop_source{std::nostopstate};
-        ++idle_;
-        if (!one_too_many_locked()) {
-            return;
-        }
-    }
-    ready_.notify_all();
+    const std::scoped_lock lock(mutex_);
+    running_[slot] = std::stop_source{std::nostopstate};
+    ++idle_;
+    worked_ = true;
+    last_ = slot;
 }
 
 } // namespace detail

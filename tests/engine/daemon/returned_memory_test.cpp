@@ -4,7 +4,6 @@
 // allocated, and the allocator holds them for that thread until it collects. The ten-minute
 // soak read this as 5.6 MiB a minute, up to the size of the index's facts. Here it is
 // counted in bytes, over saves of every file.
-#include "../core/pool_gate.hpp"
 #include "../core/temp_dir.hpp"
 #include "../perf/heap_owners.hpp"
 #include "engine/cache/location.hpp"
@@ -34,8 +33,7 @@ using namespace std::chrono_literals;
 TEST(EngineBackgroundPool, EveryIdleWorkerIsToldToGiveItsHeapBack) {
     constexpr std::size_t workers = 3;
     constexpr std::size_t block = std::size_t{1} << 20;
-    core::BackgroundPool pool(workers + 1);
-    pool.submit(0, wait_for_stop); // while it runs the idle ones stay: at rest there is one
+    core::BackgroundPool pool(workers);
     std::array<std::unique_ptr<char[]>, workers> blocks;
     std::latch all(workers); // one task on each worker
     std::array<core::TaskHandle, workers> tasks;

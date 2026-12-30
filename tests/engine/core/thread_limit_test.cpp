@@ -56,6 +56,12 @@ std::vector<std::ptrdiff_t> threads_as_eight_begin(BackgroundPool& pool) {
     return seen;
 }
 
+pid_t thread_of_a_task(BackgroundPool& pool) {
+    pid_t thread = 0;
+    pool.submit(0, [&](const std::stop_token&) { thread = ::gettid(); }).wait();
+    return thread;
+}
+
 TEST(EnginePoolThreads, AreThoseItsTasksNeedAtOnceAndOneAtRest) {
     const BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first other one
     const auto before = threads();
@@ -65,8 +71,14 @@ TEST(EnginePoolThreads, AreThoseItsTasksNeedAtOnceAndOneAtRest) {
     std::iota(grown.begin(), grown.end(), before + 1);
     for (int burst = 0; burst < 3; ++burst) {
         EXPECT_EQ(threads_as_eight_begin(pool), grown);
-        // Nobody asks for it: what it holds at rest hangs on no moment.
+        const auto last = thread_of_a_task(pool);
+        EXPECT_FALSE(pool.rest());
+        EXPECT_EQ(threads(), before + 8) << "tasks ran since the rest before";
+        pool.rest();
         EXPECT_TRUE(ulsp::test::wait_until([&] { return threads() == before + 1; })) << threads();
+        EXPECT_TRUE(pool.rest()) << "they are gone, and what they held is for another to collect";
+        EXPECT_FALSE(pool.rest());
+        EXPECT_EQ(thread_of_a_task(pool), last) << "the one with the arena and the parser stays";
     }
 }
 
@@ -125,7 +137,7 @@ TEST(EnginePoolThreads, OneTaskAfterTheOtherStartsNone) {
 }
 
 // A walk of directories that have one with files and one that goes on: time and again no task waits
-// while two workers have none.
+// while two workers have none, and the owner of the pool says that it is time to rest.
 TEST(EnginePoolThreads, NoneEndsWhileATaskRuns) {
     Workers workers;
     std::atomic<int> pending = 1;
@@ -133,6 +145,7 @@ TEST(EnginePoolThreads, NoneEndsWhileATaskRuns) {
     BackgroundPool pool(8);
     const std::function<void(int)> visit = [&](int below) {
         workers.ran();
+        EXPECT_FALSE(pool.rest());
         if (below > 0) {
             pending += 2;
             for (const int next : {below - 1, 0}) {

@@ -1,12 +1,13 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { join } from 'node:path';
+import { chmodSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { importClosure } from '../lib/script-imports.ts';
 import { mergeOf } from './profile.ts';
-import { countedIn, fitOf, hottest, probeOf, recordsIn } from './profile-fit.ts';
+import { countedIn, fitOf, hottest, type Probe, probesOf, recordsIn } from './profile-fit.ts';
 
 setDefaultTimeout(60_000);
 
@@ -61,22 +62,43 @@ describe('a profile, read', () => {
 });
 
 describe('the question to the compiler', () => {
-  it('is the command of the build, but for the profile, what it writes and the ready header', () => {
+  const profile = '-fprofile-use=/b/p.profdata';
+  const tail = ['-g0', '-w', '-S', '-emit-llvm', '-o', '-'];
+
+  it('is the command of the build, but for what it writes and the ready header', () => {
     const command =
       'cmake -E env A=b /x/ccache.sh /usr/bin/ccache /usr/bin/clang++ -DX -I/src/include -O3 -flto=thin ' +
-      '-march=x86-64-v2 -fprofile-use=/b/p.profdata -Wno-backend-plugin -mllvm -pgo-cold-func-opt=optsize -Xclang -include-pch -Xclang /b/pch.hxx.pch ' +
+      `-march=x86-64-v2 ${profile} -Wno-backend-plugin -mllvm -pgo-cold-func-opt=optsize ` +
+      '-Xclang -include-pch -Xclang /b/pch.hxx.pch ' +
       '-Xclang -include -Xclang /b/pch.hxx -MD -MT o -MF o.d -o a.cpp.o -c /src/a.cpp';
-    expect(probeOf({ directory: '/b', file: '/src/a.cpp', command })).toEqual({
-      source: '/src/a.cpp',
-      argv: [
-        ...['/usr/bin/clang++', '-DX', '-I/src/include', '-O3', '-flto=thin', '-march=x86-64-v2'],
-        ...['-Wno-backend-plugin', '-mllvm', '-pgo-cold-func-opt=optsize'],
-        ...['-Xclang', '-include', '-Xclang', '/b/pch.hxx'],
-        ...['-fprofile-generate', '-g0', '-w', '-S', '-emit-llvm', '-o', '-', '/src/a.cpp'],
-      ],
-      cwd: '/b',
-      profile: '/b/p.profdata',
-    });
+    const ninja = 'build a.cpp.o: CXX_COMPILER__a_ /src/a.cpp | /b/pch.hxx || order\n';
+    const probes = probesOf([{ directory: '/b', file: '/src/a.cpp', command }], ninja);
+    const probe = probes.get('/src/a.cpp') as Probe;
+    expect(probe).toMatchObject({ cwd: '/b', profile: '/b/p.profdata' });
+    const options = [
+      ...['/usr/bin/clang++', '-DX', '-I/src/include', '-O3', '-flto=thin', '-march=x86-64-v2'],
+      ...['-Wno-backend-plugin', '-mllvm', '-pgo-cold-func-opt=optsize'],
+      ...['-Xclang', '-include', '-Xclang', '/b/pch.hxx'],
+    ];
+    // What would be counted, and what the build itself asks for.
+    expect(probe.counting).toEqual([...options, '-fprofile-generate', ...tail, '/src/a.cpp']);
+    expect(probe.using).toEqual([...options, profile, ...tail, '/src/a.cpp']);
+  });
+
+  it('has the file as Ninja spells it: on Windows the list of the commands has it with backslashes', () => {
+    // CMake writes both, and only build.ninja is what the compiler gets. The names in the profile are
+    // `D:/a/x y.c;f`, and those of the list would be of no function.
+    const words = ['clang++.exe', profile, '-o', 'x.obj', '-c', 'D:\\a\\x y.c'];
+    const commands = [{ directory: 'D:/b', file: 'D:/a/x y.c', arguments: words }];
+    const ninja =
+      'rule C_COMPILER__x\n  command = c -c $in\n\n' +
+      'build CMakeFiles/x.dir/D_/a/x$ y.c.obj: C_COMPILER__x_unscanned_Release D$:/a/x$ y.c || order\n' +
+      'build x.lib: C_STATIC_LIBRARY_LINKER__x_Release CMakeFiles/x.dir/D_/a/x$ y.c.obj\n';
+    const probes = probesOf(commands, ninja);
+    expect([...probes.keys()]).toEqual(['D:/a/x y.c']);
+    expect(probes.get('D:/a/x y.c')?.using.at(-1)).toBe('D:/a/x y.c');
+    // One that Ninja does not build is no question: nobody knows how the compiler was given it.
+    expect(probesOf(commands, 'build all: phony x.lib\n').size).toBe(0);
   });
 });
 
@@ -91,12 +113,18 @@ describe('the fit', () => {
       [key('_Znew'), new Set([5n])],
     ]);
     // `gone` is of that file and is not asked for; `_Zelsewhere` is of a file nobody looked at.
-    expect(fitOf(counted, ['/a.c'], now)).toEqual({ functions: 1 / 3, counts: 0.6 });
+    expect(fitOf(counted, ['/a.c'], now)).toEqual({
+      ...{ functions: 1 / 3, counts: 0.6 },
+      ...{ asked: 3, known: 2 },
+    });
   });
 
   it('is nothing where the files lie elsewhere now', () => {
     const now = new Map([[key('/other/a.c;own'), new Set([1n])]]);
-    expect(fitOf(counted, ['/a.c'], now)).toEqual({ functions: 0, counts: 0 });
+    expect(fitOf(counted, ['/a.c'], now)).toEqual({
+      ...{ functions: 0, counts: 0 },
+      ...{ asked: 2, known: 0 },
+    });
   });
 });
 
@@ -126,7 +154,7 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       'int main(int n, char** v) { return n > 9 ? never(n) : a(9) + b(9) + c(9) + d(9) > 1000; }\n';
 
     /** Takes the profile of the first version in `dir`, and asks whether it fits what is there then. */
-    async function asked(dir: string, next: string, file = 'a.c') {
+    async function asked(dir: string, next: string, file = 'a.c', compiler = clang) {
       if (clang === undefined || profdata === undefined)
         throw new Error('no clang with an llvm-profdata. Fix: sudo apt install clang-18 llvm-18');
       const must = async (argv: string[], env = {}) => {
@@ -140,12 +168,14 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       await must([profdata, ...mergeOf(dir)]);
       const now = join(dir, file);
       await Bun.write(now, next);
-      const command = `${clang} -O2 -g -fprofile-use=${dir}/profdata -o a.o -c ${now}`;
+      const command = `${compiler} -O2 -g -fprofile-use=${dir}/profdata -o a.o -c ${now}`;
       await Bun.write(
         join(dir, 'compile_commands.json'),
         JSON.stringify([{ directory: dir, command, file: now }]),
       );
-      return run([process.execPath, 'run', FIT, dir], REPO_ROOT);
+      await Bun.write(join(dir, 'build.ninja'), `build a.o: C_COMPILER__a_ ${now}\n`);
+      // Named as docker/release.Dockerfile does, from where it is.
+      return run([process.execPath, 'run', join(REPO_ROOT, FIT), basename(dir)], dirname(dir));
     }
 
     it('reads what the compiler says on each system: Windows writes its names in quotes', async () => {
@@ -163,7 +193,7 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
         const options = ['-O2', '-flto=thin', '-fprofile-generate', '-S', '-emit-llvm', '-o', '-'];
         const argv = [clang ?? '', `--target=${target}`, ...options, 'a.cpp'];
         const { stdout } = await run(argv, scratch.dir);
-        const keys = recordsIn(stdout).map(([key]) => key);
+        const keys = recordsIn(stdout).map(({ key }) => key);
         expect({ target, keys: keys.sort() }).toEqual({ target, keys: names.map(key).sort() });
       }
     });
@@ -173,6 +203,8 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       const same = await asked(scratch.dir, `/* later */\n${source()}`);
       expect(same).toMatchObject({ code: 0, stderr: '' });
       expect(same.stdout).toContain('100% of the functions');
+      // Asked with the build's own options, the compiler took them.
+      expect(same.stdout).toMatch(/a\.c: counts for \d of its \d functions/);
     });
 
     it('has what never ran, with a count of zero: without it the compiler makes that fast, not small', async () => {
@@ -196,11 +228,39 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       expect(done.stderr).toContain('bin/dev profile-release');
     });
 
-    it('is red when the sources lie elsewhere: a static function is known by its path', async () => {
+    it('says what it compared when it finds nothing', async () => {
       using scratch = scratchDir('ulsp-profile-fit-');
-      const done = await asked(scratch.dir, source(), 'moved.c');
+      const { dir } = scratch;
+      // Nothing is built from there: a static function is known by its path.
+      const moved = await asked(dir, source(), 'moved.c');
+      expect(moved.code).toBe(1);
+      expect(moved.stderr).toContain('compared 1 file(s) with 1 of the build: none in common');
+      expect(moved.stderr).toContain(`the first of the profile: ${dir}/a.c\n`);
+      expect(moved.stderr).toContain(`the first of the build: ${dir}/moved.c\n`);
+      // The file is there and none of its functions.
+      const next = 'static int x(int n) { return n; }\nint y(int n) { return x(n); }\n';
+      const other = await asked(dir, next);
+      expect(other.code).toBe(1);
+      expect(other.stderr).toMatch(
+        /compared 4 function\(s\) with \d of the compiler: none in common/,
+      );
+      expect(other.stderr).toMatch(/the first of the profile: \S+\/a\.c;[abcd]\n/);
+      expect(other.stderr).toMatch(/the first of the compiler: \S+\n/);
+    });
+
+    it('says when it is the options of the build that bring no counts', async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      const { dir } = scratch;
+      // A clang that takes the option and does nothing with it.
+      const deaf = join(dir, 'clang');
+      const drop =
+        'for w; do shift; case "$w" in -fprofile-use=*) ;; *) set -- "$@" "$w" ;; esac; done';
+      await Bun.write(deaf, `#!/bin/sh\n${drop}\nexec ${clang} "$@"\n`);
+      chmodSync(deaf, 0o755);
+      const done = await asked(dir, source(), 'a.c', deaf);
       expect(done.code).toBe(1);
-      expect(done.stderr).toContain(`not built from there any more: ${scratch.dir}/a.c`);
+      expect(done.stderr).toMatch(/a\.c: counts for 0 of its \d functions/);
+      expect(done.stderr).toContain('cmake/ReleaseStatic.cmake');
     });
   },
 );

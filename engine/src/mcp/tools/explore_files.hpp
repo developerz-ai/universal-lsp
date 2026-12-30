@@ -16,6 +16,17 @@ namespace ulsp::mcp::detail {
 /// The line that names those of `files` that were not read, and why; "" when all were.
 std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::uint32_t> files);
 
+/// A line for each file of ExploreRanking::absent, with what leaves it out, and a blank one after
+/// them; "" for none.
+std::string not_indexed(const indexer::IndexSnapshot& snap,
+                        std::span<const indexer::AbsentFile> files);
+
+/// The answer about them where the query names nothing else that is here. `head`: what every answer
+/// to it opens with. `again`: the call that asked.
+render::Frame absent_files(const indexer::IndexSnapshot& snap,
+                           std::span<const indexer::AbsentFile> files, std::string head,
+                           const render::Call& again, std::size_t budget);
+
 /// The answer about ExploreRanking::files where none of them defines a symbol: what is in them, or
 /// why nobody knows. `head`: what every answer to the query opens with.
 render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> files,

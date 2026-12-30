@@ -4,6 +4,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/git_rules.hpp"
 #include "workspace/read_text.hpp"
 #include "workspace/stored_names.hpp"
 
@@ -38,14 +39,6 @@ fs::path canonical_root(const fs::path& root) {
                             "pass an existing directory as the workspace root");
     }
     return canonical;
-}
-
-std::string prefix_for(const fs::path& root, const std::optional<GitLayout>& git) {
-    if (!git) {
-        return {};
-    }
-    const std::string rel = root.lexically_relative(git->work_root).generic_string();
-    return rel.empty() || rel == "." ? std::string() : rel + "/";
 }
 
 /// To one decimal, rounded up: a byte over the limit must not read as the limit.
@@ -100,8 +93,9 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
                      std::stop_token stop)
     : root_(canonical_root(root)), pool_(pool), clock_(clock), stop_(std::move(stop)),
       watcher_(std::move(watcher)), git_env_(std::move(git_env)), git_(find_git_layout(root_)),
-      prefix_(prefix_for(root_, git_)), followed_(root_, prefix_), config_(followed_.current()),
-      table_(std::move(seed)), debouncer_(config_->debounce(), clock_) {
+      prefix_(detail::prefix_for(root_, git_)), followed_(root_, prefix_),
+      config_(followed_.current()), table_(std::move(seed)),
+      debouncer_(config_->debounce(), clock_) {
     if (watcher_ == nullptr) {
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");

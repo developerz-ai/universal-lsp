@@ -282,6 +282,13 @@ is answered for, and `not the text that ran:` says what is at the line. So does 
 of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
 JavaScript frame, where V8 makes names up (`_onTimeout`).
 
+A file that the question of `explore` names is found however it is written (`./src//till.py`, an
+absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
+indexed: git ignores `secrets/` (.gitignore) ``, or that there is no such file, that `ulsp.toml` or
+`.gitattributes` leaves it out, its size, that no plugin reads its language, that it is a link. Where
+the question names nothing else that is here the status is `not_found`, and nothing is shown of
+definitions whose names are like the words of the path. No text of such a file is ever shown.
+
 ### Naming a symbol
 
 Wherever a tool takes a `handle` it also takes a name, best fit first

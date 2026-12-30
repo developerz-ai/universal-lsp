@@ -110,6 +110,7 @@ add_library(ulsp_engine
     src/workspace/verdict.cpp
     src/workspace/stored_names.cpp
     src/workspace/walker.cpp
+    src/workspace/why_left_out.cpp
     src/workspace/workspace.cpp
     src/workspace/workspace_rules.cpp
     src/workspace/worktree.cpp)
@@ -350,6 +351,7 @@ add_library(ulsp_index
     src/index/diff_lines.cpp
     src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
+    src/index/asked_files.cpp
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
     src/index/explore_walk.cpp

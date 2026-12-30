@@ -202,6 +202,8 @@ struct NameSubject {
     /// The function a function or type is declared in, and the only code that can name
     /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where a block or a callback alone sees it (FileFacts::block_of).
+    analysis::index::Row blocked = analysis::index::SymbolTable::kNoRow;
     /// Itself, where it is of a program that a string of its file quotes
     /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
     analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;

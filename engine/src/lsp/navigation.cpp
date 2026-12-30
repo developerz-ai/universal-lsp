@@ -1,5 +1,6 @@
 #include "lsp/navigation.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
@@ -18,6 +19,7 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::seen_at;
 using analysis::extract::Span;
 using analysis::graph::Provenance;
 
@@ -290,13 +292,16 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
         }
         std::set<Row> seen;
         if (source != indexer::kNoIndex && cursor.kind == Cursor::Kind::reference) {
+            const bool bare = indexed_text && facts.refs.receiver[cursor.index].length == 0;
             // Graph edges aggregate every occurrence in a definition. Python
             // parameter uses need the current label or lexical binding above.
             for (const indexer::QueryEdge& e : snap.graph().out(source)) {
                 const indexer::NodeRef& target = snap.graph().ref(e.node);
                 if (!indexer::is_dependency(e.kind) || target.row == indexer::kNoIndex ||
                     snap.symbols().name(target.row) != cursor.name ||
-                    !seen.insert(target.row).second) {
+                    !seen.insert(target.row).second ||
+                    (bare && target.file == *ctx.file &&
+                     !seen_at(facts, snap.row_def(target.row), cursor.begin))) {
                     continue;
                 }
                 out.push_back(
@@ -310,7 +315,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
     if (out.empty() && !selector) {
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             if (facts.str(facts.defs.name[d]) == cursor.name &&
-                visible_from(facts, d, cursor.enclosing)) {
+                visible_from(facts, d, cursor.enclosing) && seen_at(facts, d, cursor.begin)) {
                 live(d, true);
             }
         }

@@ -272,7 +272,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (language_->id() == "swift" && may_ask(begin, budget) && other_labels(subject, begin)) {
             return SiteMeaning::other;
         }
-        if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
+        if (refs.receiver[*ref].length == 0 &&
+            (out_of_scope(subject, begin) || !imported(subject, begin).value_or(true))) {
             return SiteMeaning::other;
         }
         // A buffer that is not what was indexed has it of all that the scope writes.

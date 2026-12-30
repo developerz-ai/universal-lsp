@@ -346,15 +346,17 @@ bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
     if (subject.grouped != analysis::index::SymbolTable::kNoRow) {
         return out_of_group(subject, begin);
     }
-    const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
-    if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+    constexpr auto none = analysis::index::SymbolTable::kNoRow;
+    const bool quoted = subject.quoted != none;
+    const bool blocked = subject.blocked != none;
+    if (!quoted && !blocked && subject.enclosing == none) {
         return false;
     }
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def =
-        std::ranges::find(rows_, quoted ? subject.quoted : subject.enclosing) - rows_.begin();
+    const auto of = quoted ? subject.quoted : blocked ? subject.blocked : subject.enclosing;
+    const auto def = std::ranges::find(rows_, of) - rows_.begin();
     if (static_cast<std::size_t>(def) == rows_.size()) {
         return false; // renamed since it was indexed
     }
@@ -362,8 +364,9 @@ bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
         const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
         return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
-    const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
-    return begin < span.begin || begin >= span.end;
+    const auto row = static_cast<std::uint32_t>(def);
+    const auto span = blocked ? facts_->block_of(row) : facts_->defs.range[row].bytes;
+    return !span.empty() && (begin < span.begin || begin >= span.end);
 }
 
 bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,

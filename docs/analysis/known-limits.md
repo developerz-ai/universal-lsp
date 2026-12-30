@@ -258,10 +258,6 @@ Found by asking TypeScript's own checker about four projects
 ([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
 brackets are those of three folders of VS Code, unless another project is named.
 
-- **A name that one place alone sees answers for the whole file**, where nothing else there declares
-  it: the own name of a function expression (`(async function ring() { })()`, 148 uses), and a `const`
-  of a callback that holds a function (`const ring = (x) => x`, 44). All 192 are the `test` of a test
-  runner. A `function`, `class` or `type` of a callback is not taken so.
 - **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
   in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
   (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One

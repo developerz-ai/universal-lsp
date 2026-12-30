@@ -368,6 +368,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
             enclosing = parent;
         }
     }
+    if ((kind == NodeKind::function || names_type(kind)) && !given &&
+        !facts.block_of(snap.row_def(row)).empty()) {
+        blocked = row;
+    }
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:

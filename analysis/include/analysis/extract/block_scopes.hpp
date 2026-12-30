@@ -60,6 +60,8 @@ bool of_a_block(const FileFacts& facts, std::uint32_t def);
 /// The code that sees a definition in a function by its name: the block it is written in
 /// (Defs::block), else all of that function. Empty for one that no function has.
 Span seen_within(const FileFacts& facts, std::uint32_t def);
+/// Whether the code at byte `at` is in that, or `def` has none.
+bool seen_at(const FileFacts& facts, std::uint32_t def, std::uint32_t at);
 
 /// TypeScript, JavaScript: the object that function `def` is given to (Defs::receiver), `kit` of
 /// `kit.open = () => 1`, `exports` of what a CommonJS module hands on. Empty for any other.

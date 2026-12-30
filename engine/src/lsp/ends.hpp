@@ -81,6 +81,16 @@ struct EndKey {
 
 EndKey key_of(const Symbol& symbol);
 
+/// What a jump from a place is proven to reach, for who asks about one symbol.
+enum class Reaches : std::uint8_t {
+    nothing, // proven
+    it,
+    among, // it and others
+    another,
+};
+
+Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol);
+
 inline bool same_definition(const Symbol& a, const Symbol& b) {
     return key_of(a) == key_of(b);
 }

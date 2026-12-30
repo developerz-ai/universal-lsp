@@ -1,4 +1,5 @@
 #include "engine/index/queries.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -294,6 +295,26 @@ std::vector<Symbol> meant(Asked& ask, std::uint32_t ref) {
     }
     std::erase_if(out, [](const Symbol& s) { return s.namesake; });
     return out;
+}
+
+Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol) {
+    auto proven = resolve(ask, cursor);
+    std::erase_if(proven, [](const Symbol& each) { return !each.certain; });
+    const auto its = std::ranges::count_if(
+        proven, [&](const Symbol& each) { return same_definition(each, symbol); });
+    if (its == 0) {
+        return proven.empty() ? Reaches::nothing : Reaches::another;
+    }
+    // `function pick(a: string); function pick(a: any) {}`: one function.
+    const Symbol& first = proven.front();
+    const bool one = indexer::one_meaning(ask.facts.language) &&
+                     std::ranges::all_of(proven, [&](const Symbol& each) {
+                         const auto& parents = ask.facts.defs.parent;
+                         return each.view == ask.view && first.view == ask.view &&
+                                each.def != kNone && first.def != kNone &&
+                                parents[each.def] == parents[first.def];
+                     });
+    return one || std::cmp_equal(its, proven.size()) ? Reaches::it : Reaches::among;
 }
 
 bool may_be_called(const Symbol& symbol) {

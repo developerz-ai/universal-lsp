@@ -6,7 +6,9 @@
 #include "lsp/type_imports.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <set>
+#include <span>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -80,6 +82,32 @@ std::optional<Bound> binding(const FileFacts& facts, std::string_view name) {
     return std::nullopt;
 }
 
+/// The imports of `facts` that bind `name`, one for each way of saying where it is from:
+/// `from fast import Till`, and further down `from slow import Till`. A jump tells which of them a
+/// place has (imported_python.cpp), and from the name alone nobody can. Rust's `use super::Till` in
+/// `mod tests` is the one above again.
+std::vector<std::uint32_t> givers(const FileFacts& facts, std::string_view name) {
+    const auto& imports = facts.imports;
+    std::set<std::pair<std::string_view, std::string_view>> known;
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        for (auto b = imports.first_bound[i]; b < imports.first_bound[i] + imports.bound_count[i];
+             ++b) {
+            const auto original = b < imports.exported_names.size()
+                                      ? facts.str(imports.exported_names[b])
+                                      : std::string_view{};
+            if (facts.str(imports.bound_names[b]) == name &&
+                known.emplace(facts.str(imports.spec[i]), original).second) {
+                out.push_back(i);
+            }
+        }
+    }
+    if (facts.language == "rust" && out.size() > 1) {
+        out.resize(1);
+    }
+    return out;
+}
+
 /// Whether the text of the buffer `from` that was indexed takes `name` from where import `bound`
 /// of it does: the edges say what that is.
 bool stands(const indexer::IndexSnapshot& snap, const Source& from, std::string_view name,
@@ -108,6 +136,11 @@ Owners::Owners(Service& service, ViewPtr view, Context ctx, std::stop_token stop
 const analysis::extract::ExtractionRules* Owners::rules(const Source& in) const {
     const auto* language = here_.view->registry().find(in.facts->language);
     return language == nullptr ? nullptr : &language->rules();
+}
+
+bool Owners::rewritten(const Source& in) const {
+    return in.view != nullptr &&
+           (!ctx_.snap || !in.file || ctx_.snap->files()[*in.file]->content != in.view->content());
 }
 
 Source Owners::source(std::uint32_t file) {
@@ -206,6 +239,12 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
             own = d;
         }
     }
+    // In a text that the index has not, whose edges would tell.
+    const auto given =
+        name == path && rewritten(from) ? givers(facts, name) : std::vector<std::uint32_t>{};
+    if (own && facts.language == "python" && facts.defs.parent[*own] == kNone && !given.empty()) {
+        return std::nullopt; // the import's, or below that the file's own
+    }
     if (own) {
         return Declared{from, *own};
     }
@@ -213,18 +252,35 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
         return std::nullopt;
     }
     const auto bound = binding(facts, name);
-    // What the import takes, where that is one alone.
-    const auto by_import = [&, spelled = name]() -> std::optional<Declared> {
+    // What each of `imports` takes, where that is one alone.
+    const auto taken_by =
+        [&, spelled = name](std::span<const std::uint32_t> imports) -> std::optional<Declared> {
         std::vector<Declared> found;
-        for (const Symbol& each : taken(from, bound->import, spelled)) {
-            if (auto its = declared(each); its && wanted(its->kind())) {
-                found.push_back(std::move(*its));
+        for (const auto import : imports) {
+            bool any = false;
+            for (const Symbol& each : taken(from, import, spelled)) {
+                auto its = declared(each);
+                if (!its || !wanted(its->kind())) {
+                    continue;
+                }
+                any = true;
+                if (std::ranges::none_of(found, [&](const Declared& other) {
+                        return other.in.facts == its->in.facts && other.def == its->def;
+                    })) {
+                    found.push_back(std::move(*its));
+                }
+            }
+            if (!any) {
+                return std::nullopt;
             }
         }
         return found.size() == 1 ? std::optional(std::move(found.front())) : std::nullopt;
     };
+    if (given.size() > 1) {
+        return taken_by(given);
+    }
     if (bound && from.view != nullptr && !stands(*ctx_.snap, from, name, *bound)) {
-        return by_import();
+        return taken_by(std::span(&bound->import, 1));
     }
     if (bound && !bound->original.empty() && bound->original != "default") {
         name = bound->original;
@@ -271,7 +327,7 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
     }
     if (rows.empty() && from.view != nullptr) { // the indexed text used no such name
         if (bound) {
-            return by_import();
+            return taken_by(std::span(&bound->import, 1));
         }
         // `shop.Till` behind `import * as shop`.
         const auto first = path.substr(0, path.find_first_of(kSeparators));
@@ -381,10 +437,14 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
     const auto module = spec.substr(spec.find_last_of("/.:\\") + 1); // npos + 1 is 0
     std::set<std::uint32_t> files;
     std::set<std::string_view> directories;
-    if (from.view != nullptr && !stands(snap, from, name, *bound)) {
-        for (const Symbol& each : taken(from, bound->import, name)) {
-            if (each.module != kNone) {
-                files.insert(each.module);
+    const auto given = rewritten(from) ? givers(*from.facts, name) : std::vector<std::uint32_t>{};
+    if (given.size() > 1 || (from.view != nullptr && !stands(snap, from, name, *bound))) {
+        for (const auto import : given) {
+            for (const Symbol& each : taken(from, import, name)) {
+                if (each.module != kNone) {
+                    files.insert(each.module);
+                    directories.insert(directory(snap.files()[each.module]->path));
+                }
             }
         }
     } else {

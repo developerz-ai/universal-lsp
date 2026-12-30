@@ -109,7 +109,8 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
                    std::to_string(symbols.size()) + " definitions; nothing was changed",
                "rename from the definition itself");
     }
-    if (first.row == kNoRow && !first.local && first.view && first.def != kNone &&
+    const bool defined = !first.local || first.local->shared; // which a method of Python is too
+    if (first.row == kNoRow && defined && first.view && first.def != kNone &&
         is_fixed(first, context.stop())) {
         refuse("`" + first.name + "` is a name of the language, which runs the definition by it",
                "write a function of the new name beside it, and edit the uses you know");

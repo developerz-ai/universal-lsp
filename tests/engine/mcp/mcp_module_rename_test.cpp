@@ -1,10 +1,13 @@
 // A rename of an Elixir module, which most of its uses do not name whole: `alias Shop.Desk.Till`
 // binds `Till`, for that is what the name ends in. The statement was renamed and what stands on it
 // was not, without a word.
+#include "../core/looked_at_clock.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <ostream>
 #include <string>
@@ -28,6 +31,8 @@ std::string named(std::string text, const std::string& name) {
 
 class EngineMcpModuleRename : public McpFixture {
 protected:
+    LookedAtClock looked_at_;
+
     void write(const Files& files) {
         spit(repo() / "till.ex", kTill);
         for (const auto& [path, text] : files) {
@@ -271,6 +276,39 @@ TEST_F(EngineMcpModuleRename, IsRefusedWhereATemplateMayNameIt) {
         {{"page.ex", "defmodule Page do\n  alias Shop.Desk.Till\n  embed_templates \"*\"\nend\n"},
          {"page.html.heex", "<p>{Till.open(1)}</p>\n<Till.open />\n"}},
         {"page.html.heex:1  <p>{Till.open(1)}</p>", "page.html.heex:2  <Till.open />"});
+}
+
+/// The time may be up when the uses are found and what stands there is not read yet: the rename had
+/// the definition and the statement alone then, and offered to write them.
+TEST_F(EngineMcpModuleRename, IsWholeWheneverItsTimeIsUp) {
+    constexpr std::int64_t time = 60'000;
+    tool_clock_ = &looked_at_;
+    spit(repo() / "till.ex", kTill);
+    spit(repo() / "use.ex", "defmodule Use do\n  alias Shop.Desk.Till\n"
+                            "  def go, do: Till.open(1)\nend\n");
+    start(true, std::chrono::milliseconds{time});
+    const std::string ask = R"({"handle":"Shop.Desk.Till","new_name":"Shop.Desk.One"})";
+    call("rename", ask); // what this has judged the next ones know
+    const auto from = looked_at_.now();
+    call("rename", ask);
+    const auto all = (looked_at_.now() - from) / std::chrono::milliseconds{1};
+    int whole = 0;
+    int cut = 0;
+    for (std::int64_t looks = 1; looks <= all + 1; ++looks) {
+        looked_at_.step = time / looks + 1;
+        const auto answer = call("rename", ask).text;
+        if (!answer.starts_with("status: preview\n") ||
+            answer.find("apply is refused") != std::string::npos) {
+            ++cut;
+            continue;
+        }
+        ++whole;
+        ASSERT_NE(answer.find("+  def go, do: One.open(1)\n"), std::string::npos)
+            << looks << " of " << all << "\n"
+            << answer;
+    }
+    EXPECT_GT(cut, 0);
+    EXPECT_GT(whole, 0);
 }
 
 TEST_F(EngineMcpModuleRename, TakesTheNameOfAModuleAlone) {

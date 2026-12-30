@@ -319,4 +319,57 @@ INSTANTIATE_TEST_SUITE_P(
         in_a_block("Kotlin, in a block on what the extension is for",
                    "box.apply { val k = kit(); k.read() }", "candidate")));
 
+/// Kotlin: `u.held()` in another file than `use`, which has a `held` that says no type.
+EdgeCase handed_on(const char* what, const std::string& use, const char* to, const char* expected) {
+    return {what,
+            {{"use.kt", std::string(kKotlin.made) + use},
+             {"ask.kt", "class Ask { fun go(u: Use) { u.held().read() } }\n"}},
+            "ask.kt:Ask.go",
+            std::string("use.kt:") + to + ".read",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    HandedOn, OverloadsOfABase,
+    ::testing::Values(
+        handed_on("Kotlin, by a method of the class",
+                  "class Use {\n" + kTwoKits + "  fun held() = kit()\n}\n", "Kit", "certain"),
+        handed_on("Kotlin, by one of a class beside two functions",
+                  "fun kit(a: Int): Kit = Kit()\nfun kit(a: String): Kit = Kit()\n"
+                  "class Use { fun held() = kit(1) }\n",
+                  "Kit", "certain"),
+        handed_on("Kotlin, one of another type",
+                  "class Use {\n  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kot = Kot()\n"
+                  "  fun held() = kit(1)\n}\n",
+                  "Kot", "candidate"),
+        // `kit()` is the one of `Low`, and no extension of a Box, which nothing around is.
+        handed_on(
+            "Kotlin, beside an extension of another type",
+            "class Box\nfun Box.kit(): Kot = Kot()\nopen class Low { fun kit(): Kit = Kit() }\n"
+            "class Use : Low() { fun held() = kit() }\n",
+            "Kot", "candidate")));
+
+/// A class with a type parameter that has two of its own, in the file that asks it.
+EdgeCase of_a_generic(const char* what, const Spoken& in, const std::string& use,
+                      const std::string& ask, const char* second, const char* expected) {
+    const std::string file = std::string(in.dir) + "use" + in.ext;
+    return {what, in_module(in.dir, {{file, in.made + with(use, second) + ask}}), file + ":Ask.go",
+            file + ":Kit." + in.read, expected};
+}
+
+const std::string kJavaOf =
+    "class Use<T> { Kit kit() { return null; } @ kit(int a) { return null; } }\n";
+const std::string kJavaGo = "class Ask { void go(Use<Kit> u) { var k = u.kit(); k.read(); } }\n";
+const std::string kKotlinOf =
+    "class Use<T> {\n  fun kit(): Kit = Kit()\n  fun kit(a: Int): @ = @()\n}\n";
+const std::string kKotlinGo = "class Ask { fun go(u: Use<Kit>) { val k = u.kit(); k.read() } }\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAGenericClass, OverloadsOfABase,
+    ::testing::Values(
+        of_a_generic("Java, of one type", kJava, kJavaOf, kJavaGo, "Kit", "certain"),
+        of_a_generic("Java, of two", kJava, kJavaOf, kJavaGo, "Kot", "candidate"),
+        of_a_generic("Kotlin, of one type", kKotlin, kKotlinOf, kKotlinGo, "Kit", "certain"),
+        of_a_generic("Kotlin, of two", kKotlin, kKotlinOf, kKotlinGo, "Kot", "candidate")));
+
 } // namespace

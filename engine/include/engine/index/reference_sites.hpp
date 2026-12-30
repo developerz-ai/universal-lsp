@@ -38,7 +38,13 @@ struct ReferenceSite {
     /// Not `certain` though its edge is, by another place of the source: this one the resolver
     /// did not prove.
     bool shared = false;
+    /// It neither calls nor writes, by how it stands there (sites_between only).
+    bool reads = false;
 };
+
+/// Whether reference `ref` neither calls nor writes what it names: `const run = dock`. What is
+/// written may be a call: C++'s `: Till(1)`, Ruby's `till.level = 1`.
+bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref);
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover
 /// `obj.name` or a whole call); `span` itself when it is not there as a whole word.

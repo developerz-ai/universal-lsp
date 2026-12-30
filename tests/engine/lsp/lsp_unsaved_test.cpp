@@ -49,6 +49,9 @@ protected:
                                     "    function tie() { return 2; }\n  }\n  tie();\n}\n"},
                   {"quay/alias.ts", "import { tie as bind } from './a';\n"
                                     "export function run() {\n  bind();\n}\n"},
+                  {"quay/hitch.ts", "export function hitch() { return 1; }\n"},
+                  {"quay/both.ts", "import { hitch } from './hitch';\nexport function run() {\n"
+                                   "  const other = hitch;\n  hitch();\n  return other;\n}\n"},
                   {"quay/gate.ts", "export class Gate { lift() { return 1; } }\n"},
                   {"quay/make.ts", "import { Gate } from './gate';\n"
                                    "export function make() { return new Gate(); }\n"},
@@ -309,9 +312,22 @@ TEST_F(LspUnsaved, WhatNoPlaceCallsAnyMoreIsNoCall) {
     EXPECT_EQ(std::ranges::count(hierarchy_ends("outgoingCalls", "moor/use.ts", 1, 17), dock), 0);
     EXPECT_EQ(std::ranges::count(hierarchy_ends("incomingCalls", "moor/a.ts", 0, 17), run), 0);
     // A call by another name has no place to look at, and is one still.
-    const auto before = hierarchy_ends("outgoingCalls", "quay/alias.ts", 1, 17);
+    const Places tie{{"quay/a.ts", 0, 16}};
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 1, 17), tie);
     edit("quay/alias.ts", "import", "// said\nimport");
-    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 2, 17), before);
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 2, 17), tie);
+}
+
+// `const other = hitch;` reads the function, and calls nothing.
+TEST_F(LspUnsaved, WhatOnlyReadsAFunctionIsNoCallOfIt) {
+    EXPECT_EQ(called_on("quay/hitch.ts", 0, 17), std::vector<std::uint32_t>{3});
+    edit("quay/both.ts", "import", "// said\nimport");
+    EXPECT_EQ(called_on("quay/hitch.ts", 0, 17), std::vector<std::uint32_t>{4});
+    edit("quay/both.ts", "  hitch();", "  other();");
+    EXPECT_EQ(hierarchy_ends("incomingCalls", "quay/hitch.ts", 0, 17), Places{});
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/both.ts", 2, 17), Places{});
+    edit("moor/use.ts", "dock();", "dock;");
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "moor/use.ts", 1, 17), Places{});
 }
 
 TEST_F(LspUnsaved, AnImportIsNoCallOfTheFunctionBelowIt) {

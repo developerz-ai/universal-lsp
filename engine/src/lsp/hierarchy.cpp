@@ -11,6 +11,7 @@
 #include "lsp/unsaved.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <set>
 #include <string_view>
@@ -148,6 +149,13 @@ Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t sour
     auto sites = indexer::sites_between(snap, source, used.nodes, name, edge);
     // An import brings the name in, and calls nothing.
     std::erase_if(sites, [&](const auto& s) { return s.import && ref.row != indexer::kNoIndex; });
+    // Beside a call by its name what only reads that is none. Without one something else says it
+    // is: Kotlin's `till.level` calls Java's `getLevel()`.
+    const bool called =
+        std::ranges::any_of(sites, std::logical_not{}, &indexer::ReferenceSite::reads);
+    if (called) {
+        std::erase_if(sites, [](const auto& site) { return site.reads; });
+    }
     if (shown && core::hash128(open->text()) != snap.files()[ref.file]->content) {
         const FileFacts& live = open->facts(stop);
         const std::uint32_t scope =
@@ -158,7 +166,8 @@ Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t sour
         const Symbol symbol =
             symbol_for_row(service, n.folder, n.snap, snap.graph().ref(*written).row, true, stop);
         for (const auto& use : live_uses(service, symbol, ref.file, *open, sites, stop)) {
-            if (live.refs.enclosing[use.ref] == scope) {
+            if (live.refs.enclosing[use.ref] == scope &&
+                !(called && indexer::only_reads(live, use.ref))) {
                 spans.push_back(identifier_in(open->text(), live.refs.range[use.ref].bytes, name));
             }
         }

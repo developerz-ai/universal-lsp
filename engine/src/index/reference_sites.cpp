@@ -191,6 +191,12 @@ EdgeProof proof_of(const QueryEdge& edge) noexcept {
     return certain(edge) ? EdgeProof::proven : EdgeProof::guess;
 }
 
+bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
+    const auto context = facts.refs.context[ref];
+    const auto kind = analysis::graph::edge_kind(context);
+    return context != RefContext::write && !(kind && analysis::graph::is_call(*kind));
+}
+
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
                                          EdgeProof edge, std::span<const std::uint32_t> together) {
@@ -226,6 +232,7 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
         const auto& range = facts.refs.range[i];
         out.push_back({from.file, range.bytes.begin, range.bytes.end, certain, user,
                        range.start_line, import});
+        out.back().reads = only_reads(facts, i);
     }
     return out;
 }

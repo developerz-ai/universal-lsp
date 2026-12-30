@@ -57,6 +57,10 @@ bool free_method(const FileFacts& facts, std::uint32_t def);
 /// memo(function Row() {})`, which alone sees that.
 bool of_a_block(const FileFacts& facts, std::uint32_t def);
 
+/// The code that sees a definition in a function by its name: the block it is written in
+/// (Defs::block), else all of that function. Empty for one that no function has.
+Span seen_within(const FileFacts& facts, std::uint32_t def);
+
 /// TypeScript, JavaScript: the object that function `def` is given to (Defs::receiver), `kit` of
 /// `kit.open = () => 1`, `exports` of what a CommonJS module hands on. Empty for any other.
 std::string_view given_to(const FileFacts& facts, std::uint32_t def);

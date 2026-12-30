@@ -97,6 +97,13 @@ bool of_a_block(const FileFacts& facts, std::uint32_t def) {
            detail::holds_scripts(facts.language) && facts.language != "javascript";
 }
 
+Span seen_within(const FileFacts& facts, std::uint32_t def) {
+    const auto around = facts.defs.parent[def];
+    const auto block = facts.block_of(def);
+    const bool of_a_function = around != kNone && callable(facts.defs.kind[around]);
+    return block.empty() && of_a_function ? facts.defs.range[around].bytes : block;
+}
+
 std::string_view given_to(const FileFacts& facts, std::uint32_t def) {
     const auto object = facts.receiver_of(def);
     if (facts.defs.kind[def] != DefKind::function || object.empty() ||

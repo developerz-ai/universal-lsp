@@ -119,6 +119,16 @@ EdgeCase swift(const char* what, const std::string& base, const std::string& own
 const std::string kOfString = "func open(_ s: String) {}";
 const std::string kOfInt = "func open(_ n: Int) {}";
 
+/// `open(a0: String, a1: String)`, of so many that the list is not kept: of two such methods nobody
+/// knows that they take the same.
+std::string of_many(const std::string& label, const std::string& each) {
+    std::string out = "open(";
+    for (int i = 0; i < 65; ++i) {
+        out += (i == 0 ? "" : ", ") + label + std::to_string(i) + ": " + each;
+    }
+    return out + ")";
+}
+
 // Swift's labels are part of a name, and no call has them here. Two methods that one call may write
 // the same are both meant by it; of two that differ the nearest is, and a rename of the other asks
 // (EngineMcpPassedOver).
@@ -129,6 +139,14 @@ INSTANTIATE_TEST_SUITE_P(
         swift("on self, the own one", kOfString, kOfInt, "self.open(s)", kOwn, "candidate"),
         swift("on a value", kOfString, kOfInt, "b.open(s)", kInherited, "candidate"),
         swift("no call", kOfString, kOfInt, "let f = b.open", kInherited, "candidate"),
+        swift("one more of a variadic, which has no label",
+              "func open(values: String, _ tail: String) {}", "func open(values: Int...) {}",
+              "b.open(values: s, s)", kInherited, "candidate"),
+        swift("a variadic starts with its label", kOfString, "func open(values: Int...) {}",
+              "b.open(s)", kOwn, "certain"),
+        swift("lists too long to be kept", "func " + of_many("a", "String") + " {}",
+              "func " + of_many("b", "String") + " {}", "b." + of_many("b", "s"), kInherited,
+              "candidate"),
         swift("on super", kOfString, kOfInt, "super.open(s)", kInherited, "certain"),
         swift("another label", "func open(with s: String) {}", kOfInt, "self.open(with: s)", kOwn,
               "certain"),

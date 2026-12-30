@@ -18,20 +18,35 @@ using extract::DefKind;
 using extract::kNone;
 using extract::RefContext;
 
-/// A parameter of a Swift method, `twice:Bool`.
+/// An argument that a Swift method takes, `twice:Bool`. `values:Int...` is two: one of its label,
+/// and any number behind that, which have none.
 struct Labelled {
     std::string_view label;
     bool block = false; // which stands behind the call, and has no label there
-    bool many = false;  // `Int...`
+    bool first = false; // of `Int...`: without it there are none behind it
+    bool many = false;  // the ones behind it
 };
 
-std::vector<Labelled> labelled(std::string_view parameters) {
-    std::vector<Labelled> out;
+struct Takes {
+    std::vector<Labelled> arguments;
+    std::size_t parameters = 0;
+
+    /// Behind the parameter that starts at `i`, when no argument is given to it.
+    std::size_t past(std::size_t i) const { return i + (arguments[i].first ? 2 : 1); }
+};
+
+Takes labelled(std::string_view parameters) {
+    Takes out;
     for (auto list = parameters.substr(1, parameters.size() - 2); !list.empty();) {
+        ++out.parameters;
         const auto one = take_type(list);
-        out.push_back({.label = one.substr(0, one.find(':')),
-                       .block = one.find("->") != std::string_view::npos,
-                       .many = one.ends_with("...")});
+        const bool block = one.find("->") != std::string_view::npos;
+        const bool several = one.ends_with("...");
+        out.arguments.push_back(
+            {.label = one.substr(0, one.find(':')), .block = block, .first = several});
+        if (several) {
+            out.arguments.push_back({.label = "_", .block = block, .many = true});
+        }
     }
     return out;
 }
@@ -47,14 +62,15 @@ bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
     }
     const auto left = labelled(mine);
     const auto right = labelled(its);
-    // The most arguments that both take, of the parameters from these two on.
-    std::vector<std::vector<std::size_t>> most(left.size() + 1,
-                                               std::vector<std::size_t>(right.size() + 1));
-    for (auto i = left.size(); i-- > 0;) {
-        for (auto j = right.size(); j-- > 0;) {
-            const auto& l = left[i];
-            const auto& r = right[j];
-            most[i][j] = std::max(most[i + 1][j], most[i][j + 1]);
+    // The most arguments that both take, of those from these two on: a list has no more than 512
+    // bytes (extract::detail::parameters_of).
+    std::vector<std::vector<std::size_t>> most(
+        left.arguments.size() + 1, std::vector<std::size_t>(right.arguments.size() + 1));
+    for (auto i = left.arguments.size(); i-- > 0;) {
+        for (auto j = right.arguments.size(); j-- > 0;) {
+            const auto& l = left.arguments[i];
+            const auto& r = right.arguments[j];
+            most[i][j] = std::max(most[left.past(i)][j], most[i][right.past(j)]);
             if (l.label == r.label || (l.block && r.block)) {
                 const auto& next = most[l.many && !r.many ? i : i + 1];
                 most[i][j] = std::max(most[i][j], 1 + next[r.many && !l.many ? j : j + 1]);
@@ -65,7 +81,8 @@ bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
         const auto counts = counts_of(of, def);
         return counts ? std::size_t{counts->least} : all;
     };
-    return most[0][0] >= std::max(needs(a, own, left.size()), needs(b, other, right.size()));
+    return most[0][0] >=
+           std::max(needs(a, own, left.parameters), needs(b, other, right.parameters));
 }
 
 } // namespace
@@ -112,7 +129,8 @@ bool Overloads::overrides(SymRef own, SymRef member, const std::vector<SymRef>& 
         return same == Tri::yes;
     }
     const auto& mine = in_.rec(own.file).surface();
-    if (mine.parameters_of(own.def) == in_.rec(member.file).surface().parameters_of(member.def)) {
+    const auto said = mine.parameters_of(own.def);
+    if (!said.empty() && said == in_.rec(member.file).surface().parameters_of(member.def)) {
         return true; // a type that both spell so
     }
     // `Int` over `T`, or beside `[Int]`: where it does not say that it overrides one, it is

@@ -207,7 +207,8 @@ std::optional<NameVerdict> FileNames::by_module(const NameSubject& subject, std:
     if (!split && !(code && modules().routes()) && !means(modules().of(written, from), subject)) {
         return NameVerdict::explained;
     }
-    if (modules().places() == nullptr) {
+    const auto* there = modules().places();
+    if (there == nullptr) {
         paid_ = paid_ || budget.take(text_.size());
         if (!paid_) {
             return std::nullopt;
@@ -220,9 +221,9 @@ std::optional<NameVerdict> FileNames::by_module(const NameSubject& subject, std:
         if (!read) {
             return NameVerdict::open; // the file's time is up, and in_time() says so
         }
-        modules().read(std::move(*read));
+        there = &modules().read(std::move(*read));
     }
-    const auto& places = modules().places()->places;
+    const auto& places = there->places;
     const auto next = std::ranges::lower_bound(places, end, {}, &ModulePlace::begin);
     // None ends here in a comment, a string, `:Till`, `as: Till`, a `defmodule` and `Till.Low`.
     if (next == places.begin() || std::prev(next)->end != end || !std::prev(next)->items.empty()) {

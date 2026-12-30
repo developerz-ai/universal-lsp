@@ -65,7 +65,7 @@ public:
     /// a `quote`.
     const ModulePlaces* places() const noexcept { return places_ ? &*places_ : nullptr; }
 
-    void read(ModulePlaces places) { places_ = std::move(places); }
+    const ModulePlaces& read(ModulePlaces places) { return places_.emplace(std::move(places)); }
 
     /// What the module `path` that code at `at` writes may be, each a whole name.
     std::vector<Way> of(std::string_view path, std::uint32_t at);

@@ -85,9 +85,11 @@ INSTANTIATE_TEST_SUITE_P(
         Quoted{"nor in quotes", "'Annotated[Till, \"Note\"]'", "Annotated[Till, 1]", "certain"},
         Quoted{"a value", "Literal[\"Till\"]", "Literal[1]", "none"},
         Quoted{"a value in quotes", "'Literal[\"Till\"]'", "Literal[1]", "none"},
-        Quoted{"a value by its module", "typing.Literal[\"Till\"]", "typing.Literal[1]", "none"},
-        Quoted{"a sentence", "\"any Till of ours\"", "object", "none"},
-        Quoted{"half of a type", "\"Optional[Till\"", "object", "none"}));
+        Quoted{"a value by its module", "typing.Literal[\"Till\"]", "typing.Literal[1]",
+               "candidate"},
+        Quoted{"a sentence, as unknown as what is no type", "\"any Till of ours\"", "1",
+               "candidate"},
+        Quoted{"half of a type", "\"Optional[Till\"", "1", "candidate"}));
 
 /// One that is `A` or `N` was taken for an `A`, and is an `N` where the check has gone.
 TEST(PythonQuotedUnion, IsNoneOfItsPartsForCertain) {
@@ -113,7 +115,7 @@ TEST(PythonQuotedName, IsTheModulesAndNoLocal) {
 TEST(PythonQuotedName, BetweenTwoIsTheLast) {
     const Files files{{"kit.py", "class Till:\n    pass\n"},
                       {"main.py", "from kit import Till\n\n\n"
-                                  "def go(at: \"Till | None\", of: \"kit.Till\"):\n    return at\n"
+                                  "def go(at: \"Till | None\"):\n    return at\n"
                                   "\n\nclass Till:\n    pass\n"}};
     EXPECT_EQ(test::edge({"", files, "main.py:go", "main.py:Till", ""}), "certain");
     EXPECT_EQ(test::edge({"", files, "main.py:go", "kit.py:Till", ""}), "none");

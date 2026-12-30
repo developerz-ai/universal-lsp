@@ -850,8 +850,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   differently (`&self` and `self`: which rustc tries first depends on the value), where the type's
   own is for some of its values (`impl Store<u8>`), under an `#[cfg]` or private to another module.
   Else the type's own is the answer, as for rustc. A trait implemented for `&Store` is not read.
-- **`extern crate self as app;`** is no syntax the grammar knows: `app::f()` after it finds
-  nothing, `crate::f()` does.
+- **A `use` in a function that starts at another `use` of it** (`use crate::a; use a::f;`) is read by
+  the resolver from the module: what `a::f` is there is a candidate, and nothing where the module has
+  no `a`. A rename, which reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed
 

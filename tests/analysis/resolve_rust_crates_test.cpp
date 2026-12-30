@@ -94,6 +94,9 @@ TEST(RustCrates, APathLeadsWhereTheLibraryShowsIt) {
         {"pub fn f() {}\n", "extern crate my_core;\nfn run() { my_core::f(); }\n", call + "f"},
         {"pub fn f() {}\n", "extern crate my_core as c;\nmod m { fn run() { c::f(); } }\n",
          "::" + call + "f"},
+        {"pub fn f() {}\n",
+         "extern crate self as me;\npub use my_core::f;\nmod m { fn run() { me::f(); } }\n",
+         "::" + call + "f"},
         {"pub mod a { pub fn f() {} }\n", "fn run() { my_core::a::f(); }\n", call + "a::f"},
         // Through what the library re-exports of modules it does not show.
         {"mod a { pub fn f() {} }\npub use a::f;\n", "fn run() { my_core::f(); }\n", call + "a::f"},

@@ -129,6 +129,36 @@ TEST(QuerySteps, AFieldThatANodeMustNotHaveIsLookedForOnce) {
     EXPECT_LE(once, each - each / 20) << "looked for by each pattern " << each << " steps";
 }
 
+// `let x: T0 | T1 = ""`: a match for each thing that the value may be waits behind the name, and
+// another pattern starts at each type between them. Those that wait stay as they are.
+TEST(QuerySteps, MatchesThatWaitAreNotComparedAtEveryNode) {
+    constexpr int kTypes = 300;
+    std::string text = "let x: T";
+    for (int i = 1; i < kTypes; ++i) {
+        text += " | T" + std::to_string(i);
+    }
+    text += " = '';\n";
+    const auto& typescript = test::language("typescript");
+    const auto tree = parsed(typescript, text);
+    const auto cost = [&](int ways) {
+        std::string patterns = "(type_identifier) @type\n"
+                               "(variable_declarator name: (identifier) @name value: [";
+        for (int i = 0; i < ways; ++i) {
+            patterns += "(string) ";
+        }
+        const parse::CompiledQuery query(typescript.ts_language(), patterns + "])",
+                                         "query_steps_test");
+        int matches = 0;
+        const auto steps = ulsp::test::steps_of([&] {
+            (void)parse::run_query(query, ts_tree_root_node(tree.get()), text, {},
+                                   [&](const parse::Match&) { ++matches; });
+        });
+        EXPECT_EQ(matches, kTypes + 1);
+        return steps;
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 4), ulsp::test::linear);
+}
+
 // `x` in backticks is a string like another. Only a tagged one (sql`...`) is of a language of its
 // own, and only a file with one is searched for them.
 TEST(QuerySteps, ATemplateWithoutATagCostsNoSearch) {

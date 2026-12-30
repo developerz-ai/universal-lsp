@@ -73,6 +73,7 @@ void register_diagnostics(Service& service, rpc::Dispatcher& dispatcher,
         dispatcher, "textDocument/diagnostic", std::nullopt,
         [&service, &publisher](rpc::RequestContext& context, const ViewPtr& view) {
             const auto& stop = context.stop();
+            const auto seen = publisher.events();
             FromIndex index;
             attempt(service, *view, stop, [&] { index = from_index(service, *view, stop); });
             std::vector<IndexDiagnostic> extra = index.found;
@@ -82,7 +83,7 @@ void register_diagnostics(Service& service, rpc::Dispatcher& dispatcher,
             context.throw_if_cancelled();
             if (service.client().refreshes_diagnostics &&
                 service.documents().find(view->uri()) == view) {
-                publisher.told(view, std::move(index.found));
+                publisher.told(view, std::move(index.found), seen);
             }
             return report(context,
                           diagnostic_items(context.out(), *view, service.encoding(), extra));

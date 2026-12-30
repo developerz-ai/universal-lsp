@@ -59,13 +59,18 @@ public:
     /// The document closed: nothing pending for it is published.
     void forget(const std::string& uri);
 
-    /// The client asked for `view` itself, and `told` is what the index had to say: `publish` is
-    /// called with that once there may be more.
-    void told(ViewPtr view, Told told);
+    /// How often something happened after which an index may say something else: it became
+    /// complete, or a document was saved. For `told`, taken before the index is asked.
+    std::uint64_t events() const;
 
-    /// `saved` was saved, which another file may have waited for too: after the delay `publish` is
-    /// called for each document that its client was `told` of.
-    void look_again(const ViewPtr& saved);
+    /// The client asked for `view` itself, and `told` is what the index had to say: `publish` is
+    /// called with that once there may be more, which is at once when one of the `events` came
+    /// since `seen`: nobody else looks for the sake of that one again.
+    void told(ViewPtr view, Told told, std::uint64_t seen);
+
+    /// A document was saved, which others may have waited for too: after the delay `publish` is
+    /// called for each that its client was `told` of.
+    void look_again();
 
     /// The client asks for all of them again.
     void forget_all();
@@ -85,8 +90,9 @@ private:
     struct Wake {
         std::mutex mutex; // guards all that is pending or owed too
         std::condition_variable_any changed;
-        std::uint64_t generation = 0; // bumped by every schedule and completion
-        std::uint64_t completions = 0;
+        std::uint64_t generation = 0; // bumped by every schedule and event
+        std::uint64_t events = 0;
+        std::chrono::steady_clock::time_point due; // when to look for the sake of the last save
     };
 
     void run(const std::stop_token& stop);
@@ -98,7 +104,7 @@ private:
     std::map<std::string, Pending, std::less<>> pending_;
     /// Told while an index was not complete.
     std::map<std::string, Pending, std::less<>> owed_;
-    std::uint64_t completions_ = 0; // up to where `owed_` was looked at again
+    std::uint64_t events_ = 0;      // up to where `owed_` was looked at again
     core::BackgroundPool owner_{1}; // last: stopped and joined first
     core::TaskHandle task_;
 };

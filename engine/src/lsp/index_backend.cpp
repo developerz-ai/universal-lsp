@@ -135,7 +135,7 @@ public:
         wake(*view);
         push(view);
         if (service_.client().pulls_diagnostics) {
-            publisher_->look_again(view);
+            publisher_->look_again();
         }
     }
 
@@ -213,12 +213,17 @@ private:
         }
     }
 
-    /// Has a client that was told `before` of `view` ask again when the index says something else.
-    std::optional<Told> refresh(const detail::DocView& view, const Told& before,
+    /// Has a client that was told `before` of the document `uri` ask again when the index says
+    /// something else of it as it is now.
+    std::optional<Told> refresh(const std::string& uri, const Told& before,
                                 const std::stop_token& stop) {
+        const ViewPtr view = service_.documents().find(uri);
+        if (view == nullptr) {
+            return std::nullopt; // closed
+        }
         detail::FromIndex index{.found = {}, .whole = false};
-        detail::attempt(service_, view, stop,
-                        [&] { index = detail::from_index(service_, view, stop); });
+        detail::attempt(service_, *view, stop,
+                        [&] { index = detail::from_index(service_, *view, stop); });
         if (!index.whole || index.found == before) {
             return before;
         }
@@ -230,6 +235,9 @@ private:
     /// On the publisher's thread, one document at a time.
     std::optional<Told> publish(const detail::DocView& view, const Told* before,
                                 const std::stop_token& stop) {
+        if (service_.client().pulls_diagnostics) {
+            return before == nullptr ? std::nullopt : refresh(view.uri(), *before, stop);
+        }
         {
             const std::scoped_lock lock(sending_);
             closed_meanwhile_.clear();
@@ -237,9 +245,6 @@ private:
         if (service_.documents().find(view.uri()).get() != &view) {
             // Closed while it waited, or changed: that version comes in its turn.
             return std::nullopt;
-        }
-        if (service_.client().pulls_diagnostics) {
-            return before == nullptr ? std::nullopt : refresh(view, *before, stop);
         }
         detail::FromIndex index;
         detail::attempt(service_, view, stop, [&] {

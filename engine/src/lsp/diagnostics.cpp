@@ -247,24 +247,30 @@ void DiagnosticsPublisher::forget(const std::string& uri) {
     owed_.erase(uri);
 }
 
-void DiagnosticsPublisher::told(ViewPtr view, Told told) {
+std::uint64_t DiagnosticsPublisher::events() const {
     const std::scoped_lock lock(wake_->mutex);
-    std::string uri = view->uri();
-    pending_.erase(uri);
-    owed_.insert_or_assign(std::move(uri), Pending{std::move(view), {}, std::move(told)});
+    return wake_->events;
 }
 
-void DiagnosticsPublisher::look_again(const ViewPtr& saved) {
+void DiagnosticsPublisher::told(ViewPtr view, Told told, std::uint64_t seen) {
     {
         const std::scoped_lock lock(wake_->mutex);
-        const auto due = clock_.now() + delay_;
-        pending_.merge(owed_); // `told` leaves none in both
-        for (auto& [uri, pending] : pending_) {
-            pending.due = due;
-            if (uri == saved->uri()) {
-                pending.view = saved;
-            }
-        }
+        const bool late = seen != wake_->events; // the owner may be past what came since
+        std::string uri = view->uri();
+        pending_.erase(uri);
+        owed_.erase(uri);
+        (late ? pending_ : owed_)
+            .emplace(std::move(uri), Pending{std::move(view), wake_->due, std::move(told)});
+        ++wake_->generation;
+    }
+    wake_->changed.notify_all();
+}
+
+void DiagnosticsPublisher::look_again() {
+    {
+        const std::scoped_lock lock(wake_->mutex);
+        wake_->due = clock_.now() + delay_;
+        ++wake_->events;
         ++wake_->generation;
     }
     wake_->changed.notify_all();
@@ -280,7 +286,7 @@ std::function<void()> DiagnosticsPublisher::index_completed() const {
     return [wake = wake_] {
         {
             const std::scoped_lock lock(wake->mutex);
-            ++wake->completions;
+            ++wake->events;
             ++wake->generation;
         }
         wake->changed.notify_all();
@@ -295,12 +301,14 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
             const std::uint64_t seen = wake_->generation;
             const auto woken = [&] { return wake_->generation != seen; };
             const auto now = clock_.now();
-            if (completions_ != wake_->completions) {
-                completions_ = wake_->completions;
-                for (auto& [uri, owed] : owed_) {
-                    owed.due = now;
+            if (events_ != wake_->events) {
+                events_ = wake_->events;
+                pending_.merge(owed_); // `schedule` and `told` leave none in both
+                for (auto& [uri, pending] : pending_) {
+                    if (pending.before) {
+                        pending.due = wake_->due;
+                    }
                 }
-                pending_.merge(owed_); // `schedule` leaves none in both
             }
             if (pending_.empty()) {
                 wake_->changed.wait(lock, stop, woken);

@@ -2,10 +2,20 @@
 // text it sent without the wait of a push, is pushed none beside it, and is told to ask again when
 // the index has more to say.
 #include "../core/gate.hpp"
+#include "lsp/diagnostics.hpp"
 #include "lsp_fixture.hpp"
 
+#include <chrono>
+#include <condition_variable>
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -180,6 +190,76 @@ TEST_F(LspPullLayers, TheClientAsksAgainWhenASaveBringsThemBack) {
     // The thread that would have pushed is the one that asked for this.
     EXPECT_EQ(log_.count(is_push), 0U) << "the client asks for them";
     EXPECT_EQ(log_.count(is_refresh), 1U);
+}
+
+/// The publisher alone, whose client asks for itself: what it looks at again.
+class LspToldDocuments : public testing::Test {
+protected:
+    using Publisher = lsp::detail::DiagnosticsPublisher;
+
+    lsp::detail::ViewPtr document(const std::string& doc_uri) {
+        return documents_.open(doc_uri, "typescript", 1, "const a = 1;\n");
+    }
+
+    /// Whether the document `doc_uri` is looked at from now on, before the limit.
+    bool looked_at(const std::string& doc_uri) {
+        std::unique_lock lock(mutex_);
+        return changed_.wait_for(lock, wait_limit, [&] { return looked_.contains(doc_uri); });
+    }
+
+    void SetUp() override {
+        publisher_.emplace(clock_, delay_,
+                           [this](const lsp::detail::DocView& view, const Publisher::Told* before,
+                                  const std::stop_token&) -> std::optional<Publisher::Told> {
+                               {
+                                   const std::scoped_lock lock(mutex_);
+                                   looked_.insert(view.uri());
+                               }
+                               changed_.notify_all();
+                               return before == nullptr ? std::nullopt : std::optional(*before);
+                           });
+    }
+
+    static constexpr std::chrono::milliseconds delay_{150};
+    core::FakeClock clock_;
+    lsp::detail::Documents documents_{[](const std::optional<std::filesystem::path>&) {
+                                          return lsp::detail::Languages(
+                                              std::shared_ptr<void>(),
+                                              &analysis::parse::LanguageRegistry::builtin());
+                                      },
+                                      [](const std::filesystem::path&) { return std::string(); }};
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::set<std::string> looked_;
+    std::optional<Publisher> publisher_; // last: its thread uses the others
+};
+
+// A pull reads the index, the index becomes complete, and only then it is noted what the pull was
+// told: nothing more will happen that has the client ask again.
+TEST_F(LspToldDocuments, AreLookedAtForWhatCameWhileTheyWereAnswered) {
+    const std::vector<std::pair<std::string, std::function<void()>>> events{
+        {"complete", publisher_->index_completed()},
+        {"saved", [this] { publisher_->look_again(); }}};
+    for (const auto& [name, happen] : events) {
+        const auto seen = publisher_->events();
+        happen();
+        // The thread is past the event when it comes to what was scheduled after it.
+        publisher_->schedule(document("untitled:other-" + name));
+        clock_.advance(delay_);
+        ASSERT_TRUE(looked_at("untitled:other-" + name));
+        publisher_->told(document("untitled:" + name), {}, seen);
+        ASSERT_TRUE(looked_at("untitled:" + name)) << "the client is never told to ask again";
+    }
+}
+
+TEST_F(LspToldDocuments, AreLookedAtAtEachEventAfterTheirAnswer) {
+    publisher_->told(document("untitled:a"), {}, publisher_->events());
+    for (int i = 0; i < 2; ++i) { // what it was told holds after a look that found the same
+        publisher_->index_completed()();
+        EXPECT_TRUE(looked_at("untitled:a"));
+        const std::scoped_lock lock(mutex_);
+        looked_.clear();
+    }
 }
 
 } // namespace

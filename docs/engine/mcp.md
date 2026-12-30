@@ -276,6 +276,12 @@ A frame of `trace_to_symbols` and `ulsp trace` has the path the program was star
 leads into the workspace by symbolic links (`/tmp` and `/var` on macOS, a linked checkout) it is of
 that file and no namesake, also when the file is gone; on Windows links are not followed for it.
 
+A frame's line is one of the text that ran. Where the trace also names the function (`in open`, `at
+Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
+is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
+of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
+JavaScript frame, where V8 makes names up (`_onTimeout`).
+
 ### Naming a symbol
 
 Wherever a tool takes a `handle` it also takes a name, best fit first

@@ -460,6 +460,7 @@ add_library(ulsp_index
     src/index/through_bases.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
+    src/index/trace_function.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
     src/index/use_lines.cpp

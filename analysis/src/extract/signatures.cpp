@@ -53,6 +53,31 @@ void next(std::string& out) {
     out += out.back() == '(' ? "" : ",";
 }
 
+/// `(K,V)` of `partial class Till<K, V>`, whose other parts name them so too: a `partial class
+/// Till` is another class. Empty where the head has a constructor, which arguments_told() counts.
+std::string csharp_types(TSNode type, std::string_view source) {
+    bool partial = false;
+    TSNode types{};
+    for (const TSNode part : parse::named_children(type)) {
+        if (type_of(part) == "parameter_list") {
+            return {};
+        }
+        partial = partial || parse::node_text(part, source) == "partial";
+        types = type_of(part) == "type_parameter_list" ? part : types;
+    }
+    if (!partial || ts_node_is_null(types)) {
+        return {};
+    }
+    std::string out = "(";
+    for (const TSNode each : parse::named_children(types)) {
+        if (type_of(each) == "type_parameter") {
+            next(out);
+            out += parse::node_text(field(each, "name"), source);
+        }
+    }
+    return out + ")";
+}
+
 /// `(int,ref string)`: a `ref`, `out` or `in` tells two methods apart, a name does not.
 std::string csharp(TSNode method, std::string_view source) {
     std::string out = "(";
@@ -266,7 +291,7 @@ std::string rust(TSNode function, std::string_view source) {
 bool told_by_parameters(std::string_view language, DefKind kind) {
     const bool kotlin = language == "kotlin";
     return kind == DefKind::method || (callable(kind) && (kotlin || language == "swift")) ||
-           (kind == DefKind::type && kotlin);
+           (kind == DefKind::type && kotlin) || (names_type(kind) && language == "csharp");
 }
 
 std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
@@ -277,6 +302,8 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = java_parameters(method, source);
     } else if (language == "csharp" && kind == "method_declaration") {
         out = csharp(method, source);
+    } else if (language == "csharp") {
+        out = csharp_types(method, source);
     } else if (language == "kotlin" && kind == "function_declaration") {
         out = kotlin(method, source);
     } else if (language == "kotlin" && kind == "type_alias") {

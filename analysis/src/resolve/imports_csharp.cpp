@@ -158,6 +158,21 @@ CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other) {
     return it->second;
 }
 
+bool in_parts(const FileRecord& r, std::uint32_t def) {
+    return r.language == "swift" || (r.language == "csharp" && (r.surface().defs.modifiers[def] &
+                                                                extract::modifier::partial) != 0);
+}
+
+bool parts_of_one(Workspace& ws, SymRef a, SymRef b) {
+    const auto& one = ws.records[a.file];
+    const auto& two = ws.records[b.file];
+    const auto words = one.surface().defs.modifiers[a.def] & two.surface().defs.modifiers[b.def];
+    return (words & extract::modifier::partial) != 0 && one.language == two.language &&
+           one.def_qname[a.def] == two.def_qname[b.def] &&
+           one.surface().parameters_of(a.def) == two.surface().parameters_of(b.def) &&
+           csharp_kin(ws, a.file, b.file) != CSharpProjects::Kin::none;
+}
+
 bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found) {
     using Kin = CSharpProjects::Kin;
     const auto spaceless = [&](SymRef ref) {

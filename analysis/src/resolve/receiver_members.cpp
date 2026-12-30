@@ -299,8 +299,8 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         prefer_inherent(local);
         return local;
     }
-    // Swift: `open(url:)` in an extension elsewhere, beside an `open(file:)` that is no such call.
-    if (!local.empty() && (o.language != "swift" || Overloads(*this).any_takes(local))) {
+    // `open(url:)` in a part of it elsewhere, beside an `open(file:)` that is no such call.
+    if (!local.empty() && (!detail::in_parts(o, owner.def) || Overloads(*this).any_takes(local))) {
         return local;
     }
     drop_of_another(out_of_line, owner);

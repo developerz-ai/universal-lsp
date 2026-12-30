@@ -4,6 +4,7 @@
 #include "base_order.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_names.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "provided_as.hpp"
@@ -206,6 +207,11 @@ void Lookup::drop_of_another(std::vector<SymRef>& members, SymRef owner) {
         }
         if (go && !one_package(member) && !hands_on(ws_, owner, member.file, consulted_)) {
             return true;
+        }
+        if (in != extract::kNone && detail::in_parts(o, owner.def) &&
+            there.def_qname[in] == whole) {
+            consulted_.insert(name); // told when that one is a part no more
+            return !detail::parts_of_one(ws_, owner, {member.file, in});
         }
         // A member belongs to its own class declaration even when qualified names coincide.
         return std::ranges::any_of(there.by_name.find(name), [&](std::uint32_t row) {

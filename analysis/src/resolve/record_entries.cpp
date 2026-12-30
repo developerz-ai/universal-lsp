@@ -18,7 +18,7 @@ using extract::kNone;
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
     constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
-                                   m::abstract_ | m::override_ | m::getter;
+                                   m::abstract_ | m::override_ | m::getter | m::partial;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
     // Past every modifier, and in the 32 bits returned.
     static_assert(m::last + 1U < 32U);

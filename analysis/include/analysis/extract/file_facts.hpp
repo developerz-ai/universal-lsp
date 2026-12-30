@@ -55,11 +55,11 @@ struct Defs {
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
     /// labels, Go with its results behind them. In Swift and Kotlin of a function too, there of an
     /// alias its function type: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
-    /// `(&self)`, of a Rust macro what it makes of the items it is given
-    /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
-    /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
-    /// Java enum's constant how many it passes. In Elixir and Erlang, of a function how many it
-    /// takes. Empty when that is not plainly said; absent when it is for all.
+    /// `(&self)`, of a macro what it makes of its items (extract/rust_macro_names.hpp). Of a C#
+    /// `partial` type what it is given, `(K,V)`. Java, C#, Kotlin, Scala: of a constructor how many
+    /// arguments it takes (`1-2`, `1-` with no most), of a type the same of the one its head
+    /// declares, of a Java enum's constant how many it passes. In Elixir and Erlang, of a function
+    /// how many it takes. Empty when that is not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the

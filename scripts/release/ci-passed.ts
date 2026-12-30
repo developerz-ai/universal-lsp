@@ -12,19 +12,21 @@
  *   bun run scripts/release/ci-passed.ts --sha <commit> [--check <name>] [--timeout-min 60]
  *
  * --check waits for another check, on that commit alone: what release-please.yml started at the
- * tag and the release must not ship without (RUST_TRUTH_CHECK).
+ * tag and the release must not ship without (RUST_TRUTH_CHECK, DEEP_CHECK).
  *
  * Needs GH_TOKEN with `checks: read`, GITHUB_REPOSITORY and the commits' history.
  */
 import { computeAffected } from '../lib/affected.ts';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { fail, ok } from '../lib/log.ts';
+import { fail, ok, warn } from '../lib/log.ts';
 import { releaseOnly } from '../lib/release-only.ts';
 
 export const REQUIRED_CHECK = 'Aggregate CI';
 /** The job of rust-truth.yml: its own run, because it executes code no release job may share. */
 export const RUST_TRUTH_CHECK = 'SCIP ground truth (Rust)';
+/** The last job of deep.yml: every group of the deep run is green, here or on the same code before. */
+export const DEEP_CHECK = 'Deep checks';
 
 export type CheckRun = { status: string; conclusion: string | null };
 export type Verdict = 'passed' | 'failed' | 'pending';
@@ -43,11 +45,12 @@ export function verdict(runs: CheckRun[]): Verdict {
 /** More commits than this in a row that build nothing is a history somebody should look at. */
 const MAX_UNBUILT = 50;
 
-/**
- * `sha` and the commits under it, down to the first whose push run built and tested the code:
- * the ones whose verdicts together say that the code at `sha` passed.
- */
-export async function commitsToJudge(sha: string, root = REPO_ROOT): Promise<string[]> {
+/** `sha` and the commits under it, down to the first of which `differs` says yes. */
+async function downFrom(
+  sha: string,
+  root: string,
+  differs: (changed: string[], parent: string, at: string) => Promise<boolean>,
+): Promise<string[]> {
   const git = async (...argv: string[]) => {
     const done = await run(['git', ...argv], root);
     if (done.code !== 0)
@@ -60,25 +63,60 @@ export async function commitsToJudge(sha: string, root = REPO_ROOT): Promise<str
     const changed = (await git('diff', '-z', '--no-renames', '--name-only', parent, at))
       .split('\0')
       .filter(Boolean);
-    if (computeAffected(changed).buildNeeded && !(await releaseOnly(parent, at, root)))
-      return commits;
+    if (await differs(changed, parent, at)) return commits;
     commits.push(parent);
     at = parent;
   }
   throw new Error(`none of the ${MAX_UNBUILT} commits up to ${sha} builds anything`);
 }
 
-async function checkRuns(repo: string, sha: string, check: string): Promise<CheckRun[]> {
+/**
+ * `sha` and the commits under it, down to the first whose push run built and tested the code:
+ * the ones whose verdicts together say that the code at `sha` passed.
+ */
+export const commitsToJudge = (sha: string, root = REPO_ROOT): Promise<string[]> =>
+  downFrom(
+    sha,
+    root,
+    async (changed, parent, at) =>
+      computeAffected(changed).buildNeeded && !(await releaseOnly(parent, at, root)),
+  );
+
+/**
+ * `sha` and the commits under it that the deep checks cannot tell from it: between them there is
+ * nothing but versions and prose. Less than CI's lanes skip: a script or a baseline builds nothing,
+ * and the deep checks are made of them.
+ */
+export const sameToDeepChecks = (sha: string, root = REPO_ROOT): Promise<string[]> =>
+  downFrom(sha, root, async (changed, parent, at) => {
+    const prose = changed.every((file) => /^docs\/|\.md$/.test(file));
+    if (prose && !computeAffected(changed).buildNeeded) return false;
+    return !(await releaseOnly(parent, at, root));
+  });
+
+/** Failed calls in a row after which it is no hiccup of the API. */
+const ATTEMPTS = 5;
+
+/**
+ * The runs of `check` on `sha`. A release waits here for hours, a call every half minute, and one of
+ * them that GitHub answers with a 502 is no verdict: it is asked again, `pause` ms later.
+ */
+export async function checkRuns(
+  repo: string,
+  sha: string,
+  check: string,
+  pause = 10_000,
+): Promise<CheckRun[]> {
   const name = encodeURIComponent(check);
-  const res = await run([
-    'gh',
-    'api',
-    `repos/${repo}/commits/${sha}/check-runs?check_name=${name}`,
-    '--jq',
-    '[.check_runs[] | {status, conclusion}]',
-  ]);
-  if (res.code !== 0) throw new Error(`gh api check-runs for ${sha} failed: ${res.stderr.trim()}`);
-  return JSON.parse(res.stdout) as CheckRun[];
+  const path = `repos/${repo}/commits/${sha}/check-runs?check_name=${name}`;
+  for (let attempt = 1; ; attempt++) {
+    const res = await run(['gh', 'api', path, '--jq', '[.check_runs[] | {status, conclusion}]']);
+    if (res.code === 0) return JSON.parse(res.stdout) as CheckRun[];
+    const why = `gh api check-runs for ${sha} failed: ${res.stderr.trim()}`;
+    if (attempt === ATTEMPTS) throw new Error(`${why}, ${ATTEMPTS} times in a row`);
+    warn(`ci-passed: ${why}. Asking again`);
+    await Bun.sleep(pause);
+  }
 }
 
 async function main(argv: string[]): Promise<number> {

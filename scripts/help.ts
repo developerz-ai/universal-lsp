@@ -19,7 +19,7 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/check', 'everything, sanitizers included; 17-47 min. Before a release: no push needs it'],
   [
     'bin/check --deep',
-    'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',
+    'what deep.yml runs before a release (fuzz, soak, TSan, SCIP ..), here: hours. `--group <job>`: one job of it',
   ],
   [
     'bin/fmt [--check] [--all | files...]',

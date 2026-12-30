@@ -180,8 +180,7 @@ ToolSpec path_tool(const ToolContext& ctx) {
         .name = "path",
         .description =
             "How does A reach B: the shortest route over calls, references and imports, with "
-            "the line where each hop uses the next. k > 1 adds the next-best routes through other "
-            "symbols. "
+            "the line that makes each hop. k > 1 adds the next-best routes through other symbols. "
             "Guessed edges are left out unless allow_heuristic.",
         .arguments = {detail::handle_argument("from"), detail::handle_argument("to"),
                       arg::integer("max_hops", 1, most_hops, 6),

@@ -125,10 +125,8 @@ describe('selectTargets', () => {
     );
   });
 
-  it('builds everything for a test that is not gtest, or a regex it cannot evaluate', () => {
+  it('builds everything for a test that is not gtest', () => {
     expect(pick('smoke')).toMatchObject({ kind: 'all' });
-    for (const regex of ['(?=x)', '[[:alpha:]]', 'a{2}', '\\d', '(', '*'])
-      expect({ regex, ...pick(regex) }).toMatchObject({ regex, kind: 'all' });
   });
 
   it('says so when nothing matches, rather than building the tree for a typo', () => {

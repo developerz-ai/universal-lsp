@@ -43,6 +43,7 @@ add_library(ulsp_engine
     src/cli/help.cpp
     src/core/arena.cpp
     src/core/cancel.cpp
+    src/core/cgroup.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
     src/core/file_identity.cpp
@@ -320,6 +321,13 @@ add_library(ulsp_index
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/definition_guard.cpp
+    src/edit/move_files.cpp
+    src/edit/move_mentions.cpp
+    src/edit/move_paths.cpp
+    src/edit/move_plan.cpp
+    src/edit/move_python.cpp
+    src/edit/move_refusals.cpp
+    src/edit/move_script.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -452,6 +460,7 @@ add_library(ulsp_index
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
+    src/lsp/file_renames.cpp
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
@@ -483,6 +492,7 @@ add_library(ulsp_index
     src/lsp/types.cpp
     src/lsp/unsaved.cpp
     src/lsp/wire.cpp
+    src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/changes.cpp
@@ -503,6 +513,7 @@ add_library(ulsp_index
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_otherwise.cpp
+    src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp

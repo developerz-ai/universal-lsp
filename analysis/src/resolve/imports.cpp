@@ -13,6 +13,7 @@
 #include <array>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -362,7 +363,8 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .original = {},
                 .implicit_binding = {}};
     }
-    return resolve_with_rules(request, files, *language);
+    auto found = resolve_with_rules(request, files, *language);
+    return lang == "scss" ? detail::or_partial(std::move(found), request, files) : found;
 }
 
 std::vector<FileId> python_modules(std::string_view importer, const extract::FileFacts& facts,

@@ -400,10 +400,10 @@ ToolSpec explore_tool(const ToolContext& ctx) {
         .name = "explore",
         .description =
             "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, "
-            "names, #handles or a question, with the file if it is known: its text is read for "
-            "the rest. Returns every use as path:line, the tests and the source. Unlike a text "
-            "search it says which definition each use means, or that it is uncertain. What "
-            "breaks if X changes: `impact`.",
+            "names, #handles or a question, with the file if known: its text is read too. Returns "
+            "every use as path:line, the tests and the source. Unlike a text search it says which "
+            "definition each use means, or that it is uncertain. What breaks if X changes: "
+            "`impact`.",
         .arguments = {arg::required(arg::text("query", "A question or names", 2000)),
                       arg::integer("max_files", 1, 20, std::nullopt,
                                    "Files with source; default 4, 5 or 8 by repository size"),

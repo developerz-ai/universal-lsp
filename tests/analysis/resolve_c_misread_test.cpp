@@ -143,6 +143,18 @@ TEST(CMisread, AMacroThatIsAStatementIsUsedWhateverIsAround) {
     }
 }
 
+// neovim's globals.h: `EXTERN pos_T saved_cursor INIT( = { 0, 0, 0 });`.
+TEST(CMisread, AMacroThatStartsAVariableWithBracesLeavesItItsName) {
+    const std::string source = "#define INIT(...)\n"
+                               "typedef struct {\n"
+                               "  int line;\n"
+                               "} pos_T;\n"
+                               "extern pos_T cursor INIT( = { 0, 0 });\n"
+                               "extern pos_T all[] INIT( = { { 0 }, { .line = 1 } });\n"
+                               "int run(void) { return cursor.line + all[0].line; }\n";
+    EXPECT_EQ(uses(source), (Targets{"main.c:3", "main.c:5", "main.c:6"}));
+}
+
 /// neovim's `Boolean magic DictKey(sm);` (src/nvim/api/keysets_defs.h), clang's `GUARDED_BY`.
 TEST(CMisread, AMacroBehindAFieldLeavesItItsName) {
     const std::string source = "#define KEY(x)\n"

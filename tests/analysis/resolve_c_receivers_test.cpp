@@ -241,6 +241,11 @@ TEST(CReceivers, AVariableOfAHeaderHasTheTypeItIsDeclaredWith) {
     EXPECT_EQ(read_of(files("extern struct { struct unit u; } it;", "void) { return it.u.port; }"),
                       "it.h:unit.port"),
               "certain");
+    // neovim: what a macro of its own starts it with.
+    EXPECT_EQ(read_of(files("#define INIT(...)\nextern struct main it INIT( = { 0, 0 });",
+                            "void) { return it.port; }"),
+                      "it.h:main.port"),
+              "certain");
     // Another variable of the name, one that a macro makes, and one of two that the build chooses.
     for (const auto& [declared, run] : std::map<std::string, std::string>{
              {it, "struct far *it) { return it->port; }"},
@@ -250,6 +255,51 @@ TEST(CReceivers, AVariableOfAHeaderHasTheTypeItIsDeclaredWith) {
         EXPECT_NE(read_of(files(declared, run), "it.h:main.port"), "certain") << declared << run;
         EXPECT_NE(read_of(files(declared, run), "it.h:other.port"), "certain") << declared << run;
     }
+}
+
+/// `run` in main.c with `it`, a `struct main`, that a header declares, and one that main.c does:
+/// what it has to a `member` of the first, then of the second.
+std::vector<std::string> with_it(const std::string& run, const std::string& member) {
+    const std::string types = "struct unit { int port; };\n"
+                              "struct main { struct unit *unit; int port; };\n"
+                              "#define EACH(v, l) for (struct far *v = l; v; v = v->next)\n";
+    return {read_of({{"it.h", types + "extern struct main it;\n"},
+                     {"main.c", "#include \"it.h\"\nint run(" + run + "\n"}},
+                    "it.h:" + member),
+            read_of({{"main.c", types + "struct main it;\nint run(" + run + "\n"}},
+                    "main.c:" + member)};
+}
+
+// Whoever knows its type or not: from where it is declared to the end of its block, it is meant.
+TEST(CReceivers, ANameThatTheFunctionBindsIsNoVariableOfTheFile) {
+    for (const std::string run :
+         {"struct far *it) { return it->port; }", "far_t *it) { return it->unit->port; }",
+          "void *it) { return it->port; }", "int a, int it) { return it->port; }",
+          "it) far_t *it; { return it->port; }",
+          "void) { struct far *it = get(); return it->port; }",
+          "void) { struct far a, *it = get(); return it->unit->port; }",
+          "void) { typeof(get()) it = get(); return it->port; }",
+          "void) { static struct far *it; it->port = 1; return 0; }",
+          "void) { for (struct far *it = get(); it; it = it->next) { use(it->port); } }",
+          "int a) { if (a) { struct far *it = get(); use(it->port); } return 0; }",
+          "void) { use(it); { void *it; it->port = 1; } return 0; }",
+          "void) { return ({ struct far *it = get(); it->port; }); }"}) {
+        for (const std::string member : {"main.port", "unit.port"}) {
+            for (const auto& said : with_it(run, member)) {
+                EXPECT_NE(said, "certain") << run << " " << member;
+            }
+        }
+    }
+    const std::vector<std::string> both{"certain", "certain"};
+    EXPECT_EQ(
+        with_it("int a) { if (a) { struct far *it = get(); use(it->port); } return it.port; }",
+                "main.port"),
+        both);
+    EXPECT_EQ(with_it("void) { it.unit->port = 1; }", "unit.port"), both);
+    // Known limits, both wrong: the grammar reads C23's `auto it` as a type `it`, and what a macro
+    // declares is no variable of the function.
+    EXPECT_EQ(with_it("void) { auto it = get(); return it->port; }", "main.port"), both);
+    EXPECT_EQ(with_it("void) { EACH(it, get()) { use(it->port); } }", "main.port"), both);
 }
 
 // redis: deps/tre/tests reads deps/tre/lib/tre-internal.h by an `-I` that only the Makefile says.

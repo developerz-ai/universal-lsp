@@ -72,6 +72,40 @@ TEST(CppValueNames, AVariableDeclaredWithItsClassIsOfIt) {
     EXPECT_EQ(in("struct box { void m(); }; T box; void f() { box.m(); }"), "");
 }
 
+// A header's variable is meant where nothing nearer has its name: not what a function, a lambda or
+// a class around the use calls so, whoever knows the type of that.
+TEST(CppValueNames, ANameThatAFunctionOrAClassBindsIsNoVariableOfAHeader) {
+    const auto said = [](const std::string& code) {
+        return proven({{"it.h", kTypes + "extern S it;\nnamespace ns { extern S sp; }\n"},
+                       {"a.cpp", "#include \"it.h\"\n" + code + "\n"}});
+    };
+    for (const std::string code :
+         {"void f(far* it) { it->m(); }", "void f(struct far& it) { it.m(); }",
+          "void f() { auto it = get(); it.m(); }", "void f() { static far* it; it->m(); }",
+          "void f() { for (auto& it : get()) { it.m(); } }",
+          "void f() { auto [it, n] = get(); it.m(); }",
+          "void f() { try { } catch (const err& it) { it.m(); } }",
+          "void f() { if (auto it = get(); it) { it->m(); } }",
+          "void f() { auto l = [](auto& it) { it.m(); }; }",
+          "void f() { auto l = [it = get()] { it.m(); }; }",
+          "void f(far* it) { auto l = [&] { it->m(); }; }",
+          "template <class U> void f(U it) { it.m(); }",
+          "struct Desk { far* it; void f() { it->m(); } };",
+          "struct Desk { far it; void f(); };\nvoid Desk::f() { it.m(); }",
+          "namespace ns { void f(far* sp) { sp->m(); } }",
+          "using namespace ns;\nvoid f(far* sp) { sp->m(); }",
+          "namespace ns { struct Desk { far* sp; void f() { sp->m(); } }; }"}) {
+        EXPECT_EQ(said(code), "") << code;
+    }
+    EXPECT_EQ(said("void f(T* it) { it->m(); }"), "T::m");
+    EXPECT_EQ(said("struct Desk { T it; void f() { it.m(); } };"), "T::m");
+    EXPECT_EQ(said("void f() { struct Far { void m(); } it; it.m(); }"), "f::Far::m");
+    EXPECT_EQ(said("struct Desk { struct Far { void m(); } it; void f() { it.m(); } };"),
+              "Desk::Far::m");
+    EXPECT_EQ(said("void f() { { far it; } it.m(); }"), "S::m");
+    EXPECT_EQ(said("namespace ns { void f() { sp.m(); } }"), "S::m");
+}
+
 // `class API Box;` is a variable to the grammar, and a deduction guide a function: neither hides
 // the class that it names.
 TEST(CppValueNames, WhatIsReadAsAValueOfTheClassHidesItNot) {

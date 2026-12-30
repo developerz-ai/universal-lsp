@@ -100,7 +100,8 @@ class Module {
     );
   }
 
-  imported(indent = '') {
+  /** `named`: what is imported in the place of a `*`, in a function, which may have none. */
+  imported(indent = '', named = '*') {
     const { n, draw } = this;
     const own = FILES[this.path as keyof typeof FILES];
     const from = draw(
@@ -113,7 +114,7 @@ class Module {
       ...(from === 'pkg' ? [`run${n}, a`, 'a', `a as run${n}`] : []),
     ]);
     const whole = [`import ${file}`, `import ${file} as run${n}`];
-    const members = `from ${this.spelled(file)} import ${taken}`;
+    const members = `from ${this.spelled(file)} import ${taken === '*' ? named : taken}`;
     this.add(indent + draw([...whole, members, members, members, members, members]));
   }
 
@@ -175,7 +176,7 @@ class Module {
     if (kind === 'typed') this.add(`${name}: object`);
     if (kind === 'global') {
       this.add(`def _set${this.lines.length}():\n    global ${name}`);
-      this.imported('    ');
+      this.imported('    ', name);
     }
   }
 
@@ -291,6 +292,11 @@ def world(n, first, has, flag):
 
 for n in range(count):
     sys.path[0] = os.path.join(root, "w%d" % n)
+    # world() takes what a module raises for a way it cannot run. One that is no Python is our error.
+    for folder, _, files in os.walk(sys.path[0]):
+        for file in files:
+            with open(os.path.join(folder, file), encoding="utf-8") as text:
+                compile(text.read(), text.name, "exec")
     firsts = ["use", "pkg", "pkg.a", "pkg.b", "pkg.run%d" % n, "kit", "kit.run%d" % n]
     for first, has, flag in itertools.product(firsts, (False, True), (False, True)):
         world(n, first, has, flag)

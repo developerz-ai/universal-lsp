@@ -24,6 +24,15 @@ describe('the projects of bin/qa python-names', () => {
       }
   });
 
+  // `import *` is an error of syntax there: Python would run nothing of the file, and say so nowhere.
+  it('import by name in the body of a function', () => {
+    const inside = Array.from({ length: 300 }, (_, n) => Object.values(worldOf(n, 1)))
+      .flat()
+      .flatMap((text) => [...text.matchAll(/^ {4}global (\w+)\n {4}(from .+ import .+)$/gm)]);
+    expect(inside.length).toBeGreaterThan(50);
+    expect(inside.filter(([, , line]) => line?.endsWith('*'))).toEqual([]);
+  });
+
   it('have every kind of statement among them', () => {
     const all = Array.from({ length: 300 }, (_, n) => Object.values(worldOf(n, 1)).join('\n'));
     const text = all.join('\n');

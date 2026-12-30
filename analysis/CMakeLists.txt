@@ -15,6 +15,7 @@ add_library(ulsp_analysis
     src/extract/prose.cpp
     src/extract/python_names.cpp
     src/extract/python_arms.cpp
+    src/extract/python_cls.cpp
     src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp

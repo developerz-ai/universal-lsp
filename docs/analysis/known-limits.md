@@ -530,10 +530,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute is declared by an assignment to `self` alone.** `self.side = 1`,
-  `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
-  first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
-  another object is given (`box.side = 1`) declare none.
+- **Python: an attribute is declared by an assignment to `self`, or to the `cls` that a method is
+  called on.** `self.side = 1`, `self.a, self.b = pair`, `for self.side in all` and `with far() as
+  self.side` declare one, at the first in `__init__`, else at the first, and so does `cls.side = 1`
+  in a method whose first parameter is `cls` (Django's `setUpTestData`). `setattr(self, "side", 1)`
+  and what another object is given (`box.side = 1`, the `cls` of `contribute_to_class(self, cls,
+  name)`) declare none.
 - **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
   `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
   constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is

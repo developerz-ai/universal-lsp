@@ -78,7 +78,7 @@
   (call function: (identifier) @reference.local)
   (type (identifier) @reference.local)
 ]
-; Attributes: `self.side = 1`, `order.total += tax`.
+; Attributes: `self.side = 1`, `cls.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
 ; It declares the attribute as well, where the class's body does not (which of them, and what a
@@ -86,7 +86,7 @@
 ((assignment
   left: (attribute object: (identifier) @_self attribute: (identifier) @name))
   @definition.field.member
-  (#eq? @_self "self"))
+  (#any-of? @_self "self" "cls"))
 ([
   (pattern_list
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
@@ -98,7 +98,7 @@
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
   (as_pattern_target
     (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
-] (#eq? @_self "self"))
+] (#any-of? @_self "self" "cls"))
 ; `self.side, n = pair`, `for box.side in all`, `with far() as box.side`.
 ([
   (pattern_list (attribute attribute: (identifier) @name))

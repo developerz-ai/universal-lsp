@@ -445,7 +445,9 @@ count as changed.
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the
   class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
-  here: never a guess on an unrelated class.
+  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of the class
+  that a method is called on, where `cls` is its first parameter (`extract::class_of_cls`); any
+  other `cls` may be any class, and what is written on it any class's.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's

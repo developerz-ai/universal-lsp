@@ -1,5 +1,6 @@
 #include "member_writes.hpp"
 
+#include "analysis/extract/python_cls.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "paths.hpp"
 #include "records.hpp"
@@ -34,7 +35,10 @@ std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiv
         d = d == kNone ? d : defs.parent[d];
         return d != kNone && extract::names_type(defs.kind[d]) ? d : kNone;
     }
-    if (receiver != "self" && receiver != "cls" && receiver != extract::kOwnAttribute) {
+    if (receiver == extract::kCls && facts.language == "python") {
+        return extract::class_of_cls(facts, d);
+    }
+    if (receiver != "self" && receiver != extract::kOwnAttribute) {
         return kNone;
     }
     while (d != kNone && !extract::names_type(defs.kind[d])) {

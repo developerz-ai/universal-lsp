@@ -1,4 +1,5 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "analysis/extract/python_cls.hpp"
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
@@ -220,7 +221,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     auto with = [](std::vector<SymRef> targets, Provenance certain) {
         return Outcome::of(std::move(targets), certain);
     };
-    if (is_self(receiver)) {
+    if (is_self(receiver) || (self_.language == "python" && receiver == extract::kCls &&
+                              extract::class_of_cls(facts_, enclosing) != extract::kNone)) {
         if (const auto owner = owner_of(enclosing)) {
             if (auto o = of_this(*owner, receiver == "super", name, context, enclosing);
                 o.found()) {

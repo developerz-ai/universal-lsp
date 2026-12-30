@@ -80,4 +80,33 @@ INSTANTIATE_TEST_SUITE_P(
                       // `a` may run in the middle of `far`, when there is no `x` yet.
                       hidden("it has one below an import", "import far\n\nx = 1\n", "candidate")));
 
+/// views.py takes all that `kit` has, which reads views.py above its `__all__`, and may have a
+/// class `run` of its own; kit/run.py is a file that something ran before.
+EdgeCase half_read(const char* what, const std::string& kit, const std::string& to,
+                   const std::string& expected) {
+    return {what,
+            {{"kit/__init__.py", kit},
+             {"kit/run.py", "def open():\n    return 1\n"},
+             {"views.py", "from kit import *\n\nif FAST:\n    class run:\n"
+                          "        def open():\n            return 2\n\n\n"
+                          "def go():\n    run.open()\n"}},
+            "views.py:go",
+            to,
+            expected};
+}
+
+// Before Python is at the list there is none, and the star brings every name that is there by then.
+INSTANTIATE_TEST_SUITE_P(
+    BeforeTheList, PythonLists,
+    ::testing::Values(half_read("the class of the module",
+                                "import views\n\n__all__ = [\"LIMIT\"]\n", "views.py:run.open",
+                                "candidate"),
+                      half_read("the file of the package",
+                                "import views\n\n__all__ = [\"LIMIT\"]\n", "kit/run.py:open",
+                                "candidate"),
+                      half_read("the file, below the list", "__all__ = [\"LIMIT\"]\nimport views\n",
+                                "kit/run.py:open", "none"),
+                      half_read("the class, where nothing reads it so", "__all__ = [\"LIMIT\"]\n",
+                                "views.py:run.open", "certain")));
+
 } // namespace

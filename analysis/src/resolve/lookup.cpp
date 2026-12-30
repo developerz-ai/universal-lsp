@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "base_order.hpp"
 #include "closed_sets.hpp"
 #include "companions.hpp"
 #include "constructors.hpp"
@@ -93,10 +94,12 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     reading_ = reading_of(facts_, ref, self_.language);
     passed_ = counted ? std::nullopt : call.passed;
     miscounted_.clear();
+    ws_.behind.clear();
     QuotedPrograms quoted(*this);
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    o = or_behind(ws_, std::move(o), facts_.str(facts_.refs.name[ref]));
     add_miscounted(o, miscounted_);
     quoted.hide(ref, o);
     const Overloads overloads(*this);

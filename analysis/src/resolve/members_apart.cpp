@@ -1,6 +1,7 @@
 // A method that is written in another file than its class: Go's `func (r *Repo) Find()`, Swift's
 // `extension Repo`, C++'s `void Till::open() {}`. Several classes may be called so, each in a
 // module of its own: it is of the one that the name means where the method is written.
+#include "base_order.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_names.hpp"
 #include "lookup.hpp"
@@ -100,14 +101,27 @@ std::vector<SymRef> Lookup::above(SymRef owner, std::string_view name,
                                   extract::RefContext context) {
     const auto& o = rec(owner.file);
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
-    const auto parents = o.bases.find(owner.def);
+    const BaseOrder order(*this, owner);
+    if (o.language == "scala") {
+        return order.linear(name, context, false, {}).value_or(std::vector<SymRef>{});
+    }
+    const auto parents = order.rows(BaseOrder::For::super);
+    bool hidden = false;
     for (const auto r : parents) {
         const auto base = there.proven_base(r);
-        if (!base) {
-            break;
+        auto inherited = base ? find_member(*base, name, context, 1) : std::nullopt;
+        if (!base || !inherited) {
+            hidden = hidden || order.hides(r);
+            if (hidden && !guesses_past(o.language)) {
+                break;
+            }
+            continue;
         }
-        auto inherited = find_member(*base, name, context, 1);
-        if (!inherited) {
+        if (order.asks(r, *inherited)) {
+            continue; // `super.open()` runs what is written
+        }
+        if (hidden && !inherited->empty()) {
+            ws_.behind = std::move(*inherited);
             break;
         }
         if (!inherited->empty()) {

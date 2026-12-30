@@ -386,8 +386,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin =
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
-            : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
-            : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
+            : r.context == RefContext::inherit ? mixed_in(f.language, r.name)
+            : r.context == RefContext::call    ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}
             : python && (context == RefContext::read || context == RefContext::type)

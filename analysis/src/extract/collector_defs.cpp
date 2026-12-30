@@ -354,6 +354,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             head.visibility = d.hidden ? Visibility::private_ : head.visibility;
         }
         head.modifiers |= special || implicit_.contains(d.name.id) ? modifier::implicit : 0U;
+        head.modifiers |= asked_for(f.language, d.node);
         const bool look = d.doc.empty() && !d.positional;
         if (look && span_key(d.node) != asked) {
             asked = span_key(d.node);

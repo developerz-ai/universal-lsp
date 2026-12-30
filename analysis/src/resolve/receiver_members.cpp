@@ -1,3 +1,4 @@
+#include "base_order.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -23,28 +24,6 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
     const auto& defs = record.surface().defs;
     const auto owner = defs.parent[member];
     return owner != extract::kNone && defs.kind[owner] == DefKind::interface;
-}
-
-// JLS 8.4.8: a private member is not inherited, nor one another package does
-// not see, nor an interface's static method.
-bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::uint32_t member) {
-    const auto& defs = declaring.surface().defs;
-    if (declaring.language == "java" && interface_member(declaring, member) &&
-        defs.kind[member] == DefKind::method && declaring.is_static(member)) {
-        return false;
-    }
-    return defs.visibility[member] != Visibility::private_ &&
-           (!package_only(declaring, member) || derived.package == declaring.package);
-}
-
-// C# record parameters: an inherited member stands for the positional property
-// only when the derived record sees it as an instance member; a private one, a
-// static one or an interface's leaves the property to the record.
-bool supplies_property(const FileRecord& declaring, std::uint32_t member) {
-    const auto visibility = declaring.surface().defs.visibility[member];
-    return (visibility == Visibility::public_ || visibility == Visibility::protected_ ||
-            visibility == Visibility::internal) &&
-           !declaring.is_static(member) && !interface_member(declaring, member);
 }
 
 bool primitive(std::string_view type) {
@@ -422,18 +401,17 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     if (!found.empty() && !java_overloads && !handed) {
         return with_extended(std::move(found));
     }
+    const BaseOrder order(*this, owner);
+    if (o.language == "scala") {
+        return order.linear(name, context, static_only, std::move(refused));
+    }
     // Resolve bases in the owner's scope, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
-    const auto written = o.bases.find(owner.def);
-    std::vector<BaseRow> parents(written.begin(), written.end());
-    if (o.language == "php") {
-        // `class C implements I { use T; }`: what T defines, I only declares.
-        std::ranges::stable_partition(parents, [&](BaseRow r) {
-            const auto base = there.proven_base(r);
-            return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
-        });
-    }
+    const auto parents = order.rows();
+    bool gone = false;             // a base is not here, and none has been found to have it
+    std::vector<SymRef> asked_for; // by a trait or a mixin that does not write it
+    bool hidden = false;           // and that one may have it before those behind it
     // An attribute that a Python class assigns is its own where no base here declares it.
     const bool assigned = handed && o.language == "python";
     for (const auto r : parents) {
@@ -454,7 +432,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (java_overloads) {
                 continue;
             }
-            return std::nullopt;
+            gone = true;
+            hidden = hidden || order.hides(r);
+            if (hidden && !guesses_past(o.language)) {
+                return std::nullopt;
+            }
+            continue;
         }
         if (o.unseen_names == extract::UnseenNames::package) {
             std::erase_if(*inherited, [&](SymRef member) {
@@ -466,6 +449,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 return !supplies_property(rec(member.file), member.def);
             });
         }
+        if (order.asks(r, *inherited)) {
+            if (asked_for.empty()) {
+                asked_for = std::move(*inherited);
+            }
+            continue;
+        }
         if (inherited->empty()) {
             continue;
         }
@@ -474,6 +463,10 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 refused = std::move(*inherited);
             }
             continue;
+        }
+        if (hidden) {
+            ws_.behind = std::move(*inherited);
+            return std::nullopt;
         }
         if (java_overloads) {
             for (const auto member : *inherited) {
@@ -489,6 +482,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }
+    }
+    if (!asked_for.empty()) {
+        return with_extended(std::move(asked_for));
+    }
+    if (gone && found.empty() && extended.empty()) {
+        return std::nullopt;
     }
     return with_extended(found.empty() && extended.empty() && !refused.empty()
                              ? overloads.none_above(owner, name, std::move(refused))

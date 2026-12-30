@@ -310,7 +310,6 @@ private:
     /// PHP `Shop\Store`: a class (`Shop\Store::m`), else a namespace (`Shop\Store\f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-
     /// `o` without free functions where members_only says a value's member is never one.
     Outcome members(Outcome o) const;
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
@@ -444,6 +443,7 @@ private:
                          std::uint32_t enclosing) const;
 
     friend class AmbientModules;
+    friend class BaseOrder;
     friend class ClosedSets;
     friend class CppLookup;
     friend class KotlinLookup;

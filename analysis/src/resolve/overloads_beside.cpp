@@ -16,7 +16,7 @@ namespace ulsp::analysis::resolve {
 
 bool overloads_by_type(std::string_view language) {
     return language == "java" || language == "kotlin" || language == "csharp" ||
-           language == "cpp" || language == "swift";
+           language == "scala" || language == "cpp" || language == "swift";
 }
 
 using extract::DefKind;
@@ -72,6 +72,11 @@ bool Overloads::overrides(SymRef own, SymRef member, const std::vector<SymRef>& 
     // `Int` over `T`, or beside `[Int]`: where it does not say that it overrides one, it is
     // another, but for what an interface asks for. Kotlin alone wants the word there.
     const auto cls = class_of(member);
+    if (language == "scala" && (mine.defs.modifiers[own.def] & extract::modifier::override_) == 0) {
+        // It has to say so over one that is written, in a trait too.
+        return (in_.rec(member.file).surface().defs.modifiers[member.def] &
+                extract::modifier::abstract_) != 0;
+    }
     if (!cls || (mine.defs.modifiers[own.def] & extract::modifier::override_) == 0) {
         return cls && language != "kotlin" &&
                in_.rec(cls->file).surface().defs.kind[cls->def] == DefKind::interface;

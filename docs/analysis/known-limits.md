@@ -621,9 +621,15 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   own is taken there. Pinned: `OverloadsGive`, `OverloadsOfABase`,
   `resolve_overloads_give_test.cpp`.
 - **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
-  here is a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
+  here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
   class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
   certain. Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`.
+- **Dart: the class that a mixin is `on`** is no base of it: `shut()` in `mixin Mix on Till` is a guess
+  at the `shut` of `Till`, or nothing where many are called so.
+- **Kotlin: a base that is not in the index hides what the others have.** Which of the names behind
+  the `:` is the class and which an interface is not read, so `shut()` in `class Till : Gone(), Mix`
+  is a guess at the `shut` of `Mix` also where `Gone` is an interface, and two of them would be an
+  error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
   type is told it is of that alone. Pinned: `CppValueNames`,

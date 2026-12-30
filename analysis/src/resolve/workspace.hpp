@@ -137,6 +137,8 @@ struct Workspace {
     std::uint64_t typed_receivers = 0;
     /// The members that the reference being resolved passed over for the side they are of.
     std::vector<SymRef> other_side;
+    /// The members that it passed over for a base that is not here and may have them first.
+    std::vector<SymRef> behind;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
     /// for one Resolver::resolve() batch: no facts or config change inside one.
     FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;

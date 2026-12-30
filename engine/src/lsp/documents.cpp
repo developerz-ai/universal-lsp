@@ -83,8 +83,8 @@ DocView::DocView(std::string uri, std::optional<fs::path> path, const Language* 
                  std::optional<std::int64_t> version, std::string text, TreeHandle tree,
                  Languages registry)
     : uri_(std::move(uri)), path_(std::move(path)), language_(language), version_(version),
-      text_(std::move(text)), tree_(std::move(tree)), registry_(std::move(registry)),
-      locator_(text_) {
+      text_(std::move(text)), content_(core::hash128(text_)), tree_(std::move(tree)),
+      registry_(std::move(registry)), locator_(text_) {
     if (registry_ == nullptr) {
         throw core::InvariantError(std::string(seam), "a document view without languages",
                                    "pass the registry the document was parsed with");

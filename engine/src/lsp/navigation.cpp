@@ -190,9 +190,15 @@ ViewPtr open_view(Service& service, const Folder& folder, std::string_view relat
 
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const Identity want = identity(from, def);
-    for (std::uint32_t d = 0; d < in.defs.size(); ++d) {
-        if (identity(in, d) == want) {
-            return d;
+    const auto count = static_cast<std::uint32_t>(in.defs.size());
+    // From where it was: an edit moves it by the few that it adds or takes away above it, and who
+    // asks of a thousand definitions goes through no thousand for each.
+    for (std::uint32_t away = 0; away <= std::max(def, count); ++away) {
+        if (away <= def && def - away < count && identity(in, def - away) == want) {
+            return def - away;
+        }
+        if (def + away < count && identity(in, def + away) == want) {
+            return def + away;
         }
     }
     return kNone;
@@ -209,13 +215,8 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     if (indexed == nullptr) {
         return kNoRow;
     }
-    const Identity want = identity(live, def);
-    for (const Row row : snap.rows_of_file(file)) {
-        if (identity(*indexed, snap.row_def(row)) == want) {
-            return row;
-        }
-    }
-    return kNoRow;
+    const auto was = def_like(live, def, *indexed);
+    return was == kNone ? kNoRow : snap.rows_of_file(file)[was];
 }
 
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
@@ -261,8 +262,8 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
         out.push_back(
             {ctx.folder, row == kNoRow ? nullptr : ctx.snap, row, view, def, certain, cursor.name});
     };
-    const bool indexed_text = ctx.snap && ctx.file &&
-                              core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content;
+    const bool indexed_text =
+        ctx.snap && ctx.file && view->content() == ctx.snap->files()[*ctx.file]->content;
     if (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index)) {
         if (indexed_text) {
             if (const auto p = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index)) {
@@ -272,7 +273,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                 target.param_file = p->file;
                 const auto& indexed = ctx.snap->files()[p->file];
                 target.view = open_view(service, *ctx.folder, indexed->path);
-                if (!target.view || core::hash128(target.view->text()) == indexed->content) {
+                if (!target.view || target.view->content() == indexed->content) {
                     out.push_back(std::move(target));
                 }
             }
@@ -351,8 +352,8 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
         return out;
     }
-    const bool indexed_text = ctx.snap && ctx.file &&
-                              core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content;
+    const bool indexed_text =
+        ctx.snap && ctx.file && view->content() == ctx.snap->files()[*ctx.file]->content;
     if (local && local->shared) {
         live(local->def, true);
         out.back().local = local;

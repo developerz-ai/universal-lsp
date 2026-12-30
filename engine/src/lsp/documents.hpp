@@ -20,6 +20,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/local_names.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/once.hpp"
 #include "engine/lsp/document_store.hpp"
 #include "engine/lsp/highlight.hpp"
@@ -76,6 +77,9 @@ public:
 
     const std::string& text() const noexcept { return text_; }
 
+    /// Of the text: a file of the index that has the same is this text.
+    const core::Hash128& content() const noexcept { return content_; }
+
     /// A tree for the calling thread (tree-sitter trees are not shared
     /// across threads; copies are cheap). Null when unparsed.
     analysis::parse::TreeHandle tree() const;
@@ -105,6 +109,7 @@ private:
     const analysis::parse::Language* language_;
     std::optional<std::int64_t> version_;
     std::string text_;
+    core::Hash128 content_;
     analysis::parse::TreeHandle tree_;
     Languages registry_;
     Locator locator_;

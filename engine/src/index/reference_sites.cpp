@@ -3,10 +3,13 @@
 #include "analysis/extract/code_words.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
+#include "index/file_refs.hpp"
 #include "index/single_refs.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <tuple>
 
@@ -187,6 +190,22 @@ void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> 
     }
 }
 
+/// `look(ref)` for the references of `file` that may spell `name`, those in `scopes` and the
+/// imports among them, in the order of the text. What else there is of them it is for `look` to
+/// leave out: without `read` that is the whole file.
+template <class Look>
+static void each_ref(FileRefs* read, std::uint32_t file, const analysis::extract::FileFacts& facts,
+                     std::span<const std::uint32_t> scopes, std::string_view name,
+                     const Look& look) {
+    if (read != nullptr) {
+        std::ranges::for_each(read->of_name(file, scopes, name), look);
+        return;
+    }
+    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+        look(i);
+    }
+}
+
 EdgeProof proof_of(const QueryEdge& edge) noexcept {
     return certain(edge) ? EdgeProof::proven : EdgeProof::guess;
 }
@@ -199,7 +218,8 @@ bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
 
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
-                                         EdgeProof edge, std::span<const std::uint32_t> together) {
+                                         EdgeProof edge, std::span<const std::uint32_t> together,
+                                         FileRefs* read) {
     std::vector<ReferenceSite> out;
     const NodeRef& from = snap.graph().ref(user);
     const auto& record = snap.files()[from.file];
@@ -215,15 +235,15 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
         return its(node) || std::ranges::find(together, node) != together.end();
     });
     const auto& facts = record->extracted->facts();
-    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+    each_ref(read, from.file, facts, std::span(&scope, 1), name, [&](std::uint32_t i) {
         const bool import = facts.refs.context[i] == RefContext::import;
         if ((!import && facts.refs.enclosing[i] != scope) || !spells(facts, i, name) ||
             facts.refs.keyword_owner(i) != nullptr) {
-            continue;
+            return;
         }
         const auto means = import ? RefMeaning::open : single.of(from.file, i);
         if (means == RefMeaning::another) {
-            continue;
+            return;
         }
         const bool certain =
             means == RefMeaning::subject ||
@@ -233,12 +253,13 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
         out.push_back({from.file, range.bytes.begin, range.bytes.end, certain, user,
                        range.start_line, import});
         out.back().reads = only_reads(facts, i);
-    }
+    });
     return out;
 }
 
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const std::uint32_t> together) {
+                                           std::span<const std::uint32_t> together,
+                                           FileRefs* read) {
     const NodeRef& subject = snap.graph().ref(node);
     if (subject.row == kNoIndex) {
         return {}; // a file is imported, not referenced by name
@@ -284,26 +305,28 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         };
         std::vector<std::uint32_t> imports;
         bool another = false; // one of them uses another of the name as well
-        for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+        std::vector<std::uint32_t> around;
+        std::ranges::copy(std::views::keys(scopes), std::back_inserter(around));
+        each_ref(read, file, facts, around, name, [&, &its = scopes, there = file](auto i) {
             // A keyword label names a parameter, never a symbol of its own name.
             if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
-                continue;
+                return;
             }
             if (facts.refs.context[i] == RefContext::import) {
                 imports.push_back(i);
-                continue;
+                return;
             }
-            const auto scope = scopes.find(facts.refs.enclosing[i]);
-            if (scope == scopes.end()) {
-                continue;
+            const auto scope = its.find(facts.refs.enclosing[i]);
+            if (scope == its.end()) {
+                return;
             }
-            const auto means = single.of(file, i);
+            const auto means = single.of(there, i);
             if (means == RefMeaning::another) {
                 another = true;
             } else {
                 add(i, scope->second, means == RefMeaning::of_edge || means == RefMeaning::subject);
             }
-        }
+        });
         // An import's name is brought in for every scope: as unsure as the least sure.
         const Source& any = std::ranges::min_element(scopes, {}, [](const auto& s) {
                                 return s.second.certain;

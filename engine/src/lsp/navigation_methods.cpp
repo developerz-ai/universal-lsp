@@ -289,8 +289,9 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         return list;
     }
     // Else the name's occurrences in this document, but those of a local of the name.
+    LocalsAt locals(view, facts, context.stop());
     const auto another = [&](std::uint32_t at) {
-        const auto other = local_at(view, facts, at, context.stop());
+        const auto other = locals.at(at);
         return other && !other->shared;
     };
     std::set<std::uint32_t> seen;

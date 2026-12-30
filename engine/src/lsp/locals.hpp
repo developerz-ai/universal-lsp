@@ -10,8 +10,11 @@
 #include "lsp/documents.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <stop_token>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -48,8 +51,39 @@ struct Local {
     std::vector<const analysis::parse::LocalNames::Use*> uses() const;
 };
 
-/// The local the name at `offset` means. nullopt when it means none, and for the name
-/// of an import: the index knows where that comes from. `facts` are the view's.
+/// For who asks at many places where a document writes a name: its definitions and imports are
+/// gone through once, and the definitions once more for each name.
+class LocalsAt {
+public:
+    /// `facts` are the view's, and must outlive it.
+    LocalsAt(ViewPtr view, const analysis::extract::FileFacts& facts, const std::stop_token& stop);
+
+    /// The local the name at `offset` means. nullopt when it means none, and for the name
+    /// of an import: the index knows where that comes from.
+    std::optional<Local> at(std::uint32_t offset);
+
+private:
+    using Names = analysis::parse::LocalNames;
+
+    /// A function or a class written in a function, whose name is taken in all of `scope`.
+    struct Taken {
+        std::uint32_t scope = 0;
+        std::uint32_t position = 0; // of the name
+    };
+
+    const std::vector<Taken>& taken(std::string_view name);
+    bool hidden(const Names::Variable& local, std::uint32_t offset);
+
+    ViewPtr view_;
+    const analysis::extract::FileFacts& facts_;
+    const Names* names_;
+    /// Of each definition, by where its name begins.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> named_;
+    std::vector<analysis::extract::Span> imports_;         // by where they begin
+    std::map<std::string_view, std::vector<Taken>> taken_; // by scope
+};
+
+/// The same of one place.
 std::optional<Local> local_at(const ViewPtr& view, const analysis::extract::FileFacts& facts,
                               std::uint32_t offset, const std::stop_token& stop);
 

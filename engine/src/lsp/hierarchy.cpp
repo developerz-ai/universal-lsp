@@ -2,10 +2,10 @@
 // search), callHierarchy/* and typeHierarchy/*. A hierarchy item carries
 // `data` naming its folder, file and qualified name, so the follow-up
 // request finds it again in whatever snapshot is current by then.
-#include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/file_refs.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/unsaved.hpp"
@@ -114,9 +114,9 @@ struct Called {
     std::set<std::string_view> names;
 };
 
-Called called(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+Called called(const indexer::IndexSnapshot& snap, std::uint32_t node, indexer::FileRefs& read) {
     Called out;
-    auto all = indexer::types_made_by(snap, node);
+    auto all = indexer::types_made_by(snap, node, read.constructors());
     all.push_back(node);
     for (const auto each : all) {
         if (const auto row = snap.graph().ref(each).row; row != indexer::kNoIndex) {
@@ -137,16 +137,16 @@ struct Uses {
 /// Where `source` (a definition or file top level) uses what `used` is, by `name`, one of its:
 /// where that is proven, or for want of any such place where it may be. In a buffer that is not
 /// what was indexed both (live_uses).
-Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
-             const Called& used, std::string_view name, indexer::EdgeProof edge,
-             const std::stop_token& stop) {
+Uses uses_in(Service& service, Places& places, indexer::FileRefs& read, const Node& n,
+             std::uint32_t source, const Called& used, std::string_view name,
+             indexer::EdgeProof edge, const std::stop_token& stop) {
     const indexer::IndexSnapshot& snap = *n.snap;
     const indexer::NodeRef& ref = snap.graph().ref(source);
     const std::string& path = snap.files()[ref.file]->path;
     std::vector<analysis::extract::Span> spans;
     const ViewPtr open = open_view(service, *n.folder, path);
     const bool shown = open && open->language() != nullptr;
-    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge);
+    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge, {}, &read);
     // An import brings the name in, and calls nothing.
     std::erase_if(sites, [&](const auto& s) { return s.import && ref.row != indexer::kNoIndex; });
     // Beside a call by its name what only reads that is none. Without one something else says it
@@ -156,7 +156,7 @@ Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t sour
     if (called) {
         std::erase_if(sites, [](const auto& site) { return site.reads; });
     }
-    if (shown && core::hash128(open->text()) != snap.files()[ref.file]->content) {
+    if (shown && open->content() != snap.files()[ref.file]->content) {
         const FileFacts& live = open->facts(stop);
         const std::uint32_t scope =
             ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
@@ -193,6 +193,8 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
     }
     const indexer::IndexSnapshot& snap = *n->snap;
     Places places(service);
+    indexer::FileRefs read(
+        snap); // the callers of a function stand together, as what one calls does
     std::map<std::uint32_t, indexer::EdgeProof> others; // by dense node, the surest edge
     for (const indexer::QueryEdge& e :
          incoming ? indexer::uses_of(snap, n->node) : snap.graph().entity_out(n->node)) {
@@ -201,7 +203,7 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
             proof = std::max(proof, indexer::proof_of(e));
         }
     }
-    const auto ours = incoming ? called(snap, n->node) : Called{};
+    const auto ours = incoming ? called(snap, n->node, read) : Called{};
     rpc::MutVal list = out.array();
     for (const auto& [other, proof] : others) {
         context.throw_if_cancelled();
@@ -213,7 +215,7 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
         }
         // Incoming: where the caller calls us. Outgoing: where we call it.
         const std::uint32_t source = incoming ? other : n->node;
-        const auto used = incoming ? ours : called(snap, other);
+        const auto used = incoming ? ours : called(snap, other, read);
         if (used.names.empty()) {
             continue;
         }
@@ -222,7 +224,7 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
         bool gone = false;
         for (const std::string_view name : used.names) {
             const auto found =
-                uses_in(service, places, *n, source, used, name, proof, context.stop());
+                uses_in(service, places, read, *n, source, used, name, proof, context.stop());
             gone = gone || found.gone;
             written += found.spans.size();
             if (!found.text) {

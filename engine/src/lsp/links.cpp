@@ -3,6 +3,7 @@
 // sites `references` and `rename` use).
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/file_refs.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
@@ -96,6 +97,7 @@ rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr
         return list;
     }
     const FileFacts& facts = view->facts(context.stop());
+    indexer::FileRefs read(*ctx.snap); // the files that use one of them mostly use more
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         context.throw_if_cancelled();
         const Row row = indexed_row(*ctx.snap, *ctx.file, facts, d);
@@ -103,9 +105,9 @@ rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr
             continue;
         }
         const auto node = ctx.snap->row_node(row);
-        const std::size_t count = indexer::reference_sites(*ctx.snap, node).size() +
-                                  indexer::construction_sites(*ctx.snap, node).size() +
-                                  indexer::alias_sites(*ctx.snap, node).size();
+        const std::size_t count = indexer::reference_sites(*ctx.snap, node, {}, &read).size() +
+                                  indexer::construction_sites(*ctx.snap, node, &read).size() +
+                                  indexer::alias_sites(*ctx.snap, node, &read).size();
         const auto name = facts.defs.name_range[d].bytes;
         rpc::MutVal command = out.object();
         out.set(command, "title",

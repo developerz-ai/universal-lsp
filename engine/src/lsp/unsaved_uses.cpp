@@ -3,10 +3,12 @@
 #include "analysis/extract/code_words.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_syntax.hpp"
+#include "index/place_verdict.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/members.hpp"
 #include "lsp/owners.hpp"
+#include "lsp/receivers.hpp"
 #include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -17,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -27,9 +30,38 @@ using How = Spelled::How;
 
 enum class Means : std::uint8_t { it, perhaps, another };
 
-bool own_word(std::string_view receiver) {
-    return receiver == "self" || receiver == "this" || receiver == "$this" || receiver == "super" ||
-           receiver == "@";
+/// Whether neither the type around `def` nor what that is built on, all of it known, has a member
+/// that is called `name`.
+bool lacks(Owners& owners, std::uint32_t def, std::string_view name) {
+    const auto around = Owners::around(owners.here(), def);
+    std::vector<Declared> open;
+    if (around) {
+        open.push_back(*around);
+    }
+    std::set<std::pair<const FileFacts*, std::uint32_t>> seen;
+    while (!open.empty()) {
+        const Declared type = std::move(open.back());
+        open.pop_back();
+        if (!seen.emplace(type.in.facts, type.def).second) {
+            continue; // a base twice, or a cycle
+        }
+        const auto members = owners.members(type);
+        if (std::ranges::find(members, name, &Declared::name) != members.end()) {
+            return false; // two of the name, or it had been found
+        }
+        const auto& refs = type.in.facts->refs;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != type.def) {
+                continue;
+            }
+            auto base = owners.base(type.in, r);
+            if (!base) {
+                return false; // a library's
+            }
+            open.push_back(std::move(*base));
+        }
+    }
+    return around.has_value();
 }
 
 /// The statements of a document that bind `name`, or all that a module has.
@@ -121,11 +153,10 @@ public:
             const bool may = member_ || is_its_file(bound_in(ask.facts, cursor.name).from);
             return may ? Means::perhaps : Means::another;
         }
-        for (const Symbol& each : resolve(ask, cursor)) {
-            if (each.certain) {
-                const auto means = of(each);
-                return means == Means::it && place.handed_out ? Means::perhaps : means;
-            }
+        if (const auto jump = reaches(ask, cursor, symbol_); jump != Reaches::nothing) {
+            return jump == Reaches::another                     ? Means::another
+                   : jump == Reaches::among || place.handed_out ? Means::perhaps
+                                                                : Means::it;
         }
         if (const auto member = member_meant(ask, cursor)) {
             return of(member->symbol);
@@ -146,8 +177,10 @@ public:
         const auto receiver = cursor.kind == Cursor::Kind::reference
                                   ? ask.facts.str(ask.facts.refs.receiver[cursor.index])
                                   : std::string_view{};
-        if (own_word(receiver)) {
-            return Means::another; // the type around it has none
+        const auto& language = ask.facts.language;
+        if (own_word(receiver, language) || indexer::base_word(receiver, language)) {
+            Owners owners(service_, ask.view, ask.ctx, stop_);
+            return lacks(owners, cursor.enclosing, cursor.name) ? Means::another : Means::perhaps;
         }
         return may_mean(ask.facts, ask.ctx.relative, ask.view->language()->rules(), member,
                         receiver, cursor.name)

@@ -64,6 +64,12 @@ bool may_be_called(const Symbol& symbol);
 
 /// What tells ends apart: a definition of a snapshot, with all that declares it, or of a document
 /// alone; or a file.
+/// Whether both are of the same files. The index is published anew when its status alone is
+/// another, after any file that is written: the address of a snapshot says nothing.
+inline bool same_index(const indexer::SnapshotPtr& a, const indexer::SnapshotPtr& b) {
+    return a && b && &a->model() == &b->model();
+}
+
 struct EndKey {
     const void* in = nullptr;
     std::uint32_t node = kNone;
@@ -74,6 +80,16 @@ struct EndKey {
 };
 
 EndKey key_of(const Symbol& symbol);
+
+/// What a jump from a place is proven to reach, for who asks about one symbol.
+enum class Reaches : std::uint8_t {
+    nothing, // proven
+    it,
+    among, // it and others
+    another,
+};
+
+Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol);
 
 inline bool same_definition(const Symbol& a, const Symbol& b) {
     return key_of(a) == key_of(b);

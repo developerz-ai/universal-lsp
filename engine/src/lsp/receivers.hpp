@@ -14,6 +14,9 @@
 
 namespace ulsp::lsp::detail {
 
+/// Whether `word` is the object, or the type, that the code around it is of: `this`, `Self`.
+bool own_word(std::string_view word, std::string_view language);
+
 /// What a member is asked of.
 struct Receiver {
     std::vector<Declared> types; // one; the bases for `super`

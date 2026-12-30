@@ -1,8 +1,10 @@
 #include "lsp/receivers.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "index/place_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <utility>
 
@@ -12,9 +14,12 @@ using analysis::extract::TypeVia;
 
 namespace {
 
-bool own_name(std::string_view text) {
-    return text == "self" || text == "this" || text == "$this" || text == "@" || text == "Self" ||
-           text == "static";
+/// The languages that call the object `self`. In them `this` is a name like any other, and `self`
+/// in the others, but for `self::make()` of PHP.
+bool says_self(std::string_view language) {
+    constexpr std::array<std::string_view, 8> languages{"python", "ruby", "rust",     "swift",
+                                                        "lua",    "luau", "gdscript", "objc"};
+    return std::ranges::find(languages, language) != languages.end();
 }
 
 Receiver of(Declared type, bool instance) {
@@ -27,15 +32,21 @@ Receiver instance_of(const Receiver& type) {
 
 } // namespace
 
+bool own_word(std::string_view word, std::string_view language) {
+    return word == "self"   ? says_self(language) || language == "php"
+           : word == "this" ? !says_self(language)
+                            : word == "$this" || word == "@" || word == "Self" || word == "static";
+}
+
 Receiver Reader::receiver() {
     const auto text = facts_.str(facts_.refs.receiver[ref_]);
     const auto type = analysis::extract::held(facts_.str(facts_.refs.receiver_type[ref_])).type;
     const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
-    if (own_name(text)) {
+    if (own_word(text, facts_.language)) {
         return enclosing ? of(*enclosing, !in_static() && text != "Self" && text != "static")
                          : Receiver{};
     }
-    if (text == "super" || text == "base" || text == "parent" || text == "super()") {
+    if (text == "super()" || indexer::base_word(text, facts_.language)) {
         return enclosing ? Receiver{owners_.bases(*enclosing), {}, !in_static()} : Receiver{};
     }
     switch (facts_.refs.receiver_via[ref_]) {

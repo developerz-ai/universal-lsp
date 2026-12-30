@@ -238,7 +238,7 @@ public:
     std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
         const auto cursor = ask_.cursor(ref);
         if (in_a_string(ask_.view->tree(), cursor.begin)) {
-            return type_.of(ask_, symbol_, &Owners::named);
+            return names_it();
         }
         if (left_out && new_types().empty()) {
             return false;
@@ -258,34 +258,28 @@ public:
                 });
             return unknown ? std::nullopt : std::optional(false);
         }
-        const bool calls = refs.receiver[ref].length == 0 &&
-                           refs.context[ref] == analysis::extract::RefContext::call;
-        const auto function = calls ? function_.of(ask_, symbol_, &Owners::function) : std::nullopt;
-        return function == true ? function : std::nullopt;
+        if (refs.receiver[ref].length != 0) {
+            return std::nullopt;
+        }
+        const auto jump = reaches(ask_, cursor, symbol_);
+        return jump == Reaches::it        ? std::optional(true)
+               : jump == Reaches::another ? std::optional(false)
+                                          : std::nullopt;
     }
 
 private:
-    /// Whether what the file has by the symbol's name is the symbol; nullopt: it has none. Asked
-    /// once, for it goes through the file.
-    class Its {
-    public:
-        using Lookup = std::optional<Declared> (Owners::*)(std::string_view, const Source&);
-
-        std::optional<bool> of(const Asked& ask, const Symbol& symbol, Lookup lookup) {
-            if (!asked_) {
-                Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
-                const auto found = (owners.*lookup)(symbol.name, owners.here());
-                its_ = found ? std::optional(same_definition(owners.symbol(*found), symbol))
-                             : std::nullopt;
-                asked_ = true;
-            }
-            return its_;
+    /// Whether the type that a string names is the symbol; nullopt: nobody knows it. Asked once,
+    /// for it goes through the file.
+    std::optional<bool> names_it() {
+        if (!asked_) {
+            Owners owners(ask_.service, ask_.view, ask_.ctx, ask_.stop);
+            const auto type = owners.named(symbol_.name, owners.here());
+            names_it_ =
+                type ? std::optional(same_definition(owners.symbol(*type), symbol_)) : std::nullopt;
+            asked_ = true;
         }
-
-    private:
-        std::optional<bool> its_;
-        bool asked_ = false;
-    };
+        return names_it_;
+    }
 
     using Names = std::set<std::string, std::less<>>;
 
@@ -299,8 +293,8 @@ private:
     Asked& ask_;
     const Symbol& symbol_;
     std::unique_ptr<const Names> new_types_;
-    Its type_;
-    Its function_;
+    std::optional<bool> names_it_;
+    bool asked_ = false;
 };
 
 } // namespace

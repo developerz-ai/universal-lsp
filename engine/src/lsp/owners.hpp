@@ -80,6 +80,8 @@ private:
     std::vector<Symbol> taken(const Source& from, std::uint32_t import, std::string_view name);
     std::optional<Declared> declared(const Symbol& symbol);
     Source source(std::uint32_t file);
+    /// Whether `in` is a buffer with a text that was not indexed.
+    bool rewritten(const Source& in) const;
     std::optional<Declared> declared(Row row);
     const analysis::extract::ExtractionRules* rules(const Source& in) const;
 

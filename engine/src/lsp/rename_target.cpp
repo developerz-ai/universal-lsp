@@ -109,7 +109,8 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
                    std::to_string(symbols.size()) + " definitions; nothing was changed",
                "rename from the definition itself");
     }
-    if (first.row == kNoRow && !first.local && first.view && first.def != kNone &&
+    const bool defined = !first.local || first.local->shared; // which a method of Python is too
+    if (first.row == kNoRow && defined && first.view && first.def != kNone &&
         is_fixed(first, context.stop())) {
         refuse("`" + first.name + "` is a name of the language, which runs the definition by it",
                "write a function of the new name beside it, and edit the uses you know");
@@ -138,7 +139,7 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
     }
     if (first.local && !first.local->shared) {
         check_local_rename(service, first, context.stop());
-        return {*cursor, std::move(first)};
+        return {*cursor, std::move(first), ask.ctx.snap};
     }
     if (first.param != kNone) {
         refuse("`" + cursor->name + "` names a parameter of what is called here",
@@ -149,7 +150,7 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
         refuse("`" + cursor->name + "` is not in the workspace index, so its uses are unknown",
                "save the file inside a workspace folder and retry after ulsp/settle");
     }
-    return {*cursor, std::move(first)};
+    return {*cursor, std::move(first), ask.ctx.snap};
 }
 
 } // namespace ulsp::lsp::detail

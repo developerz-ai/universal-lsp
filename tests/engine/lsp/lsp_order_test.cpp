@@ -3,6 +3,7 @@
 // after it, about another, either reads the first one too and waits, or does not and is
 // answered. The held one is let go by the test, so no clock is read.
 #include "../core/gate.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/method_reads.hpp"
 #include "lsp_fixture.hpp"
 
@@ -228,21 +229,29 @@ protected:
     LspRaced(LspRaced&&) = delete;
     LspRaced& operator=(LspRaced&&) = delete;
 
-    /// The answer to a request that is behind the edit of `used_in_` sent after it. It is held in
-    /// the middle, when it reads the time for the `nth` time: it has asked whether its folder is
-    /// complete, and begun.
-    Reply edited_meanwhile(const std::string& method, const std::string& params, int nth) {
+    /// The answer to a request, and `act` in the middle of it: it is held when it reads the time
+    /// for the `nth` time. It reads it twice whenever it asks for the index: first whether its
+    /// folder is complete.
+    Reply meanwhile(const std::string& method, const std::string& params, int nth,
+                    const std::function<void()>& act) {
         raced_ = method;
         reads_before_ = nth;
         const auto id = send(method, params);
         EXPECT_TRUE(read_.gate().holds(1, wait_limit)) << method << " reads the time less often";
-        notify("textDocument/didChange",
-               R"({"textDocument":{"uri":")" + used_in_ +
-                   R"(","version":8},"contentChanges":[{"range":{"start":)" + position(0, 0) +
-                   R"(,"end":)" + position(0, 0) + R"(},"text":"// a line\n"}]})");
-        (void)request("textDocument/documentSymbol", document(used_in_)); // once the edit is made
+        act();
         read_.gate().open();
         return await(id);
+    }
+
+    /// The same behind an edit of `used_in_`.
+    Reply edited_meanwhile(const std::string& method, const std::string& params, int nth) {
+        return meanwhile(method, params, nth, [this] {
+            notify("textDocument/didChange",
+                   R"({"textDocument":{"uri":")" + used_in_ +
+                       R"(","version":8},"contentChanges":[{"range":{"start":)" + position(0, 0) +
+                       R"(,"end":)" + position(0, 0) + R"(},"text":"// a line\n"}]})");
+            (void)request("textDocument/documentSymbol", document(used_in_)); // once it is made
+        });
     }
 
     ClockThatIsRead read_{clock_};
@@ -265,6 +274,44 @@ TEST_F(LspRaced, AMoveOfAFileThatAnEditCameBehindIsAskedAgain) {
     EXPECT_EQ(edited_meanwhile("workspace/willRenameFiles", move, 3).error(),
               static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
     EXPECT_EQ(request("workspace/willRenameFiles", move).error(), 0);
+}
+
+// Each file that is written publishes the index anew, also one of which nothing is indexed: it is
+// the same index. The function is in the buffer alone, and its rename asks for the index each time.
+TEST_F(LspRaced, ARenameIsNotAskedAgainForAFileOfWhichNothingIsIndexed) {
+    begin();
+    const auto text = slurp(repo() / "src/main.ts");
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + used_in_ +
+               R"(","version":8},"contentChanges":[{"text":)" +
+               json_string("function moor() { return 1; }\nmoor();\n" + text) + "}]}");
+    const auto& host = session_->workspace("");
+    const auto before = host.latest();
+    const Reply renamed =
+        meanwhile("textDocument/rename", rename_at(at(used_in_, 0, 10)), 12, [this] {
+            spit(repo() / "bun.lock", "{}\n");
+            settle_index();
+        });
+    EXPECT_NE(host.latest(), before);
+    ASSERT_EQ(renamed.error(), 0) << renamed.message();
+    EXPECT_EQ(lines(renamed.result().require("changes").require(used_in_)),
+              (std::vector<std::uint32_t>{0, 1}));
+}
+
+TEST_F(LspOrder, ADefinitionIsTheSameOneInAnIndexThatWasPublishedAnew) {
+    begin();
+    const auto snap = session_->workspace("").latest();
+    const auto rows = snap->exact("parseConfig");
+    ASSERT_FALSE(rows.empty());
+    const auto again = indexer::IndexSnapshot::restatus(*snap, snap->status());
+    using lsp::detail::Symbol;
+    const Symbol one{.folder = {}, .snap = snap, .row = rows.front(), .view = {}, .name = {}};
+    const Symbol other{.folder = {}, .snap = again, .row = rows.front(), .view = {}, .name = {}};
+    EXPECT_TRUE(lsp::detail::same_definition(one, other));
+    const Symbol file{.folder = {}, .snap = snap, .view = {}, .name = {}, .module = 0};
+    const Symbol same{.folder = {}, .snap = again, .view = {}, .name = {}, .module = 0};
+    EXPECT_TRUE(lsp::detail::same_definition(file, same));
+    EXPECT_FALSE(lsp::detail::same_definition(one, file));
 }
 
 TEST_F(LspOrder, ARenameNamesTheVersionOfEachDocumentToAClientThatTakesIt) {

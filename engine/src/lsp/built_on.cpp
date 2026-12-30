@@ -1,4 +1,5 @@
 #include "engine/index/queries.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -296,6 +297,26 @@ std::vector<Symbol> meant(Asked& ask, std::uint32_t ref) {
     return out;
 }
 
+Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol) {
+    auto proven = resolve(ask, cursor);
+    std::erase_if(proven, [](const Symbol& each) { return !each.certain; });
+    const auto its = std::ranges::count_if(
+        proven, [&](const Symbol& each) { return same_definition(each, symbol); });
+    if (its == 0) {
+        return proven.empty() ? Reaches::nothing : Reaches::another;
+    }
+    // `function pick(a: string); function pick(a: any) {}`: one function.
+    const Symbol& first = proven.front();
+    const bool one = indexer::one_meaning(ask.facts.language) &&
+                     std::ranges::all_of(proven, [&](const Symbol& each) {
+                         const auto& parents = ask.facts.defs.parent;
+                         return each.view == ask.view && first.view == ask.view &&
+                                each.def != kNone && first.def != kNone &&
+                                parents[each.def] == parents[first.def];
+                     });
+    return one || std::cmp_equal(its, proven.size()) ? Reaches::it : Reaches::among;
+}
+
 bool may_be_called(const Symbol& symbol) {
     const auto kind = symbol.view->facts({}).defs.kind[symbol.def];
     return analysis::extract::callable(kind) || analysis::extract::names_type(kind);
@@ -303,11 +324,11 @@ bool may_be_called(const Symbol& symbol) {
 
 EndKey key_of(const Symbol& symbol) {
     if (symbol.module != kNone) {
-        return {.in = symbol.snap.get(), .module = symbol.module};
+        return {.in = &symbol.snap->model(), .module = symbol.module};
     }
     if (symbol.row != kNoRow) {
         const auto& snap = *symbol.snap;
-        return {.in = &snap, .node = snap.graph().canonical(snap.row_node(symbol.row))};
+        return {.in = &snap.model(), .node = snap.graph().canonical(snap.row_node(symbol.row))};
     }
     return {.in = symbol.view.get(), .def = symbol.def};
 }

@@ -32,6 +32,8 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    indent
+    keep
     known_places
     late
     memory

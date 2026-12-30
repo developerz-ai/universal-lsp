@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
+
 namespace {
 
 using ulsp::test::slurp;
@@ -159,6 +162,53 @@ TEST_F(EngineMcpDefaultExport, AnImportByTheNameItselfIsNoOtherName) {
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_EQ(slurp(repo() / "web/same.js"), "import openStall from './store';\nopenStall(1);\n");
     EXPECT_TRUE(has(r, "imported under another name, which stays (1):\n- web/boot.js:1")) << r.text;
+}
+
+/// Names that a question finds without their case and separators.
+class EngineMcpWriteByName : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "desk/a.py", "def load():\n    return 1\n\n\ndef order_total():\n"
+                                   "    return 2\n");
+        spit(repo() / "desk/b.py", kClass);
+        spit(repo() / "desk/main.py", kMain);
+        start();
+    }
+
+    static constexpr auto kClass = "class Load:\n    x = 1\n";
+    static constexpr auto kMain = "class Till:\n    def open(self):\n        return 1\n\n\n"
+                                  "def go():\n    till = Till()\n    return till.open()\n";
+};
+
+// The function is gone after the first call, and the second one took the class for it.
+TEST_F(EngineMcpWriteByName, ADeleteSentTwiceDeletesOnce) {
+    const std::string gone = R"({"handle":"load","op":"delete","apply":true})";
+    const auto first = call("edit_symbol", gone);
+    EXPECT_TRUE(first.text.starts_with("status: applied\n")) << first.text;
+    const auto second = call("edit_symbol", gone);
+    EXPECT_TRUE(second.text.starts_with("status: not_found\n")) << second.text;
+    EXPECT_TRUE(has(second, "Load (desk/b.py:1)")) << second.text;
+    EXPECT_EQ(slurp(repo() / "desk/b.py"), kClass);
+    for (const auto& next : second.next()) { // of the near one a preview, and never the write
+        EXPECT_EQ(next.arguments.find("apply"), std::string::npos) << second.text;
+    }
+}
+
+// `till` is a variable of the function: `Till` is another name, and so is `orderTotal`.
+TEST_F(EngineMcpWriteByName, ANameInAnotherSpellingIsNotTaken) {
+    for (const std::string more : {"", R"(,"apply":true)"}) {
+        for (const auto& [handle, near] : {std::pair{"till", "Till (desk/main.py:1)"},
+                                           std::pair{"orderTotal", "order_total (desk/a.py:5)"}}) {
+            const auto r = call("rename", std::string(R"({"handle":")") + handle +
+                                              R"(","new_name":"register")" + more + "}");
+            EXPECT_TRUE(r.text.starts_with("status: not_found\n")) << r.text;
+            EXPECT_TRUE(has(r, near)) << r.text;
+        }
+    }
+    EXPECT_EQ(slurp(repo() / "desk/main.py"), kMain);
+    // A question does find it.
+    const auto read = call("symbol", R"({"handle":"orderTotal"})");
+    EXPECT_TRUE(has(read, "order_total")) << read.text;
 }
 
 } // namespace

@@ -61,6 +61,35 @@ TEST(EngineReplaceFiles, EveryFileThatCannotBeReplacedIsNamedAndNoneIsWritten) {
     EXPECT_EQ(entries(dir), 3);
 }
 
+// Whoever made it so did not want it written. A swap asks its directory alone.
+TEST(EngineReplaceFiles, AFileThatIsReadOnlyIsNamedAndNoneIsWritten) {
+#if !defined(_WIN32)
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes any file";
+    }
+#endif
+    const TempDir dir;
+    const auto files = three_files(dir);
+    constexpr auto write =
+        fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+    fs::permissions(files[1].path, write, fs::perm_options::remove);
+    const auto out = ulsp::edit::replace_files(files);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 1U);
+    EXPECT_FALSE(out.blocked[0].drifted);
+    EXPECT_NE(out.blocked[0].problem.find(files[1].path.string()), std::string::npos)
+        << out.blocked[0].problem;
+    EXPECT_NE(out.blocked[0].fix.find("writable"), std::string::npos) << out.blocked[0].fix;
+    EXPECT_EQ(out.written, 0U);
+    for (const auto& f : files) {
+        EXPECT_EQ(slurp(f.path), "old");
+    }
+    EXPECT_EQ(fs::status(files[1].path).permissions() & write, fs::perms::none);
+    EXPECT_EQ(entries(dir), 3);
+    fs::permissions(files[1].path, fs::perms::owner_write, fs::perm_options::add); // to remove it
+    EXPECT_EQ(ulsp::edit::replace_files(files).written, 3U);
+}
+
 TEST(EngineReplaceFiles, ALateFailurePutsBackWhatWasWritten) {
     const TempDir dir;
     const auto files = three_files(dir);

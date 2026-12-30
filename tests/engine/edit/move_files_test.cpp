@@ -17,6 +17,7 @@
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -304,6 +305,26 @@ TEST_F(EngineMoveFiles, ALinkThatComesInThePlaceOfTheNewDirectory) {
     EXPECT_TRUE(out.moved);
     EXPECT_EQ(out.left.size(), 1U);
     EXPECT_EQ(slurp(at("a.ts")), "import './util'\n");
+}
+#endif
+
+#if !defined(_WIN32)
+// To move a file is no write to it, as `mv` has it. To write another text into the new one is.
+TEST_F(EngineMoveFiles, AReadOnlyFileMovesWithTheTextItHas) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes any file";
+    }
+    fs::permissions(at("util.ts"), fs::perms{0444});
+    const auto changed = moved(moves(), edits());
+    EXPECT_FALSE(changed.moved);
+    ASSERT_EQ(changed.blocked.size(), 1U);
+    EXPECT_NE(changed.blocked[0].problem.find("util.ts"), std::string::npos);
+    expect_untouched();
+    const std::vector<FileMove> as_it_is{
+        {at("util.ts"), at("lib/util.ts"), "import './log'\n", std::nullopt}};
+    EXPECT_TRUE(moved(as_it_is, {}).moved);
+    EXPECT_EQ(slurp(at("lib/util.ts")), "import './log'\n");
+    EXPECT_EQ(fs::status(at("lib/util.ts")).permissions(), fs::perms{0444});
 }
 #endif
 

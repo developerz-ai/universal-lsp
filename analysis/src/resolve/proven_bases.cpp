@@ -86,7 +86,8 @@ std::optional<SymRef> Lookup::proven_base(BaseRow at) {
 }
 
 // No class is its own base. C# tells `Till` from `Till<T>` by how many types it takes, which no
-// fact says of a base: it is the nearest of the name that is no part of the class. In Kotlin an
+// fact says of a base: it is the one of the name in view that is no part of the class, and where
+// several are, each may be it, however near another is. In Kotlin an
 // `import a.Till` is nearer than the package, where the class itself is. The other languages
 // refuse the name there.
 std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view base,
@@ -105,21 +106,34 @@ std::optional<Outcome> Lookup::namesake(std::string_view of, std::string_view ba
                                    : std::nullopt;
     }
     const SymRef heir{file_, cls};
-    if (of.empty() && around != extract::kNone && extract::names_type(facts_.defs.kind[around])) {
-        std::vector<SymRef> beside; // the other types of the class around it
-        for (const auto& e : ws_.names.by_qname(self_.def_qname[cls])) {
+    std::vector<SymRef> beside; // the other types of the classes around it
+    for (auto in = of.empty() ? around : extract::kNone;
+         in != extract::kNone && extract::names_type(facts_.defs.kind[in]);
+         in = facts_.defs.parent[in]) {
+        const auto space = facts_.str(facts_.defs.qualified_name[in]);
+        const auto there = ws_.strings.find(std::string(space) + "." + std::string(base));
+        if (!there) {
+            continue;
+        }
+        for (const auto& e : ws_.names.by_qname(*there)) {
             ++ws_.candidates_examined;
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind) &&
-                e.ref != heir && !detail::parts_of_one(ws_, heir, e.ref)) {
+                e.ref != heir && !detail::parts_of_one(ws_, heir, e.ref) &&
+                !detail::of_another_class(ws_, {file_, in}, e.ref, consulted_)) {
                 beside.push_back(e.ref);
             }
-        }
-        if (!beside.empty()) {
-            return Outcome::of(std::move(beside), graph::Provenance::resolved);
         }
     }
     const auto whole = of.empty() ? std::string(base) : std::string(of) + "." + std::string(base);
     auto o = detail::csharp_visible_type(ws_, file_, whole, context, cls, std::nullopt, heir);
+    if (!beside.empty()) { // no fact says how many types each takes: none hides one further out
+        const bool more = o.kind != Outcome::Kind::none;
+        beside.insert(beside.end(), o.targets.begin(), o.targets.end());
+        o = Outcome::of(std::move(beside), graph::Provenance::resolved);
+        if (more) {
+            o.demote();
+        }
+    }
     if (o.kind == Outcome::Kind::none) {
         return Outcome::park(); // a library's
     }

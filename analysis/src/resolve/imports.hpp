@@ -135,6 +135,13 @@ bool in_parts(const FileRecord& r, std::uint32_t def);
 /// Types `a` and `b` are parts of one: both say `partial`, have one name and the
 /// same type parameters, and one project may compile both. Whoever asks notes the name.
 bool parts_of_one(Workspace& ws, SymRef a, SymRef b);
+/// C#: `member` is of a class with the qualified name of `cls`, and that is another one, `Till<K,
+/// V>` beside `Till<T>`.
+bool of_another_class(Workspace& ws, SymRef cls, SymRef member, FlatSet<Sid>& consulted);
+/// C#: `found` are members of a `Till` of `file` and of one elsewhere, and that file has a
+/// `Till<T>` as well. No fact says how many types the name is given, so the nearer one hides
+/// nothing: each of `found` may be meant. Drops those of a project that is not referenced.
+bool csharp_either(Workspace& ws, FileId file, std::vector<SymRef>& found, FlatSet<Sid>& consulted);
 /// How near the project of `other` is to that of `file`, cached per batch.
 CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
 /// `def` is in no namespace.
@@ -146,7 +153,8 @@ bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found);
 /// A type by its short name: each enclosing namespace outward, its own types
 /// first, then those of the namespaces its using-directives name. `before`: only those
 /// nearer than what is written in that namespace ("": outside of every one). `heir`: the class
-/// that is built on the type, and so is none of its parts.
+/// that is built on the type, and so is none of its parts; then of every scope, for no fact says
+/// how many types a base is given.
 Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name,
                             extract::RefContext context, std::uint32_t enclosing,
                             std::optional<std::string_view> before = std::nullopt,

@@ -117,8 +117,11 @@ static bool of_a_class_apart(Workspace& ws, SymRef scope, SymRef member, FlatSet
     const auto& there = ws.records[member.file];
     const auto& defs = there.surface().defs;
     const auto in = defs.parent[member.def];
-    if (member.file == scope.file || here.language == "ruby" || in == extract::kNone ||
-        !extract::names_type(defs.kind[in]) || there.def_qname[in] != here.def_qname[scope.def]) {
+    if (member.file == scope.file) {
+        return detail::of_another_class(ws, scope, member, consulted);
+    }
+    if (here.language == "ruby" || in == extract::kNone || !extract::names_type(defs.kind[in]) ||
+        there.def_qname[in] != here.def_qname[scope.def]) {
         return false;
     }
     consulted.insert(here.def_name[scope.def]); // told when that one is a part no more

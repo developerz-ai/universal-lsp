@@ -127,6 +127,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                    (reading == Reading::method && makes_accessor(rec(e.ref.file), e.ref.def));
         };
         std::vector<SymRef> found;
+        bool either = false;
         if (const auto qsid = ws_.strings.find(q)) {
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
@@ -150,7 +151,11 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                            });
                 });
             }
-            prefer_file(found, file_);
+            either =
+                self_.language == "csharp" && detail::csharp_either(ws_, file_, found, consulted_);
+            if (!either) {
+                prefer_file(found, file_);
+            }
             // `Mapper.from()` of the one `Mapper` this file imports, whoever else has one.
             if (self_.unseen_names == extract::UnseenNames::package && found.size() > 1 &&
                 !std::ranges::all_of(found, [&](SymRef t) { return unimported(t); })) {
@@ -163,7 +168,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 ruby().prefer_home(q, found);
             }
         }
-        const bool seen = self_.language == "csharp"  ? detail::csharp_nearest(ws_, file_, found)
+        const bool seen = self_.language == "csharp"
+                              ? either || detail::csharp_nearest(ws_, file_, found)
                           : self_.language == "swift" ? prefer_swift_module(found)
                                                       : true;
         if (self_.language == "swift") { // the labels of `Till.init(by: 1)` are part of its name

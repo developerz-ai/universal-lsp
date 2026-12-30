@@ -19,7 +19,17 @@ protected:
     }
 };
 
-TEST_F(EngineMcpPresumed, AValueFoundToBeOfTheTypeKotlin) {
+/// So many classes with a method `shut` that no edge guesses which of them a call means.
+std::string many(const std::string& before, const std::string& after) {
+    std::string out;
+    for (int i = 0; i < 40; ++i) {
+        out += before + std::to_string(i) + after;
+    }
+    return out;
+}
+
+// `n.shut()` is the till's behind the check, and the edge says that it may be.
+TEST_F(EngineMcpPresumed, AValueFoundToBeOfTheTypeIsAsked) {
     spit(repo() / "Till.kt", R"(package shop
 interface Named
 class Till { fun shut() = 1 }
@@ -31,31 +41,50 @@ fun a(n: Named): Int {
 fun b(b: Box) = b.shut()
 fun c(t: Till) = t.shut()
 )");
+    spit(repo() / "gate.py", R"(class Named:
+    pass
+
+
+class Gate:
+    def bolt(self):
+        return 1
+
+
+def a(n: Named):
+    if isinstance(n, Gate):
+        n.bolt()
+)");
+    start();
+    const auto kotlin = renamed("Till.shut");
+    EXPECT_TRUE(kotlin.starts_with("status: refused\n")) << kotlin;
+    EXPECT_NE(kotlin.find("- Till.kt:6  "), std::string::npos) << kotlin;
+    EXPECT_EQ(kotlin.find("- Till.kt:9  "), std::string::npos) << kotlin;
+    const auto python = renamed("Gate.bolt");
+    EXPECT_TRUE(python.starts_with("status: refused\n")) << python;
+    EXPECT_NE(python.find("- gate.py:12  "), std::string::npos) << python;
+}
+
+TEST_F(EngineMcpPresumed, ANameTooCommonForAGuessKotlin) {
+    spit(repo() / "Till.kt", "package shop\ninterface Named\nclass Till { fun shut() = 1 }\n"
+                             "fun a(n: Named): Int {\n"
+                             "    if (n is Till) return n.shut()\n    return 0\n}\n"
+                             "fun c(t: Till) = t.shut()\n" +
+                                 many("class Box", " { fun shut() = 2 }\n"));
     start();
     const auto done = renamed("Till.shut");
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
-    EXPECT_NE(done.find(std::string(kLeft) + " (1):\n- Till.kt: 6\n"), std::string::npos) << done;
+    EXPECT_NE(done.find(std::string(kLeft) + " (1):\n- Till.kt: 5\n"), std::string::npos) << done;
     const auto now = slurp(repo() / "Till.kt");
     EXPECT_NE(now.find("return n.shut()"), std::string::npos) << now;
     EXPECT_NE(now.find("= t.lock()"), std::string::npos) << now;
 }
 
-TEST_F(EngineMcpPresumed, AValueFoundToBeOfTheTypePython) {
-    spit(repo() / "till.py", R"(class Named:
-    pass
-
-
-class Till:
-    def shut(self):
-        return 1
-
-
-def a(n: Named):
-    if isinstance(n, Till):
-        n.shut()
-    assert isinstance(n, Till)
-    n.shut()
-)");
+TEST_F(EngineMcpPresumed, ANameTooCommonForAGuessPython) {
+    spit(repo() / "till.py",
+         "class Named:\n    pass\n\n\nclass Till:\n    def shut(self):\n        return 1\n\n\n"
+         "def a(n: Named):\n    if isinstance(n, Till):\n        n.shut()\n"
+         "    assert isinstance(n, Till)\n    n.shut()\n" +
+             many("\n\nclass Box", ":\n    def shut(self):\n        return 2\n"));
     start();
     const auto done = renamed("Till.shut");
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;

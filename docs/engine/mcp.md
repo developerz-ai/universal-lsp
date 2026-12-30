@@ -558,7 +558,8 @@ A place that is not written, not listed as a question and not proven to be anoth
 named, under `left as they are, for what the name is read of there is taken to be something else`:
 the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
 whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
-`if (door is Till) door.open()` with a `door: Named`. And it is `api.open` for a function `open`
+`if (door is Till) door.open()` with a `door: Named`, where so many types have an `open` that no edge
+guesses at it. Where one does, the line is a question. And it is `api.open` for a function `open`
 whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
 value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
 Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types

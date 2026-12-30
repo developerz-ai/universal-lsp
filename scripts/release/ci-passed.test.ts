@@ -4,7 +4,7 @@ import { chmodSync } from 'node:fs';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { commitsToJudge, verdict } from './ci-passed.ts';
+import { commitsToJudge, sameToDeepChecks, verdict } from './ci-passed.ts';
 
 const done = (conclusion: string) => ({ status: 'completed', conclusion });
 const running = { status: 'in_progress', conclusion: null };
@@ -84,10 +84,21 @@ describe('the commits a release is judged on', () => {
       'release-please-config.json': '{"packages": {".": {"extra-files": ["CMakeLists.txt"]}}}',
     });
     const engine = await commit({ 'engine/src/a.cpp': 'int a;\n' });
+    const script = await commit({ 'scripts/qa/a.ts': 'a\n' });
     const docs = await commit({ 'docs/a.md': 'a\n' });
     const release = await commit(versions('0.2.0'));
-    expect(await commitsToJudge(release, dir)).toEqual([release, docs, engine]);
+    expect(await commitsToJudge(release, dir)).toEqual([release, docs, script, engine]);
     expect(await commitsToJudge(engine, dir)).toEqual([engine]);
+    // The deep checks are made of scripts: one that is another asks another question.
+    expect(await sameToDeepChecks(release, dir)).toEqual([release, docs, script]);
+    expect(await sameToDeepChecks(script, dir)).toEqual([script]);
+    // A second release on top of the first one, with nothing but prose in between.
+    const later = await commit({ 'README.md': 'b\n' });
+    const next = await commit(versions('0.2.1'));
+    expect(await sameToDeepChecks(next, dir)).toEqual([next, later, release, docs, script]);
+    // One that the engine is built with is no prose (scripts/lib/affected.ts).
+    const embedded = await commit({ 'docs/engine/cli.md': 'c\n' });
+    expect(await sameToDeepChecks(embedded, dir)).toEqual([embedded]);
     // More than a version: CI built it, so it speaks for itself.
     const more = await commit({ 'CMakeLists.txt': 'project(y VERSION 0.2.0)\n' });
     expect(await commitsToJudge(more, dir)).toEqual([more]);

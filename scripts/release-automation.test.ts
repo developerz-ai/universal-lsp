@@ -94,7 +94,8 @@ describe('release PR workflow', () => {
     // not the PR's. The PR's own pull_request run is the one, approved below.
     expect(run).not.toContain('gh workflow run ci.yml');
     expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
-    expect(run).toContain('gh workflow run rust-truth.yml --ref "$ULSP_TAG"');
+    expect(run).toContain('for check in rust-truth.yml deep.yml; do');
+    expect(run).toContain('gh workflow run "$check" --ref "$ULSP_TAG"');
     expect(run).toContain('for bench in micro.yml perf.yml; do');
     expect(run).toContain('gh workflow run "$bench" --ref "$ULSP_TAG"');
     const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
@@ -103,7 +104,7 @@ describe('release PR workflow', () => {
 
   it('dispatch targets exist: each accepts workflow_dispatch', async () => {
     const started = ['release.yml', 'micro.yml', 'perf.yml'];
-    for (const file of [...started, 'rust-truth.yml']) {
+    for (const file of [...started, 'rust-truth.yml', 'deep.yml']) {
       expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
     }
   });

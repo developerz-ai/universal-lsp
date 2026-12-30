@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { REPO_ROOT } from './lib/git.ts';
 import { holds } from './lib/workflow-if.ts';
+import { DEEP_CHECK, RUST_TRUTH_CHECK } from './release/ci-passed.ts';
 
 /**
  * What holds a release back. release.yml builds beside CI's verdict and not after it, so two
@@ -9,13 +10,18 @@ import { holds } from './lib/workflow-if.ts';
  * whatever signs, writes or publishes. scripts/release-parity.test.ts holds the rest of its shape.
  */
 interface Job {
+  name?: string;
   needs?: string | string[];
   if?: string;
+  'timeout-minutes'?: number;
   permissions?: Record<string, string>;
-  steps?: Array<{ uses?: string; run?: string; env?: Record<string, string> }>;
+  steps?: Array<{ if?: string; uses?: string; run?: string; env?: Record<string, string> }>;
 }
-const text = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
-const release = (Bun.YAML.parse(text) as { jobs: Record<string, Job> }).jobs;
+const jobsOf = async (file: string) => {
+  const text = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
+  return (Bun.YAML.parse(text) as { jobs: Record<string, Job> }).jobs;
+};
+const release = await jobsOf('release.yml');
 const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
 
 /** Every job that `id` waits for, and what those wait for. */
@@ -62,6 +68,30 @@ describe('release.yml', () => {
       }
     // Every tag that reaches it is one of the two kinds.
     expect(outcomes.filter((results) => runs('sign', 'main', results))).toEqual([]);
+  });
+
+  it('`verify` waits for CI, and at an engine tag for the Rust ground truth and the deep checks', async () => {
+    const waits = (release.verify?.steps ?? []).filter((step) =>
+      step.run?.includes('ci-passed.ts'),
+    );
+    const asked = waits.map((step) => [step.if, step.run?.replace(/ --timeout-min \d+$/, '')]);
+    expect(asked).toEqual([
+      [undefined, 'bun run scripts/release/ci-passed.ts --sha "$SHA"'],
+      ...[RUST_TRUTH_CHECK, DEEP_CHECK].map((check) => [
+        "startsWith(github.ref_name, 'v')",
+        `bun run scripts/release/ci-passed.ts --sha "$SHA" --check '${check}'`,
+      ]),
+    ]);
+    // By these names, which are those of jobs: one that nobody has would be waited for in vain.
+    for (const [file, check] of [
+      ['rust-truth.yml', RUST_TRUTH_CHECK],
+      ['deep.yml', DEEP_CHECK],
+    ] as const)
+      expect(Object.values(await jobsOf(file)).map(({ name }) => name)).toContain(check);
+    // Each wait names what never came. A job that runs out of time first says nothing.
+    const minutes = waits.map((step) => Number(/ --timeout-min (\d+)$/.exec(step.run ?? '')?.[1]));
+    const all = minutes.reduce((sum, each) => sum + each, 0);
+    expect(release.verify?.['timeout-minutes']).toBeGreaterThan(all);
   });
 
   it('what writes, signs or publishes comes after `sign`, and only when that is green', () => {

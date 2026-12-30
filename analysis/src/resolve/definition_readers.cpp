@@ -192,8 +192,10 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     const bool crowded = there.definitions > kLookedThrough;
     const auto parent = defs.parent[def];
     if (parent == kNone) {
-        // `x.run()` may mean any function called so, a bare `run` only one of a script.
-        return (crowded || (!extract::callable(kind) && !script)) && add_importing(name, dirty);
+        // `x.run()` may mean any function called so, a bare `run` only one that every file has: of
+        // a script, or of a `declare global`.
+        const bool everywhere = script || defs.visibility[def] == extract::Visibility::global;
+        return (crowded || (!extract::callable(kind) && !everywhere)) && add_importing(name, dirty);
     }
     const bool local = nested_in_body(facts, def);
     if (!crowded && !(local && there.definitions + there.here <= kLookedThrough)) {

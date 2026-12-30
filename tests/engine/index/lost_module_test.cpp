@@ -96,6 +96,19 @@ INSTANTIATE_TEST_SUITE_P(
                                      "    return alpha()\n"}},
                          {}}));
 
+/// The name of a type is looked up when its text is read, and is no word of a sentence.
+TEST_F(LostModule, NamedInATypeInQuotes) {
+    load({{"app/__init__.py", kPackage},
+          {"app/desk.py", "class Till:\n    pass\n"},
+          {"use.py",
+           "import app.till as t\nfrom app.till import Till\n\n\n"
+           "def go(\n    a: \"Till\",\n    b: \"Till | None\",\n    c: 'dict[str, \"Till\"]',\n"
+           "    d: \"list[t.Till]\",\n    e: \"the Till of ours\",\n"
+           "    f: Annotated[int, \"Till | None\"],\n):\n    return 1\n"}});
+    EXPECT_EQ(told("app/desk.py:Till"),
+              (Lines{"use.py:2", "use.py:6", "use.py:7", "use.py:8", "use.py:9"}));
+}
+
 // A package that a folder further up has on sys.path.
 TEST_F(LostModule, OfAProjectInsideTheWorkspace) {
     load({{"backend/app/__init__.py", kPackage},

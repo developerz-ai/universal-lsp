@@ -14,6 +14,7 @@
 #include "index/file_text.hpp"
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
+#include "index/short_names.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -25,6 +26,7 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 using analysis::graph::NodeKind;
 using analysis::index::Row;
@@ -98,7 +100,7 @@ bool explained(const IndexSnapshot& snap, const analysis::extract::FileFacts& fa
         const auto to = snap.graph().ref(e.node).row;
         return to != kNoIndex && is_dependency(e.kind) &&
                ((certain(e) && snap.symbols().name(to) == name) ||
-                by_accessor(snap, facts, ref, to));
+                by_accessor(snap, facts, ref, to) || by_short_name(snap, facts, ref, to));
     });
 }
 
@@ -155,6 +157,7 @@ struct NamedElsewhere {
     bool accessors = false; // has_accessors() of `language`
     std::vector<std::string> names;
     std::vector<std::string> given; // of those
+    std::string_view brief;         // the one that its own language has: short_name()
 };
 
 /// Whether code of `language` reads a getter as a property (Kotlin's `user.name`), and has getters
@@ -174,11 +177,16 @@ std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
-        if (auto names = names_elsewhere(snap, row, namesakes); !names.empty()) {
+        auto names = names_elsewhere(snap, row, namesakes);
+        const auto brief = short_name(snap, row);
+        if (!brief.empty()) {
+            names.emplace_back(brief);
+        }
+        if (!names.empty()) {
             const auto language = snap.symbols().language(row);
             out.push_back({i, language, snap.languages().family(language),
-                           has_accessors(snap, language), std::move(names),
-                           given_names(snap, row)});
+                           has_accessors(snap, language), std::move(names), given_names(snap, row),
+                           brief});
         }
     }
     return out;
@@ -237,13 +245,19 @@ private:
     /// Whether code of `language` may use `each` by a name of its own: by one it was given, or by
     /// an accessor, which one of the two languages alone has.
     bool speaks_of(const NamedElsewhere& each, std::string_view language) const {
-        return language != each.language && snap_.languages().family(language) == each.family &&
+        if (language == each.language) {
+            return !each.brief.empty();
+        }
+        return snap_.languages().family(language) == each.family &&
                (!each.given.empty() || has_accessors(snap_, language) != each.accessors);
     }
 
     /// The same by `name`, one of its names.
     bool speaks_of(const NamedElsewhere& each, std::string_view language,
                    std::string_view name) const {
+        if (language == each.language || name == each.brief) {
+            return language == each.language && name == each.brief;
+        }
         return speaks_of(each, language) &&
                (has_accessors(snap_, language) != each.accessors || is_given(each, name));
     }
@@ -305,9 +319,12 @@ private:
             const auto at = identifier_in(text.view(), range.bytes, name);
             const NameUse use{file, at.begin, at.end, range.start_line,
                               line_at(text.view(), at.begin)};
+            const bool attribute = facts.refs.context[i] == RefContext::decorate;
             for (const auto k : named->second) {
-                if (speaks_of(asked_[k], record.language(), name)) {
-                    add(asked_[k], name, use);
+                const NamedElsewhere& each = asked_[k];
+                if (record.language() == each.language ? attribute && name == each.brief
+                                                       : speaks_of(each, record.language(), name)) {
+                    add(each, name, use);
                 }
             }
         }
@@ -315,8 +332,13 @@ private:
 
     void add(const NamedElsewhere& each, std::string_view name, const NameUse& use) {
         NameUses& uses = out_[each.at];
-        if (uses.elsewhere.size() == scan_.limit) {
+        const bool here = name == each.brief; // `[Audit]`, a use like any other in its language
+        if ((here ? uses.unexplained : uses.elsewhere).size() >= scan_.limit) {
             uses.more = true;
+            return;
+        }
+        if (here) {
+            uses.unexplained.push_back(use);
             return;
         }
         uses.accessors = uses.accessors || !is_given(each, name);

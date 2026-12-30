@@ -49,6 +49,7 @@ TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
               locals = "(block) @local.scope", injections = "(string_literal) @injection.content" },
   extraction = {
     qualifier = "::",
+    attribute_suffix = "Mark",
     wrappers = { "attribute_item" },
     name_visibility = "capitalized_is_public",
     keywords = {
@@ -66,6 +67,7 @@ TEST(RulesFromPlugin, MapsQueriesAndTheExtractionTable) {
     EXPECT_EQ(r.locals_query, "(block) @local.scope");
     EXPECT_EQ(r.injections_query, "(string_literal) @injection.content");
     EXPECT_EQ(r.qualifier, "::");
+    EXPECT_EQ(r.attribute_suffix, "Mark");
     EXPECT_EQ(r.wrappers, (std::vector<std::string>{"attribute_item"}));
     EXPECT_EQ(r.name_visibility, extract::NameVisibility::capitalized_is_public);
     ASSERT_EQ(r.keywords.size(), 3U);
@@ -220,11 +222,11 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         extract::ExtractionRules rules;
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
-        auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, annotations, provider_files, names, receivers, singular, runs, reopened,
-               limit] = rules;
+        auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, attribute,
+               keywords, wrappers, annotations, provider_files, names, receivers, singular, runs,
+               reopened, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
-        static_cast<void>(provider_files); // the resolver's
+        static_cast<void>(std::tie(attribute, provider_files)); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
                order, self, package, members, callable, unseen, foreign, globals, agreeing, family,
                elsewhere] = receivers;

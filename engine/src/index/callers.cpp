@@ -6,6 +6,7 @@
 #include "index/aliases.hpp"
 #include "index/file_refs.hpp"
 #include "index/name_verdict.hpp"
+#include "index/short_names.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -419,7 +420,30 @@ std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t 
     sites_from(
         snap, row, edges, read,
         [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
-            return aliases.at(row, file, facts, ref) || by_accessor(snap, facts, ref, row);
+            return aliases.at(row, file, facts, ref) || by_accessor(snap, facts, ref, row) ||
+                   by_short_name(snap, facts, ref, row);
+        },
+        out);
+    in_order(out);
+    return out;
+}
+
+std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t node) {
+    std::vector<ReferenceSite> out;
+    const Row row = snap.graph().ref(node).row;
+    if (row == kNoIndex || short_name(snap, row).empty()) {
+        return out;
+    }
+    Aliases aliases(snap);
+    auto edges = snap.graph().entity_in(node);
+    std::erase_if(edges, [](const QueryEdge& e) {
+        return e.kind != EdgeKind::decorates && e.kind != EdgeKind::decorates_candidate;
+    });
+    sites_from(
+        snap, row, edges, nullptr,
+        [&](std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
+            // `using Audit = Shop.AuditAttribute;` calls it that, whatever its name is.
+            return by_short_name(snap, facts, ref, row) && !aliases.at(row, file, facts, ref);
         },
         out);
     in_order(out);

@@ -43,6 +43,9 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
     if (const std::string* suffix = string_at(*table, "setter_suffix")) {
         out.setter_suffix = *suffix;
     }
+    if (const std::string* suffix = string_at(*table, "attribute_suffix")) {
+        out.attribute_suffix = *suffix;
+    }
     const auto keywords = tables_at(*table, "keywords");
     for (std::size_t i = 0; i < keywords.size(); ++i) {
         KeywordToken k{

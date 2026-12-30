@@ -149,6 +149,8 @@ struct FileRecord : Resolved {
     std::string_view module_sep = ".";
     /// `x.level = v` calls `level` plus this; empty: an assignment calls nothing.
     std::string_view setter_suffix;
+    /// `[Audit]` may name `Audit` plus this; empty: a decorator names what it writes.
+    std::string_view attribute_suffix;
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
     bool implicit_self = false;
     /// The directory's files share one namespace (Go, JVM packages).

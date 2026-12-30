@@ -16,6 +16,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/short_names.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
@@ -216,6 +217,18 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
+        for (const auto& s : indexer::family_short_sites(snap_, family_)) {
+            if (text_of(s.file, f) == nullptr) {
+                return false;
+            }
+            found.try_emplace({s.file, s.begin},
+                              Site{s.file,
+                                   s.begin,
+                                   s.line + 1,
+                                   s.certain ? Site::Kind::proven : Site::Kind::candidate,
+                                   {},
+                                   s.as});
+        }
         indexer::drop_explained(snap_, node_, uses_.aliases);
         auto accessors = accessors_to_edit(snap_, family_, uses_, p_.keep,
                                            [&](std::uint32_t file) { return text_of(file, f); });
@@ -229,9 +242,12 @@ private:
                     use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
             }
         }
+        const std::string brief(indexer::short_name(snap_, row_));
         for (const auto& use : uses_.unexplained) {
-            found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
-                                                          Site::Kind::unexplained, use.code});
+            const bool is_brief = !brief.empty() && use.end - use.begin == brief.size();
+            found.try_emplace({use.file, use.begin},
+                              Site{use.file, use.begin, use.line + 1, Site::Kind::unexplained,
+                                   use.code, is_brief ? brief : std::string()});
         }
         for (const auto& use : uses_.again) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
@@ -245,7 +261,8 @@ private:
             if (site.kind == Site::Kind::candidate) {
                 site.code = line_at(*text, site.begin);
             }
-            if (spells_another(snap_, shared, site.file, site.begin, old_name_)) {
+            if (site.as.empty() &&
+                spells_another(snap_, shared, site.file, site.begin, old_name_)) {
                 if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
                     otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
                                           line_at(*text, site.begin)});
@@ -307,9 +324,13 @@ private:
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
+            const auto& path = snap_.files()[s.file]->path;
             out[s.file].push_back(
-                name_edit(snap_.files()[s.file]->path, texts_.at(s.file), s.begin, old_name_,
-                          keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i]));
+                s.as.empty()
+                    ? name_edit(path, texts_.at(s.file), s.begin, old_name_,
+                                keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i])
+                    : name_edit(path, texts_.at(s.file), s.begin, s.as,
+                                std::string(indexer::shortened(snap_, row_, p_.new_name))));
         }
         return out;
     }

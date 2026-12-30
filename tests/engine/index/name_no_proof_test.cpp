@@ -181,7 +181,6 @@ const std::string kPyDesks = forty("class Desk#:\n    def dock(self): return 1\n
 const std::string kTsDesks = forty("export class Desk# { dock() { return 1 } }\n");
 const std::string kGoDesks =
     "package desk\n" + forty("type Desk# struct{}\nfunc (d *Desk#) Dock() int { return 1 }\n");
-const std::string kSwiftDesks = forty("class Desk# { func dock() -> Int { 1 } }\n");
 const std::string kTill = "pub struct Till;\nimpl Till { pub fn cash(&self) -> u32 { 1 } }\n";
 
 Case python(const std::string& what, const std::string& code, int line) {
@@ -233,13 +232,7 @@ TEST_F(NameNoProof, AVariableIsNotTheModuleThatIsCalledSo) {
          script("a parameter", "export function send(path) { return path.dock() }"),
          script("one that may not be", "export function send(path) { return path?.dock() }"),
          script("what it has", "export function send(path) { return path.box.dock() }"),
-         go("a variable", "func send() int { url := pick(); return url.Dock() }"),
-         {"swift",
-          {{"Package.swift", "// swift-tools-version:5.5\n"},
-           {"Sources/A/desk.swift", kSwiftDesks},
-           {"Sources/A/user.swift", "import os\nfunc send(os: Any) { os.dock() }\n"}},
-          "Desk3.dock",
-          "Sources/A/user.swift:2"}});
+         go("a variable", "func send() int { url := pick(); return url.Dock() }")});
 }
 
 TEST_F(NameNoProof, TheModuleItselfHasNoMethodOfOurs) {

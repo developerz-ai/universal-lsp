@@ -62,7 +62,8 @@ private:
 class Statements {
 public:
     Statements(Workspace& ws, FileId file, const extract::FileFacts& facts)
-        : modules_(ws, file, facts), file_(file), facts_(facts) {
+        : modules_(ws, file, facts), file_(file), facts_(facts),
+          postponed_(extract::postponed(facts)) {
         const auto& im = facts.imports;
         const auto folder = paths::dirname(ws.files.path(file));
         const bool package = modules_.is_package(file);
@@ -100,7 +101,8 @@ public:
     /// module reads it before the last of those; "*": its stars.
     std::string of(std::string_view name) {
         std::vector<std::pair<std::uint32_t, std::string>> all;
-        for (const auto& by : modules_.bindings(file_, name)) {
+        const auto binds = modules_.bindings(file_, name);
+        for (const auto& by : binds) {
             all.emplace_back(by.end, in_words(by));
         }
         const auto& im = facts_.imports;
@@ -126,6 +128,12 @@ public:
             out += '\x1f' + words;
         }
         until(run_.size());
+        if (!postponed_ && differs(binds)) { // where an annotation means another than in the end
+            for (const auto place : extract::read_between(facts_, name, binds)) {
+                const auto above = std::ranges::upper_bound(binds, place, {}, &TopBinding::end);
+                out += '\x1c' + std::to_string(above - binds.begin());
+            }
+        }
         if (const auto early = early_.find(name); early != early_.end()) {
             const auto bound = std::views::keys(all);
             for (const auto& [at, by] : early->second) {
@@ -257,6 +265,7 @@ private:
     WithText modules_;
     FileId file_;
     const extract::FileFacts& facts_;
+    bool postponed_;
     std::vector<Run> run_;
     /// The files of the package that it runs, by name, and by which imports.
     std::map<std::string, std::vector<std::uint32_t>, std::less<>> beside_;

@@ -1,4 +1,5 @@
 // From what the queries matched to the facts of the file: the order in which its parts are made.
+#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
@@ -46,10 +47,7 @@ void Collector::add_macro_call(TSNode name) {
 }
 
 void Collector::add_value(std::string_view label, TSNode name) {
-    if (label == kPostponed) {
-        postponed_ = true;
-        return;
-    }
+    postponed_ = postponed_ || label == kPostponed;
     literals_.push_back({label, name, std::string(parse::node_text(name, source_))});
 }
 

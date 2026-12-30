@@ -51,6 +51,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         }
         return o;
     }
+    if (self_.language == "python") {
+        if (auto o = PythonUses(*this).of_either_type(in, name, context)) {
+            return *std::move(o);
+        }
+    }
     Provenance p = Provenance::resolved;
     if (auto cls = type_in(in, p)) {
         if (self_.language == "c") {

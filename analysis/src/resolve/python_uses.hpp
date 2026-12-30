@@ -87,6 +87,12 @@ public:
     /// the top of a module both have to be the one.
     Outcome as_type(Outcome o, std::string_view name, std::uint32_t enclosing);
 
+    /// What the member `name` of a value of type `in` is where an annotation may have said that
+    /// type at a place where its name means another than in the end (extract::read_between): one of
+    /// what each of the two classes has. Nothing where they are one.
+    std::optional<Outcome> of_either_type(const TypeIn& in, std::string_view name,
+                                          extract::RefContext context);
+
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.

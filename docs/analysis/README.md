@@ -509,7 +509,8 @@ count as changed.
     asks for it, and means what the module has in the end. Where nothing says which and the two are
     not the same (`def line(till: Till)` between an import of `Till` and a `class Till`, or `m.Till`
     between `import a as m` and `import b as m`), both are candidates (`PythonUses::annotated`), and
-    a rename of either asks (`PythonFiles::read_early`).
+    a rename of either asks (`PythonFiles::read_early`). `till.open()` there is what either of the
+    two classes has (`PythonUses::of_either_type`), for a file that calls such a function as well.
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.

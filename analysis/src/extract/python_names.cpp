@@ -32,7 +32,8 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
 } // namespace
 
 bool says_of_a_module(std::string_view label) noexcept {
-    return label == kListedName || gives_a_value(label) || label == kOnlyTyped;
+    return label == kListedName || gives_a_value(label) || label == kOnlyTyped ||
+           label == kPostponed;
 }
 
 bool gives_a_value(std::string_view label) noexcept {
@@ -208,6 +209,37 @@ Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_vie
     }
     const bool late = (refs.mixin[ref] & kReadLate) != 0 || path.ends_with(".pyi");
     return late ? Annotation::late : Annotation::either;
+}
+
+bool postponed(const FileFacts& facts) {
+    return std::ranges::any_of(facts.literals.label,
+                               [&](StrRef label) { return facts.str(label) == kPostponed; });
+}
+
+std::vector<std::uint32_t> read_between(const FileFacts& facts, std::string_view name,
+                                        const std::vector<TopBinding>& all) {
+    std::vector<std::uint32_t> out;
+    constexpr std::size_t most = 64; // looked at: behind a longer table there may be one
+    const auto& defs = facts.defs;   // in the order of the text
+    const auto begin = [](const Range& each) { return each.bytes.begin; };
+    for (std::size_t i = 0; i + 1 < all.size(); ++i) {
+        const auto from = all[i].end;
+        if (from == 0 || from == kNone || from == all[i + 1].end) {
+            continue; // binds nothing, or at any time
+        }
+        auto d = static_cast<std::size_t>(std::ranges::lower_bound(defs.range, from, {}, begin) -
+                                          defs.range.begin());
+        const auto stop = std::min(d + most, defs.size());
+        while (d < stop && begin(defs.range[d]) < all[i + 1].end &&
+               (defs.parent[d] != kNone || keeps_its_values(defs.kind[d]) ||
+                facts.str(defs.name[d]) == name)) {
+            ++d;
+        }
+        if (d < defs.size() && begin(defs.range[d]) < all[i + 1].end) {
+            out.push_back(from);
+        }
+    }
+    return out;
 }
 
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {

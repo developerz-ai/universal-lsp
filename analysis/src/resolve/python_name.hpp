@@ -40,6 +40,8 @@ struct PythonName {
     bool only_defined = false;
     /// The module has another by the name once it is read further.
     bool again = false;
+    /// extract::read_between().
+    std::vector<std::uint32_t> between;
     /// binding_of() it, once somebody asked for that.
     std::optional<Sid> binding;
 

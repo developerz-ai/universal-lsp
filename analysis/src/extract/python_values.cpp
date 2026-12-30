@@ -119,7 +119,7 @@ private:
             each_of(node);
         } else if (is == "future_import_statement") {
             for (const TSNode each : parse::named_children(node)) {
-                if (parse::node_text(each, source_).starts_with("annotations")) {
+                if (parse::node_text(each, source_).starts_with(kPostponedName)) {
                     out_.push_back({kPostponed, each});
                 }
             }

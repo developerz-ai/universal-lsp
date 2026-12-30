@@ -295,7 +295,8 @@ struct FileRecord : Resolved {
     /// `shop.tills` and `shop` of `import shop.tills`.
     Index bound;
     /// Python: what the module's `__all__` lists, and what it gives a value that no definition
-    /// stands for -> rows of facts.literals (extract::says_of_a_module).
+    /// stands for, and extract::kPostponedName -> rows of facts.literals
+    /// (extract::says_of_a_module).
     OnDemand<Index> module_words;
     /// The imports that hand on every name of their module (`export * from`).
     std::vector<std::uint32_t> star_exports;

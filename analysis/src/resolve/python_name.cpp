@@ -61,6 +61,13 @@ bool given_a_value(const FileRecord& r, Sid sid) {
     });
 }
 
+bool postponed(Workspace& ws, const FileRecord& r) {
+    const auto name = ws.strings.find(extract::kPostponedName);
+    return name && std::ranges::any_of(r.module_words->find(*name), [&](std::uint32_t k) {
+               return r.surface().str(r.surface().literals.label[k]) == extract::kPostponed;
+           });
+}
+
 PythonName named(Workspace& ws, FileId file, Sid sid) {
     constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
     const auto& r = ws.records[file];
@@ -79,6 +86,9 @@ PythonName named(Workspace& ws, FileId file, Sid sid) {
     out.crowded = out.all.size() > most + r.star_exports.size();
     out.only_defined = out.defined && !out.crowded && !out.a_file && extract::of_one_sort(out.all);
     out.again = out.crowded || differs(out.all) || (!out.all.empty() && out.a_file);
+    if (out.again && !out.crowded && !path.ends_with(".pyi") && !postponed(ws, r)) {
+        out.between = extract::read_between(facts, ws.strings.str(sid), out.all);
+    }
     return out;
 }
 

@@ -783,10 +783,12 @@ Then:
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
   a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that another
   module changes an `__all__` (`kit.__all__.append("run")`).
-- **Python: what is called on a parameter goes by the module's last binding of its type.** After
-  `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is the class's,
-  for certain, though Python before 3.14 reads the annotation as the import's; the annotation itself
-  is a guess between the two. Pinned: `PythonNames`, `PythonAnnotations`.
+- **Python: a type that a module binds twice, with a function between, is either class.** After `def
+  go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is of both, as Python
+  before 3.14 reads the annotation as the import's. So is `Till().open()` in any function of that
+  file, though no annotation has a say there: nothing tells which of them a type was read from.
+  `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
+  read. Pinned: `PythonAnnotations`.
 - **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
   package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
   package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:

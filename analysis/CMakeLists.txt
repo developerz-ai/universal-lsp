@@ -238,6 +238,7 @@ add_library(ulsp_analysis
     src/resolve/python_readers.cpp
     src/resolve/python_receivers.cpp
     src/resolve/python_super.cpp
+    src/resolve/python_types.cpp
     src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp

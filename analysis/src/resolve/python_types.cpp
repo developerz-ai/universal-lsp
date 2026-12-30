@@ -1,0 +1,87 @@
+// What a value has in Python whose type is written between two statements that bind the name of it:
+// `def go(till: Till)` below an import of `Till` and above a `class Till`. Before 3.14 Python looks
+// the annotation up where it stands, from there on once somebody asks, so it is either class.
+#include "analysis/resolve/types.hpp"
+#include "lookup.hpp"
+#include "python_name.hpp"
+#include "python_uses.hpp"
+#include "records.hpp"
+
+#include <algorithm>
+#include <iterator>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+using extract::RefContext;
+
+std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_view name,
+                                                  RefContext context) {
+    const auto cut = in.type.rfind('.');
+    const bool bare = cut == std::string_view::npos;
+    const auto first = in_.ws_.strings.find(in.type.substr(0, in.type.find('.')));
+    if (!first) {
+        return std::nullopt;
+    }
+    const auto& its = python_name(in_.ws_, in_.file_, *first);
+    if (its.between.empty()) {
+        return std::nullopt;
+    }
+    std::vector<std::uint32_t> held;
+    if (const auto rows = in_.imports_in_view(*first, in.enclosing, held);
+        !rows.empty() && !of_module(*first, rows.front())) {
+        return std::nullopt; // a function's own, which an annotation in it means
+    }
+    const auto here = std::exchange(in_.at_, in.at);
+    const auto late = in_.types_named(in.type, in.enclosing);
+    const auto& defs = in_.self_.surface().defs;
+    const bool own = std::ranges::any_of(late.targets, [&](SymRef t) {
+        return bare && t.file == in_.file_ && defs.parent[t.def] != extract::kNone;
+    });
+    std::vector<SymRef> all;
+    bool told = late.certain();
+    bool apart = false;
+    const auto take = [&](const Outcome& types) {
+        for (const auto type : types.targets) {
+            const auto members = in_.member_of(type, name, context, 0);
+            told = told && !members.empty();
+            std::ranges::copy_if(members, std::back_inserter(all), [&](SymRef member) {
+                return std::ranges::find(all, member) == all.end();
+            });
+        }
+    };
+    for (const auto place : its.between) {
+        if (own) {
+            break;
+        }
+        in_.at_ = place;
+        const auto early = bare ? in_.by_name(in.type, RefContext::inherit, extract::kNone)
+                                : member({}, in.type.substr(0, cut), in.type.substr(cut + 1),
+                                         RefContext::inherit, extract::kNone);
+        if (early.kind == late.kind && early.targets == late.targets) {
+            continue;
+        }
+        told = told && early.certain();
+        take(early);
+        apart = true;
+    }
+    if (apart) {
+        take(late);
+    }
+    in_.at_ = here;
+    if (all.empty()) {
+        return std::nullopt; // none of the two is known to have it
+    }
+    auto o = Outcome::of(std::move(all), graph::Provenance::resolved);
+    if (!told) {
+        o.demote();
+    } else {
+        o.closed = !o.certain();
+    }
+    return o;
+}
+
+} // namespace ulsp::analysis::resolve

@@ -14,6 +14,7 @@ set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # One a line, by name: what two branches add meets in no line.
 set(_suites
+    absent_file
     agent
     base_names
     budget

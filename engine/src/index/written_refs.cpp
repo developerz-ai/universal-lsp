@@ -40,6 +40,7 @@ std::vector<std::uint32_t> WrittenRefs::of(std::uint32_t file, std::string_view 
         if (kept_ > most_kept) {
             files_.clear();
             once_.clear();
+            scopes_.clear();
             kept_ = 0;
         }
         known = files_.try_emplace(file).first;
@@ -59,6 +60,28 @@ std::vector<std::uint32_t> WrittenRefs::of(std::uint32_t file, std::string_view 
         const auto before = std::ssize(out);
         add(name.substr(0, name.size() - 1));
         std::ranges::inplace_merge(out, out.begin() + before);
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> WrittenRefs::of(std::uint32_t file, std::string_view name,
+                                           std::uint32_t scope) {
+    std::pair key(file, std::string(name));
+    auto known = scopes_.find(key);
+    if (known == scopes_.end()) {
+        const auto& refs = snap_.files()[file]->extracted->facts().refs;
+        Scopes made;
+        for (const auto i : of(file, name)) { // which may forget all the others
+            (refs.context[i] == RefContext::import ? made.imports : made.rows[refs.enclosing[i]])
+                .push_back(i);
+        }
+        known = scopes_.emplace(std::move(key), std::move(made)).first;
+    }
+    Rows out = known->second.imports;
+    if (const auto its = known->second.rows.find(scope); its != known->second.rows.end()) {
+        const auto imports = std::ssize(out);
+        std::ranges::copy(its->second, std::back_inserter(out));
+        std::ranges::inplace_merge(out, out.begin() + imports);
     }
     return out;
 }

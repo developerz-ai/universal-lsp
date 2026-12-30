@@ -205,11 +205,8 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
     });
     const auto& facts = record->extracted->facts();
     WrittenRefs own(snap);
-    for (const auto i : (written == nullptr ? own : *written).of(from.file, name)) {
+    for (const auto i : (written == nullptr ? own : *written).of(from.file, name, scope)) {
         const bool import = facts.refs.context[i] == RefContext::import;
-        if (!import && facts.refs.enclosing[i] != scope) {
-            continue;
-        }
         const auto means = import ? RefMeaning::open : single.of(from.file, i);
         if (means == RefMeaning::another) {
             continue;

@@ -20,9 +20,10 @@ namespace {
 
 using analysis::extract::RefContext;
 
-/// Whether the scope of `sites` writes the name in more than one way.
-bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& sites,
-                   std::string_view name, WrittenRefs& written) {
+/// Whether `user` writes the name in more than one way at `sites`, which are its own.
+bool written_apart(const IndexSnapshot& snap, std::uint32_t user,
+                   const std::vector<ReferenceSite>& sites, std::string_view name,
+                   WrittenRefs& written) {
     if (sites.size() < 2) {
         return false;
     }
@@ -30,9 +31,11 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
     for (const ReferenceSite& site : sites) {
         places.emplace(site.begin, site.end); // `a.load().load()`: two of them start in one place
     }
-    const auto& facts = snap.files()[sites.front().file]->extracted->facts();
+    const NodeRef& from = snap.graph().ref(user);
+    const auto scope = from.row == kNoIndex ? analysis::extract::kNone : snap.row_def(from.row);
+    const auto& facts = snap.files()[from.file]->extracted->facts();
     std::optional<WrittenWay> first;
-    for (const auto ref : written.of(sites.front().file, name)) {
+    for (const auto ref : written.of(from.file, name, scope)) {
         const auto at = facts.refs.range[ref].bytes;
         if (places.erase({at.begin, at.end}) == 0) {
             continue;
@@ -82,7 +85,7 @@ public:
         std::vector<ReferenceSite> open(unproven.begin(), unproven.end());
         if (edge.proof == EdgeProof::guess) { // what is proven another edge says
             use.sites = std::move(open.empty() ? sites : open);
-            if (imports || written_apart(snap_, use.sites, name, written_)) {
+            if (imports || written_apart(snap_, edge.user, use.sites, name, written_)) {
                 ask(use, name, use.sites);
             }
             return;

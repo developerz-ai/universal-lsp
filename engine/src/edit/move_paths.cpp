@@ -63,12 +63,11 @@ void add(std::vector<std::string>& out, std::string spec) {
     }
 }
 
-/// With `./` where `like` had it.
+} // namespace
+
 std::string dotted_like(std::string_view like, const std::string& path) {
     return like.starts_with("./") && !path.starts_with("../") ? "./" + path : path;
 }
-
-} // namespace
 
 bool is_from_here(const analysis::resolve::ImportText& text) {
     return text.language == "php" && std::ranges::find(text.taken, kHere) != text.taken.end();

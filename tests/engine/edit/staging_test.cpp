@@ -33,20 +33,10 @@ namespace fs = std::filesystem;
 using ulsp::test::entries;
 using ulsp::test::save_by_rename;
 using ulsp::test::slurp;
+using ulsp::test::staged_beside;
 using ulsp::test::stopped_by;
 using ulsp::test::TempDir;
 using ulsp::test::three_files;
-
-/// The directory `file` is staged in.
-fs::path staged_beside(const fs::path& file) {
-    for (const auto& entry : fs::directory_iterator(file.parent_path())) {
-        if (entry.path().filename().string().starts_with(".ulsp-tmp-") &&
-            fs::exists(entry.path() / file.filename())) {
-            return entry.path();
-        }
-    }
-    return {};
-}
 
 // The old file is what goes back when a later one cannot be replaced. Once all are, no name of the
 // staging is taken any more.

@@ -85,6 +85,18 @@ const std::vector<Alias>& aliases() {
           {"src/run.js", "require('./store');\n"},
           {"src/own.js", "function own(require) {\n  return require('./store')(1);\n}\n"}},
          {"src/boot.js:2", "src/app.ts:2"}},
+        // Nobody takes what it gives, as with `import './store'`.
+        {"LoadedForWhatItRuns",
+         "src/store.js:createStore",
+         {{"src/store.js",
+           "module.exports = createStore;\nfunction createStore(n) {\n  return n;\n}\n"},
+          {"src/run.js", "require('./store');\nif (1) require(`./store`);\n"
+                         "try {\n  require('./store')\n} catch {}\nimport('./store');\n"
+                         "async function late() {\n  await import('./store');\n}\n"},
+          {"src/go.js", "const go = () => import('./store');\n"
+                        "const now = async () => (await import('./store')).default(1);\n"
+                        "module.exports.make = require('./store');\n"}},
+         {"src/go.js:1", "src/go.js:2", "src/go.js:3"}},
         {"CommonjsMember",
          "src/store.js:createStore",
          {{"src/store.js",
@@ -113,6 +125,11 @@ const std::vector<Alias>& aliases() {
           {"src/boot.lua",
            "local store = require(\"src.store\")\nfunction boot()\n  return store.open(1)\nend\n"}},
          {"src/boot.lua:1"}},
+        {"LuaLoadedForWhatItRuns",
+         "src/store.lua:create",
+         {{"src/store.lua", "local function create(n)\n  return n\nend\n\nreturn create\n"},
+          {"src/run.lua", "require(\"src.store\")\nif arg then\n  require(\"src.store\")\nend\n"}},
+         {}},
         // The importer writes the name: the text shows the use.
         {"OwnName",
          "src/store.js:createStore",

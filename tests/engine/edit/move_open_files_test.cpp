@@ -10,6 +10,7 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__linux__)
@@ -143,16 +144,39 @@ TEST_F(EngineMoveOpenFiles, TheSameCallGoesOnFromBothNames) {
 }
 
 TEST_F(EngineMoveOpenFiles, AStopTakesTheNewNameBackAndNotTheFile) {
+    bool saved = false;
     const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
-        if (path == at("main.ts")) {
+        if (path == at("main.ts") && !std::exchange(saved, true)) {
             std::ofstream(path) << "saved"; // so it is not written
         }
     });
     EXPECT_FALSE(out.moved);
+    EXPECT_EQ(slurp(at("main.ts")), "saved");
     EXPECT_EQ(slurp(at("dev.log")), "one\n");
     EXPECT_FALSE(fs::exists(at("lib")));
     EXPECT_EQ(entries(dir_), 3); // and nothing staged
 }
+
+#if !defined(_WIN32)
+// The last of its saves is out of its place when the move gives up, and may be the one copy: it is
+// kept, and the answer has its path.
+TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKeeps) {
+    int saves = 0;
+    const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
+        if (path == at("main.ts") && saves < 100) {
+            ulsp::test::save_by_rename(path, std::to_string(++saves));
+        }
+    });
+    EXPECT_FALSE(out.moved);
+    EXPECT_FALSE(fs::exists(at("lib")));
+    ASSERT_EQ(out.blocked.size(), 1U);
+    const auto kept = ulsp::test::staged_beside(at("main.ts"));
+    ASSERT_FALSE(kept.empty());
+    EXPECT_EQ(slurp(kept / "main.ts"), std::to_string(saves));
+    EXPECT_NE(out.blocked[0].problem.find((kept / "main.ts").string()), std::string::npos)
+        << out.blocked[0].problem;
+}
+#endif
 
 // Two servers that share no daemon are asked for the same move. The one that finds its importer
 // written gives up and takes its new file back, on which the other one relied.

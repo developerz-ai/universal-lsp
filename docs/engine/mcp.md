@@ -896,7 +896,7 @@ rename to src/desk/till.ts
 - **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do and `till.pyi` beside `till.py`:
   a type checker reads the declarations for the file. Alone they are refused.
 - **A file that the index left out for a long line** (an icon, a bundle) is read for the move, and its
-  imports follow. One that nobody can read (binary, its extraction failed) and that has the name in it
+  imports follow. One that is in the index and that nobody can read (a zero byte behind its first 8,000, its extraction failed) and that has the name in it
   is listed under `not read, and may import it`.
 - **A directory** goes with all that is in it, up to 5,000 files and 64 MiB, empty directories too, each
   with its mode. With a symbolic link or a repository in it, it is refused. The answer names the
@@ -950,7 +950,7 @@ where it is. Where the disk keeps the old spelling, the answer says so.
 
 Not seen, and so to be looked at:
 
-- what imports or names the path in a file that the index leaves out: ignored, over 4 MiB, a kind that no
+- what imports or names the path in a file that the index leaves out: ignored, binary to git (UTF-16 is), over 4 MiB, a kind that no
   plugin reads (`.txt`, `.ini`, a `justfile`). Every answer says so in one line. In such a file that goes
   with its directory, paths to what stays are not listed either;
 - a path with an escape of the language in it (`"./t\u0069ll"`): nothing says what it names;

@@ -1,6 +1,7 @@
 // A module whose name is a path, and that code calls by a part of it: Elixir's `Braces` below
 // `alias Shop.Desk.{Braces, Till}`, `Desk.Braces` below `alias Shop.Desk`. A search for
 // `Shop.Desk.Braces` finds neither, and "none found" is what an agent deletes on.
+#include "engine/index/callers.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <set>
@@ -21,6 +22,16 @@ struct Module {
 
 class NameModules : public NameUses {
 protected:
+    /// What the answers tell of: the places of the name, and where who uses it by an edge writes
+    /// another one.
+    Lines told_of(const std::string& spec) const {
+        auto out = found(spec);
+        for (const auto& site : indexer::alias_sites(*snap_, node(spec))) {
+            out.insert(at(site.file, site.line));
+        }
+        return out;
+    }
+
     /// `desk` defines the module, `street.ex` has the code.
     void each_of(const std::string& desk, const std::vector<Module>& cases) {
         for (const Module& each : cases) {
@@ -28,7 +39,7 @@ protected:
                   {"lib/web.ex", "defmodule Shop.Web do\n  defmacro __using__(_) do\n    quote do\n"
                                  "      import Shop.Helpers\n    end\n  end\nend\n"},
                   {"lib/street.ex", "defmodule Shop.Street do\n" + each.code + "end\n"}});
-            EXPECT_EQ(found("Shop.Desk.Braces"), each.lines) << each.what;
+            EXPECT_EQ(told_of("Shop.Desk.Braces"), each.lines) << each.what;
         }
     }
 
@@ -54,7 +65,24 @@ TEST_F(NameModules, AModuleOfElixirIsCalledByAPartOfItsName) {
           "  alias Shop.Desk\n  alias Desk.{Braces, Till}\n",
           {third}},
          {"alone", "  alias Shop.Desk.Braces\n  def b, do: Braces.open(1)\n", {second, third}},
-         {"as a macro may call it", "  use Shop.Web\n  def b, do: Braces.open(1)\n", {third}}});
+         {"by a name of its own",
+          "  alias Shop.Desk.Braces, as: Clip\n  def b, do: Clip.open(1)\n",
+          {second, third}}});
+}
+
+// A type of a @spec, a list and a route have no edge, nor does a name that is bound twice.
+TEST_F(NameModules, WhatNoEdgeTellsIsUnexplained) {
+    const std::string second = "lib/street.ex:2";
+    const std::string third = "lib/street.ex:3";
+    each_of(whole_, {{"a type", "  alias Shop.Desk\n  @spec b(Desk.Braces.t()) :: any\n", {third}},
+                     {"an item", "  alias Shop.Desk\n  def b, do: [Desk.Braces]\n", {third}},
+                     {"a route",
+                      "  scope \"/\", Shop.Desk do\n    get \"/x\", Braces, :open\n  end\n",
+                      {third}},
+                     {"a name in two lines", "  def b, do: [Shop.Desk.\n    Braces]\n", {third}},
+                     {"one of two",
+                      "  alias Shop.Desk.Braces\n  alias Shop.Mall.Braces\n  def b, do: [Braces]\n",
+                      {second, "lib/street.ex:4"}}});
 }
 
 TEST_F(NameModules, AnotherModuleOfElixirIsNotCalledSo) {
@@ -64,10 +92,35 @@ TEST_F(NameModules, AnotherModuleOfElixirIsNotCalledSo) {
              {"a name given", "  alias Shop.Mall, as: Braces\n  def b, do: Braces.open(1)\n", {}},
              {"nobody gives it one", "  def b, do: Braces.open(1)\n", {}},
              {"nor does the language", "  use GenServer\n  def b, do: Braces.open(1)\n", {}},
+             {"nor a macro that has none", "  use Shop.Web\n  def b, do: Braces.open(1)\n", {}},
+             {"another scope of a router",
+              "  scope \"/\", Shop.Mall do\n    get \"/x\", Braces, :open\n  end\n",
+              {}},
              {"one below it", "  alias Shop.Desk\n  def b, do: Desk.Braces.Row.open(1)\n", {}},
              {"no code",
               "  alias Shop.Desk.Braces\n  # Braces\n  def b, do: {\"Braces\", :Braces, 1}\n",
               {"lib/street.ex:2"}}});
+}
+
+// Who runs a macro of ours has the names that its `quote` binds.
+TEST_F(NameModules, AMacroMayBindTheName) {
+    const auto told = [&](const std::string& alias, const std::string& code) {
+        load({{"lib/desk.ex", whole_},
+              {"lib/web.ex", "defmodule Shop.Web do\n  defmacro __using__(_) do\n    quote do\n"
+                             "      " +
+                                 alias + "\n    end\n  end\nend\n"},
+              {"lib/street.ex", "defmodule Shop.Street do\n" + code + "end\n"}});
+        return unexplained("Shop.Desk.Braces");
+    };
+    const Lines street{"lib/street.ex:3"};
+    EXPECT_EQ(told("alias Shop.Desk.Braces", "  use Shop.Web\n  def b, do: Braces.open(1)\n"),
+              street);
+    EXPECT_EQ(told("alias Shop.Desk, as: D", "  use Shop.Web\n  def b, do: D.Braces.open(1)\n"),
+              street);
+    EXPECT_EQ(told("alias Shop.Desk.Braces", "  use GenServer\n  def b, do: Braces.open(1)\n"),
+              Lines{});
+    EXPECT_EQ(told("alias Shop.Mall.Braces", "  use Shop.Web\n  def b, do: Braces.open(1)\n"),
+              Lines{});
 }
 
 // The key of a struct and a module that is handed on have an edge, which is told already.
@@ -77,7 +130,7 @@ TEST_F(NameModules, WhatAnEdgeTellsIsNoOpenPlace) {
               {"lib/street.ex",
                "defmodule Shop.Street do\n  alias Shop.Desk\n  def b, do: " + use + "\nend\n"}});
         EXPECT_EQ(unexplained("Shop.Desk.Braces"), Lines{}) << use;
-        EXPECT_FALSE(snap_->graph().in(node("Shop.Desk.Braces")).empty()) << use;
+        EXPECT_EQ(told_of("Shop.Desk.Braces"), Lines{"lib/street.ex:3"}) << use;
     }
 }
 
@@ -89,10 +142,17 @@ TEST_F(NameModules, SoIsAModuleInsideAnother) {
                       {"another's", "  alias Shop.Mall\n  def b, do: Mall.Braces.open(1)\n", {}}});
 }
 
-TEST_F(NameModules, APageSaysNoAlias) {
-    load({{"lib/desk.ex", whole_},
-          {"lib/page.html.heex", "<Braces.open />\n<p>Braces</p>\n<Mall.Braces.open />\n"}});
-    EXPECT_EQ(found("Shop.Desk.Braces"), Lines{"lib/page.html.heex:1"});
+// A page has the aliases of the module that renders it, and does not say which that is.
+TEST_F(NameModules, APageHasTheAliasesOfItsModule) {
+    const std::string page = "<Braces.open />\n<p>Braces</p>\n<Mall.Braces.open />\n";
+    const auto told = [&](const std::string& alias) {
+        load({{"lib/desk.ex", whole_},
+              {"lib/page.ex", "defmodule Shop.Page do\n  " + alias + "\nend\n"},
+              {"lib/page.html.heex", page}});
+        return unexplained("Shop.Desk.Braces");
+    };
+    EXPECT_EQ(told("alias Shop.Desk.Braces"), Lines{"lib/page.html.heex:1"});
+    EXPECT_EQ(told("alias Shop.Mall.Braces"), Lines{});
 }
 
 // Clojure's prefix list, OCaml's module of a file, and a package of Protobuf from beside it.
@@ -130,6 +190,46 @@ TEST_F(NameModules, OtherLanguagesCutANameToo) {
     for (const Case& each : cases) {
         load(each.files);
         EXPECT_EQ(found(each.symbol), each.lines) << each.files.back().second;
+    }
+}
+
+// `Desk\Till` below `use Shop\Desk`, `Desk.Till` inside `namespace Shop`: what it leads to is
+// another symbol, so no edge says that the namespace is used.
+TEST_F(NameModules, ANamespaceIsNamedByItsEnd) {
+    struct Case {
+        Files files;
+        std::string symbol;
+        std::string line;
+        std::string comment;
+    };
+
+    const std::vector<Case> cases{
+        {{{"composer.json", "{}"},
+          {"a.php", "<?php\nnamespace Shop\\Desk;\nclass Till { static function open() {} }\n"},
+          {"b.php", "<?php\nnamespace Web;\nuse Shop\\Desk;\n// a Desk\\Till\n"
+                    "function go() { return Desk\\Till::open(); }\n"}},
+         "Shop\\Desk",
+         "b.php:5",
+         "b.php:4"},
+        {{{"a.cs", "namespace Shop.Desk {\n  public class Till {\n"
+                   "    public static int Open() { return 1; }\n  }\n}\n"},
+          {"b.cs", "namespace Shop {\n  // a Desk.Till\n  class Use {\n"
+                   "    int Go() { return Desk.Till.Open(); }\n  }\n}\n"}},
+         "Shop.Desk",
+         "b.cs:4",
+         "b.cs:2"},
+        {{{"build.sbt", ""},
+          {"a.scala", "package shop.Desk\n\nobject Till {\n  def open: Int = 1\n}\n"},
+          {"b.scala", "package web\n\nimport shop.Desk\n\nobject Use {\n  // a Desk.Till\n"
+                      "  def go: Int = Desk.Till.open\n}\n"}},
+         "shop.Desk",
+         "b.scala:7",
+         "b.scala:6"}};
+    for (const Case& each : cases) {
+        load(each.files);
+        const auto lines = found(each.symbol);
+        EXPECT_TRUE(lines.contains(each.line)) << each.symbol;
+        EXPECT_FALSE(lines.contains(each.comment)) << each.symbol;
     }
 }
 

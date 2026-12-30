@@ -66,6 +66,17 @@ TEST_F(LspModuleRename, TakesWhatAnAliasCallsIt) {
               "  def go(x), do: One.open(Shop.Desk.One.open(x))\nend\n");
 }
 
+TEST_F(LspModuleRename, TakesWhatStandsBehindItsParent) {
+    const std::string use = "defmodule Use do\n  alias Shop.Desk\n  alias Desk.Till\n"
+                            "  def go(x), do: [Desk.Till, Till.open(x)]\nend\n";
+    write(use);
+    const auto reply = rename("Shop.Desk.One");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("use.ex"), use),
+              "defmodule Use do\n  alias Shop.Desk\n  alias Desk.One\n"
+              "  def go(x), do: [Desk.One, One.open(x)]\nend\n");
+}
+
 TEST_F(LspModuleRename, StopsWhereThatIsNotProven) {
     write("defmodule Use do\n  alias Shop.Desk.Till\n  alias Shop.Other.Till\n"
           "  def go(x), do: Till.open(x)\nend\n");

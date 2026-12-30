@@ -120,6 +120,11 @@ INSTANTIATE_TEST_SUITE_P(
                 "  def go(b), do: Till.open(b)\nend\n",
                 "defmodule Use do\n  alias Shop.Desk.One, as: Till\n"
                 "  def go(b), do: Till.open(b)\nend\n"},
+        Written{"ByItsOldNameInASpec", "Shop.Desk.One",
+                "defmodule Use do\n  alias Shop.Desk.Till, as: Till\n"
+                "  @spec go(Till.t()) :: [Till]\n  def go(b), do: [Till, b]\nend\n",
+                "defmodule Use do\n  alias Shop.Desk.One, as: Till\n"
+                "  @spec go(Till.t()) :: [Till]\n  def go(b), do: [Till, b]\nend\n"},
         Written{
             "InBraces", "Shop.Desk.One",
             "defmodule Use do\n  alias Shop.Desk.{Low, Till}\n  def go, do: Till.open(1)\nend\n",

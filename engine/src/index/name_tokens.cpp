@@ -15,6 +15,7 @@ using analysis::extract::word_list;
 using analysis::extract::WordList;
 using analysis::parse::node_text;
 using analysis::parse::parent_of;
+using analysis::parse::type_of;
 
 namespace {
 
@@ -43,20 +44,29 @@ std::optional<NamePlace> in_a_word_list(TSNode node, std::string_view text, std:
                                         std::string_view name) {
     constexpr int elements = 3; // `string_content` in `bare_string` in `string_array`
     auto list = WordList::none;
+    TSNode part{}; // of the list: a word, or all of them
     for (int up = 0; up < elements && !ts_node_is_null(node); ++up, node = parent_of(node)) {
         list = word_list(node, text);
         if (list != WordList::none) {
             break;
         }
+        part = node;
     }
     if (list == WordList::none) {
         return std::nullopt;
     }
-    const auto apart = [&](std::size_t at) {
-        return at >= text.size() ||
-               std::string_view(" \t\r\n[](){}<>|").find(text[at]) != std::string_view::npos;
+    // What the list is written between may be any sign (`%i'run stop'`, `~w/run stop/a`), so the
+    // tree says where a word ends, not the text. `~w(run#{x} stop)` has no `run`.
+    const auto joined = [](TSNode beside) {
+        return !ts_node_is_null(beside) && type_of(beside) == "interpolation";
     };
-    const bool whole = begin > 0 && apart(begin - 1) && apart(begin + name.size());
+    const auto end = begin + name.size();
+    const bool whole =
+        !ts_node_is_null(part) &&
+        (begin == ts_node_start_byte(part) ? !joined(ts_node_prev_named_sibling(part))
+                                           : kBlank.find(text[begin - 1]) != kBlank.npos) &&
+        (end == ts_node_end_byte(part) ? !joined(ts_node_next_named_sibling(part))
+                                       : kBlank.find(text[end]) != kBlank.npos);
     return NamePlace{!whole                      ? NamePlace::Kind::text
                      : list == WordList::symbols ? NamePlace::Kind::plain
                                                  : NamePlace::Kind::quoted,

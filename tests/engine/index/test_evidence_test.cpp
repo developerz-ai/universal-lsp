@@ -87,6 +87,16 @@ TEST_F(TestEvidence, APlaceInATestThatNoEdgeExplainsIsAPossibleTest) {
     EXPECT_EQ(tests.describe(), "none proven, 1 possible");
 }
 
+// The file has no word `Shop.Desk.Braces`.
+TEST_F(TestEvidence, ATestThatCallsAModuleByAPartOfItsNameIsPossible) {
+    load({{"mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n"},
+          {"lib/desk.ex", "defmodule Shop.Desk.Braces do\n  def open(x), do: x\nend\n"},
+          {"test/desk_test.exs", "defmodule Shop.DeskTest do\n  use ExUnit.Case\n"
+                                 "  alias Shop.Desk\n  test \"opens\" do\n"
+                                 "    assert Desk.Braces.open(1)\n  end\nend\n"}});
+    EXPECT_EQ(possible(of({"Shop.Desk.Braces"})), Lines{"test/desk_test.exs:5"});
+}
+
 // Nobody was found, which proves nothing: a test may name what depends on the change.
 TEST_F(TestEvidence, NoneFoundIsUnknownAndNeverNone) {
     load(crew("def test_other():\n    assert 1\n"), 40);

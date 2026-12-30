@@ -3,12 +3,12 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/base_names.hpp"
-#include "index/file_text.hpp"
 #include "index/name_subject.hpp"
 #include "index/named_files.hpp"
 
 #include <algorithm>
 #include <set>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -93,19 +93,31 @@ const Shapes::Type& Shapes::type(std::uint32_t node) {
 }
 
 bool Shapes::optional(Row member) {
-    const auto [it, fresh] = optional_.try_emplace(member, false);
-    if (!fresh || !is_script(snap_.symbols().language(member))) {
-        return it->second;
+    const auto& t = snap_.symbols();
+    if (const auto known = optional_.find(member); known != optional_.end()) {
+        return known->second;
+    }
+    if (!is_script(t.language(member))) {
+        return false;
+    }
+    const auto file = snap_.row_file(member);
+    const auto& record = *snap_.files()[file];
+    if (held_file_ != file) {
+        if (time_.over()) {
+            cut_ = true;
+            return false;
+        }
+        held_.emplace(scan_, record.path);
+        held_file_ = file;
     }
     // `shut?(): void`, which the index does not keep. A file that has changed says nothing of it.
-    const auto& record = *snap_.files()[snap_.row_file(member)];
-    const FileText held(scan_, record.path);
     const auto name = record.extracted->surface().defs.name_range[snap_.row_def(member)].bytes;
-    const auto text = held.view();
-    it->second = name.end <= text.size() &&
-                 text.substr(name.begin, name.end - name.begin) == snap_.symbols().name(member) &&
-                 text.substr(name.end).starts_with('?');
-    return it->second;
+    const auto text = held_->view();
+    const bool may_be_missing = name.end <= text.size() &&
+                                text.substr(name.begin, name.end - name.begin) == t.name(member) &&
+                                text.substr(name.end).starts_with('?');
+    optional_.emplace(member, may_be_missing);
+    return may_be_missing;
 }
 
 bool Shapes::has_shape_of(std::uint32_t own, std::uint32_t asked) {
@@ -136,7 +148,7 @@ const std::vector<Row>& Shapes::used_members(std::string_view name) {
     return it->second;
 }
 
-std::vector<std::uint32_t> Shapes::stood_for(std::uint32_t node) {
+std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) {
     const auto& t = snap_.symbols();
     const Row row = snap_.graph().ref(node).row;
     std::vector<std::uint32_t> out;
@@ -145,6 +157,7 @@ std::vector<std::uint32_t> Shapes::stood_for(std::uint32_t node) {
         return out;
     }
     const Row own = t.parent[row];
+    cut_ = false;
     for (const Row other : used_members(t.name(row))) {
         const Row asked = t.parent[other];
         // An interface called as the class beside it is more of that.
@@ -155,7 +168,7 @@ std::vector<std::uint32_t> Shapes::stood_for(std::uint32_t node) {
             out.push_back(snap_.row_node(other));
         }
     }
-    return out;
+    return cut_ ? std::nullopt : std::optional(std::move(out));
 }
 
 } // namespace ulsp::indexer

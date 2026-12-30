@@ -20,9 +20,11 @@
 namespace ulsp::mcp::detail {
 
 /// Whether the word at `begin` of `file` is another one that runs `name`, or the name of two things
-/// (`shared`): no edit of it does what the rename means.
+/// (`shared`), or in `text`, the file's, a part of `name` (`Braces` of Elixir's
+/// `Shop.Desk.Braces`): no edit of it does what the rename means.
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
-                    std::uint32_t file, std::uint32_t begin, std::string_view name);
+                    std::uint32_t file, std::uint32_t begin, std::string_view name,
+                    std::string_view text);
 
 /// Refuses in `f` where code runs `row` and never writes its name (indexer::runs_unnamed); false
 /// where it does.
@@ -39,6 +41,9 @@ std::string otherwise_reason(std::size_t count);
 /// That the file of `row` has to be renamed too (indexer::loaded_by_its_file); "" where it need
 /// not.
 std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row);
+
+/// What was not looked at, and how to go on: allow_heuristic does not pass it. "" for nothing.
+std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending);
 
 /// What a rename leaves as it is by its rules: the strings that spell the name, and the names that
 /// imports give it. "" for none.

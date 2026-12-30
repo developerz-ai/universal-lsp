@@ -130,7 +130,8 @@ bool brought_from_outside(const IndexSnapshot& snap, std::uint32_t file, std::st
         const auto bound =
             std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
         if (std::ranges::any_of(bound, [&](auto b) { return facts.str(b) == name; }) &&
-            words.outside(facts.str(imports.spec[i]), record.language())) {
+            words.outside(facts.str(imports.spec[i]), record.language()) &&
+            !words.lacks(record.path, facts, facts.str(imports.spec[i]))) {
             return true;
         }
     }

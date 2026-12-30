@@ -1,10 +1,13 @@
-// What a byte of a file is in: a snippet, a quoted program, what a macro is given, a definition.
+// What a byte of a file is in: a snippet, a quoted program, what a macro is given, a definition;
+// and the variable that a name means there.
 #include "analysis/extract/definitions_around.hpp"
 #include "analysis/extract/file_facts.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -34,6 +37,68 @@ std::uint32_t FileFacts::quoted_at(std::uint32_t at) const {
 
 Span FileFacts::quote_around(std::uint32_t at) const {
     return quoted_at(at) == kNone ? Span{} : snippets[snippet_row(*this, at)];
+}
+
+std::uint32_t FileFacts::parameter(std::uint32_t owner, std::string_view name) const noexcept {
+    const auto [first, last] = std::ranges::equal_range(params.owner, owner);
+    for (auto it = first; it != last; ++it) {
+        const auto p = static_cast<std::uint32_t>(it - params.owner.begin());
+        if (str(params.name[p]) == name) {
+            return p;
+        }
+    }
+    return kNone;
+}
+
+VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::uint32_t enclosing,
+                                     std::uint32_t offset) const {
+    const auto region = [&](std::uint32_t row) {
+        return bindings.region.empty() ? Span{} : bindings.region[row];
+    };
+    const auto program = quoted_at(offset);
+    const auto sees = [&](std::uint32_t scope) {
+        auto p = enclosing;
+        while (p != scope && p != kNone) {
+            p = defs.parent[p];
+        }
+        return p == scope;
+    };
+    // Where a name is declared twice in one function, the innermost block or
+    // closure around the use has it.
+    const auto width = [&](std::uint32_t row) {
+        const auto r = region(row);
+        return r.empty() ? kNone : r.end - r.begin;
+    };
+    std::uint32_t best = kNone; // set by the first visible row: any depth is over -1
+    int best_depth = -1;
+    bool ambiguous = false;
+    for (const auto row : rows) {
+        const auto scope = bindings.scope[row];
+        if (const auto r = region(row);
+            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end)) ||
+            (program != kNone && (r.empty() || quoted_at(r.begin) != program))) {
+            continue; // around a quoted program there are no variables of its own
+        }
+        int depth = 0;
+        for (auto p = scope; p != kNone; p = defs.parent[p]) {
+            ++depth;
+        }
+        if (depth > best_depth || (depth == best_depth && width(row) < width(best))) {
+            best = row;
+            best_depth = depth;
+            ambiguous = false;
+        } else if (depth == best_depth && width(row) == width(best) &&
+                   str(bindings.type[row]) != str(bindings.type[best])) {
+            // One block assigns the name values of different types: which one
+            // the use sees is not known here.
+            ambiguous = true;
+        }
+    }
+    if (best == kNone) {
+        return {};
+    }
+    const bool untyped = ambiguous || bindings.type[best].length == 0;
+    return {.row = untyped ? std::nullopt : std::optional(best), .visible = true};
 }
 
 std::uint32_t GivenItems::around(std::uint32_t at) const {

@@ -292,6 +292,8 @@
     (#not-any-of? @_k "alias" "import" "require" "use" "defmodule" "defprotocol" "defimpl")
   (arguments (alias) @name)) @reference.type
 (call target: (dot) (arguments (alias) @name)) @reference.type
+; The module a function is called of: `Till.open(1)`, `Desk.Till.open(1)`, `&Till.open/1`.
+(call target: (dot left: (alias) @name right: (identifier))) @reference.read
 ; `defdelegate f(x), to: Repo`: a read, because the hints take `to: Repo` after a
 ; type reference for an annotation of a variable `to`.
 (call

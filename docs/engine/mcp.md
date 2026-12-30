@@ -466,6 +466,11 @@ unexplained: none found in the indexed files; not read, and may use the name: we
 TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
 has them all, and says nothing of it, may be called through that type (`by its shape`).
 
+A module whose name is a path is looked for by the last part of it too: Elixir's `Braces` below
+`alias Shop.Desk.{Braces, Till}` and `Desk.Braces` below `alias Shop.Desk` are uses of
+`Shop.Desk.Braces`, as is Clojure's `[shop.desk [braces :as b]]`. A rename names those places, writes
+none of them, and refuses until `keep` has them.
+
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
 `unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
@@ -480,7 +485,8 @@ helpers of Ruby use a script's (`onclick="go()"`, Stimulus' `click->chat#send`),
 file a Ruby program's (`{{ total }}`, `class: SweepJob`). Where the workspace has files of other
 languages too, a "none" names those that were read, and says nothing of the others. Ruby's
 `total=` is looked for as `total` as well: `till.total = 1` and `update(total: 1)` are uses,
-`permit(:total)` a string. A word of `%i[open shut]` is a symbol, one of `%w[open shut]` a string.
+`permit(:total)` a string. A word of `%i[open shut]` is a symbol, one of `%w[open shut]` a string,
+whatever signs the list stands between.
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
@@ -612,6 +618,26 @@ other. PHP's constant `kind` and property `$kind` of one class are two as well: 
 the one, `$this->kind` the other. Whatever found a place, one that is proven to mean a definition
 which stays is not written, `allow_heuristic` or not: the answer lists it under `left as they are,
 proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.hpp`).
+
+**A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
+is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
+well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias Shop.Desk`, `{Low,
+One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`. A name that `as:` gives stays.
+`new_name` is the whole name of a module whose statement says its whole name: `One` takes it out of
+`Shop.Desk`, and the answer says so. The modules that stand in it go along; `Shop.Desk.Till.Far` with
+a `defmodule` of its own keeps its name. `apply` is refused, with each place listed
+
+- as unproven, which `allow_heuristic` writes: where the name is bound to two modules, where a macro's
+  `quote` has the `alias` (there, and in a file that has `use` of a module of the workspace), and in a
+  template of its own file, whose aliases are those of the module that has it;
+- as `named there in another spelling`, which only `keep` passes: `{Low, Till}` when Till leaves their
+  parent, `__MODULE__.Till` in a `quote`, `Till.Far` and `__MODULE__.Far` of a module that keeps its
+  name;
+- where the new name `is something else there too`.
+
+A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
+`Desk.Till` inside `namespace Shop`. No edit is made of those: they are listed as another spelling
+(`engine/src/index/module_spellings.hpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =

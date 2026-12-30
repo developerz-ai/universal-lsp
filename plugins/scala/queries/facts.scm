@@ -5,6 +5,13 @@
 ; Its paths are read from the statement: no node spans one.
 (import_declaration) @import
 
+; `extends shop.Till`, `extends shop.Rack[Int]`: tags.scm has the names nothing is before.
+(extends_clause
+  [
+    (stable_type_identifier (type_identifier) @name .)
+    (generic_type . (stable_type_identifier (type_identifier) @name .))
+  ]) @reference.inherit
+
 ; `functions.pick(1)` and `functions(1)` of a variable: no object or method of its name.
 (field_expression value: (identifier) @reference.local)
 (call_expression function: (identifier) @reference.local)

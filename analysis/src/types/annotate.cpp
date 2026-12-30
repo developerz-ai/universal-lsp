@@ -1,6 +1,7 @@
 #include "analysis/types/annotate.hpp"
 
 #include "analysis/extract/python_names.hpp"
+#include "hidden_functions.hpp"
 #include "places.hpp"
 #include "value_writes.hpp"
 
@@ -118,74 +119,6 @@ private:
     std::set<std::string, std::less<>> top_; // the types of the file or of a namespace in it
     bool in_classes_;
     std::optional<Places> places_; // of a language whose classes scope types
-};
-
-/// In which definitions the function that a value comes from is another one. A call of `open` that
-/// nothing in the file is behind leads to another file's; what it gave is read in a function with
-/// an `open` of its own as well, and there the resolver would find that one.
-class Hidden {
-public:
-    Hidden(const FileTypes& types, const extract::FileFacts& facts)
-        : types_(types), facts_(facts) {}
-
-    /// Of a value whose path starts at `base`, which definition `in` reads.
-    bool in(std::uint32_t in, TermId base) {
-        const auto [known, fresh] = by_type_.try_emplace(base, nullptr);
-        if (fresh) {
-            known->second = behind(base);
-        }
-        const auto* const having = known->second;
-        for (; having != nullptr && !having->empty() && in != extract::kNone;
-             in = facts_.defs.parent[in]) {
-            if (std::ranges::find(*having, in) != having->end()) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-private:
-    using Rows = std::vector<std::uint32_t>;
-
-    const Rows* behind(TermId base) {
-        const auto function = types_.external_callee(base);
-        const auto taken = function.empty() ? types_.nominal_name(base) : ""; // `on(1)`
-        const auto callee =
-            function.empty() ? extract::taken(taken).callee : extract::called(function).name;
-        if (callee.empty()) {
-            return nullptr;
-        }
-        // `label('a')` and `label('b')` are two types of one function.
-        const auto [known, fresh] = having_.try_emplace(std::string(callee));
-        if (fresh) {
-            known->second = having(known->first);
-        }
-        return &known->second;
-    }
-
-    /// The definitions that have a function or a variable `name` for themselves.
-    Rows having(std::string_view name) const {
-        Rows out;
-        const auto& defs = facts_.defs;
-        const auto own = [&](extract::StrRef of, std::uint32_t scope) {
-            if (scope != extract::kNone && !extract::owns_members(defs.kind[scope]) &&
-                facts_.str(of) == name) {
-                out.push_back(scope);
-            }
-        };
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            own(defs.name[d], defs.parent[d]);
-        }
-        for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {
-            own(facts_.bindings.name[b], facts_.bindings.scope[b]);
-        }
-        return out;
-    }
-
-    const FileTypes& types_;
-    const extract::FileFacts& facts_;
-    std::map<std::string, Rows> having_; // by the function; by_type_ points into it
-    FlatMap<TermId, const Rows*> by_type_;
 };
 
 /// The type a hint says a value of `type` has: its name, or a path that leads there. `at` is in
@@ -311,11 +244,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const bool spelled = on != "window" && extract::name_itself(path) == on;
         return spelled ? std::string{} : path;
     };
-    Hidden hidden(types, facts);
-    // Whether the function that a value of `type` comes from is another one in definition `in`.
-    const auto hides = [&](std::uint32_t in, TermId type) {
-        return script && in != extract::kNone && hidden.in(in, types.foreign_base(type));
-    };
+    HiddenFunctions hidden(types, facts);
     const bool python = types.rules().style == Style::python;
     HeldClasses classes(types, facts);
     // How often the module gives a name a value that is no definition's.
@@ -346,7 +275,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             continue;
         }
         if (it == receivers.end() || types.null_answers(it->second->type) ||
-            hides(refs.enclosing[r], it->second->type)) {
+            hidden.in(refs.enclosing[r], it->second->type)) {
             continue;
         }
         const auto at = refs.range[r].bytes.begin;
@@ -414,7 +343,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
             facts.str(d.type[i]).starts_with(extract::kTellsType) ||
-            (script && types.self_or_other(it->second->origin)) || hides(i, it->second->type)) {
+            (script && types.self_or_other(it->second->origin)) || hidden.in(i, it->second->type)) {
             continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.
@@ -446,10 +375,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
                    !callee.empty() &&
-                   (python || std::ranges::binary_search(functions, extract::called(callee).name) ||
+                   (python || (!script && hidden.one_of_several(type)) ||
+                    std::ranges::binary_search(functions, extract::called(callee).name) ||
                     std::ranges::binary_search(providers, i))) {
             // `store = Store()` with an imported class, `store = make()` with an imported function;
-            // `return Store()` of what nobody calls.
+            // `return Store()` of what nobody calls; `= kit()` with several `kit` of this file.
             d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (const auto of = types.self_of(types.foreign_base(type));
                    (python || script) && !of.empty() && of == around) {

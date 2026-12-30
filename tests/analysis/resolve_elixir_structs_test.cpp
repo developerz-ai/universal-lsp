@@ -18,7 +18,7 @@ const std::string kUser = "defmodule Shop.User do\n"
                           "  defstruct [:email, name: \"\", active?: true]\n"
                           "end\n";
 
-/// The edges to fields, but for the containing ones.
+/// The edges to fields, but for the containing ones, and not what names the module.
 Lines uses(std::map<std::string, std::string> files) {
     files.emplace("user.ex", kUser);
     graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
@@ -29,8 +29,9 @@ Lines uses(std::map<std::string, std::string> files) {
         const auto end = edges.find('\n', at);
         const auto line = edges.substr(at, end - at);
         at = end + 1;
-        if (line.find(" -reads") != std::string::npos ||
-            line.find(" -writes") != std::string::npos) {
+        if (!line.ends_with("-> user.ex:Shop.User") &&
+            (line.find(" -reads") != std::string::npos ||
+             line.find(" -writes") != std::string::npos)) {
             out.push_back(line);
         }
     }

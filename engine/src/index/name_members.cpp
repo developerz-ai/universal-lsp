@@ -198,6 +198,10 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         if ((path || type_like || own_values) && outside(root)) {
             return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
         }
+        if (type_like && spoken.id() == "ocaml") {
+            return NameVerdict::open; // `Desk.Till`: the module that a file is, which nothing
+                                      // declares
+        }
     } else if (!path) {
         const auto& bound = tables().bindings(root);
         // `api = Api()` says what `api` is where nothing else may be assigned to it, as to

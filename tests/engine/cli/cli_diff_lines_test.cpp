@@ -141,6 +141,59 @@ TEST_F(CliDiffLines, AFileThatIsNeitherSideOfTheDiffChangesWhole) {
     EXPECT_EQ(changed(kFile + kTwo), "app.py one two three") << "gone since";
 }
 
+// `git diff | head`, an output limit: what stood after the cut may have been a change of anything,
+// and the answer was that of a whole diff, with exit 0.
+TEST_F(CliDiffLines, ADiffThatIsCutInAHunkIsNoWholeOne) {
+    const std::string whole = kFile +
+                              "@@ -1,10 +1,10 @@\n def one():\n-    return 1\n+    return 11\n"
+                              " \n \n def two():\n     return 2\n \n \n def three():\n"
+                              "-    return 3\n+    return 33\n";
+    const auto lines = [&](std::size_t count) {
+        std::size_t at = 0;
+        for (; count != 0; --count) {
+            at = whole.find('\n', at) + 1;
+        }
+        return whole.substr(0, at);
+    };
+    constexpr std::string_view note = "the diff is cut short at app.py";
+    for (const auto& diff : {lines(6), lines(8), lines(14)}) {
+        SCOPED_TRACE(diff);
+        const auto affected = run({"affected", "--diff", "-"}, diff);
+        EXPECT_EQ(affected.exit, Exit::verdict_false);
+        EXPECT_NE(affected.err.find(note), std::string::npos) << affected.err;
+        EXPECT_NE(affected.out.find("tests/test_one.py\n"), std::string::npos)
+            << "what is there is judged all the same: " << affected.out;
+        const auto impact = run({"impact", "--diff", "-"}, diff);
+        EXPECT_EQ(impact.exit, Exit::verdict_false);
+        EXPECT_NE(impact.out.substr(0, impact.out.find('\n')).find(note), std::string::npos)
+            << impact.out;
+        const auto json = run({"affected", "--diff", "-", "--json"}, diff).json();
+        const auto cut = json.root().require("data").field("cut");
+        ASSERT_TRUE(cut.present());
+        ASSERT_EQ(cut.elements().size(), 1U);
+        EXPECT_EQ(cut.elements()[0].as_string(), "app.py");
+    }
+    const auto fits = run({"affected", "--diff", "-"}, whole);
+    EXPECT_EQ(fits.exit, Exit::ok) << fits.err;
+    EXPECT_EQ(fits.err.find(note), std::string::npos) << fits.err;
+    // In the middle of the name of the next file: which that was nobody knows.
+    const auto name = run({"affected", "--diff", "-"}, whole + "diff --git a/core.py b/co");
+    EXPECT_EQ(name.exit, Exit::verdict_false) << name.err;
+    EXPECT_NE(name.err.find("the diff is cut short at core.py"), std::string::npos) << name.err;
+}
+
+// `diff.strip()`: the blank line of context at the end is gone, and nothing with it.
+TEST_F(CliDiffLines, ABlankLineAtTheEndIsNoLoss) {
+    const auto strip = [](std::string diff) {
+        diff.erase(diff.find_last_not_of(" \n") + 1);
+        return diff;
+    };
+    const auto affected = run({"affected", "--diff", "-"}, strip(kFile + kTwo));
+    EXPECT_EQ(affected.exit, Exit::ok) << affected.err;
+    EXPECT_EQ(affected.err.find("cut"), std::string::npos) << affected.err;
+    EXPECT_EQ(changed(strip(kFile + kTwo)), "two");
+}
+
 // `git format-patch` signs with `-- `, `git log -p` goes on with the next commit.
 TEST_F(CliDiffLines, WhatStandsAfterTheLastHunkIsNoLineOfIt) {
     EXPECT_EQ(changed(kFile + kTwo + "-- \n2.43.0\n\n"), "two");

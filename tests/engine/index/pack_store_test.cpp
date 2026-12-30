@@ -136,6 +136,28 @@ TEST(EnginePackStore, MostlyDeadPacksAreCompactedIntoOne) {
     EXPECT_EQ(f->section(21), std::optional<std::string_view>(big_a));
 }
 
+// Nothing has no length: what was put in after it begins at the same byte of the pack.
+TEST(EnginePackStore, CompactionKeepsAnEmptySectionAndTheOneBehindIt) {
+    const TempDir dir;
+    cache::PackWriter first(dir.path(), 1, {});
+    first.add(20, "");
+    first.add(21, big_a);
+    first.add(22, big_b + big_c);
+    const auto packs = first.finish({});
+
+    cache::PackWriter second(dir.path(), 2, packs);
+    second.add(20, "");
+    second.add(21, big_a);
+    const auto next = second.finish({});
+    ASSERT_EQ(next.packs.size(), 1U);
+    EXPECT_EQ(next.packs[0].file, "pack-2.ulp");
+    publish(dir.path(), next);
+    const auto f = cache::CheckpointFile::open(dir.path());
+    f->verify_packs();
+    EXPECT_EQ(f->section(20), std::optional<std::string_view>(""));
+    EXPECT_EQ(f->section(21), std::optional<std::string_view>(big_a));
+}
+
 TEST(EnginePackStore, KeepCarriesASectionAndRefusesOneThatWasNeverStored) {
     const TempDir dir;
     cache::PackWriter first(dir.path(), 1, {});

@@ -310,5 +310,22 @@ TEST_F(DamagedCacheTest, AnApplyThatThrowsLeavesTheLiveIndexAsItWas) {
     expect_fresh(*live.publish({}, nullptr));
 }
 
+// And one that nobody damaged. A small workspace has parts with nothing in them, which begin where
+// the next one does (PackWriter::compact).
+TEST_F(DamagedCacheTest, NoneIsWrittenWhenTheLastDefinitionOfAWorkspaceGoes) {
+    fs::remove_all(repo());
+    for (const std::string text : {"fn open() {}\n", "use std::fmt;\n", ""}) {
+        SCOPED_TRACE("a.rs: '" + text + "'");
+        spit(repo() / "a.rs", text);
+        open()->settle(); // checkpoints as it closes
+        const auto next = open();
+        next->load_answers();
+        EXPECT_EQ(next->load_report().source, indexer::LoadReport::Source::own);
+        EXPECT_EQ(next->load_report().discarded, "");
+        expect_fresh(*next->snapshot());
+        fs::remove_all(scratch_.path() / "fresh");
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -29,6 +29,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 - **New files first, old files last** (`engine/edit/move_files.hpp`). Between, both are there and
   every import finds one of them. A process that dies half way leaves a workspace that works, and
   the same call goes on, for a new file that holds the planned text counts as done. No journal.
+  An old file is taken into a `.ulsp-tmp-*` directory before it goes, as every edit is staged, and read
+  there: a save made since goes back.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
 - **Where the place says what a file declares, it is refused** with what else has to change: a Java,

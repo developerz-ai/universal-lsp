@@ -63,7 +63,7 @@ struct ImportEdits {
     std::vector<TextEdit> edits;
 };
 
-/// An import that the move breaks, and no edit mends for certain.
+/// An import that the move breaks, and no edit mends for certain; `why` not.
 struct OpenImport {
     std::uint32_t file = 0;
     std::uint32_t line = 0; // 1-based
@@ -88,6 +88,9 @@ struct MoveRefusal {
 struct MovePlan {
     std::vector<ImportEdits> files; // by file
     std::vector<OpenImport> open;   // by file, then line
+    /// Imports that name nothing now and what moves then: they were written ahead of it. `why` is
+    /// empty, and nothing is to be done.
+    std::vector<OpenImport> ahead;
     std::vector<PathMention> mentions;
     std::size_t more_mentions = 0;
     /// Files not searched for them when the time was up.

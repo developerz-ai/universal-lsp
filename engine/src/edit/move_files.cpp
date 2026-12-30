@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <memory>
 #include <optional>
-#include <random>
 #include <ranges>
 #include <system_error>
 #include <utility>
@@ -100,24 +99,29 @@ private:
 
 /// Removes `path` if it holds `text`. It is taken aside first and read there, so that a save made
 /// meanwhile is seen, and goes back. Where the file is that stays; nullopt: it is gone.
-std::optional<fs::path> take_away(const fs::path& path, std::string_view text) {
-    std::random_device random;
-    const auto aside = path.parent_path() / (".ulsp-tmp-" + std::to_string(random()));
-    if (const auto refused = core::move_file(path, aside)) {
-        return refused == std::errc::no_such_file_or_directory ? std::nullopt : std::optional(path);
-    }
-    bool ours = false;
+std::optional<fs::path> take_away(const fs::path& path, std::string_view text,
+                                  const ReplaceFault& fault = {}) {
     try {
-        ours = workspace::read_text_if_exists(aside) == text;
-    } catch (const core::Error&) { // it goes back, whatever it is
-        ours = false;
+        detail::AsideFile aside(path);
+        if (aside.take()) {
+            return is_there(path) ? std::optional(path) : std::nullopt;
+        }
+        bool ours = false;
+        try {
+            if (fault) {
+                fault(path);
+            }
+            ours = workspace::read_text_if_exists(aside.path()) == text;
+        } catch (const core::Error&) { // it goes back, whatever it is
+            ours = false;
+        }
+        if (ours && aside.remove()) {
+            return std::nullopt;
+        }
+        return aside.put_back() ? path : aside.path();
+    } catch (const core::Error&) { // nothing can be made beside it: it stays where it is
+        return is_there(path) ? std::optional(path) : std::nullopt;
     }
-    std::error_code ec;
-    if (ours && fs::remove(aside, ec)) {
-        return std::nullopt;
-    }
-    const bool back = !is_there(path) && !core::move_file(aside, path);
-    return back ? path : aside;
 }
 
 class Moving {
@@ -161,7 +165,7 @@ public:
                 if (core::move_file(move.from, move.to)) {
                     out_.left.push_back(move.from);
                 }
-            } else if (auto stays = take_away(move.from, move.before)) {
+            } else if (auto stays = take_away(move.from, move.before, fault_)) {
                 out_.left.push_back(std::move(*stays));
             }
         }
@@ -200,8 +204,8 @@ private:
         }
         if (other_case(move.from, move.to)) {
             cased_[i] = true; // one entry, which is renamed at the end
-            if (move.before != move.after) {
-                edits_.push_back({move.from, move.before, move.after});
+            if (move.before != move.text()) {
+                edits_.push_back({move.from, move.before, move.text()});
             }
             return;
         }
@@ -213,7 +217,7 @@ private:
         }
         directories_.make_for(root_, move.to);
         staged_[i] =
-            std::make_unique<detail::StagedFile>(move.to, move.after, fs::canonical(move.from));
+            std::make_unique<detail::StagedFile>(move.to, move.text(), fs::canonical(move.from));
     }
 
     void taken(std::size_t i) {
@@ -241,7 +245,7 @@ private:
     void take_back() {
         staged_.clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
-            if (placed_[i] && take_away(moves_[i].to, moves_[i].after)) {
+            if (placed_[i] && take_away(moves_[i].to, moves_[i].text())) {
                 directories_.keep();
             }
         }
@@ -264,7 +268,7 @@ bool is_taken(const FileMove& move) {
     std::error_code ec;
     return is_there(move.to) && !other_case(move.from, move.to) &&
            (fs::symlink_status(move.to, ec).type() != fs::file_type::regular ||
-            workspace::read_text_if_exists(move.to) != move.after);
+            workspace::read_text_if_exists(move.to) != move.text());
 }
 
 MoveOutcome move_files(const fs::path& root, std::span<const FileMove> moves,

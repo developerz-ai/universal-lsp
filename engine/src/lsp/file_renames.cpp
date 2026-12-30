@@ -11,7 +11,7 @@
 #include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
-#include <map>
+#include <cstdint>
 #include <set>
 
 namespace ulsp::lsp::detail {
@@ -33,14 +33,46 @@ std::optional<Folders::Hit> located(Service& service, std::string_view uri) {
     return ec ? std::nullopt : service.folders().locate(canonical);
 }
 
-/// By folder. One that goes from a folder to another is in no index as a move, and is left out.
+constexpr std::size_t most_named = 5;
+
+/// `names(i)` of the first of `count`, for a person.
+template <class Name>
+std::string some_of(std::size_t count, const Name& name) {
+    std::string out;
+    for (std::size_t i = 0; i < std::min(count, most_named); ++i) {
+        out += (i == 0 ? "" : ", ") + name(i);
+    }
+    return out + (count > most_named ? " and " + std::to_string(count - most_named) + " more" : "");
+}
+
+/// MessageType of the protocol.
+enum class Tone : std::uint8_t { warning = 2, info = 3 };
+
+void show(Service& service, Tone tone, const std::string& message) {
+    rpc::MutDoc out;
+    rpc::MutVal params = out.object();
+    out.set(params, "type", out.integer(static_cast<std::int64_t>(tone)));
+    out.set(params, "message", out.string("ulsp: " + message));
+    service.server().notify("window/showMessage", out, params);
+}
+
+/// By folder. What goes from one to another, or in or out of all of them, is a move in no index:
+/// it is said.
 std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context) {
     std::vector<Moves> out;
+    std::vector<std::string> across;
     for (const auto& file : context.params().require("files").elements()) {
-        const auto from = located(service, file.require("oldUri").as_string());
+        const auto old_uri = file.require("oldUri").as_string();
+        const auto from = located(service, old_uri);
         const auto to = located(service, file.require("newUri").as_string());
-        if (!from || !to || from->folder != to->folder || from->relative == to->relative ||
-            from->relative.empty() || to->relative.empty()) {
+        if (!from && !to) {
+            continue; // of no folder here
+        }
+        if (!from || !to || from->folder != to->folder) {
+            across.emplace_back(from ? from->relative : old_uri);
+            continue;
+        }
+        if (from->relative == to->relative || from->relative.empty() || to->relative.empty()) {
             continue;
         }
         auto at = std::ranges::find(out, from->folder, &Moves::folder);
@@ -49,29 +81,23 @@ std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context
         }
         at->request.moves.push_back({from->relative, to->relative});
     }
+    if (!across.empty()) {
+        show(service, Tone::warning,
+             some_of(across.size(), [&](std::size_t i) { return across[i]; }) +
+                 (across.size() == 1 ? " leaves or enters" : " leave or enter") +
+                 " a folder of the workspace: imports are not followed across, and left as they "
+                 "are");
+    }
     return out;
 }
 
-void show(Service& service, const std::string& message) {
-    constexpr std::int64_t warning = 2;
-    rpc::MutDoc out;
-    rpc::MutVal params = out.object();
-    out.set(params, "type", out.integer(warning));
-    out.set(params, "message", out.string("ulsp: " + message));
-    service.server().notify("window/showMessage", out, params);
-}
-
-/// What the plan did not write, for a person.
-std::string left_open(const indexer::IndexSnapshot& snap, const edit::MovePlan& plan) {
-    constexpr std::size_t listed = 5;
-    std::string out =
-        core::counted(plan.open.size(), "import") + " cannot be followed to where the file goes: ";
-    for (std::size_t i = 0; i < std::min(plan.open.size(), listed); ++i) {
-        const auto& each = plan.open[i];
-        out +=
-            (i == 0 ? "" : ", ") + snap.files()[each.file]->path + ":" + std::to_string(each.line);
-    }
-    return out + (plan.open.size() > listed ? " and more" : "");
+/// `3 imports ...: src/a.ts:1, src/b.ts:4`.
+std::string places_of(const indexer::IndexSnapshot& snap,
+                      const std::vector<edit::OpenImport>& imports, const std::string& what) {
+    return core::counted(imports.size(), "import") + " " + what + ": " +
+           some_of(imports.size(), [&](std::size_t i) {
+               return snap.files()[imports[i].file]->path + ":" + std::to_string(imports[i].line);
+           });
 }
 
 /// The edits of one folder, added to `edits`.
@@ -114,7 +140,7 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
                               "none: the request was cancelled");
     }
     if (plan.refusal) {
-        show(service,
+        show(service, Tone::warning,
              plan.refusal->problem + ". Imports are left as they are: " + plan.refusal->fix);
         return;
     }
@@ -132,7 +158,12 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
         }
     }
     if (!plan.open.empty()) {
-        show(service, left_open(*snap, plan));
+        show(service, Tone::warning,
+             places_of(*snap, plan.open, "cannot be followed to where the file goes"));
+    }
+    if (!plan.ahead.empty()) {
+        show(service, Tone::info,
+             places_of(*snap, plan.ahead, "that led nowhere will lead to the moved file"));
     }
 }
 

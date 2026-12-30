@@ -674,7 +674,7 @@ rename to src/desk/till.ts
   beside it. A name without a `/` that is a directory's and a symbol's is the symbol's.
 - **The style stays**: quotes, an extension or none, relative or an alias. Where no alias leads to the
   new place a path does. An import that still leads there (`./till` for `till.ts` that became
-  `till/index.ts`) is left alone, and so is one that says the new path already.
+  `till/index.ts`) is left alone. One that says the new path already, and led nowhere, is listed.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
   `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
@@ -686,7 +686,11 @@ rename to src/desk/till.ts
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
   `patch("app.till.open")`, a list in `CMakeLists.txt`, a page.
 - **A directory** goes with all that is in it, up to 5,000 files and 64 MiB. With a symbolic link or a
-  repository in it, it is refused.
+  repository in it, it is refused. The answer names the directory and how many files are in it, not
+  each.
+- **An answer has an end** (24,000 characters): of many files the first are shown with their diffs, 30
+  more by name and number of edits, and the rest as a number. The summary counts them all, and what is
+  left to decide always has its room.
 
 Refused, with the reason and nothing written:
 
@@ -700,7 +704,9 @@ Refused, with the reason and nothing written:
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
 anything is written. On the disk the new file comes first, then who imports it, and the old one goes
 last: a call that is stopped half way leaves both, every import finds one of them, and the same call
-goes on from there. `git` sees the rename by the content; nothing is staged.
+goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it, where it is read
+once more. A process killed at that moment leaves the copy there, which no index sees and nobody
+removes. `git` sees the rename by the content; nothing is staged.
 
 Not seen: that git ignores the new place, where the index does not look; and that a script finds a
 module only because both stand in the workspace's root.

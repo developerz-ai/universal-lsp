@@ -56,7 +56,8 @@ struct Stale {
     std::uint32_t row = 0;
     Lead was;
     Lead expected;
-    std::string why; // set: no text will do
+    std::string why;    // set: no text will do
+    bool ahead = false; // it says already where the file goes: no edit, but told
 };
 
 ProjectConfig moved_project(const indexer::IndexSnapshot& snap, ProjectConfig project,
@@ -264,16 +265,15 @@ private:
                 continue;
             }
             std::string why;
+            bool ahead = false;
             if (was.none() || (was.files.empty() && due.at == was.at && there == importer)) {
                 // Written ahead of the move, it names the file by its new path. One word, or an
                 // include in `<>`, may be a library's.
-                if (there == importer && !text.angled &&
-                    text.spec.find_first_of("./") != std::string_view::npos) {
-                    continue;
-                }
+                ahead = there == importer && !text.angled &&
+                        text.spec.find_first_of("./") != std::string_view::npos;
                 why = "it names no file of the workspace, and would name " + is.files.front();
             }
-            out.push_back({row, std::move(was), std::move(due), std::move(why)});
+            out.push_back({row, std::move(was), std::move(due), std::move(why), ahead});
         }
         return out;
     }
@@ -361,15 +361,19 @@ private:
         return "no path that leads to " + import.now + " from here is certain";
     }
 
-    void leave_open(std::uint32_t file, const FileFacts& facts, std::uint32_t row,
-                    std::string_view text, std::string why) {
+    /// Lists the import, once for a line.
+    static void tell(std::vector<OpenImport>& list, std::uint32_t file, const FileFacts& facts,
+                     std::uint32_t row, std::string_view text, std::string why) {
         constexpr std::size_t longest = 160;
         const auto& range = facts.imports.range[row];
         const auto begin = text.rfind('\n', range.bytes.begin) + 1; // npos + 1 is 0
         auto line = core::one_line(std::string(text.substr(begin, text.find('\n', begin) - begin)));
         line.erase(0, std::min(line.find_first_not_of(" \t"), line.size()));
-        out_.open.push_back({file, range.start_line + 1,
-                             std::string(core::utf8::head(line, longest)), std::move(why)});
+        if (list.empty() || list.back().file != file || list.back().line != range.start_line + 1 ||
+            list.back().why != why) {
+            list.push_back({file, range.start_line + 1,
+                            std::string(core::utf8::head(line, longest)), std::move(why)});
+        }
     }
 
     /// False: its text is not to be had.
@@ -387,6 +391,10 @@ private:
         std::vector<TextEdit> edits;
         std::map<std::uint32_t, std::vector<Lead>> due; // of the rows that change
         for (const auto& each : stale) {
+            if (each.ahead) {
+                tell(out_.ahead, file, facts, each.row, *text, {});
+                continue;
+            }
             auto why = each.why;
             std::vector<TextEdit> own;
             std::vector<Lead> leads{each.expected};
@@ -405,7 +413,7 @@ private:
                 why = respell(facts, each, *text, record.path, style, own);
             }
             if (!why.empty()) {
-                leave_open(file, facts, each.row, *text, std::move(why));
+                tell(out_.open, file, facts, each.row, *text, std::move(why));
                 continue;
             }
             due.emplace(each.row, std::move(leads));
@@ -423,8 +431,8 @@ private:
             return true;
         }
         if (const auto wrong = misread(facts, record.path, *text, edits, due, *language, style)) {
-            leave_open(file, facts, *wrong, *text,
-                       "its new text is not read as the file it is for");
+            tell(out_.open, file, facts, *wrong, *text,
+                 "its new text is not read as the file it is for");
             return true;
         }
         out_.files.push_back({file, std::move(*text), std::move(edits)});

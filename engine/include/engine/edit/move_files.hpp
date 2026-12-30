@@ -22,8 +22,10 @@ namespace ulsp::edit {
 struct FileMove {
     std::filesystem::path from;
     std::filesystem::path to;
-    std::string before; // what the move was planned on
-    std::string after;  // what the new file is to hold
+    std::string before;               // what the move was planned on
+    std::optional<std::string> after; // what the new file is to hold; nullopt: the same
+
+    const std::string& text() const noexcept { return after ? *after : before; }
 };
 
 /// Whether something else than the new file is where it is to be. Not the old one itself, on a disk
@@ -49,7 +51,7 @@ struct MoveOutcome {
 /// Moves files below `root`, with their access rules, and makes `edits`. Directories that are not
 /// there are made, and `emptied`, the deepest first, removed where nothing is left in them. A
 /// directory on the way that is a link is refused: it leads elsewhere. `fault` as in
-/// replace_files, and before each new file is put in place.
+/// replace_files, before each new file is put in place, and with each old one out of its place.
 MoveOutcome move_files(const std::filesystem::path& root, std::span<const FileMove> moves,
                        std::span<const Replacement> edits,
                        std::span<const std::filesystem::path> emptied = {},

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -188,6 +189,18 @@ TEST_F(EngineMoveFiles, AnOldFileThatCannotBeReadAgainGoesBack) {
     EXPECT_EQ(out.left, std::vector<fs::path>{at("util.ts")});
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
     EXPECT_EQ(entries(dir_), 4); // a.ts, b.ts, lib, util.ts
+}
+
+TEST_F(EngineMoveFiles, AFileThatStaysAsItIs) {
+    dir_.write("art.bin", "x");
+    dir_.write("there.bin", "y");
+    const std::vector<FileMove> onto{{at("art.bin"), at("there.bin"), "x", std::nullopt}};
+    EXPECT_EQ(move_files(dir_.path(), onto, {}).blocked.size(), 1U);
+    EXPECT_EQ(slurp(at("there.bin")), "y");
+    dir_.write("there.bin", "x"); // what a call that was stopped has put there
+    EXPECT_TRUE(move_files(dir_.path(), onto, {}).moved);
+    EXPECT_EQ(slurp(at("there.bin")), "x");
+    EXPECT_FALSE(fs::exists(at("art.bin")));
 }
 
 TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {

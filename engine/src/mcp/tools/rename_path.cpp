@@ -7,6 +7,7 @@
 #include "engine/edit/move_plan.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/common.hpp"
 #include "workspace/read_text.hpp"
 
@@ -183,15 +184,20 @@ private:
         if (!open.empty()) {
             out += "imports that would no longer lead where they do (" +
                    std::to_string(open.size()) + "):\n";
-            for (const auto* each : open) {
-                out += "- " + place(*each) + "  " + core::visible(each->code) + "\n  " + each->why +
-                       "\n";
-            }
+            out += first_of(open.size(), [&](std::size_t i) {
+                return line_of(*open[i]) + "  " + open[i]->why + "\n";
+            });
             out += "fix: list the ones you edit yourself in keep (\"path:line\", or a file or "
                    "directory for all in it), then the rest is written\n";
         }
         if (const auto kept = plan_.open.size() - open.size(); kept != 0) {
             out += "kept as they are: " + std::to_string(kept) + "\n";
+        }
+        if (!plan_.ahead.empty()) {
+            out += "imports that led nowhere, and will lead to it (" +
+                   std::to_string(plan_.ahead.size()) + "):\n" +
+                   first_of(plan_.ahead.size(),
+                            [&](std::size_t i) { return line_of(plan_.ahead[i]); });
         }
         if (plan_.unread != 0) {
             out += core::counted(plan_.unread, "file") +
@@ -224,6 +230,10 @@ private:
         return snap_.files()[each.file]->path + ":" + std::to_string(each.line);
     }
 
+    std::string line_of(const edit::OpenImport& each) const {
+        return "- " + place(each) + "  " + core::visible(each.code) + "\n";
+    }
+
     /// What gets past a refusal.
     void offer(render::Frame& f, const std::vector<const edit::OpenImport*>& open) const {
         constexpr std::size_t few = 12;
@@ -246,8 +256,11 @@ private:
         for (const auto& each : plan_.files) {
             edited.emplace(each.file, &each);
         }
-        std::string diff;
-        std::vector<edit::FileMove> moves;
+        constexpr std::size_t around = 2000; // the frame, and what went otherwise than planned
+        constexpr std::size_t least = 4000;
+        const auto taken_up = notes.size() + around;
+        BoundedDiff diff(std::max(least, f.cap > taken_up ? f.cap - taken_up : 0));
+        std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
@@ -260,22 +273,19 @@ private:
         for (const auto& each : files_) {
             const auto to = edit::path_after({move_}, each.from);
             const auto its = edited.find(each.file);
-            diff += "rename from " + each.from + "\nrename to " + to + "\n";
-            std::string before;
-            std::string after;
+            edit::FileMove move{on_disk(each.from), on_disk(to), {}, std::nullopt};
             if (its != edited.end()) {
-                auto text = text_after(each.file, *its->second);
-                if (!text) {
+                move.before = its->second->text;
+                move.after = text_after(each.file, *its->second);
+                if (!move.after) {
                     return false;
                 }
-                before = its->second->text;
-                after = std::move(*text);
-                auto shown = edit::unified_diff(each.from, before, its->second->edits);
+                auto shown = edit::unified_diff(each.from, move.before, its->second->edits);
                 const auto old_name = "+++ b/" + each.from + "\n";
                 if (const auto at = shown.find(old_name); at != std::string::npos) {
                     shown.replace(at, old_name.size(), "+++ b/" + to + "\n");
                 }
-                diff += core::visible(shown);
+                diff.add(to, core::visible(shown), its->second->edits.size());
                 edited.erase(its);
             } else {
                 auto text = each.file == indexer::kNoIndex ? raw_text(each.from, f)
@@ -283,15 +293,16 @@ private:
                 if (!text) {
                     return false;
                 }
-                before = std::move(*text);
-                after = before;
+                move.before = std::move(*text);
             }
-            moves.push_back({on_disk(each.from), on_disk(to), std::move(before), std::move(after)});
-            if (edit::is_taken(moves.back())) {
+            if (edit::is_taken(move)) {
                 f = refused(to + " is there already, and nothing is overwritten",
                             "name another path, or move what is there away first");
                 audit(env_, request_, "refused");
                 return false;
+            }
+            if (asked_.apply) {
+                moves.push_back(std::move(move));
             }
         }
         std::vector<edit::Replacement> replacements;
@@ -302,8 +313,11 @@ private:
             if (!after) {
                 return false;
             }
-            diff += core::visible(edit::unified_diff(path, its->text, its->edits));
-            replacements.push_back({on_disk(path), its->text, std::move(*after)});
+            diff.add(path, core::visible(edit::unified_diff(path, its->text, its->edits)),
+                     its->edits.size());
+            if (asked_.apply) {
+                replacements.push_back({on_disk(path), its->text, std::move(*after)});
+            }
             paths.push_back(path);
         }
         const auto what = core::counted(files_.size(), "file") + " moved, " +
@@ -325,16 +339,33 @@ private:
             }
             f.status = "applied";
             f.summary = request_.target + ": " + what;
-            for (const auto& left : done.left) {
-                f.body += core::path_to_utf8(left.lexically_relative(env_.root)) +
-                          " stays: it was saved since, or cannot be removed; its text as it was "
-                          "read is at the new path\n";
-            }
+            f.body += first_of(done.left.size(), [&](std::size_t i) {
+                return "- " + core::path_to_utf8(done.left[i].lexically_relative(env_.root)) +
+                       " stays: it was saved since, or cannot be removed; its text as it was "
+                       "read is at the new path\n";
+            });
             f.next.push_back({"settle", {}});
         }
-        f.body += diff + (notes.empty() ? "" : "\n" + notes);
+        f.body += moved() + diff.text() + (notes.empty() ? "" : "\n" + notes);
         audit(env_, request_, f.status + " " + what);
         return true;
+    }
+
+    /// A directory by its own name: where each file of it goes follows from that.
+    std::string moved() const {
+        const bool one = snap_.file_index(move_.from).has_value();
+        const std::string_view end = one ? "\n" : "/\n";
+        std::string out = "rename from " + move_.from;
+        out += end;
+        out += "rename to " + move_.to;
+        out += end;
+        if (!one) {
+            const auto loose = static_cast<std::size_t>(
+                std::ranges::count(files_, indexer::kNoIndex, &Carried::file));
+            out += core::counted(files_.size(), "file") + " in it" +
+                   (loose == 0 ? "" : ", " + std::to_string(loose) + " of them not indexed") + "\n";
+        }
+        return out;
     }
 
     std::optional<std::string> raw_text(const std::string& path, render::Frame& f) const {
@@ -358,17 +389,18 @@ private:
             f.body = "cause: " + failed->problem + "\nfix: " + failed->fix +
                      "\nretry: settle, then the same call goes on from here; until then the old "
                      "path is there too, and every import finds one of them\n";
-            for (std::size_t i = 0; i < paths.size(); ++i) {
-                f.body += (i < done.written ? "written: " : "not written: ") + paths[i] + "\n";
-            }
+            f.body += "not written (" + std::to_string(paths.size() - done.written) + "):\n" +
+                      first_of(paths.size() - done.written, [&](std::size_t i) {
+                          return "- " + paths[done.written + i] + "\n";
+                      });
         } else {
             const bool drifted =
                 std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);
             f.status = drifted ? "refused" : "error";
             f.summary = request_.target + ": nothing was written: " + done.blocked.front().problem;
-            for (const auto& each : done.blocked) {
-                f.body += "cause: " + each.problem + "\nfix: " + each.fix + "\n";
-            }
+            f.body = first_of(done.blocked.size(), [&](std::size_t i) {
+                return "cause: " + done.blocked[i].problem + "\nfix: " + done.blocked[i].fix + "\n";
+            });
             f.body += "retry: after the fix, same call\n";
         }
         f.next.push_back({"settle", {}});

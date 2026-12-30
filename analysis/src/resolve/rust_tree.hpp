@@ -67,8 +67,10 @@ public:
     const std::vector<Block>& blocks_of(FileId file);
     /// Those around byte `at` in module `in`, by place, the nearest first.
     std::vector<std::uint32_t> blocks_around(RustItem in, std::uint32_t at);
-    /// Whether root `root` has `extern crate kit as name;`, which names it for all of the crate.
-    bool names_a_crate(FileId root, std::string_view name);
+    /// The `extern crate kit as name;` of root `root`, which names it for all of the crate.
+    std::span<const Use> crates_called(FileId root, std::string_view name);
+    /// Whether each build has item `def`: no `#[cfg]` is on it, nor on what a macro makes of it.
+    bool always(const extract::FileFacts& facts, std::uint32_t def);
     /// Whether a macro called among the items of `module` may write any item there: `cfg_if!`.
     bool writes_items(RustItem module);
 
@@ -83,8 +85,10 @@ private:
     const Declared& declared_for(std::string_view dir, bool beside);
     std::vector<FileId> owners_in(std::string_view dir);
     std::optional<FileId> at(std::string_view dir, std::string_view base);
-    /// Those of a file's statements, `rows`.
-    static Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
+    /// Those of a file's statements, `rows`; RustUse::conditional too.
+    Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
+    /// Whether the macros that are given what stands at byte `at`, if any, write it for each build.
+    bool handed_on(const extract::FileFacts& facts, std::uint32_t at);
 
     RustFiles& files_;
     std::map<FileId, std::vector<FileId>> roots_;
@@ -96,7 +100,7 @@ private:
     std::map<FileId, std::vector<std::uint32_t>> by_name_;     // called(): the rows, by name
     std::map<std::pair<RustItem, bool>, Uses> uses_;           // uses_in()
     std::map<FileId, std::vector<Block>> blocks_;              // blocks_of()
-    std::map<FileId, Uses> crates_;                            // names_a_crate()
+    std::map<FileId, Uses> crates_;                            // crates_called()
 };
 
 /// `mod till;`, whose items are in a file.

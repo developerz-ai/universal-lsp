@@ -19,6 +19,9 @@ using extract::DefKind;
 using extract::FileFacts;
 using extract::kNone;
 
+/// Which builds have a name in some place: what an `#[cfg]` leaves out hides nothing in the others.
+enum class Builds : std::uint8_t { none, some, all };
+
 struct Items {
     /// With whether some way there has them by the name they were asked for all along
     /// (RustTaken::renamed).
@@ -26,13 +29,16 @@ struct Items {
     std::set<RustItem> spaces; // RustTaken::spaces
     bool outside = false;      // RustTaken::outside
     bool untold = false;       // RustTaken::untold
-    /// A `use` gives the name to one thing, found or not: nothing further out is meant by it.
-    bool bound = false;
+    /// Which have the name there, by an item or a `use`, found or not: in those nothing further out
+    /// is meant by it.
+    Builds builds = Builds::none;
+
+    bool found() const { return !defs.empty() || outside; }
 
     void add(const Items& other) {
         outside = outside || other.outside;
         untold = untold || other.untold;
-        bound = bound || other.bound;
+        builds = std::max(builds, other.builds);
         for (const auto& [item, by_name] : other.defs) {
             const auto [at, fresh] = defs.try_emplace(item, by_name);
             at->second = at->second || by_name;
@@ -199,7 +205,7 @@ private:
             at = std::move(next);
         }
         at.untold = at.untold || (at.defs.empty() && !at.outside);
-        at.bound = false; // which the first of the path was
+        at.builds = Builds::none; // which the first of the path had
         return at;
     }
 
@@ -239,24 +245,56 @@ private:
             return out;
         };
         const auto place = files_.path(file);
+        Items out;
         if (!of_a_crate) {
             const bool from_root = from.use && files_.crates().paths_from_root(place, roots);
-            Items out = from_root ? at_root() : around(from, name, depth, way);
-            if (!out.defs.empty() || out.bound) {
+            out = from_root ? at_root() : around(from, name, depth, way);
+            if (out.builds == Builds::all) {
                 return out;
             }
         }
-        const auto crate = files_.crates().named(place, roots, name);
-        Items out = whole(files(crate.roots));
+        const bool packaged = files_.crates().packaged(place);
+        auto crate = crate_called(place, roots, name);
         // With no manifest the edition is not known, which says where a path starts.
-        const auto named = [&](FileId root) { return tree_.names_a_crate(root, name); };
-        const bool here_too = crate.roots.empty() &&
-                              (files_.crates().packaged(place) ? std::ranges::any_of(roots, named)
-                                                               : !at_root().defs.empty());
-        // What nobody knows to be a crate may be a module of a macro's, or of a glob's.
-        out.outside =
-            crate.roots.empty() && !here_too && !crate.doubt && (crate.known || rust_sysroot(name));
-        out.untold = crate.doubt || (crate.roots.empty() && !out.outside);
+        if (crate.defs.empty() && !packaged && !at_root().defs.empty()) {
+            crate.outside = false;
+            crate.untold = true;
+        }
+        if (out.builds == Builds::none) {
+            return crate;
+        }
+        if (crate.found() || !packaged) { // it is meant where an `#[cfg]` leaves the other out
+            out.add(crate);
+        }
+        return out;
+    }
+
+    /// The crate that `name` is to a file at `place`, in the crates of `roots`: by an `extern crate
+    /// kit as name;` of the root, or else by the manifest.
+    Items crate_called(std::string_view place, const std::vector<FileId>& roots,
+                       std::string_view name) {
+        const auto by_manifest = [&](std::string_view called) {
+            const auto crate = files_.crates().named(place, roots, called);
+            Items out = whole(files(crate.roots));
+            out.outside =
+                crate.roots.empty() && !crate.doubt && (crate.known || rust_sysroot(called));
+            // What nobody knows to be a crate may be a module of a macro's, or of a glob's.
+            out.untold = crate.doubt || (crate.roots.empty() && !out.outside);
+            return out;
+        };
+        Items out;
+        for (const auto root : roots) {
+            for (const auto& [use, _] : tree_.crates_called(root, name)) {
+                const bool itself = use.path.front() == "crate"; // `extern crate self as name;`
+                out.add(itself ? whole({{root, kNone}}) : by_manifest(use.path.back()));
+                const bool some = use.conditional || roots.size() > 1;
+                out.builds = std::max(out.builds, some ? Builds::some : Builds::all);
+            }
+        }
+        const auto other = out.builds == Builds::all ? Items{} : by_manifest(name);
+        if (out.builds == Builds::none || other.found()) {
+            out.add(other);
+        }
         return out;
     }
 
@@ -280,26 +318,31 @@ private:
         const auto& facts = *files_.facts(from.module.first);
         if (of_a_function(from.module.first, from.at, name)) {
             Items out;
-            out.bound = true;
+            out.builds = Builds::all;
             out.untold = true; // from where in it, and which of two
             return out;
         }
         const auto& blocks = tree_.blocks_of(from.module.first);
+        Items out;
         for (const auto block : tree_.blocks_around(from.module, from.at)) {
             const auto& uses = blocks[block].uses;
-            Items out = ask({from.module, block, name, way, false}, depth, [&] {
+            const Items its = ask({from.module, block, name, way, false}, depth, [&] {
                 Items found;
                 add_named(found, facts, from.module, uses.of(name), depth, way);
-                if (found.defs.empty() && !found.bound) {
+                if (found.builds != Builds::all) {
                     add_globs(found, facts, from.module, uses.globs, name, depth, way);
                 }
                 return found;
             });
-            if (!out.defs.empty() || out.bound) {
+            if (its.builds != Builds::none) {
+                out.add(its);
+            }
+            if (out.builds == Builds::all) {
                 return out;
             }
         }
-        return item(from.module, name, depth, way);
+        out.add(item(from.module, name, depth, way));
+        return out;
     }
 
     /// What `name` is among the items of `in`, a module or an enum. `outside`: for who is not
@@ -314,24 +357,25 @@ private:
     Items look(const FileFacts& facts, RustItem in, const std::string& name, int depth, bool way,
                bool outside) {
         Items out = declared(facts, in, name, way, outside);
-        if (!out.defs.empty() && way) { // no other module or type has the name
+        if (out.builds == Builds::all && way) { // no other module or type has the name
             return out;
         }
         const auto& uses = tree_.uses_in(in, outside);
         add_named(out, facts, in, uses.of(name), depth, way);
-        const bool root = in.second == kNone && tree_.is_root(in.first);
-        for (const auto& macro :
-             out.defs.empty() && !way && root ? files_.macros(name) : std::vector<SymRef>{}) {
-            const auto how = files_.facts(macro.file)->defs.modifiers[macro.def];
+        const bool exported = !way && (out.defs.empty() || out.builds != Builds::all) &&
+                              in.second == kNone && tree_.is_root(in.first);
+        for (const auto& macro : exported ? files_.macros(name) : std::vector<SymRef>{}) {
+            const auto& its = *files_.facts(macro.file);
             const auto& roots = tree_.roots(macro.file);
-            if ((how & extract::modifier::exported) != 0 &&
+            if ((its.defs.modifiers[macro.def] & extract::modifier::exported) != 0 &&
                 std::ranges::find(roots, in.first) != roots.end()) {
                 out.add(whole({{macro.file, macro.def}}));
+                out.builds = std::max(out.builds, builds(its, macro.def));
             }
         }
-        if (out.defs.empty() && !out.bound) { // what a module names goes before what its globs have
+        if (out.builds != Builds::all) { // what a module names goes before what its globs have
             add_globs(out, facts, in, uses.globs, name, depth, way);
-            if (out.defs.empty() && tree_.writes_items(in)) {
+            if (out.builds != Builds::all && tree_.writes_items(in)) {
                 out.untold = true;
             }
         }
@@ -358,29 +402,35 @@ private:
                 continue; // `use till::till` of a function: `till` is what it starts from
             }
             out.add(as(use.bound, use.path.back(), std::move(those)));
-            // An `#[cfg]` may leave it out, and what a glob brings is meant.
-            out.bound = out.bound || facts.imports.conditional[row] == 0;
+            out.builds = std::max(out.builds, use.conditional ? Builds::some : Builds::all);
         }
     }
 
     void add_globs(Items& out, const FileFacts& facts, RustItem in,
                    std::span<const RustTree::Use> globs, const std::string& name, int depth,
                    bool way) {
-        Items all;
+        Items may_have; // the name, and do not say so
+        Items have;
         for (const auto& [use, row] : globs) {
             const auto those = follow(of_use(facts, in, row), use.path, depth + 1, true);
-            all.outside = all.outside || those.outside;
-            all.untold = all.untold || those.untold;
+            may_have.outside = may_have.outside || those.outside;
+            may_have.untold = may_have.untold || those.untold;
+            // Of two modules of one name a build has one.
+            const bool always = !use.conditional && those.spaces.size() == 1;
             for (const auto& from : those.spaces) {
-                all.add(item(from, name, depth + 1, way, !tree_.inside(in, from)));
+                auto its = item(from, name, depth + 1, way, !tree_.inside(in, from));
+                its.builds = always ? its.builds : std::min(its.builds, Builds::some);
+                (its.builds == Builds::none ? may_have : have).add(its);
             }
         }
-        if (!all.defs.empty()) { // rustc refuses a name that two of them have
-            all.outside = false;
-            all.untold = false;
+        out.add(have);
+        if (have.builds != Builds::all) { // rustc refuses a name that two of them have
+            out.add(may_have);
         }
-        all.bound = false; // in there, and not here
-        out.add(all);
+    }
+
+    Builds builds(const FileFacts& facts, std::uint32_t def) {
+        return tree_.always(facts, def) ? Builds::all : Builds::some;
     }
 
     Items declared(const FileFacts& facts, RustItem in, std::string_view name, bool way,
@@ -406,6 +456,7 @@ private:
                 continue;
             }
             out.defs.emplace(RustItem{in.first, d}, true);
+            out.builds = std::max(out.builds, builds(facts, d));
             if (rust_out_of_line(facts, d)) {
                 auto its = tree_.files_of(in.first, d);
                 out.untold = out.untold || (way && its.empty()); // generated, or left out

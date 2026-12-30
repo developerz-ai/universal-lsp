@@ -846,7 +846,9 @@ count as changed.
   dependency whose manifest, and the workspace's where that says more, reads here: any other name
   that nothing has may be a module that a macro writes, and nobody says. So it is beside a glob of
   another crate where a macro is called among the items (`cfg_if!`, `include!`). Of two that an
-  `#[cfg]` picks from it gives both. A test holds it to what the resolver says of the same files.
+  `#[cfg]` picks from it gives both, and beside one that an `#[cfg]` may leave out
+  [what that hides](#rust-cfg) in the builds that have it. An `extern crate kit as dep;` of the root
+  names a crate in every module. A test holds it to what the resolver says of the same files.
   What it has worked out is kept for as long as the files are the same (`RustLinks`): a hub is read
   once for all who import from it.
 - <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an

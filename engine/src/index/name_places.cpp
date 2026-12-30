@@ -6,6 +6,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <numeric>
 
 namespace ulsp::indexer {
 
@@ -36,7 +37,14 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         return span.begin <= *at && *at < span.end;
     };
     const auto& imports = facts_->imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+    std::vector<std::uint32_t> rows;
+    if (language_->id() == "go") { // most of its statements bind what the path ends in
+        rows.resize(imports.size());
+        std::iota(rows.begin(), rows.end(), 0U);
+    } else {
+        rows = tables_->imports_of(name);
+    }
+    for (const auto i : rows) {
         const auto first = imports.first_bound[i];
         const auto count = imports.bound_count[i];
         bool binds = imports.reexport[i] == 0 && count == 0 && language_->id() == "go" &&
@@ -107,12 +115,7 @@ bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
 }
 
 std::optional<std::uint32_t> FileNames::import_at(std::uint32_t begin, std::uint32_t end) const {
-    const auto& range = facts_->imports.range;
-    const auto at = std::ranges::find_if(range, [&](const auto& each) {
-        return each.bytes.begin <= begin && end <= each.bytes.end;
-    });
-    return at == range.end() ? std::nullopt
-                             : std::optional(static_cast<std::uint32_t>(at - range.begin()));
+    return tables_ ? tables_->statement(begin, end) : std::nullopt; // none: the file was not read
 }
 
 bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
@@ -130,12 +133,7 @@ bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, s
 }
 
 bool FileNames::declares(std::string_view name) {
-    const auto named = [&](const std::vector<analysis::extract::StrRef>& column) {
-        return std::ranges::any_of(
-            column, [&](analysis::extract::StrRef s) { return facts_->str(s) == name; });
-    };
-    return named(facts_->defs.name) || named(facts_->params.name) || named(facts_->bindings.name) ||
-           syntax().declares(name);
+    return tables_->declares(name) || syntax().declares(name);
 }
 
 /// C++'s `Low() : Till(1)`, where a field stands, a base or the class itself: whether it may be the
@@ -268,10 +266,8 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
             return *handed == NameVerdict::known ? NameVerdict::along : *handed;
         }
         // A function or constant of a callback is a symbol and a local at once.
-        for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-            const auto name = facts_->defs.name_range[d].bytes;
-            if (name.begin <= place.declared && place.declared < name.end &&
-                node_of(d) != kNoIndex && subject.has_node(node_of(d))) {
+        for (const auto d : tables_->named_at(place.declared)) {
+            if (node_of(d) != kNoIndex && subject.has_node(node_of(d))) {
                 return NameVerdict::open;
             }
         }

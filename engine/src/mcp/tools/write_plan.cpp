@@ -26,19 +26,30 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
-bool Keep::covers(std::string_view path, std::uint32_t line) const {
-    return std::ranges::any_of(places_, [&](std::string_view place) {
+Keep::Keep(std::vector<std::string> places) : places_(std::move(places)) {
+    for (std::string_view place : places_) {
         while (place.starts_with("./")) {
             place.remove_prefix(2);
         }
-        if (place == path || (place.ends_with('/') && path.starts_with(place)) ||
-            (path.starts_with(place) && path.substr(place.size()).starts_with('/'))) {
-            return true;
+        place.remove_suffix(place.ends_with('/') ? 1 : 0);
+        known_.emplace(place);
+    }
+}
+
+bool Keep::covers(std::string_view path, std::uint32_t line) const {
+    if (known_.empty()) {
+        return false;
+    }
+    if (known_.contains(std::string(path) + ":" + std::to_string(line))) {
+        return true;
+    }
+    for (auto end = path.size(); end != std::string_view::npos && end != 0;
+         end = path.rfind('/', end - 1)) {
+        if (known_.contains(path.substr(0, end))) {
+            return true; // the file, or a directory it is in
         }
-        const auto colon = place.rfind(':');
-        return colon != std::string_view::npos && place.substr(0, colon) == path &&
-               place.substr(colon + 1) == std::to_string(line);
-    });
+    }
+    return false;
 }
 
 std::string Keep::json(const std::vector<std::string>& more) const {

@@ -348,6 +348,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/file_judge.cpp
+    src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
     src/index/history.cpp
@@ -451,6 +452,7 @@ add_library(ulsp_index
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
+    src/index/written_refs.cpp
     src/lsp/assist.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp

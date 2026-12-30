@@ -30,10 +30,10 @@ std::vector<std::string>
 places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
                std::initializer_list<const std::vector<indexer::NameUse>*> proven) {
     std::vector<std::string> out;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> known;
     const auto add = [&](std::uint32_t file, std::uint32_t line) {
-        auto place = snap.files()[file]->path + ":" + std::to_string(line);
-        if (std::ranges::find(out, place) == out.end()) {
-            out.push_back(std::move(place));
+        if (known.emplace(file, line).second) {
+            out.push_back(snap.files()[file]->path + ":" + std::to_string(line));
         }
     };
     for (const RenameSite* site : open) {

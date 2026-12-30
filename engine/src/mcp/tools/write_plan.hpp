@@ -11,6 +11,8 @@
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
 
+#include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -28,7 +30,7 @@ struct FilePlan {
 /// or a file or directory for every use in it.
 class Keep {
 public:
-    explicit Keep(std::vector<std::string> places) : places_(std::move(places)) {}
+    explicit Keep(std::vector<std::string> places);
 
     /// `line` is 1-based.
     bool covers(std::string_view path, std::uint32_t line) const;
@@ -40,6 +42,9 @@ public:
 
 private:
     std::vector<std::string> places_;
+    /// Each as a path is written, a directory without its last slash: a rename may ask of ten
+    /// thousand places, and be told as many.
+    std::set<std::string, std::less<>> known_;
 };
 
 struct WriteRequest {

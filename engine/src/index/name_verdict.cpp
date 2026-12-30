@@ -41,6 +41,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
     }
     if (facts_) { // else the time was up
         around_.emplace(facts_->defs);
+        tables_.emplace(*facts_, text_);
         titles_ = analysis::extract::titled_tests(*facts_);
     }
 }
@@ -211,6 +212,15 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
                                       : std::nullopt;
 }
 
+std::uint32_t FileNames::def_of(Row row) {
+    const auto [known, fresh] = defs_of_.try_emplace(row, kNone);
+    if (fresh) {
+        const auto at = std::ranges::find(rows_, row);
+        known->second = at == rows_.end() ? kNone : static_cast<std::uint32_t>(at - rows_.begin());
+    }
+    return known->second;
+}
+
 bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {
     if (!blocks_) {
         blocks_.emplace(*facts_);
@@ -219,11 +229,11 @@ bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {
     if (blocks_->shared(here)) {
         return false; // a shared example runs with the methods of who includes it
     }
-    const auto def = std::ranges::find(rows_, subject.grouped) - rows_.begin();
-    if (static_cast<std::size_t>(def) == rows_.size()) {
+    const auto def = def_of(subject.grouped);
+    if (def == kNone) {
         return !subject.in_file(file_); // else renamed since it was indexed
     }
-    const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+    const auto name = facts_->defs.name_range[def].bytes;
     return !blocks_->within(here, blocks_->at(name.begin));
 }
 
@@ -238,16 +248,15 @@ bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def =
-        std::ranges::find(rows_, quoted ? subject.quoted : subject.enclosing) - rows_.begin();
-    if (static_cast<std::size_t>(def) == rows_.size()) {
+    const auto def = def_of(quoted ? subject.quoted : subject.enclosing);
+    if (def == kNone) {
         return false; // renamed since it was indexed
     }
     if (quoted) {
-        const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+        const auto name = facts_->defs.name_range[def].bytes;
         return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
-    const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
+    const auto span = facts_->defs.range[def].bytes;
     return begin < span.begin || begin >= span.end;
 }
 
@@ -265,12 +274,10 @@ bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
     // `(cart as any).total`: nobody checks it.
     const auto& bindings = facts_->bindings;
     const auto unchecked = [&](std::string_view value) {
-        for (std::uint32_t i = 0; i < bindings.size(); ++i) {
-            if (facts_->str(bindings.name[i]) == value && facts_->str(bindings.type[i]) == "any") {
-                return true;
-            }
-        }
-        return value == "?";
+        return value == "?" ||
+               std::ranges::any_of(tables_->bindings(value), [&](std::uint32_t each) {
+                   return facts_->str(bindings.type[each]) == "any";
+               });
     };
     return speech(language) != speech("typescript") || place.kind != Place::Kind::member ||
            !unchecked(place.receiver);

@@ -3,6 +3,9 @@
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <set>
+#include <utility>
 
 namespace ulsp::mcp::detail {
 
@@ -21,21 +24,26 @@ std::optional<RenamedKeys> follow_hand_outs(const indexer::IndexSnapshot& snap, 
     }
     auto handed = indexer::handed_out(snap, node, written, allowed, scan);
     RenamedKeys out;
+    std::vector<RenameSite> more;
     for (const auto& use : handed.follows) {
         if (text(use.file) == nullptr) {
             return std::nullopt;
         }
         const auto at = std::ranges::lower_bound(sites, place(use), {}, place);
         if (at == sites.end() || place(*at) != place(use)) {
-            sites.insert(at, {use.file, use.begin, use.line + 1, Kind::proven, {}});
+            more.push_back({use.file, use.begin, use.line + 1, Kind::proven, {}});
         } else {
             at->kind = Kind::proven;
         }
         out.along.insert(place(use));
     }
-    std::erase_if(sites, [&](const RenameSite& site) {
-        return std::ranges::find(handed.stays, place(site), place) != handed.stays.end();
-    });
+    std::ranges::move(more, std::back_inserter(sites));
+    std::ranges::sort(sites, {}, place);
+    const auto again = std::ranges::unique(sites, {}, place);
+    sites.erase(again.begin(), again.end());
+    std::set<std::pair<std::uint32_t, std::uint32_t>> stays;
+    std::ranges::transform(handed.stays, std::inserter(stays, stays.end()), place);
+    std::erase_if(sites, [&](const RenameSite& site) { return stays.contains(place(site)); });
     for (RenameSite& site : sites) {
         if (site.kind != Kind::proven || !std::ranges::binary_search(handed.doubtful, site.file)) {
             continue;

@@ -10,7 +10,6 @@ namespace ulsp::indexer {
 
 using analysis::extract::kNone;
 using analysis::extract::names_type;
-using analysis::extract::RefContext;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -121,12 +120,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
             return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
         }
     } else if (!path) {
-        std::vector<std::uint32_t> bound;
-        for (std::uint32_t i = 0; i < facts_->bindings.size(); ++i) {
-            if (facts_->str(facts_->bindings.name[i]) == root) {
-                bound.push_back(i);
-            }
-        }
+        const auto& bound = tables_->bindings(root);
         // `api = Api()` says what `api` is where nothing else may be assigned to it, as to
         // TypeScript's `let api: any`.
         const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
@@ -146,7 +140,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const bool scope = std::ranges::any_of(snap_.exact(last), [&](Row row) {
         return t.name(row) == last && (t.kind[row] == NodeKind::module || names_type(t.kind[row]));
     });
-    if (scope || (value && (place.loaded || holds_module(text_, root)))) {
+    if (scope || (value && (place.loaded || tables_->loads(root)))) {
         return NameVerdict::open;
     }
     // A value's member: of a type that has one of that name, where the workspace has
@@ -194,32 +188,20 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (def == kNone) {
         return NameVerdict::open;
     }
-    const auto span = defs.range[def].bytes;
-    const auto body = text_.substr(span.begin, span.end - span.begin);
     const auto from = static_cast<std::size_t>(self.data() - text_.data());
-    const auto spelled = text_.substr(from, begin - from + subject.name.size());
-    for (auto at = body.find(spelled); at != std::string_view::npos;
-         at = body.find(spelled, at + 1)) {
-        const auto rest = body.substr(at + spelled.size());
-        const auto next = rest.find_first_not_of(" \t");
-        if (next != std::string_view::npos && !name_byte(rest.front()) &&
-            (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
-            return NameVerdict::explained;
-        }
+    if (tables_->given_in(def, text_.substr(from, begin - from + subject.name.size()))) {
+        return NameVerdict::explained;
     }
-    const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] == RefContext::inherit && refs.enclosing[i] == def) {
-            const auto base = facts_->str(refs.name[i]);
-            const auto rows = binding(base, begin);
-            const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
-                return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
-            });
-            if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
-                    return outside(facts_->str(facts_->imports.spec[row]));
-                }))) {
-                return NameVerdict::explained;
-            }
+    for (const auto each : tables_->bases(def)) {
+        const auto base = facts_->str(facts_->refs.name[each]);
+        const auto rows = binding(base, begin);
+        const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
+            return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
+        });
+        if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
+                return outside(facts_->str(facts_->imports.spec[row]));
+            }))) {
+            return NameVerdict::explained;
         }
     }
     return NameVerdict::open;

@@ -15,6 +15,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/python_files.hpp"
 #include "index/asked_name.hpp"
+#include "index/file_tables.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
@@ -408,6 +409,8 @@ private:
     /// Whether the file defines a value of the subject's name at its top: what stands there bare
     /// is that one, whatever is global besides.
     bool has_its_own(const NameSubject& subject) const;
+    /// The definition of facts_ that `row` is, kNone where it is none.
+    std::uint32_t def_of(Row row);
     /// Whether definition `row` is proven to be the subject's.
     bool ours(const NameSubject& subject, Row row) const;
     /// Whether the code at `begin` is a member's of the subject itself, of a type nested
@@ -430,6 +433,8 @@ private:
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
     std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
     std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
+    mutable std::optional<FileTables> tables_;                   // of facts_: filled as asked
+    std::map<Row, std::uint32_t> defs_of_;                       // def_of(), by row asked of
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes

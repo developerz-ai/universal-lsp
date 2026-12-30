@@ -11,6 +11,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/file_tables.hpp"
 #include "index/module_objects.hpp"
 #include "index/syntax_answers.hpp"
 #include "index/syntax_text.hpp"
@@ -22,6 +23,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -133,6 +135,10 @@ public:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
 
+    /// Whether hand_out() may say something of the name there, as far as what stands before it
+    /// tells: most places are calls.
+    bool may_hand_out(std::uint32_t begin, std::uint32_t end);
+
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
@@ -191,6 +197,9 @@ private:
     std::shared_ptr<SyntaxAnswers> answers_;
     std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
     std::map<const Tree*, syntax::ModuleVariables> modules_;
+    FileTables tables_;
+    /// Whether a scope of a tree has `global run`, by the name.
+    std::map<std::tuple<const Tree*, std::size_t, std::string>, bool> outer_;
 };
 
 } // namespace ulsp::indexer

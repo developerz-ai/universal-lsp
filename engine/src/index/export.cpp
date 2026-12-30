@@ -4,6 +4,7 @@
 #include "engine/core/utf8.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/written_refs.hpp"
 #include "engine/lsp/uri.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/text_frame.hpp"
@@ -279,13 +280,14 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
     };
 
     std::vector<std::vector<Site>> sites(snap.files().size());
+    WrittenRefs written(snap);
     for (analysis::index::Row r = 0; r < t.size(); ++r) {
         const std::uint32_t node = t.live(r) ? snap.row_node(r) : kNoIndex;
         if (node == kNoIndex) {
             continue;
         }
         sites[snap.row_file(r)].push_back({t.start_byte[r], t.end_byte[r], r, role_definition});
-        for (const auto& site : reference_sites(snap, node)) {
+        for (const auto& site : reference_sites(snap, node, {}, &written)) {
             if (site.certain) {
                 sites[site.file].push_back(
                     {site.begin, site.end, r, site.import ? role_import : role_read});

@@ -26,6 +26,8 @@ struct RenameSite {
     enum class Kind : std::uint8_t { proven, candidate, trusted, unexplained, definition };
     Kind kind = Kind::proven;
     std::string code;
+    /// What stands there where that is not the name: `Audit` of C#'s `[Audit]`.
+    std::string as = {};
 };
 
 /// Those that are not proven, and not kept: by file, then offset.

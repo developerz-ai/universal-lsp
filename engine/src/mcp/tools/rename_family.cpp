@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <set>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -90,6 +91,30 @@ std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::Na
                : base_of(snap, family.outside.front()) + ", is not indexed and " +
                      (family.outside.front().said ? "declares " : "may declare ") +
                      method_of(snap, family);
+}
+
+std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
+                                            const std::string& name,
+                                            const std::vector<indexer::NameUse>& uses,
+                                            const Keep& keep) {
+    std::set<std::pair<std::uint32_t, std::uint32_t>> open;
+    for (const auto& use : uses) {
+        if (!keep.covers(snap.files()[use.file]->path, use.line + 1)) {
+            open.emplace(use.file, use.begin);
+        }
+    }
+    std::vector<std::uint32_t> out;
+    for (const auto row : snap.exact(name)) {
+        const auto file = snap.row_file(row);
+        const auto& defs = snap.files()[file]->extracted->surface().defs;
+        const auto written = defs.name_range[snap.row_def(row)].bytes;
+        const auto at = open.lower_bound({file, written.begin});
+        if (snap.symbols().name(row) == name && at != open.end() && at->first == file &&
+            at->second < written.end) {
+            out.push_back(snap.row_node(row));
+        }
+    }
+    return out;
 }
 
 bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit) {

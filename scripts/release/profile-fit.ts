@@ -11,12 +11,14 @@
  *
  * The compiler is asked itself: the hottest files of the profile are compiled once more, as the build
  * did but to count instead of with the counts, and what comes out says the name and the hash that this
- * compiler has for each function now. That is a minute, and exact.
+ * compiler has for each function now. That is a minute, and exact. The first of them is also compiled with
+ * the very options of the build: did the compiler take the counts? When nothing fits, that says whether the
+ * profile is at fault or what the compiler is told of it.
  *
  * docker/release.Dockerfile runs it in the container, with nothing there but what this file imports.
  */
 import { availableParallelism } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { cli } from '../lib/cli.ts';
 import { argvOf, type CompileCommand } from '../lib/compile-commands.ts';
@@ -83,10 +85,10 @@ export function hottest(counted: ReadonlyMap<string, Counted>, most = FILES): st
 }
 
 export interface Probe {
-  /** The file, spelled as the build spells it: so it is in the names of its static functions. */
-  source: string;
   /** Prints the file as LLVM's text, with the record of each function that would be counted. */
-  argv: string[];
+  counting: string[];
+  /** Prints it as the build compiles it, with what the profile gave. */
+  using: string[];
   cwd: string;
   /** The profile that the build gave it. */
   profile?: string;
@@ -95,38 +97,77 @@ export interface Probe {
 /** Options that go with their value: what the build writes, which here goes to the output. */
 const WRITES = ['-o', '-MF', '-MT'];
 
-export function probeOf(command: CompileCommand): Probe {
+function probeOf(command: CompileCommand, source: string): Probe {
   const all = argvOf(command);
   // `cmake -E env .. ccache <compiler>`, where the machine has ccache.
   const argv = all.slice(
     all.findLastIndex((word) => /(?:^|[\\/])ccache(?:\.exe)?$/.test(word)) + 1,
   );
-  const probe: Probe = { source: '', argv: [], cwd: command.directory };
+  const options: string[] = [];
+  let profile: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const word = argv[i] as string;
-    if (WRITES.includes(word)) i++;
-    else if (word === '-c') probe.source = argv[++i] ?? '';
+    if (WRITES.includes(word) || word === '-c') i++;
     // Made with the profile's options, and it is read as text all the same.
     else if (word === '-Xclang' && argv[i + 1] === '-include-pch') i += 3;
-    else if (word.startsWith('-fprofile-use=')) probe.profile = word.slice(word.indexOf('=') + 1);
-    else if (word !== '-MD') probe.argv.push(word);
+    else if (word.startsWith('-fprofile-use=')) profile = word.slice(word.indexOf('=') + 1);
+    else if (word !== '-MD') options.push(word);
   }
-  probe.argv.push('-fprofile-generate', '-g0', '-w', '-S', '-emit-llvm', '-o', '-', probe.source);
-  return probe;
+  const print = ['-g0', '-w', '-S', '-emit-llvm', '-o', '-', source];
+  return {
+    counting: [...options, '-fprofile-generate', ...print],
+    using: [...options, `-fprofile-use=${profile}`, ...print],
+    cwd: command.directory,
+    ...(profile !== undefined && { profile }),
+  };
+}
+
+const slashed = (path: string) => path.replaceAll('\\', '/');
+
+/**
+ * A probe for each file that Ninja compiles, by its path as the compiler is given it: so it is in the
+ * names of its static functions. That is the path in `ninja`, the text of build.ninja. On Windows
+ * compile_commands.json has another: CMake writes `D:\\a\\x.c` there for people's tools, and for clang++
+ * `D:/a/x.c` into build.ninja (cmGlobalNinjaGenerator::EncodePath).
+ */
+export function probesOf(commands: readonly CompileCommand[], ninja: string): Map<string, Probe> {
+  const compiled = new Map<string, string>();
+  for (const [, path = ''] of ninja.matchAll(
+    /^build [^\n]*?: C(?:XX)?_COMPILER__\S* ((?:\$.|[^\s$])+)/gm,
+  )) {
+    const source = path.replace(/\$(.)/g, '$1');
+    compiled.set(slashed(source), source);
+  }
+  return new Map(
+    commands.flatMap((command) => {
+      const source = compiled.get(slashed(command.file));
+      return source === undefined ? [] : [[source, probeOf(command, source)] as const];
+    }),
+  );
 }
 
 /** The name of a function as LLVM keeps it beside the counters. */
 const keyOf = (name: string) =>
   new Bun.CryptoHasher('md5').update(name).digest().readBigUInt64LE(0);
 
+export interface Fit {
+  /** The shares that find their counts: of the functions, and of all that was counted in them. */
+  functions: number;
+  counts: number;
+  /** How many functions that is of, and how many of them the compiler has by name, of any shape. */
+  asked: number;
+  known: number;
+}
+
 /** What of `files` finds its counts, where `now` has the hashes that the compiler has for each name. */
 export function fitOf(
   counted: ReadonlyMap<string, Counted>,
   files: readonly string[],
   now: ReadonlyMap<bigint, ReadonlySet<bigint>>,
-): { functions: number; counts: number } {
+): Fit {
   const asked = { functions: 0, counts: 0 };
   const found = { functions: 0, counts: 0 };
+  let known = 0;
   for (const [name, { hashes, count }] of counted) {
     const file = fileOf(name);
     const have = now.get(keyOf(name));
@@ -135,13 +176,17 @@ export function fitOf(
     if (file === undefined ? have === undefined : !files.includes(file)) continue;
     asked.functions++;
     asked.counts += count;
-    if (have === undefined || hashes.isDisjointFrom(have)) continue;
+    if (have === undefined) continue;
+    known++;
+    if (hashes.isDisjointFrom(have)) continue;
     found.functions++;
     found.counts += count;
   }
   return {
     functions: found.functions / Math.max(1, asked.functions),
     counts: found.counts / Math.max(1, asked.counts),
+    asked: asked.functions,
+    known,
   };
 }
 
@@ -163,27 +208,48 @@ async function output(argv: string[], cwd: string): Promise<string> {
 
 /**
  * The key and the hash of each function in LLVM's text, both written there as signed numbers. The name
- * of the record is quoted where it needs it: `?` and `@` are in all that Windows mangles.
+ * of the record is quoted where it needs it: `?` and `@` are in all that Windows mangles. It is the
+ * function's but for some letters (`/a.c;f` is `_a.c_f`), and to be read by people.
  */
-export const recordsIn = (ir: string): Array<[key: bigint, hash: bigint]> =>
-  [...ir.matchAll(/^@"?__profd_[^\n]*?\{ i64 (-?\d+), i64 (-?\d+),/gm)].map(
-    ([, key = '', hash = '']) => [
-      BigInt.asUintN(64, BigInt(key)),
-      BigInt.asUintN(64, BigInt(hash)),
-    ],
+export const recordsIn = (ir: string): Array<{ name: string; key: bigint; hash: bigint }> =>
+  [...ir.matchAll(/^@"?__profd_([^\n]*?)"? = [^\n]*?\{ i64 (-?\d+), i64 (-?\d+),/gm)].map(
+    ([, name = '', key = '', hash = '']) => ({
+      name,
+      key: BigInt.asUintN(64, BigInt(key)),
+      hash: BigInt.asUintN(64, BigInt(hash)),
+    }),
   );
 
+/** `functions` that LLVM's text defines, and to how many of them the profile gave `counts`. */
+function takenIn(ir: string): { functions: number; counts: number } {
+  const defined = [...ir.matchAll(/^define [^\n]*$/gm)].map(([line]) => line);
+  return {
+    functions: defined.length,
+    counts: defined.filter((line) => / !prof !\d+/.test(line)).length,
+  };
+}
+
+const percent = (share: number) => `${Math.floor(share * 100)}%`;
+
+/** Two lists that should have most in common, and have nothing: the first of each says why. */
+function nothingInCommon(what: string, profile: string[], theirs: string, others: string[]): void {
+  console.error(
+    `   compared ${profile.length} ${what} with ${others.length} of the ${theirs}: none in common`,
+  );
+  console.error(`     the first of the profile: ${profile[0]}`);
+  console.error(`     the first of the ${theirs}: ${others[0]}`);
+}
+
 async function main(build: string): Promise<number> {
-  const commands = (await Bun.file(
-    join(build, 'compile_commands.json'),
-  ).json()) as CompileCommand[];
-  const probes = new Map(commands.map(probeOf).map((probe) => [probe.source, probe]));
-  const [first] = [...probes.values()].filter(({ profile }) => profile !== undefined);
+  const read = (name: string) => Bun.file(join(build, name)).text();
+  const commands = JSON.parse(await read('compile_commands.json')) as CompileCommand[];
+  const probes = probesOf(commands, await read('build.ninja'));
+  const first = [...probes.values()].find(({ profile }) => profile !== undefined);
   if (first?.profile === undefined) {
     fail(`${build} was built with no profile. Fix: configure it with -DULSP_PROFILE=use`);
     return 1;
   }
-  const [compiler = ''] = first.argv;
+  const [compiler = ''] = first.counting;
   const tool = (await output([compiler, '-print-prog-name=llvm-profdata'], first.cwd)).trim();
   const text = join(build, 'profile.txt');
   await output([tool, 'merge', '--text', '-o', text, first.profile], first.cwd);
@@ -191,36 +257,70 @@ async function main(build: string): Promise<number> {
   const files = hottest(counted);
 
   const now = new Map<bigint, Set<bigint>>();
-  const left = files.flatMap((file) => probes.get(file) ?? []);
+  const names: string[] = [];
+  const built = files.filter((file) => probes.has(file));
+  const left = built.map((file) => probes.get(file) as Probe);
+  const [hot] = left;
   const worker = async () => {
     for (let probe = left.shift(); probe !== undefined; probe = left.shift())
-      for (const [key, hash] of recordsIn(await output(probe.argv, probe.cwd)))
+      for (const { name, key, hash } of recordsIn(await output(probe.counting, probe.cwd))) {
+        names.push(name);
         now.set(key, (now.get(key) ?? new Set()).add(hash));
+      }
   };
-  await Promise.all(Array.from({ length: availableParallelism() }, worker));
+  // Only to say whose fault a bad fit is. Apple's clang crashes as it writes this down, after a build
+  // with the same options that went well: that is no reason to stop a release whose profile fits.
+  const [answer] = await Promise.all([
+    hot &&
+      output(hot.using, hot.cwd).then(takenIn, (error: unknown) => {
+        if (error instanceof ToolError) return error;
+        throw error;
+      }),
+    ...Array.from({ length: availableParallelism() }, worker),
+  ]);
 
   const fit = fitOf(counted, files, now);
-  const percent = (share: number) => `${Math.floor(share * 100)}%`;
   const said =
     `the profile fits ${percent(fit.functions)} of the functions in its ${files.length} hottest ` +
     `file(s), and ${percent(fit.counts)} of what was counted in them`;
+  const taken = answer instanceof ToolError ? undefined : answer;
+  if (answer instanceof ToolError)
+    warn(`the compiler does not say what it takes of the profile: ${answer.message}`);
+  const took =
+    taken &&
+    `with the options of the build the compiler has ${built[0]}: counts for ${taken.counts} of its ` +
+      `${taken.functions} functions`;
   const least = Math.min(fit.functions, fit.counts);
-  if (least >= WHOLE) {
-    ok(said);
+  if (least >= LEAST && taken?.counts !== 0) {
+    if (least >= WHOLE) ok(said);
+    else
+      warn(
+        `${said}. A new one gives back what code has changed since, and not what is of another CPU: ${FIX}`,
+      );
+    if (took) console.log(`   ${took}`);
     return 0;
   }
-  if (least >= LEAST) {
-    warn(`${said}. A new one gives the rest back: ${FIX}`);
-    return 0;
-  }
+
+  if (least < LEAST)
+    fail(
+      `${said}: less than ${percent(LEAST)}, so the binary would be slower and nobody would know.`,
+    );
+  else fail(`${said}, and the compiler takes nothing from it`);
   const version = (await output([compiler, '--version'], first.cwd)).split('\n')[0];
-  fail(
-    `${said}: less than ${percent(LEAST)}, so the binary would be slower and nobody would know.`,
-  );
   console.error(`   the compiler: ${version}`);
-  const gone = files.filter((file) => !probes.has(file));
-  if (gone.length > 0) console.error(`   not built from there any more: ${gone.join(', ')}`);
-  console.error(`   Fix: ${FIX}`);
+  if (built.length === 0) nothingInCommon('file(s)', files, 'build', [...probes.keys()]);
+  else {
+    const gone = files.filter((file) => !probes.has(file));
+    if (gone.length > 0) console.error(`   not built from there any more: ${gone.join(', ')}`);
+    const asked = [...counted.keys()].filter((name) => built.includes(fileOf(name) ?? ''));
+    if (fit.known === 0) nothingInCommon('function(s)', asked, 'compiler', names);
+    else console.error(`   compared ${fit.asked} function(s): ${fit.known} have the same name`);
+    if (took) console.error(`   ${took}`);
+  }
+  // Which of the two it is: the options bring nothing, or the profile is of other code.
+  console.error(
+    `   Fix: ${taken?.counts === 0 ? 'what cmake/ReleaseStatic.cmake tells the compiler of the profile' : FIX}`,
+  );
   return 1;
 }
 
@@ -231,7 +331,8 @@ if (import.meta.main) {
     args: [1, 1],
   });
   try {
-    process.exit(await main(args[0] as string));
+    // Whole: the compiler and llvm-profdata run in the build tree.
+    process.exit(await main(resolve(args[0] as string)));
   } catch (error) {
     if (!(error instanceof ToolError)) throw error;
     fail(error.message);

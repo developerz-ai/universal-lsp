@@ -31,11 +31,10 @@ bool PythonUses::declared(std::span<const SymRef> found) const {
 bool PythonUses::assigned(SymRef member) const {
     const auto& defs = in_.rec(member.file).surface().defs;
     const auto cls = defs.parent[member.def];
-    const auto at = defs.name_range[member.def].bytes.begin;
-    // The method it is written in is the last of the class before it.
     const auto& methods = in_.python_super().methods({member.file, cls});
     const auto after = std::ranges::lower_bound(methods, member.def);
-    return after != methods.begin() && at < defs.range[*std::prev(after)].bytes.end;
+    return assigned_in(defs, after == methods.begin() ? extract::kNone : *std::prev(after),
+                       member.def);
 }
 
 Outcome PythonUses::value(std::uint32_t ref) {

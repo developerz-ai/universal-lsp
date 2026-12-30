@@ -232,7 +232,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         }
     };
     const TableReads::For noted(ws.names.reads, file);
-    ProvenRefs proven(ws, facts);
+    ProvenRefs proven(ws, facts, rec.attribute_suffix);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);

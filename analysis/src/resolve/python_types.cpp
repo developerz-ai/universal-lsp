@@ -40,8 +40,9 @@ std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_
     }
     const auto& its = python_name(in_.ws_, in_.file_, *first);
     if (its.between.empty()) {
-        return std::nullopt;
+        return std::nullopt; // one that comes there has a line for the name (bound_lines)
     }
+    in_.consulted_.insert(python_binding(in_.ws_, in_.file_, *first)); // which two it is between
     std::vector<std::uint32_t> held;
     if (const auto rows = in_.imports_in_view(*first, in.enclosing, held);
         !rows.empty() && !of_module(*first, rows.front())) {

@@ -312,7 +312,7 @@ private:
         if (ours) {
             return true;
         }
-        if (self_word(receiver)) {
+        if (self_word(receiver, record_.language())) {
             return in_its_type(name, ref);
         }
         const auto type = type_of(ref);

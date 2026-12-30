@@ -13,6 +13,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/uses.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
@@ -65,6 +66,8 @@ struct LeftBehind {
     std::size_t count = 0;
     std::string lines; // `- path:line  code` each
     bool all = true;   // every use there is was looked at
+    /// The strings that spell the name (NameUses::quoted), for a reader: they stop nothing.
+    std::string strings;
 };
 
 /// What still uses `row` once its file loses the bytes of `cut`, but for what
@@ -79,15 +82,16 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
     detail::SourceCache sources(snap, env.root);
     LeftBehind out;
     std::set<std::pair<std::uint32_t, std::uint32_t>> seen;
+    const auto goes = [&](std::uint32_t file, std::uint32_t at) {
+        return file == snap.row_file(row) && std::ranges::any_of(cut, [&](const edit::TextEdit& e) {
+                   return at >= e.begin && at < e.end;
+               });
+    };
     const auto add = [&](std::uint32_t file, std::uint32_t at, std::uint32_t line,
                          std::string_view what) {
         const auto& path = snap.files()[file]->path;
-        const bool goes =
-            file == snap.row_file(row) && std::ranges::any_of(cut, [&](const edit::TextEdit& e) {
-                return at >= e.begin && at < e.end;
-            });
         const bool kept = keep.covers(path, line); // asked of what goes too: it is a use
-        if (goes || !seen.insert({file, line}).second || kept) {
+        if (goes(file, at) || !seen.insert({file, line}).second || kept) {
             return;
         }
         if (out.count++ < listed) {
@@ -121,14 +125,16 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
     for (const auto& s : indexer::settled_sites(snap, node, detail::name_scan(env, scan_limit))) {
         add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
     }
+    for (const auto& s : indexer::short_sites(snap, node)) {
+        add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
+    }
     for (const auto& s : indexer::trusted_sites(snap, node)) {
         add(s.file, s.begin, s.line + 1, "  (uncertain)");
     }
     for (const auto& s : indexer::accessor_sites(snap, node)) {
         add(s.file, s.begin, s.line + 1, "  (an accessor of it, in another language)");
     }
-    const auto uses =
-        indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
+    auto uses = indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
     for (const auto& use : uses.along) {
         add(use.file, use.begin, use.line + 1, "  (has its name)");
     }
@@ -145,6 +151,16 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
         for (const auto& use : uses.aliases) {
             add(use.file, use.begin, use.line + 1, "  (imports it under another name)");
         }
+    }
+    std::erase_if(uses.quoted, [&](const indexer::NameUse& use) {
+        const bool kept = keep.covers(snap.files()[use.file]->path, use.line + 1);
+        return kept || goes(use.file, use.begin);
+    });
+    if (!uses.quoted.empty()) {
+        constexpr std::size_t strings = 5;
+        out.strings = "strings that spell the name, which may look it up (" +
+                      std::to_string(uses.quoted.size()) + "):\n" +
+                      render::use_lines(snap, uses.quoted, strings);
     }
     if (out.count > listed) {
         out.lines += "- +" + std::to_string(out.count - listed) + " more\n";
@@ -250,8 +266,8 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
             : "uses that would name nothing (" + std::to_string(left.count) + "):\n" + left.lines +
                   "fix: change those first (settle, then ask again), or list the ones "
                   "that may stay in keep (\"path:line\", or a file or directory)\n";
-    request.notes =
-        plan.notes + left_text + (has < had ? other_definitions(env, *row) : std::string());
+    request.notes = plan.notes + left_text + left.strings +
+                    (has < had ? other_definitions(env, *row) : std::string());
     // What stops the edit itself, a parse error or a drifted file, is said first.
     request.apply = p.apply && left.count == 0;
     f = detail::commit(env, request);

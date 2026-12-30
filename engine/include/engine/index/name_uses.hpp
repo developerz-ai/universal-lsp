@@ -58,7 +58,8 @@ struct NameUse {
 };
 
 struct NameUses {
-    /// By path, then offset; at most NameScan::limit.
+    /// By path, then offset; at most NameScan::limit. The name stands there, but for an attribute
+    /// written without the end of it: C#'s `[Audit]` of an `AuditAttribute`.
     std::vector<NameUse> unexplained;
     /// Where another definition has the name of the type asked about: its constructors
     /// (`Gate(int n)`), its destructor, what makes one by its constructor's edge, and the

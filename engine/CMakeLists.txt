@@ -375,6 +375,8 @@ add_library(ulsp_index
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
+    src/index/short_names.cpp
+    src/index/taken_names.cpp
     src/index/asked_arity.cpp
     src/index/base_names.cpp
     src/index/callers.cpp
@@ -415,6 +417,7 @@ add_library(ulsp_index
     src/index/name_proven.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
+    src/index/code_before.cpp
     src/index/name_tokens.cpp
     src/index/named_files.cpp
     src/index/script_exports.cpp
@@ -551,6 +554,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
     src/mcp/tools/rename_symbol.cpp
+    src/mcp/tools/rename_taken.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/stopped_move.cpp

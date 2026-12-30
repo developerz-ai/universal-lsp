@@ -39,9 +39,10 @@ public:
         const auto sid = consult(name);
         auto out = python_name(ws_, file, sid).all;
         ws_.candidates_examined.step();
-        // What is there by the last that binds it for sure: nothing above that is read, and it is
-        // no news (bound_lines). One that comes below a definition has a line for the name, whoever
-        // asks for it; an import comes and goes, and thousands use the `json` of their own.
+        // What is there by the last that binds it for sure: nothing above that is read but by who
+        // asks at a place (bindings_at), and it is no news (bound_lines). One that comes below a
+        // definition has a line for the name, whoever asks for it; an import comes and goes, and
+        // thousands use the `json` of their own.
         const auto star = [](const TopBinding& b) { return b.by == TopBinding::By::star; };
         const auto last = std::ranges::find_if(
             out.rbegin(), out.rend(), [&](const TopBinding& b) { return b.sure && !star(b); });

@@ -116,6 +116,7 @@ struct Opened {
             std::make_shared<const test::SavedProject>(first, files, extracted));
         nodes = first.sink().node_count();
         edges = first.sink().edge_count();
+        kept = test::kept_of(first, files);
         for (const auto& [path, text] : files) {
             if (resolve::Resolver::is_config(path)) {
                 (void)graph.restore_config(path, text).value();
@@ -126,13 +127,16 @@ struct Opened {
 
     std::set<std::string> read_by(const std::string& path, const std::string& text) {
         test::feed(graph, path, text, extracted);
-        graph.settle();
+        for (const auto file : graph.settle()) {
+            kept.erase(std::string(graph.resolver().path(file)));
+        }
         return saved->read();
     }
 
     test::ExtractedFiles extracted;
     std::shared_ptr<const Watched> saved;
     graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+    test::Kept kept;
     std::size_t nodes = 0;
     std::size_t edges = 0;
 };
@@ -323,8 +327,7 @@ TEST_P(SavedLanguages, AChangeReadsWhatItMeansAndNoOther) {
         EXPECT_TRUE(expected.contains(each)) << each;
     }
     files[path] = text;
-    const auto kept = test::kept_of(opened.graph, files);
-    EXPECT_EQ(test::differs(opened.graph, files, kept, opened.extracted), "");
+    EXPECT_EQ(test::differs(opened.graph, files, opened.kept, opened.extracted), "");
 }
 
 INSTANTIATE_TEST_SUITE_P(Each, SavedLanguages,
@@ -390,8 +393,7 @@ TEST(SavedFiles, WhoInheritsAClassIsFoundByTheWordsOfAFile) {
         opened.read_by(path, text);
         auto files = before;
         files[path] = text;
-        const auto kept = test::kept_of(opened.graph, files);
-        EXPECT_EQ(test::differs(opened.graph, files, kept, opened.extracted), "") << path;
+        EXPECT_EQ(test::differs(opened.graph, files, opened.kept, opened.extracted), "") << path;
     }
 }
 

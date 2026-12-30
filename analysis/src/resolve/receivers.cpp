@@ -331,7 +331,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     const auto receiver_binding =
         path ? extract::VisibleBinding{}
              : facts_.binding_at(bindings_around(receiver_sid, enclosing), enclosing, at_);
-    if (const auto b = receiver_binding.row) {
+    // C's `node *node`: of the type that it is called as, which is found by that name below.
+    const bool of_its_name =
+        receiver_binding.row && facts_.str(facts_.bindings.type[*receiver_binding.row]) == receiver;
+    if (const auto b = receiver_binding.row; b && !of_its_name) {
         Provenance p = Provenance::resolved;
         auto type = facts_.str(facts_.bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
@@ -431,11 +434,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
-            // C's `node *node` hides the type and is bound to nothing: to the type of its name.
-            const bool declared = self_.language == "c" && !receiver_binding.visible &&
-                                  cpp().c_name(receiver, RefContext::type, {.offset = at_}).kind ==
-                                      Outcome::Kind::parked;
-            o = members(std::move(o), declared);
+            o = members(std::move(o), of_its_name);
         }
         // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
         if (imported_too && self_.unseen_names == extract::UnseenNames::package &&

@@ -642,7 +642,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `extends` edge is a guess. What such a base has beside a method of the class makes a call of both
   a guess too, but a method that only it has is not found by the bare name: `open(file:)` in a class
   that has an `open(url:)` leads to that as a guess, and in one that has none nowhere. Nor is it
-  told what one of several overloads in another file gives. Pinned: `SwiftLabels`,
+  told what one of several overloads in another file gives, also where both say `-> Kot`: that the
+  `Kot` of one file is the one of the other is a guess as well. Pinned: `SwiftLabels`,
   `OverloadsOfABase`.
 - **Dart: the class that a mixin is `on`** is no base of it: `shut()` in `mixin Mix on Till` is a guess
   at the `shut` of `Till`, or nothing where many are called so.
@@ -652,8 +653,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
-  type is told it is of that alone, and C's `node *node` is of the type of its name: a variable of
-  the function that no other type is bound to. Pinned: `CppValueNames`,
+  type is told it is of that alone, and C's `node *node` is of the type of its name, where this
+  file declares it so. Pinned: `CppValueNames`,
   `resolve_cpp_value_names_test.cpp`, `CReceivers`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
@@ -757,6 +758,15 @@ Each of these breaks the program, and nothing in the answer says so.
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and
+  `[Shop.AuditAttribute]` asked about.
+- **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
+  every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
+  library that is built on it.
+- **The new name taken in another file**: by a function of the same Go package, a top-level method of
+  Ruby, a member of the same name above or below the class. A compiler tells of the first. And
+  `textDocument/rename` says nothing of any name that is taken, but for a variable's.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.

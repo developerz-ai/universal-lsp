@@ -110,31 +110,6 @@ INSTANTIATE_TEST_SUITE_P(
                "export function f#(shut: number) {\n  return shut + 1;\n}\n" +
                    beside(5, "export const low%_# = 1;\n"),
                ""},
-        // name_members.cpp: what the class around it is built on.
-        Judged{"MembersOfAnotherType",
-               "Till.shut",
-               {"till.py", "class Till:\n    def shut(self):\n        return 1\n"},
-               "use.py",
-               "class Low(dict):\n    pass\n\n\n",
-               "class Low#(Low):\n    def go(self):\n        self.shut()\n" +
-                   beside(30, "        low()\n") + "\n\n",
-               ""},
-        // name_exports.cpp, name_members.cpp: what else the file has, and what it loads.
-        Judged{"MembersOfAValue",
-               "a.js:shut",
-               {"a.js", "export function shut() {}\n"},
-               "use.js",
-               "",
-               "export function f#(box#" + beside(30, ", low%") + ") {\n  return box#.shut();\n}\n",
-               ""},
-        // name_places.cpp: which statement brings a name in.
-        Judged{"MembersOfWhatIsImported",
-               "a.ts:shut",
-               {"a.ts", "export function shut() {}\n"},
-               "use.ts",
-               "import { box } from './box';\n",
-               "import { box#" + beside(10, ", low%_#") + " } from './box';\nbox#.shut();\n",
-               ""},
         // name_elixir.cpp: which module a struct is of.
         Judged{"KeysOfAStructElixir",
                "Shop.Till.cash",

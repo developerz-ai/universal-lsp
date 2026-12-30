@@ -144,6 +144,7 @@ add_library(ulsp_analysis
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
+    src/resolve/attribute_names.cpp
     src/resolve/autoload.cpp
     src/resolve/companions.cpp
     src/resolve/constructors.cpp
@@ -261,6 +262,7 @@ add_library(ulsp_analysis
     src/resolve/members_apart.cpp
     src/resolve/records.cpp
     src/resolve/record_entries.cpp
+    src/resolve/record_imports.cpp
     src/resolve/reexports.cpp
     src/resolve/packed_edges.cpp
     src/resolve/resolve_file.cpp

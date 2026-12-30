@@ -51,6 +51,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"extraction.qualifier", string, false, "Joins nested definition names into a qualified name; default `.`.", {}},
     {"extraction.module_qualifier", string, false, "Joins what a `module` holds to its name, where that is another separator (PHP `\\`); default: `qualifier`.", {}},
     {"extraction.setter_suffix", string, false, "`x.level = v` calls the method `level` plus this (Ruby `=`); default: an assignment calls nothing.", {}},
+    {"extraction.attribute_suffix", string, false, "`[Audit]` may name the type `Audit` plus this (C# `Attribute`); default: a decorator names what it writes.", {}},
     {"extraction.keywords", list, false, "Tokens before a definition's name that set its visibility or modifiers.", {}},
     {"extraction.keywords[]", record, false, "One token; give `visibility`, `modifiers` or both.", {}},
     {"extraction.keywords[].token", string, true, "The token as written, e.g. `pub`.", {}},

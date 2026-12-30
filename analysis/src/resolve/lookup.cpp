@@ -1,12 +1,12 @@
 #include "lookup.hpp"
 
+#include "attribute_names.hpp"
 #include "base_order.hpp"
 #include "closed_sets.hpp"
 #include "companions.hpp"
 #include "constructors.hpp"
 #include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
-#include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "inherited_types.hpp"
 #include "kotlin_lookup.hpp"
@@ -288,6 +288,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             return o;
         }
     }
+    if (context == RefContext::decorate && !self_.attribute_suffix.empty()) {
+        return named_attribute(*this, ws_, text, self_.attribute_suffix, enclosing);
+    }
     return by_name(text, context, enclosing);
 }
 
@@ -316,17 +319,6 @@ bool Lookup::reachable(const NameEntry& e) {
     return there.header && e.family == self_.family &&
            cpp().unit().first(e.ref.file, 0).has_value() &&
            cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end, at_);
-}
-
-bool Lookup::namespace_function(SymRef ref) const {
-    const auto& record = rec(ref.file);
-    const auto& facts = record.surface();
-    if (record.language != "cpp" || !extract::cpp_out_of_line(facts.defs, ref.def)) {
-        return false;
-    }
-    const auto name = facts.str(facts.defs.qualified_name[ref.def]);
-    const auto owner = ws_.strings.find(cpp_parent(name));
-    return owner && ws_.names.is_namespace(*owner);
 }
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {

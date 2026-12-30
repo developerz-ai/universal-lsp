@@ -50,6 +50,13 @@ struct PlacedEntry {
 /// By entry.
 std::vector<PlacedEntry> entries(const FileRecord& r);
 
+/// Python: whether member `def` is an attribute that a method assigns, `self.side = 1`, and that
+/// the body of its class does not declare. `method`: the last one of the class before it, or kNone.
+inline bool assigned_in(const extract::Defs& defs, std::uint32_t method, std::uint32_t def) {
+    return method != extract::kNone &&
+           defs.name_range[def].bytes.begin < defs.range[method].bytes.end;
+}
+
 /// The name by which a file with tests asks for what every test is handed (TestKind::everywhere).
 inline constexpr std::string_view kEverywhere = "?everywhere";
 

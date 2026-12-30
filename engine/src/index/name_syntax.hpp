@@ -47,6 +47,15 @@ bool holds_module(std::string_view text, std::string_view name);
 /// Swift's and Ruby's labels are nodes of their own, and Python's are references.
 std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
 
+/// The member that a clause of C# or PHP names with nothing before it (name_clauses.cpp), with the
+/// type it is of as `receiver` where the clause says it. Nothing for any other place.
+std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
+                                           std::string_view language);
+
+/// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
+/// reads.
+bool projected(std::string_view text, TSNode name);
+
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
 std::string_view last_token(std::string_view code, bool hash);

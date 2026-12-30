@@ -217,6 +217,11 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
         place.receiver = taken_out_of(*tree, begin, end);
     }
+    if (tree->tree && tree->language->id() == "csharp") {
+        const TSNode node =
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+        place.projected = projected(text_, node);
+    }
     return place;
 }
 
@@ -350,6 +355,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         }
         if (const auto called = labelled_call(text_, node)) {
             return {Kind::label, *called, false};
+        }
+        if (const auto member = named_in_a_clause(text_, node, tree.language->id())) {
+            return *member;
         }
         // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
         if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {

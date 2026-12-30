@@ -706,6 +706,13 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
+  and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
+  unix as sys;`): the function of the name in the other one is another function, for all that is read
+  here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
+- **TypeScript, JavaScript: a declaration file that is not beside the code** (`types/till.d.ts` of
+  `lib/till.js`). Where it is, each of the two asks for the other.
 - **Rails: the table of a model**, and what else is named after it by convention: the directory of a
   module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
   sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)

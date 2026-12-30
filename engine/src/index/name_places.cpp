@@ -287,6 +287,9 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         if (may_initialize(subject, begin)) {
             return NameVerdict::open;
         }
+        if (language_->id() == "csharp" && excludes(place.receiver, subject)) {
+            return NameVerdict::explained; // `new Box { Level = 1 }`
+        }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
     case Place::Kind::label:

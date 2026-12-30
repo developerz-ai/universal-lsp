@@ -42,6 +42,8 @@ struct WorkspaceHost::Loaded {
     /// `index->replaced()` when the pools' threads last gave their heaps back. nullopt:
     /// they hold what an index closed since left there.
     std::optional<std::uint64_t> returned = 0;
+    /// They did once the index was whole: what indexed it is not needed for a save.
+    bool returned_whole = false;
     /// What `memory_bytes` was estimated of.
     std::size_t estimated_symbols = 0;
     bool estimated_live = false;

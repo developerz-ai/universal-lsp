@@ -275,10 +275,13 @@ void WorkspaceHost::follow_lockfile() {
 
 void WorkspaceHost::return_memory() {
     const std::uint64_t replaced = loaded_->index->replaced();
-    if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
+    const bool whole = loaded_->index->complete();
+    if (const auto& last = loaded_->returned;
+        last && replaced - *last < return_memory_after && (loaded_->returned_whole || !whole)) {
         return;
     }
     loaded_->returned = replaced;
+    loaded_->returned_whole = whole;
     loaded_->pool->release_free_heaps();
     loaded_->bulk_pool->release_free_heaps();
     core::release_thread_heap();

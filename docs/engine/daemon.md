@@ -331,10 +331,11 @@ else:
 - **Threads are lazy.** The interactive pool exists while a session is connected and is
   joined with the last one. A workspace's host thread, background pool, file watch and
   mapped cache exist only while it is loaded; a cold or evicted host has no thread. Each of
-  the two pools starts with one thread, and another when a task finds none idle: with
-  them all from the start, 60 worktrees on 8 cores were at the 1024 that the unit allowed, and
-  the next one could not be opened. A pool that gets no more goes on with those it has.
-  `engine_thread_limit_test`.
+  the two pools starts with one thread, and another when a task finds none idle. Once the
+  workspace is indexed, and with each time its memory goes back (below), all but one end: three
+  threads for a workspace, where two for each core had 60 worktrees on 8 cores at the 1024 that
+  the unit allowed, and the next one could not be opened. A pool that gets no more goes on with
+  those it has. `engine_thread_limit_test`, `engine_daemon_descriptors_test`.
 - **Open files.** A session takes one, a workspace about three. At its start the daemon raises
   its limit to what the system allows, 65,536 at most (macOS 10,240): a shell gives 1024, macOS
   256. `engine_descriptor_limit_test`.

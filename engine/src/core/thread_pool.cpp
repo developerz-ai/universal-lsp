@@ -11,8 +11,10 @@
 #include <chrono>
 #include <cstdlib>
 #include <iterator>
+#include <numeric>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -115,43 +117,48 @@ void no_thread(const std::system_error& refused) {
 }
 
 Lane::Lane(std::size_t threads, Priority priority)
-    : most_(threads), priority_(priority), nice_(nice_of_this_thread()),
+    : priority_(priority), nice_(nice_of_this_thread()),
       running_(threads, std::stop_source{std::nostopstate}),
-      to_stop_(threads, std::stop_source{std::nostopstate}) {
+      to_stop_(threads, std::stop_source{std::nostopstate}), free_slots_(threads),
+      threads_(threads) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
                              "size pools with core::thread_count(), which never returns 0");
     }
-    threads_.reserve(threads);
+    std::iota(free_slots_.rbegin(), free_slots_.rend(), std::size_t{0});
     const std::scoped_lock lock(mutex_);
     static_cast<void>(start_worker_locked().value());
 }
 
-Result<std::monostate> Lane::start_worker_locked() {
-    const auto body = [this, slot = threads_.size()](const std::stop_token& stop) {
+Result<std::jthread> Lane::start_worker_locked() {
+    const std::size_t slot = free_slots_.back();
+    const auto body = [this, slot, released = release_](const std::stop_token& stop) {
         const bool lower = priority_ == Priority::background;
         const crash::ThreadScope thread(lower ? "background worker" : "worker");
         if (lower) {
             lower_this_thread(nice_);
         }
-        work(stop, slot);
+        work(stop, slot, released);
     };
     try {
-        threads_.push_back(start_thread(body));
+        std::jthread ended = std::exchange(threads_[slot], start_thread(body));
+        free_slots_.pop_back();
+        ++idle_;
+        return Result<std::jthread>(std::move(ended));
     } catch (const IoError& refused) {
         return fail(refused);
     }
-    ++idle_;
-    return std::monostate{};
 }
 
-void Lane::keep_one_idle_locked() {
+std::jthread Lane::keep_one_idle_locked() {
     --idle_;
-    if (idle_ == 0 && !stopping_ && threads_.size() < most_) {
-        // Refused, at a limit of the system: those there are do the work, and the next task
-        // tries again.
-        static_cast<void>(start_worker_locked());
+    if (idle_ != 0 || stopping_ || free_slots_.empty()) {
+        return {};
     }
+    // Refused, at a limit of the system: those there are do the work, and the next task tries
+    // again.
+    auto started = start_worker_locked();
+    return started ? std::move(started).value() : std::jthread();
 }
 
 Lane::~Lane() {
@@ -233,14 +240,19 @@ std::optional<QueuedTask> Lane::pop_locked() {
     return task;
 }
 
-void Lane::work(const std::stop_token& stop, std::size_t slot) {
+void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t released) {
     current_lane = this;
-    std::uint64_t released = 0;
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
+        std::jthread ended;
         {
             std::unique_lock lock(mutex_);
+            if (released != release_ && idle_ > 1 && fifo_.empty() && window_.empty()) {
+                --idle_;
+                free_slots_.push_back(slot); // allocates nothing: all of them were in there
+                return;
+            }
             if ((worked || released != release_) && fifo_.empty() && window_.empty()) {
                 // Going idle: an idle thread runs no allocator code, so what its
                 // tasks freed would stay resident until it works again. Once per
@@ -261,7 +273,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
                 continue; // asked to collect, or another worker took it before this one
             }
             running_[slot] = task->stop;
-            keep_one_idle_locked();
+            ended = keep_one_idle_locked();
         }
         task->run(task->stop.get_token());
         worked = true;

@@ -30,8 +30,8 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
-A pool has as many threads as its tasks ever needed at once, and one to spare
-([daemon.md](daemon.md#resource-footprint)).
+A pool has as many threads as its tasks needed at once and one to spare, until the workspace is
+indexed: then it has one ([daemon.md](daemon.md#resource-footprint)).
 
 The first keeps one repository that indexes on every core from starving another's
 queries: `engine_pool_test` pins the priority, and

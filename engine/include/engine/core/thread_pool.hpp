@@ -26,7 +26,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace ulsp::core {
@@ -100,8 +99,8 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
 
 /// The background pool's queue and the threads that drain it, in LPT windows. The first starts
 /// with the lane. Whoever takes a task when all others work starts the next, up to `threads`, so
-/// one is always there for a task to come: a daemon has two pools for each workspace, of which
-/// most never have two tasks at once. None ends before the lane does.
+/// one is always there for a task to come. They stay until `release_free_heaps`: a daemon has
+/// two pools for each workspace, which need all their threads to index it and one after that.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
@@ -127,8 +126,8 @@ public:
     /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent.
     void cancel();
 
-    /// Has every idle worker collect its own heap, soon after; a busy one does when it
-    /// goes idle.
+    /// Has every worker give its heap back, soon after; a busy one when it goes idle. The last
+    /// that is idle collects it, the others end.
     void release_free_heaps();
 
     /// True on one of this lane's worker threads.
@@ -139,13 +138,14 @@ private:
     void cancel_queued();
     /// Phase two: fires the running tasks' stop tokens and wakes idle workers.
     void stop_running();
-    void work(const std::stop_token& stop, std::size_t slot);
+    /// `released`: the value of `release_` when the worker was started.
+    void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
     std::optional<QueuedTask> pop_locked();
-    Result<std::monostate> start_worker_locked();
-    /// The worker that calls it has a task now.
-    void keep_one_idle_locked();
+    /// The thread that ended and had its slot, if one did: to join once the lock is released.
+    Result<std::jthread> start_worker_locked();
+    /// For the worker that has a task now.
+    std::jthread keep_one_idle_locked();
 
-    std::size_t most_;
     Priority priority_;
     /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
     int nice_;
@@ -154,7 +154,7 @@ private:
     std::size_t idle_ = 0;
     std::condition_variable_any ready_;
     bool stopping_ = false;
-    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
+    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects, or ends.
     std::uint64_t release_ = 0;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;
@@ -162,7 +162,9 @@ private:
     /// Sized with `running_`: `cancel()` copies the running sources here under
     /// the lock and requests stop after releasing it, allocating nothing.
     std::vector<std::stop_source> to_stop_;
-    /// Grows under the lock until `stopping_`. Last: joined before the rest is destroyed.
+    /// Of `threads_`: those without a worker.
+    std::vector<std::size_t> free_slots_;
+    /// Changes under the lock until `stopping_`. Last: joined before the rest is destroyed.
     std::vector<std::jthread> threads_;
 };
 

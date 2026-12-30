@@ -8,6 +8,7 @@
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/unsaved.hpp"
 
 #include <algorithm>
 #include <map>
@@ -127,8 +128,8 @@ Called called(const indexer::IndexSnapshot& snap, std::uint32_t node) {
 }
 
 /// Where `source` (a definition or file top level) uses what `used` is, by `name`, one of its:
-/// where that is proven, or for want of any such place where it may be. A buffer that is not what
-/// was indexed says its own references of the name, whatever they mean.
+/// where that is proven, or for want of any such place where it may be. In a buffer that is not
+/// what was indexed both (live_uses).
 std::pair<std::optional<Places::Text>, std::vector<analysis::extract::Span>>
 uses_in(Service& service, Places& places, const Node& n, std::uint32_t source, const Called& used,
         std::string_view name, indexer::EdgeProof edge, const std::stop_token& stop) {
@@ -138,19 +139,25 @@ uses_in(Service& service, Places& places, const Node& n, std::uint32_t source, c
     std::vector<analysis::extract::Span> spans;
     const ViewPtr open = open_view(service, *n.folder, path);
     const bool shown = open && open->language() != nullptr;
+    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge);
+    // An import brings the name in, and calls nothing.
+    std::erase_if(sites, [&](const auto& s) { return s.import && ref.row != indexer::kNoIndex; });
     if (shown && core::hash128(open->text()) != snap.files()[ref.file]->content) {
         const FileFacts& live = open->facts(stop);
         const std::uint32_t scope =
             ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
-        for (std::uint32_t i = 0; i < live.refs.size(); ++i) {
-            if (live.refs.keyword_owner(i) == nullptr && live.refs.enclosing[i] == scope &&
-                live.written(i) == name) {
-                spans.push_back(identifier_in(open->text(), live.refs.range[i].bytes, name));
+        const auto written = std::ranges::find_if(used.nodes, [&](std::uint32_t each) {
+            return snap.symbols().name(snap.graph().ref(each).row) == name;
+        });
+        const Symbol symbol =
+            symbol_for_row(service, n.folder, n.snap, snap.graph().ref(*written).row, true, stop);
+        for (const auto& use : live_uses(service, symbol, ref.file, *open, sites, stop)) {
+            if (live.refs.enclosing[use.ref] == scope) {
+                spans.push_back(identifier_in(open->text(), live.refs.range[use.ref].bytes, name));
             }
         }
         return {places.doc(open), spans};
     }
-    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge);
     if (std::ranges::any_of(sites, &indexer::ReferenceSite::certain)) {
         std::erase_if(sites, [](const auto& site) { return !site.certain; });
     }

@@ -57,6 +57,15 @@ through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
+An edge of the graph was proved of the text the index read. In a buffer that holds another, a
+reference goes on meaning what it did while it stands as it did: in the same definition, written the
+same way, on a value of the same type, and with the names of the file from where they came. So a
+comment above it changes nothing, and `from b import f` for `from a import f` does. What any other
+reference means its own text says, for a jump, `references`, a rename and the call hierarchy alike
+(`engine/src/lsp/unsaved.hpp`); where the text does not tell, it is a guess, and a rename refuses.
+One limit: what a buffer says of types is not carried into other files. Those have the types of the
+index until it is saved.
+
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
 the first load, a reload, a large checkout. Such a document is looked at once more when the

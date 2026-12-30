@@ -7,6 +7,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/patterns.hpp"
+#include "lsp/unsaved.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -278,8 +279,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
         }
         return out;
     }
-    const bool python = facts.language == "python";
-    const auto tree = python ? view->tree() : analysis::parse::TreeHandle{};
+    const auto tree = facts.language == "python" ? view->tree() : analysis::parse::TreeHandle{};
     const bool selector = python_attribute_selector(cursor_node(tree, cursor));
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
@@ -301,6 +301,9 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                 }
                 out.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
+            }
+            if (!indexed_text) {
+                hold_to_text(service, ctx, *view, cursor, stop, out);
             }
         }
     }

@@ -1,8 +1,10 @@
 #include "mcp/tools/symbol_edit.hpp"
 
+#include "edit/reindent.hpp"
 #include "engine/core/one_line.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace ulsp::mcp::detail {
@@ -73,8 +75,37 @@ std::vector<DefHead> heads_in(const edit::Definitions& after, Span text) {
     return {};
 }
 
+constexpr const char* indented_note = "its lines are indented as those of the place are\n";
+
+/// Whether what `text`, a part of `after`, defines is in the definition that `row` of `before` is
+/// in. Where indentation is the syntax, a method that is written from the first column is not.
+bool stands_beside(const edit::Definitions& before, std::uint32_t row,
+                   const edit::Definitions& after, Span text) {
+    const auto owner = [](const edit::Definitions& in, std::uint32_t of) {
+        const auto parent = in.facts.defs.parent[of];
+        return parent == analysis::extract::kNone
+                   ? std::string_view()
+                   : in.facts.str(in.facts.defs.qualified_name[parent]);
+    };
+    const auto& defs = after.facts.defs;
+    const auto in_text = [&](std::uint32_t of) {
+        const auto name = defs.name_range[of].bytes.begin;
+        return name >= text.begin && name < text.end;
+    };
+    for (std::uint32_t of = 0; of < defs.size(); ++of) {
+        const auto parent = defs.parent[of];
+        const bool counts = in_text(of) && defs.kind[of] != analysis::extract::DefKind::route &&
+                            (parent == analysis::extract::kNone || !in_text(parent));
+        if (counts && owner(after, of) != owner(before, row)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Puts a text in the place of a definition. What stands before it (`export`, a decorator, its
-/// doc) stays, unless the text brings the same: then the text's is meant, from there on.
+/// doc) stays, unless the text brings the same: then the text's is meant, from there on. It is put
+/// as it is given, or, where that does not stand as the definition does, with its indentation.
 class Replacement {
 public:
     Replacement(const analysis::parse::LanguageRegistry& languages,
@@ -84,36 +115,63 @@ public:
           stop_(stop), own_(before.extents.target.own) {}
 
     PlannedEdit plan() {
+        if (auto as_given = attempt(text_)) {
+            return std::move(*as_given);
+        }
+        if (const auto indented = edit::reindented(
+                language_, text_, edit::indentation(before_.text, own_.begin), true, stop_)) {
+            if (auto moved = attempt(*indented)) {
+                moved->notes += indented_note;
+                return std::move(*moved);
+            }
+        }
+        return elsewhere_ ? std::move(*elsewhere_) // C++'s `void A::go()` is in no other one
+                          : PlannedEdit{{{own_.begin, own_.end, text_}}, // does not parse
+                                        {before_.extents.row},
+                                        {},
+                                        {}};
+    }
+
+private:
+    /// `put` where it parses and stands as the definition does. One that parses, and stands
+    /// elsewhere, is remembered.
+    std::optional<PlannedEdit> attempt(const std::string& put) {
         const auto& target = before_.extents.target;
         const auto tail = before_.text.substr(own_.end, target.whole.end - own_.end);
-        const auto last = text_.find_last_not_of(" \t\r\n");
-        const bool ends_it = last != std::string::npos && text_[last] == ';' &&
+        const auto last = put.find_last_not_of(" \t\r\n");
+        const bool ends_it = last != std::string::npos && put[last] == ';' &&
                              tail.find(';') != std::string_view::npos;
         const auto end = ends_it ? target.whole.end : own_.end;
         std::vector<std::uint32_t> starts{own_.begin};
         starts.insert(starts.end(), target.parts.begin(), target.parts.end());
         for (const auto begin : starts) {
-            const edit::TextEdit e{begin, end, text_};
+            const edit::TextEdit e{begin, end, put};
             const auto text = edit::apply_edits(before_.text, {e});
             const auto after = edit::read_definitions(languages_, language_, text,
                                                       analysis::extract::kNone, stop_);
             if (after.syntax_errors > before_.syntax_errors) {
                 continue; // `export export function`
             }
-            const auto brought =
-                heads_in(after, {begin, begin + static_cast<std::uint32_t>(text_.size())});
+            const Span its{begin, begin + static_cast<std::uint32_t>(put.size())};
+            const auto brought = heads_in(after, its);
             const auto& had = before_.extents.heads[before_.extents.row];
             const bool twice = std::ranges::any_of(had, [&](const DefHead& head) {
                 return head.at.begin < begin && has_type(brought, head.type);
             });
-            if (!twice) {
-                return {{e}, {before_.extents.row}, dropped(begin, brought), {}};
+            if (twice) {
+                continue;
+            }
+            PlannedEdit out{{e}, {before_.extents.row}, dropped(begin, brought), {}};
+            if (stands_beside(before_, before_.extents.row, after, its)) {
+                return out;
+            }
+            if (!elsewhere_) {
+                elsewhere_ = std::move(out);
             }
         }
-        return {{{own_.begin, own_.end, text_}}, {before_.extents.row}, {}, {}}; // does not parse
+        return std::nullopt;
     }
 
-private:
     static bool has_type(const std::vector<DefHead>& heads, std::string_view type) {
         return std::ranges::find(heads, type, &DefHead::type) != heads.end();
     }
@@ -140,7 +198,46 @@ private:
     std::string text_;
     const std::stop_token& stop_;
     Span own_;
+    std::optional<PlannedEdit> elsewhere_;
 };
+
+/// Puts a text beside a definition, by the same rule.
+PlannedEdit insertion(const analysis::parse::LanguageRegistry& languages,
+                      const analysis::parse::Language& language, const edit::Definitions& before,
+                      const SymbolEdit& asked, const std::stop_token& stop) {
+    const auto row = before.extents.row;
+    const auto& target = before.extents.target;
+    const auto put = [&](const std::string& text) {
+        return PlannedEdit{{asked.op == "insert_before"
+                                ? insertion_before(before.text, target.previous, text)
+                                : insertion_after(before.text, target.next, text)},
+                           {row, true},
+                           {},
+                           {}};
+    };
+    const auto stands = [&](const PlannedEdit& plan) {
+        const auto& e = plan.edits.front();
+        const auto text = edit::apply_edits(before.text, plan.edits);
+        const auto after =
+            edit::read_definitions(languages, language, text, analysis::extract::kNone, stop);
+        return after.syntax_errors <= before.syntax_errors &&
+               stands_beside(before, row, after,
+                             {e.begin, e.begin + static_cast<std::uint32_t>(e.text.size())});
+    };
+    auto as_given = put(asked.text);
+    if (stands(as_given)) {
+        return as_given;
+    }
+    if (const auto indented = edit::reindented(
+            language, asked.text, edit::indentation(before.text, target.own.begin), false, stop)) {
+        auto moved = put(*indented);
+        if (stands(moved)) {
+            moved.notes = indented_note;
+            return moved;
+        }
+    }
+    return as_given;
+}
 
 } // namespace
 
@@ -165,10 +262,7 @@ PlannedEdit plan_symbol_edit(const analysis::parse::LanguageRegistry& languages,
         const Span at = before.facts.defs.signature[row];
         out.edits.push_back({at.begin, at.end, std::move(asked.text)});
     } else {
-        out.aim.beside = true;
-        out.edits.push_back(asked.op == "insert_before"
-                                ? insertion_before(before.text, target.previous, asked.text)
-                                : insertion_after(before.text, target.next, asked.text));
+        out = insertion(languages, language, before, asked, stop);
     }
     for (auto& e : out.edits) {
         e.text = as_in(before.text, e.text);

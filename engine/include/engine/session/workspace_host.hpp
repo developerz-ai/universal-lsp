@@ -3,8 +3,7 @@
 // is loaded. A cold or evicted host holds no thread: the first posted task
 // starts one, and it exits once the workspace is unloaded and nothing is
 // queued (docs/engine/daemon.md, "Resource footprint"). Nothing here is shared with
-// another workspace, so a pathological repo cannot hold a lock another one
-// needs.
+// another workspace: a pathological repo holds no lock that another one needs.
 //
 // The host thread is the WorkspaceIndex's one owner thread. Requests post
 // tasks to it and wait (interactive workers block, the host never does on
@@ -268,6 +267,9 @@ public:
     /// Appends one audit line (the MCP write tools) to the cache directory's log.
     void audit(const std::string& line);
 
+    /// The turn to write files here: one call at a time, over all sessions.
+    IndexSlots& writers() noexcept { return writers_; }
+
     void attach() noexcept;
     void detach() noexcept;
 
@@ -452,6 +454,7 @@ private:
     std::atomic<std::int64_t> last_used_ns_{0};
     std::atomic<std::int64_t> detached_ns_{0};
 
+    IndexSlots writers_{1};
     std::mutex audit_mutex_;
     std::unique_ptr<core::Logger> audit_log_; // opened on the first write-tool call
 

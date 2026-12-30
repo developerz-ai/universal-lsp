@@ -10,6 +10,7 @@
 //   - who has an instance of the type, or the module, that a method is of. `SyncJob` runs
 //     its `perform` through `perform_now`, a `Port` runs the `step` of what implements it:
 //     nobody there writes the name of the method;
+//   - who still writes the name of what the change takes away (engine/index/gone.hpp);
 //   - who loads the file, for what nothing proven uses, and for what a decorator gives to somebody
 //     where only tests are seen to use it;
 //   - each file with JSX in it, for the runtime the compiler has it call (index/implied_uses.hpp);
@@ -27,6 +28,7 @@
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP
 #define ULSP_ENGINE_INDEX_AFFECTED_HPP
 
+#include "engine/index/gone.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/workspace/config.hpp"
 
@@ -78,6 +80,9 @@ struct AffectedAsk {
     std::uint32_t depth = kAnyDepth;
     /// A changed path is in no index: the list is every test file, whatever the others reach.
     bool unknown = false;
+    /// What the change takes away: `changed` has none of it, and who still writes its name may
+    /// break, one hop away.
+    std::vector<GoneDefinition> gone{};
     /// The test files that start the program from outside (outside_tests()): those are added where
     /// a Doubt is `from_outside`, and it bounds the list then. nullopt: nobody said which.
     std::optional<std::vector<std::uint32_t>> outside{};

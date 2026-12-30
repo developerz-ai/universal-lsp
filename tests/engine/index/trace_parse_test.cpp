@@ -48,6 +48,64 @@ TEST(EngineTraceParse, ReadsEveryCommonFrameShape) {
               std::vector<std::string>{"/b/src/store.cc:41@1"});
 }
 
+// The function that each frame says it is in, as the source has it.
+TEST(EngineTraceParse, AFrameNamesItsFunction) {
+    const auto said = [](std::string_view text) {
+        std::string out;
+        for (const TraceFrame& f : parse_trace(text)) {
+            out += (out.empty() ? "" : " ") + (f.function.empty() ? "-" : f.function);
+        }
+        return out;
+    };
+    EXPECT_EQ(said("  File \"/a/till.py\", line 3, in open\r\n    code\n"
+                   "  File \"/a/till.py\", line 4, in <module>\n"
+                   "  File \"/a/till.py\", line 5, in <lambda>\n"
+                   "  File \"/a/till.py\", line 6\n"
+                   "app/till.py:8: in größe\napp/till.py:8: ValueError\n"),
+              "open - - - größe -");
+    EXPECT_EQ(said("    at open (/a/till.ts:3:1)\n    at Desk.open (/a/till.ts:3:1)\n"
+                   "    at Desk.#open [as run] (/a/till.ts:3:1)\n"
+                   "    at async Desk.open (/a/till.ts:3:1)\n    at new Till (/a/till.ts:3:1)\n"
+                   "    at Object.<anonymous> (/a/till.ts:3:1)\n    at /a/till.ts:3:1\n"
+                   "    at eval (eval at open (/a/till.js:3:1), <anonymous>:1:1)\n"),
+              "open open open open Till - - -");
+    EXPECT_EQ(
+        said("\tat shop.Till.open(Till.java:12)\n\tat shop.Till$Desk.open(Till.java:12)\n"
+             "\tat shop.Till.<init>(Till.java:12)\n\tat shop.Till.lambda$open$0(Till.java:12)\n"
+             "\tat shop.Till.access$000(Till.java:12)\n\tat shop.TillKt.open(Till.kt:12)\n"
+             "\tat shop.Till.getTotal(Till.kt:12)\n\tat shop.TillKt$open$1.invoke(Till.kt:12)\n"),
+        "open open - open - open - -");
+    EXPECT_EQ(said("   at Shop.Till.Open(Int32 n) in /a/Till.cs:line 12\n"
+                   "   at Shop.Till.get_Total() in /a/Till.cs:line 12\n"
+                   "   at Shop.Till..ctor() in /a/Till.cs:line 12\n"
+                   "   at Shop.Till.<OpenAsync>d__3.MoveNext() in /a/Till.cs:line 12\n"),
+              "Open Total - -");
+    EXPECT_EQ(said("shop/till.Open(...)\n\t/a/till.go:4 +0x1d\n"
+                   "shop/till.(*Desk).Open(0xc000, {0x1, 0x2})\n\t/a/till.go:4 +0x1d\n"
+                   "shop/till.Open.func1.2()\n\t/a/till.go:4 +0x1d\n"
+                   "shop/till.Map[...](0x1)\n\t/a/till.go:4 +0x1d\n"
+                   "created by shop/till.Open in goroutine 1\n\t/a/till.go:4 +0x1d\n"),
+              "Open Open Open Map Open");
+    EXPECT_EQ(said("   3: shop::till::open\n             at ./src/till.rs:4:5\n"
+                   "   4: shop::Till::open::{{closure}}::h0123456789abcdef\n"
+                   "             at ./src/till.rs:4:5\n"
+                   "thread 'main' panicked at src/till.rs:7:5:\n"),
+              "open open -");
+    EXPECT_EQ(said("    #1 0x55d4 in shop::Till::open(int) /a/till.cc:41:7\n"
+                   "    #2 0x55d4 in till_open /a/till.c:41:7\n"
+                   "    #3 0x55d4 in void shop::map<int>(int) /a/till.cc:41:7\n"
+                   "#4  0x000055 in till_open (n=1) at src/till.c:12\n"
+                   "#5 /a/till.php(12): Till->open()\n"),
+              "open till_open - till_open -")
+        << "PHP says what is called there";
+    EXPECT_EQ(said("app/till.rb:3:in 'Shop::Till#open'\n\tfrom app/till.rb:3:in `block in open'\n"
+                   "app/till.rb:3:in `<main>'\nlib/till.lua:3: in function 'open'\n"
+                   "lib/till.lua:3: in upvalue 'cb'\nlib/till.lua:3: in main chunk\n"
+                   "    (shop 0.1.0) lib/till.ex:4: Shop.Till.open/1\n"
+                   "    (shop 0.1.0) lib/till.ex:4: anonymous fn/1 in Shop.Till.open/2\n"),
+              "open open - open - - open open");
+}
+
 TEST(EngineTraceParse, LineEndingsAndEdgesOfTheText) {
     EXPECT_EQ(frames("a.py:1\r\nb.py:2\r\n"), (std::vector<std::string>{"a.py:1@1", "b.py:2@2"}));
     EXPECT_EQ(frames("a.py:1"), std::vector<std::string>{"a.py:1@1"}) << "no final newline";

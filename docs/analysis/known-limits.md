@@ -365,9 +365,6 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   that of a function given behind a spread argument, one whose type is a member's in the list itself
   (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
-- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
-  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
-  Pinned: `LspImportDefinition`.
 - **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
   proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
   method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
@@ -721,6 +718,15 @@ Each of these breaks the program, and nothing in the answer says so.
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and
+  `[Shop.AuditAttribute]` asked about.
+- **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
+  every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
+  library that is built on it.
+- **The new name taken in another file**: by a function of the same Go package, a top-level method of
+  Ruby, a member of the same name above or below the class. A compiler tells of the first. And
+  `textDocument/rename` says nothing of any name that is taken, but for a variable's.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.

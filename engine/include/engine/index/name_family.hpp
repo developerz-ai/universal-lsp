@@ -64,6 +64,9 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
+/// short_sites() of them all, one a place (short_names.cpp).
+std::vector<ReferenceSite> family_short_sites(const IndexSnapshot& snap, const NameFamily& family);
+
 /// The words that a rename cannot write, though they are of the name. It asks at each of its
 /// places: a file is gone through once for all of them.
 class SharedWords {

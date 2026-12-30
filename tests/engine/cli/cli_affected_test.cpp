@@ -207,6 +207,63 @@ TEST_F(CliAffected, AZeroNamesTheUsesNoEdgeExplains) {
     EXPECT_NE(json.out.find("\"risk\":{\"level\":"), std::string::npos) << json.out;
 }
 
+// Nobody read what it runs, and the list is one that is safe to run.
+TEST_F(CliAffected, ATestThatWasNotParsedIsListedWhereItWritesTheName) {
+    spit(repo() / "src/gate.js", "function gateOpen() {\n  return 1;\n}\n\n"
+                                 "function gateShut() {\n  return 1;\n}\n"
+                                 "module.exports = { gateOpen, gateShut };\n");
+    spit(repo() / "test/gate.test.js",
+         "const { gateOpen, gateShut } = require('../src/gate');\n"
+         "test('opens', () => {\n  gateOpen();\n  gateShut();\n});\n");
+    std::string wide = "const g=require('../src/gate');test('x',()=>{g.gateOpen()});";
+    for (int i = 0; i < 1000; ++i) {
+        wide += "var a" + std::to_string(i) + "=[" + std::to_string(i) + "];";
+    }
+    spit(repo() / "test/wide.test.js", wide + "\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto tests_of = [&](const std::string& line) {
+        return run({"affected", "--diff", "-"}, "--- a/src/gate.js\n+++ b/src/gate.js\n@@ -" +
+                                                    line + " +" + line +
+                                                    " @@\n-  return 1;\n+  return 2;\n")
+            .out;
+    };
+    EXPECT_EQ(tests_of("2"), "test/gate.test.js\ntest/wide.test.js\n");
+    EXPECT_EQ(tests_of("6"), "test/gate.test.js\n") << "it does not write that one";
+    const auto json = run({"relations", "gateOpen", "--json"});
+    const auto doc = json.json();
+    const auto open = doc.root().require("data").require("unexplained_uses").elements();
+    ASSERT_EQ(open.size(), 1U) << json.out;
+    const auto files = open[0].require("not_read").elements();
+    ASSERT_EQ(files.size(), 1U) << json.out;
+    EXPECT_EQ(files[0].require("path").as_string(), "test/wide.test.js");
+    EXPECT_EQ(files[0].require("reason").as_string(),
+              "minified, its lines are too long for source");
+}
+
+// No word says that the barn is a door, and TypeScript asks for none.
+TEST_F(CliAffected, AClassOfTheShapeOfAnInterfaceIsRunByWhoCallsThat) {
+    spit(repo() / "src/door.ts", "export interface Door { swing(): number }\n"
+                                 "export function walk(door: Door) { return door.swing(); }\n");
+    spit(repo() / "src/barn.ts", "export class Barn {\n  swing() {\n    return 2;\n  }\n}\n");
+    spit(repo() / "test/walk.test.ts", "import { walk } from '../src/door';\n"
+                                       "import { barn } from './barns';\n"
+                                       "test('walks', () => { walk(barn()); });\n");
+    spit(repo() / "test/barn.test.ts", "import { Barn } from '../src/barn';\n"
+                                       "test('swings', () => { new Barn().swing(); });\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto asked = run({"relations", "Barn.swing"});
+    EXPECT_NE(
+        asked.out.find("unexplained: 1 user of Door.swing (src/door.ts:1), which it overrides "
+                       "by its shape, may call it\n"),
+        std::string::npos)
+        << asked.out;
+    const auto r = run({"affected", "--diff", "-"},
+                       "--- a/src/barn.ts\n+++ b/src/barn.ts\n@@ -3 +3 @@\n-    return 2;\n"
+                       "+    return 3;\n");
+    EXPECT_NE(r.out.find("test/barn.test.ts\n"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("test/walk.test.ts\n"), std::string::npos) << r.out;
+}
+
 TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
     for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
         const std::string n = std::to_string(i);

@@ -109,6 +109,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;
+    r.attribute_suffix = rules.attribute_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;

@@ -133,7 +133,8 @@ std::vector<analysis::index::Row> constructors_run(const IndexSnapshot& snap, st
 
 /// Where code uses `node` by the name an import gives it: `start()` after `from till import
 /// open_till as start`, through a file that hands it on too; or by the accessor another
-/// language of its family has for it (accessor_uses.cpp). Sorted by file then offset; left
+/// language of its family has for it (accessor_uses.cpp), or an attribute's short name
+/// (short_sites). Sorted by file then offset; left
 /// out by reference_sites for the same reason.
 /// `read`: as of those.
 std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node,
@@ -143,6 +144,10 @@ std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t 
 /// property `size`, `user.name` for Java's `getName()`.
 bool by_accessor(const IndexSnapshot& snap, const analysis::extract::FileFacts& facts,
                  std::uint32_t ref, analysis::index::Row target);
+
+/// Those of alias_sites that write an attribute without the end of its name: C#'s `[Audit]` for
+/// `node`, an `AuditAttribute`. `as` is what stands there.
+std::vector<ReferenceSite> short_sites(const IndexSnapshot& snap, std::uint32_t node);
 
 /// Those of alias_sites, and the accessors in another language that override `node` or that
 /// it overrides: each is wrong once `node` alone has another name.

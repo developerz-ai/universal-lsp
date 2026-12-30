@@ -6,6 +6,7 @@
 #include "index/trace_path_win.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <ranges>
 #include <system_error>
@@ -191,6 +192,37 @@ std::optional<std::uint32_t> frame_byte(const render::SourceFile& source, const 
                   : std::nullopt;
 }
 
+/// `#go` is the private `go` of a class, which V8 calls either.
+bool is_called(const IndexSnapshot& snap, Row row, std::string_view name) {
+    const auto own = snap.symbols().name(row);
+    return own == name || (own.starts_with('#') && own.substr(1) == name);
+}
+
+/// Holds what is at the line of `r` against the function that the trace names.
+void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
+    const auto& t = snap.symbols();
+    const std::string_view name = r.frame.function;
+    for (Row row = r.symbol.value_or(kNoIndex); row != kNoIndex; row = t.parent[row]) {
+        if (is_called(snap, row, name)) {
+            return; // `new Till()` is in its constructor, a callback in who has it
+        }
+    }
+    const auto line = std::int64_t{r.frame.line} - 1;
+    std::optional<Row> nearest;
+    for (const Row row : snap.rows_of_file(*r.file)) {
+        const auto away = [&](Row of) { return std::abs(std::int64_t{t.start_line[of]} - line); };
+        if (t.live(row) && is_called(snap, row, name) && (!nearest || away(row) < away(*nearest))) {
+            nearest = row;
+        }
+    }
+    if (nearest) {
+        r.named = ResolvedFrame::Named::elsewhere;
+        r.at_line = std::exchange(r.symbol, nearest);
+    } else if (!r.frame.v8_column) { // V8 calls `setTimeout`'s callback `_onTimeout`
+        r.named = ResolvedFrame::Named::nowhere;
+    }
+}
+
 } // namespace
 
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
@@ -203,11 +235,13 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
     }
     std::vector<ResolvedFrame> out;
     std::unordered_map<std::uint32_t, render::SourceFile> sources;
-    for (const TraceFrame& frame : frames) {
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        const TraceFrame& frame = frames[i];
         if (expired && expired()) {
             break; // the caller's deadline: the frames so far are the answer
         }
-        ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt, false};
+        ResolvedFrame r;
+        r.frame = frame;
         const auto [path, inside] = written_in(frame, root, [&](const std::string& file) {
             return snap.file_index(file).has_value();
         });
@@ -226,16 +260,30 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         r.unindexed = inside && !r.file;
         if (r.file && !r.ambiguous) {
             const auto file = *r.file;
-            std::optional<std::uint32_t> byte;
-            if (frame.v8_column && frame.column > 0 && !root.empty()) {
+            const auto source = [&]() -> const render::SourceFile& {
                 auto it = sources.find(file);
                 if (it == sources.end()) {
                     it = sources.emplace(file, render::SourceFile::read(root, *snap.files()[file]))
                              .first;
                 }
-                byte = frame_byte(it->second, frame);
+                return it->second;
+            };
+            std::optional<std::uint32_t> byte;
+            if (frame.v8_column && frame.column > 0 && !root.empty()) {
+                byte = frame_byte(source(), frame);
             }
             r.symbol = enclosing_definition(snap, file, frame.line - 1, byte);
+            if (!r.symbol && !root.empty() &&
+                source().state() == render::SourceFile::State::fresh &&
+                frame.line > source().line_count()) {
+                r.lines = source().line_count();
+            }
+            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's.
+            const bool runtime = i + 1 < frames.size() && frames[i + 1].path == frame.path &&
+                                 frames[i + 1].line == frame.line;
+            if (!frame.function.empty() && !runtime) {
+                hold_to_name(snap, r);
+            }
         }
         out.push_back(std::move(r));
     }

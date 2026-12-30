@@ -165,6 +165,11 @@ private:
 bool accepts(extract::RefContext context, extract::DefKind kind,
              Reading reading = Reading::either) noexcept;
 
+/// How reference `ref` is looked for. `new api.Till()` makes what a module has, `new this.model()`
+/// what a field holds: in ECMAScript any member, and what it is found to be says which of the two.
+extract::RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                                  extract::UnseenNames unseen_names);
+
 /// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.
 bool of_value(extract::RefContext context) noexcept;

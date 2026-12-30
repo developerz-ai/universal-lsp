@@ -20,6 +20,39 @@ namespace {
 
 constexpr std::string_view script_speech = "typescript"; // speech() of JavaScript's family
 
+/// Whether the language writes something before a member wherever it uses one, so that a bare name
+/// is none. Of a language that is not here nobody knows it: SQL and GraphQL never do.
+bool always_behind(std::string_view language) {
+    constexpr std::array<std::string_view, 14> known{
+        "python", "typescript", "tsx",  "javascript", "rust", "go",   "php",
+        "c",      "lua",        "luau", "json",       "yaml", "toml", "markdown"};
+    return std::ranges::find(known, language) != known.end();
+}
+
+/// The same outside every type, of one that leaves `this` out in them. Not Ruby, which evaluates a
+/// block for another object (`configure { run 1 }`), as Kotlin does (`till.apply { run(1) }`,
+/// `fun Till.more() = run(1)`), Scala, which imports an object's members
+/// (`import shop.Till.{run => go}`), C# with its `using static`, Haskell, where a field is a
+/// function, nor GDScript, whose file is a class.
+bool needs_a_type_around(std::string_view language) {
+    constexpr std::array<std::string_view, 6> known{"cpp",   "dart", "java",
+                                                    "swift", "zig",  "solidity"};
+    return std::ranges::find(known, language) != known.end();
+}
+
+/// Whether what is called `name` in C or Rust may be a macro: no function that is known here is.
+bool may_be_a_macro(const IndexSnapshot& snap, std::string_view name) {
+    const auto& t = snap.symbols();
+    const auto rows = snap.exact(name);
+    const auto is = [&](Row row, bool macro) {
+        const auto kind = t.kind[row];
+        return t.name(row) == name &&
+               (macro ? kind == analysis::graph::NodeKind::macro : analysis::graph::callable(kind));
+    };
+    return std::ranges::any_of(rows, [&](Row row) { return is(row, true); }) ||
+           std::ranges::none_of(rows, [&](Row row) { return is(row, false); });
+}
+
 } // namespace
 
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
@@ -171,11 +204,15 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         const bool key = begin != 0 && (text_[begin - 1] == ':' || text_[begin - 1] == '.');
         return key ? NameVerdict::open : NameVerdict::explained;
     }
+    if (subject.member && place.given && may_be_a_macro(snap_, place.receiver)) {
+        return NameVerdict::open; // `check!(till, sold)`, `EXPECT_CALL(till, sold())`
+    }
     if (subject.member) {
         if (!rules.implicit_self) {
-            return in_owner && !types.empty() && types.front() == subject.owner &&
-                           subject.in_file(file_) && enclosing(begin) != kNone &&
-                           names_type(facts_->defs.kind[enclosing(begin)])
+            const bool in_its_body = in_owner && !types.empty() && types.front() == subject.owner &&
+                                     subject.in_file(file_) && enclosing(begin) != kNone &&
+                                     names_type(facts_->defs.kind[enclosing(begin)]);
+            return in_its_body || !always_behind(spoken.id())
                        ? NameVerdict::open // a class body reads its own names bare
                        : NameVerdict::explained;
         }
@@ -183,11 +220,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             return NameVerdict::open;
         }
         if (types.empty()) {
-            // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
-            // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
-            // object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala" ||
-                           in_a_macros_body(begin)
+            return !needs_a_type_around(spoken.id()) || in_a_macros_body(begin)
                        ? NameVerdict::open
                        : NameVerdict::explained;
         }
@@ -213,6 +246,24 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         };
         return std::ranges::any_of(
             subject.files, [&](std::uint32_t f) { return directory(f) == directory(file_); });
+    };
+    // Kotlin, Java, Scala: what a file says of itself, wherever it is.
+    const auto same_package = [&] {
+        const std::string_view here = facts_->package;
+        return std::ranges::any_of(subject.files, [&](std::uint32_t file) {
+            const std::string_view there = snap_.files()[file]->extracted->surface().package;
+            // `package shop` and `package desk` below it are written as one, and a `package object`
+            // may stand in no package.
+            const bool around = here.starts_with(there) &&
+                                (there.empty() || here.substr(there.size()).starts_with('.'));
+            return here == there || (spoken.id() == "scala" && around);
+        });
+    };
+    // `Item` in a class that is built on the one that has it.
+    const auto inherited = [&] {
+        return subject.nested && std::ranges::any_of(types, [&](std::string_view type) {
+                   return related(type, subject);
+               });
     };
     const auto wildcard = [&] {
         const auto& imports = facts_->imports;
@@ -245,7 +296,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         return global && !has_its_own(subject) ? NameVerdict::open : NameVerdict::explained;
     }
     case UnseenNames::package:
-        return wildcard() || same_directory() ? NameVerdict::open : NameVerdict::explained;
+        return wildcard() || same_package() || inherited() ? NameVerdict::open
+                                                           : NameVerdict::explained;
     default:
         return NameVerdict::open;
     }
@@ -291,8 +343,9 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
     case Place::Kind::label:
-        return subject.member && (self_word(place.receiver) || place.receiver == "new" ||
-                                  sets_fields(place.receiver) || related(place.receiver, subject))
+        return subject.member &&
+                       (self_word(place.receiver, language_->id()) || place.receiver == "new" ||
+                        sets_fields(place.receiver) || related(place.receiver, subject))
                    ? NameVerdict::open // Kotlin's `Till(val run: Int)` is both
                    : NameVerdict::explained;
     case Place::Kind::member:
@@ -332,8 +385,9 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
     if (place.kind != Place::Kind::member && place.kind != Place::Kind::path) {
         return false;
     }
-    if (self_word(place.receiver)) {
-        return in_its_type(subject, begin);
+    const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
+    if (self_word(place.receiver, spoken)) {
+        return !base_word(place.receiver, spoken) && in_its_type(subject, begin);
     }
     if (subject.member || subject.nested) {
         return place.receiver == subject.owner &&

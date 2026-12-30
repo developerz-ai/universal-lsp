@@ -10,16 +10,37 @@
 #include "index/unified_diff.hpp"
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::indexer {
+
+/// A file as it was before a diff.
+struct EarlierText {
+    std::string text;
+    /// False: the lines that the hunks have of it alone, for want of the others.
+    bool whole = true;
+
+    friend bool operator==(const EarlierText&, const EarlierText&) = default;
+};
 
 struct ChangedLines {
     /// 1-based and inclusive. Of lines that are not in the text, those around the gap.
     LineRanges::mapped_type ranges;
     /// Something came or went above the first line: code of the file, whatever stands on that line.
     bool top = false;
+    /// The file before the diff, where the text that was indexed has the diff in it. nullopt: that
+    /// is the text before it, or the hunks are headers alone.
+    std::optional<EarlierText> before;
 };
+
+/// What the hunks of `diff` have of the text before it.
+EarlierText lines_before(const DiffFile& diff);
+
+/// Whether `diff` has fewer lines than its headers count, so that it is cut there, or they are
+/// wrong. Not where all it lacks are blank lines at the end of a hunk, as `text` has them there:
+/// they are lost with the space at the end of a text, and changed nothing.
+bool cut_short(const DiffFile& diff, std::string_view text);
 
 /// What `diff` changes in the text of the hash `indexed`: `text`, which is the file as it is now,
 /// or what it was before `diff`. Lines, not hunks: context did not change.

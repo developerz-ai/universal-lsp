@@ -69,7 +69,7 @@ TEST_F(EngineMcpCrowdedName, AnAllowedRenameWritesEveryUseOrNone) {
 
     const auto r = call("rename", "{" + args +
                                       R"(,"apply":true,"allow_heuristic":true,)"
-                                      R"("keep":["app/many.py","app/late.py","test/"]})");
+                                      R"("keep":["app/late.py","test/"]})");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text.substr(0, 400);
     for (int f = 0; f < files; ++f) {
         const auto path = "app/more" + std::to_string(f) + ".py";

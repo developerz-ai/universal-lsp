@@ -1,9 +1,11 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/index/path_scope.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/common.hpp"
@@ -31,30 +33,57 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
-Keep::Keep(std::vector<std::string> places) : places_(std::move(places)) {
-    for (std::string_view place : places_) {
-        while (place.starts_with("./")) {
-            place.remove_prefix(2);
+namespace {
+
+/// `place` as the index spells its path, with its `:line` if it has one.
+std::string as_indexed(const std::filesystem::path& root, std::string_view place) {
+    const auto digits = place.find_last_not_of("0123456789") + 1; // npos + 1 is 0
+    const bool lined = digits != 0 && digits != place.size() && place[digits - 1] == ':';
+    const auto end = lined ? digits - 1 : place.size();
+    const auto path = indexer::path_below(root, place.substr(0, end));
+    return path ? *path + std::string(place.substr(end)) : std::string(place);
+}
+
+} // namespace
+
+Keep::Keep(const std::filesystem::path& root, std::vector<std::string> places)
+    : places_(std::move(places)), of_use_(places_.size()) {
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+        if (!places_[i].empty()) {
+            known_.emplace(as_indexed(root, places_[i]), i);
         }
-        place.remove_suffix(place.ends_with('/') ? 1 : 0);
-        known_.emplace(place);
     }
 }
 
 bool Keep::covers(std::string_view path, std::uint32_t line) const {
+    bool out = false;
+    const auto look_up = [&](std::string_view place) {
+        const auto [begin, end] = known_.equal_range(place);
+        for (auto it = begin; it != end; ++it) {
+            of_use_[it->second] = true;
+            out = true;
+        }
+    };
     if (known_.empty()) {
         return false;
     }
-    if (known_.contains(std::string(path) + ":" + std::to_string(line))) {
-        return true;
-    }
+    look_up(std::string(path) + ":" + std::to_string(line));
     for (auto end = path.size(); end != std::string_view::npos && end != 0;
          end = path.rfind('/', end - 1)) {
-        if (known_.contains(path.substr(0, end))) {
-            return true; // the file, or a directory it is in
+        look_up(path.substr(0, end)); // the file, or a directory it is in
+    }
+    look_up("");
+    return out;
+}
+
+std::vector<std::string> Keep::idle() const {
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < places_.size(); ++i) {
+        if (!of_use_[i]) {
+            out.push_back(places_[i]);
         }
     }
-    return false;
+    return out;
 }
 
 std::string Keep::json(const std::vector<std::string>& more) const {
@@ -76,7 +105,7 @@ constexpr std::size_t max_repeated = 4000;
 constexpr std::size_t around = 3000;
 
 /// The frame of an apply that did not write every file: refused (a file
-/// drifted) or error, with exactly what was and was not written.
+/// drifted) or error, and which files have the new text all the same.
 render::Frame unfinished(const WriteRequest& request, const std::vector<std::string>& paths,
                          const edit::ReplaceOutcome& outcome) {
     render::Frame f;
@@ -85,20 +114,24 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
                          !outcome.failed;
     const auto& first = outcome.failed ? *outcome.failed : outcome.blocked.front();
     f.status = drifted ? "refused" : "error";
-    f.summary = request.target + ": " +
-                (outcome.failed ? "wrote " + std::to_string(outcome.written) + " of " +
-                                      std::to_string(paths.size()) + " files, then "
-                                : std::string("nothing was written: ")) +
-                first.problem;
+    f.summary =
+        request.target + ": " +
+        (outcome.failed ? "stopped half way, and " + std::to_string(outcome.written) + " of " +
+                              core::counted(paths.size(), "file") + " could not be put back: "
+                        : std::string("nothing was written: ")) +
+        first.problem;
     for (const auto& b : outcome.blocked) {
         f.body += "cause: " + b.problem + "\nfix: " + b.fix + "\n";
     }
     if (outcome.failed) {
         f.body += "cause: " + first.problem + "\nfix: " + first.fix +
-                  "\nretry: settle, then plan the edit again\n";
-        for (std::size_t i = 0; i < paths.size(); ++i) {
-            f.body += (i < outcome.written ? "written: " : "not written: ") + paths[i] + "\n";
-        }
+                  "\nretry: after the fix, settle, then the same call goes on from here\n"
+                  "written, and not put back (" +
+                  std::to_string(outcome.left.size()) + "), every other file is as it was:\n" +
+                  first_of(outcome.left.size(), [&](std::size_t i) {
+                      const auto& each = outcome.left[i];
+                      return "- " + paths[each.file] + "  " + each.problem + "\n";
+                  });
     } else {
         f.body += "retry: after the fix, same call\n";
     }
@@ -159,6 +192,26 @@ void audit(const ToolEnv& env, const WriteRequest& request, const std::string& r
         env.host->audit("tool=" + request.tool + " target=" + request.target +
                         " apply=" + (request.apply ? "true" : "false") + " result=" + result);
     }
+}
+
+std::optional<render::Frame> refuse_idle(const ToolEnv& env, const WriteRequest& request,
+                                         const Keep& keep) {
+    const auto idle = keep.idle();
+    if (idle.empty()) {
+        return std::nullopt;
+    }
+    render::Frame f;
+    f.status = "refused";
+    f.summary = request.target + ": keep names " + core::counted(idle.size(), "place") +
+                " with no use of it; nothing was written";
+    f.body =
+        "no use of it there (" + std::to_string(idle.size()) + "):\n" +
+        first_of(idle.size(), [&](std::size_t i) { return "- " + render::quote(idle[i]) + "\n"; }) +
+        "fix: write a place as an answer lists it, \"path:line\", or a file or a directory for "
+        "every use in it\n";
+    offer(f, request.again.without("apply").without("keep").without("allow_heuristic"));
+    audit(env, request, "refused_keep idle=" + std::to_string(idle.size()));
+    return f;
 }
 
 bool offer(render::Frame& frame, render::Call call) {
@@ -234,9 +287,10 @@ bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::s
         all.append(each).append("\0\n", 2);
     }
     const auto shown = core::hash128(all);
+    const auto again = request.again.without("apply");
     const auto call =
         core::hash128(core::path_to_utf8(env.root) + "\n" +
-                      render::to_string(request.again.without("apply").without("keep")));
+                      render::to_string(request.keeps_edits ? again : again.without("keep")));
     if (request.apply) {
         const auto seen = env.session->take_preview(call);
         if (!seen || *seen == shown) {
@@ -291,6 +345,16 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                              (request.files.size() == 1 ? " file" : " files");
     const bool news = is_news(env, request, std::move(writes));
     if (request.apply && !news) {
+        if (request.last) {
+            const auto at = std::ranges::find(request.files, *request.last, &FilePlan::file) -
+                            request.files.begin();
+            const auto to_end = [&](auto& list) {
+                std::rotate(list.begin() + at, list.begin() + std::min(at + 1, std::ssize(list)),
+                            list.end());
+            };
+            to_end(files);
+            to_end(paths);
+        }
         const auto outcome = edit::replace_files(files, request.fault);
         if (outcome.written != files.size()) {
             f = unfinished(request, paths, outcome);

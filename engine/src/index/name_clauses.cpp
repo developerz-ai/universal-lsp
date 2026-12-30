@@ -5,6 +5,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "index/name_syntax.hpp"
+#include "index/workspace_words.hpp"
 
 namespace ulsp::indexer {
 
@@ -67,6 +68,29 @@ std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
     return language == "csharp" ? in_braces(text, name)
            : language == "php"  ? of_a_trait(text, name)
                                 : std::nullopt;
+}
+
+std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
+                                           std::string_view language) {
+    if (language == "rust") {
+        return type_of(parent_of(name)) == "token_tree" ? std::optional(std::string_view{})
+                                                        : std::nullopt;
+    }
+    if (speech(language) != speech("c")) {
+        return std::nullopt;
+    }
+    for (TSNode above = parent_of(name); !ts_node_is_null(above); above = parent_of(above)) {
+        const auto type = type_of(above);
+        if (type == "argument_list") {
+            const TSNode called = field(parent_of(above), "function");
+            return type_of(called) == "identifier" ? std::optional(node_text(called, text))
+                                                   : std::nullopt;
+        }
+        if (type.ends_with("_statement") || type.ends_with("declaration")) {
+            return std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 bool projected(std::string_view text, TSNode name) {

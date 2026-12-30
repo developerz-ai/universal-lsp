@@ -454,6 +454,9 @@ struct ExtractionRules {
     /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an
     /// assignment calls nothing.
     std::string setter_suffix;
+    /// `[Audit]` may name the type `Audit` plus this (C# `Attribute`); empty: a decorator names
+    /// what it writes.
+    std::string attribute_suffix;
     std::vector<KeywordRule> keywords;
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).

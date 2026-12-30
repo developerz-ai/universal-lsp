@@ -25,6 +25,8 @@ namespace ulsp::indexer {
 
 /// The hashes of a definition's text: what two versions of it are compared by.
 struct DefDigest {
+    /// Of the definition with the decorators and attributes before it, wherever its grammar has
+    /// them; its comments are not in it.
     std::uint64_t body = 0;
     std::uint64_t signature = 0;
     /// The body hash with the definition's own name left out (def_shape.hpp);

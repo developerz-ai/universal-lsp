@@ -188,7 +188,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
-            resolve_csharp_records_test.cpp resolve_member_access_test.cpp
+            resolve_csharp_records_test.cpp resolve_csharp_attributes_test.cpp
+            resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp

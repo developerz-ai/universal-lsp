@@ -91,29 +91,32 @@ bool Config::below_a_copy(std::string_view path) const {
         path, [this](std::string_view dir) { return copies_.match(dir, true).has_value(); });
 }
 
-Verdict Config::verdict(const IgnoreLayer* layer, const TrackedFiles& tracked,
+Decision Config::decide(const IgnoreLayer* layer, const TrackedFiles& tracked,
                         std::string_view path, bool is_dir) const {
     if (const auto asked = exclude_.match(path, is_dir)) {
-        return *asked ? Verdict::ignored : Verdict::take;
+        return {*asked ? Verdict::ignored : Verdict::take, DecidedBy::config};
     }
     if (never_.match(path, is_dir)) {
-        return Verdict::ignored;
+        return {Verdict::ignored, DecidedBy::never_source};
     }
     const Declared* const line = declared(path, is_dir);
     if (line != nullptr && line->pattern.negated()) {
-        return Verdict::take;
+        return {Verdict::take, DecidedBy::attributes};
     }
     const bool git_ignores = layer != nullptr && layer->verdict(path, is_dir).value_or(false);
     // What git ignores and does not track is nobody's source: no reason to speak of it.
     const bool unknown_to_git =
         git_ignores && (is_dir ? tracked.under(path).empty() : !tracked.contains(path));
     if (unknown_to_git) {
-        return Verdict::ignored;
+        return {Verdict::ignored, DecidedBy::git};
     }
-    if ((line != nullptr && !brought_back(path)) || (is_dir && named_as_other(tracked, path))) {
-        return Verdict::left_out;
+    if (line != nullptr && !brought_back(path)) {
+        return {Verdict::left_out, DecidedBy::attributes};
     }
-    return git_ignores && is_dir ? Verdict::take_tracked : Verdict::take;
+    if (is_dir && named_as_other(tracked, path)) {
+        return {Verdict::left_out, DecidedBy::name};
+    }
+    return git_ignores && is_dir ? Decision{Verdict::take_tracked, DecidedBy::git} : Decision{};
 }
 
 LeftOutRule Config::left_out_rule(std::string_view path, bool is_dir) const {

@@ -197,7 +197,7 @@ private:
     bool reads_variable(const NameSubject& subject, std::uint32_t def) const;
     bool given_anew(const NameSubject& subject, Row row) const;
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
-    bool may_take_a_member(std::uint32_t begin) const;
+    bool may_take_a_member(std::uint32_t begin);
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.
@@ -262,8 +262,15 @@ private:
     std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     // name_members.cpp
+    /// What Elixir's `Shop.Front.open()` and `desk.open()` say by more than the name; nothing for
+    /// any other place behind `receiver`.
+    std::optional<NameVerdict> of_a_module(const NameSubject& subject, std::string_view receiver,
+                                           std::uint32_t begin);
+    /// Whether `name` at `at` may be a value that is called as something the file imports or a
+    /// type.
+    bool names_a_value(std::string_view name, std::uint32_t at);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
-    NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    NameVerdict own(const NameSubject& subject, const Place& place, std::uint32_t begin);
     bool may_initialize(const NameSubject& subject, std::uint32_t begin);
     // name_prefixes.cpp
     bool behind_its_package(const NameSubject& subject, std::string_view path) const;
@@ -384,13 +391,14 @@ private:
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
     /// What the type `written` here, of a value, says of the member of it that is named so.
     ByType by_type(std::string_view written, const NameSubject& subject);
-    /// Whether type `name`, one of this workspace, has a member of the subject's name, or a base
-    /// that is not here and may.
-    bool gives_one(std::string_view name, const NameSubject& subject) const;
     /// Whether the module that has the subject is handed on as a value, whose members are then
     /// read from anything.
     bool handed_on_whole(const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
+    /// What the subject is written on, where that is an extension: `IServices` of C#'s
+    /// `this IServices services`, "" where no one name says it. Of Swift's, one whose type is not
+    /// of this workspace. Nothing for any other.
+    std::optional<std::string_view> written_on(const NameSubject& subject) const;
     /// Whether the subject is a method that others of its name may stand beside in a type: for
     /// other arguments, which nobody compares.
     bool overloads(const NameSubject& subject) const;

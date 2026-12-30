@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace ulsp::edit {
 namespace {
@@ -162,18 +164,24 @@ std::size_t syntax_error_count(const analysis::parse::Language& language, std::s
                                    std::string("parsing failed: ") + tree.error().what(),
                                    "report it: a parse with no stop token cannot fail");
     }
-    return syntax_error_count(tree.value().get());
+    return syntax_error_count(language, tree.value().get());
 }
 
-std::size_t syntax_error_count(const TSTree* tree) {
+std::size_t syntax_error_count(const analysis::parse::Language& language, const TSTree* tree) {
+    // `block` is there without a child where the lines of a suite are not indented, or are missing.
+    const bool suites = language.id() == "python";
+    const auto empty = [&](TSNode node) {
+        return suites && ts_node_child_count(node) == 0 &&
+               std::string_view(ts_node_type(node)) == "block";
+    };
     std::size_t errors = 0;
     analysis::parse::TreeCursor cursor(ts_tree_root_node(tree));
     for (;;) {
         const TSNode node = cursor.node();
-        if (ts_node_is_error(node) || ts_node_is_missing(node)) {
+        if (ts_node_is_error(node) || ts_node_is_missing(node) || empty(node)) {
             ++errors;
         }
-        if (ts_node_has_error(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
+        if ((suites || ts_node_has_error(node)) && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
@@ -188,16 +196,72 @@ void atomic_write(const fs::path& path, std::string_view text) {
     detail::StagedWrite(path, text).publish();
 }
 
+namespace {
+
+using Staged = std::vector<std::unique_ptr<detail::StagedWrite>>;
+
+/// Whether the file reads as `text`; one that cannot be read does not.
+bool holds(const fs::path& path, std::string_view text) {
+    try {
+        return workspace::read_text_if_exists(path) == text;
+    } catch (const core::Error&) {
+        return false;
+    }
+}
+
+ReplaceOutcome::Problem drifted(const fs::path& path, std::size_t file) {
+    return {file, path.string() + " changed on disk since it was read", "run the same edit again",
+            true};
+}
+
+/// Replaces them in order. What stopped it, if one cannot be: those before it are done.
+std::optional<ReplaceOutcome::Problem> publish(std::span<const Replacement> files,
+                                               const Staged& staged, const ReplaceFault& fault) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        try {
+            if (!staged[i]->publish_over(files[i].before, files[i].after, fault)) {
+                return drifted(files[i].path, i);
+            }
+        } catch (const core::Error& e) {
+            return ReplaceOutcome::Problem{i, e.problem(), e.fix()};
+        }
+    }
+    return std::nullopt;
+}
+
+/// Undoes every replacement before `stopped`, the last one first. What cannot go back is
+/// returned, by file.
+std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> files,
+                                               const Staged& staged,
+                                               const ReplaceOutcome::Problem& stopped,
+                                               const ReplaceFault& fault) {
+    std::vector<ReplaceOutcome::Problem> left;
+    if (!stopped.drifted && holds(files[stopped.file].path, files[stopped.file].after)) {
+        left.push_back(stopped); // in place, and what it took the place of could not go back
+    }
+    for (std::size_t i = stopped.file; i-- > 0;) {
+        try {
+            if (!staged[i]->take_back(files[i].before, files[i].after, fault)) {
+                left.push_back({i, files[i].path.string() + " was saved since it was written",
+                                "read what is in it now", true});
+            }
+        } catch (const core::Error& e) {
+            left.push_back({i, e.problem(), e.fix()});
+        }
+    }
+    std::ranges::reverse(left);
+    return left;
+}
+
+} // namespace
+
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
     ReplaceOutcome out;
-    const auto drift = [&](std::size_t i) -> ReplaceOutcome::Problem {
-        return {i, files[i].path.string() + " changed on disk since it was read",
-                "run the same edit again", true};
-    };
-    std::vector<std::unique_ptr<detail::StagedWrite>> staged(files.size()); // null: blocked
+    Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
         try {
+            detail::require_writable(files[i].path);
             staged[i] = std::make_unique<detail::StagedWrite>(files[i].path, files[i].after);
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
@@ -210,7 +274,7 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
         }
         try {
             if (workspace::read_text_if_exists(files[i].path) != files[i].before) {
-                out.blocked.push_back(drift(i));
+                out.blocked.push_back(drifted(files[i].path, i));
             }
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
@@ -219,21 +283,17 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     if (!out.blocked.empty()) {
         return out;
     }
-    for (; out.written < files.size(); ++out.written) {
-        const auto& file = files[out.written];
-        try {
-            if (!staged[out.written]->publish_over(file.before, file.after, fault)) {
-                if (out.written == 0) {
-                    out.blocked.push_back(drift(0)); // nothing was written: refused whole
-                } else {
-                    out.failed = drift(out.written);
-                }
-                break;
-            }
-        } catch (const core::Error& e) {
-            out.failed = {out.written, e.problem(), e.fix()};
-            break;
-        }
+    auto stopped = publish(files, staged, fault);
+    if (!stopped) {
+        out.written = files.size();
+        return out;
+    }
+    out.left = take_back(files, staged, *stopped, fault);
+    out.written = out.left.size();
+    if (out.left.empty()) {
+        out.blocked.push_back(std::move(*stopped));
+    } else {
+        out.failed = std::move(stopped);
     }
     return out;
 }

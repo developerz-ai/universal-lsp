@@ -141,6 +141,7 @@ add_library(ulsp_analysis
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
+    src/resolve/attribute_names.cpp
     src/resolve/autoload.cpp
     src/resolve/companions.cpp
     src/resolve/constructors.cpp

@@ -86,5 +86,30 @@ TEST_P(LspTypeConstantRename, ReachesTheFilesThatNameItThroughTheType) {
 INSTANTIATE_TEST_SUITE_P(Languages, LspTypeConstantRename, testing::ValuesIn(type_constants()),
                          [](const auto& test) { return test.param.name; });
 
+class LspShortAttribute : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "Audit.cs", kAudit);
+        spit(repo() / "Use.cs", "using Shop;\nclass Use {\n  [Audit] void A() { }\n}\n");
+        LspNavigation::SetUp();
+    }
+
+    const std::string kAudit =
+        "using System;\nnamespace Shop;\npublic class AuditAttribute : Attribute { }\n";
+};
+
+// C#'s `[Audit]` follows the name of `AuditAttribute`.
+TEST_F(LspShortAttribute, IsRenamedAsItIsWritten) {
+    open(uri("Audit.cs"), kAudit, "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"TraceAttribute"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    const auto edits = reply.result().require("changes").field(uri("Use.cs"));
+    ASSERT_TRUE(edits.present()) << dump(reply);
+    ASSERT_EQ(edits.elements().size(), 1U) << dump(reply);
+    EXPECT_EQ(edits.elements().front().require("newText").as_string(), "Trace");
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -1,10 +1,11 @@
 // `ulsp sg` beyond search (plan 101 slice 21, F4): `--rewrite <template>`
 // replaces every match (a diff with `--dry-run`, written otherwise; a file
 // whose rewrite adds parse errors is refused and left alone, and one that
-// cannot be replaced stops the rewrite before the first write), and
+// cannot be replaced stops the rewrite and leaves every file as it was), and
 // `--rules <file>` runs a set of named patterns as a lint gate (exit 1 on
 // any match). Both read the files as they are on disk now.
 #include "cli/verbs.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/shell_word.hpp"
@@ -16,6 +17,8 @@
 #include "workspace/toml_lite.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <numeric>
 #include <optional>
 
 namespace ulsp::cli {
@@ -206,13 +209,20 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
             a.exit = Exit::verdict_false;
         }
     }
-    const std::size_t done = dry_run ? plan.size() : outcome.written;
+    std::vector<std::size_t> done; // of `plan`
+    if (outcome.failed) {
+        std::ranges::transform(outcome.left, std::back_inserter(done),
+                               &edit::ReplaceOutcome::Problem::file);
+    } else if (outcome.blocked.empty()) {
+        done.resize(plan.size());
+        std::iota(done.begin(), done.end(), std::size_t{0});
+    }
 
     auto& d = s.doc();
     const auto changed = d.array();
     std::size_t replaced = 0;
     std::string diff;
-    for (std::size_t i = 0; i < done; ++i) {
+    for (const std::size_t i : done) {
         d.push(changed, d.string(plan[i].path));
         replaced += plan[i].replacements;
         diff += dry_run
@@ -233,21 +243,24 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     d.set(s.data(), "refused", refused_list);
     d.set(s.data(), "dry_run", d.boolean(dry_run));
 
-    a.summary = std::to_string(replaced) + " replacements in " + std::to_string(done) + " files" +
-                (dry_run ? " (dry run: nothing written)" : " (written)");
+    a.summary = std::to_string(replaced) + " replacements in " + std::to_string(done.size()) +
+                " files" + (dry_run ? " (dry run: nothing written)" : " (written)");
     std::string split;
     if (!outcome.blocked.empty()) {
         a.summary = "nothing was written: " + outcome.blocked.front().problem +
                     " (fix: " + outcome.blocked.front().fix + ")";
     } else if (outcome.failed) {
         a.exit = Exit::internal;
-        a.summary = "wrote " + std::to_string(done) + " of " + std::to_string(plan.size()) +
-                    " files, then " + outcome.failed->problem + " (fix: " + outcome.failed->fix +
-                    ")";
+        a.summary = "stopped half way, and " + std::to_string(done.size()) + " of " +
+                    core::counted(plan.size(), "file") +
+                    " could not be put back: " + outcome.failed->problem +
+                    " (fix: " + outcome.failed->fix + ")";
         const auto not_written = d.array();
-        for (std::size_t i = 0; i < plan.size(); ++i) {
-            split += (i < done ? "written: " : "not written: ") + plan[i].path + "\n";
-            if (i >= done) {
+        for (std::size_t i = 0, next = 0; i < plan.size(); ++i) {
+            if (next < done.size() && done[next] == i) {
+                split += "written: " + plan[i].path + " (" + outcome.left[next++].problem + ")\n";
+            } else {
+                split += "not written: " + plan[i].path + "\n";
                 d.push(not_written, d.string(plan[i].path));
             }
         }

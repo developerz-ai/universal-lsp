@@ -10,6 +10,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <iterator>
 #include <numeric>
 #include <string>
@@ -127,10 +128,10 @@ Lane::Lane(std::size_t threads, Priority priority)
     }
     std::iota(free_slots_.rbegin(), free_slots_.rend(), std::size_t{0});
     const std::scoped_lock lock(mutex_);
-    static_cast<void>(start_worker_locked().value());
+    static_cast<void>(start_worker_locked());
 }
 
-Result<std::jthread> Lane::start_worker_locked() {
+std::jthread Lane::start_worker_locked() {
     const std::size_t slot = free_slots_.back();
     const auto body = [this, slot, released = release_](const std::stop_token& stop) {
         const bool lower = priority_ == Priority::background;
@@ -140,14 +141,10 @@ Result<std::jthread> Lane::start_worker_locked() {
         }
         work(stop, slot, released);
     };
-    try {
-        std::jthread ended = std::exchange(threads_[slot], start_thread(body));
-        free_slots_.pop_back();
-        ++idle_;
-        return Result<std::jthread>(std::move(ended));
-    } catch (const IoError& refused) {
-        return fail(refused);
-    }
+    std::jthread ended = std::exchange(threads_[slot], start_thread(body));
+    free_slots_.pop_back();
+    ++idle_;
+    return ended;
 }
 
 std::jthread Lane::keep_one_idle_locked() {
@@ -155,10 +152,13 @@ std::jthread Lane::keep_one_idle_locked() {
     if (idle_ != 0 || stopping_ || free_slots_.empty()) {
         return {};
     }
-    // Refused, at a limit of the system: those there are do the work, and the next task tries
-    // again.
-    auto started = start_worker_locked();
-    return started ? std::move(started).value() : std::jthread();
+    try {
+        return start_worker_locked();
+    } catch (const std::exception&) {
+        // At a limit of the system, of threads or of memory: those there are do the work, and the
+        // next task tries again.
+        return {};
+    }
 }
 
 Lane::~Lane() {

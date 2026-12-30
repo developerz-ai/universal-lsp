@@ -142,7 +142,8 @@ private:
     void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
     std::optional<QueuedTask> pop_locked();
     /// The thread that ended and had its slot, if one did: to join once the lock is released.
-    Result<std::jthread> start_worker_locked();
+    /// Throws IoError when the system gives no thread.
+    std::jthread start_worker_locked();
     /// For the worker that has a task now.
     std::jthread keep_one_idle_locked();
 

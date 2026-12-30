@@ -464,7 +464,7 @@ INSTANTIATE_TEST_SUITE_P(
 const std::string kSquare = "class Square:\n    def unit(self) -> Square:\n        return self\n\n"
                             "    def parse(self, text: \"Square\"):\n        return text\n";
 
-/// An annotation is looked up once somebody asks for it, a base where it stands.
+/// A base is looked up where it stands; the rest: resolve_python_annotations_test.cpp.
 INSTANTIATE_TEST_SUITE_P(
     OfAnAnnotation, PythonNames,
     ::testing::Values(
@@ -479,7 +479,7 @@ INSTANTIATE_TEST_SUITE_P(
                  {{"kit.py", kSquare}, {"use.py", "from kit import Square\n\n\n" + kSquare}},
                  "use.py:Square.unit",
                  "use.py:Square",
-                 "certain"},
+                 "candidate"},
         EdgeCase{
             "a class further down",
             {{"kit.py", kTill},
@@ -487,7 +487,7 @@ INSTANTIATE_TEST_SUITE_P(
               "from kit import Till\n\n\ndef line(till: Till):\n    return till\n\n\n" + kTill}},
             "use.py:line",
             "use.py:Till",
-            "certain"},
+            "candidate"},
         EdgeCase{
             "a base is the one above",
             {{"kit.py", kTill},

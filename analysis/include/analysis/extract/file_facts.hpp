@@ -134,7 +134,7 @@ struct Refs {
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
     /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
-    /// behind_colons() does.
+    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }

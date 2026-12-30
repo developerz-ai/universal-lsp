@@ -17,6 +17,7 @@
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
 #include "python_super.hpp"
+#include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "ruby_rebinds.hpp"
 #include "text_scan.hpp"
@@ -388,6 +389,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}
+            : python && (context == RefContext::read || context == RefContext::type)
+                ? in_annotation(r.name, postponed_)
                 : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));

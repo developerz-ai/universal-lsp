@@ -72,6 +72,13 @@ bool says_of_a_module(std::string_view label) noexcept;
 /// kGivenValue or kGivenLater.
 bool gives_a_value(std::string_view label) noexcept;
 
+/// What Refs::mixin has of a name in an annotation, a type or a value read (`Till | None`), which
+/// is written in no string. Python 3.13 and those before look it up where it stands, from 3.14 on
+/// it is once somebody asks for it; kReadLate: always, by `from __future__ import annotations` or
+/// in a `type` statement.
+inline constexpr std::uint8_t kReadThere = 1U << 5U;
+inline constexpr std::uint8_t kReadLate = 1U << 6U;
+
 /// A variable: each value it is given is its own (TopBinding::By::value).
 bool keeps_its_values(DefKind kind) noexcept;
 /// By FileFacts::literals row `value`, which gives_a_value(); `def`: the variable of that name that

@@ -81,6 +81,12 @@ private:
             give(field(node, "name"));
         } else if (is == "as_pattern_target" || is == "delete_statement") {
             each_of(node);
+        } else if (is == "future_import_statement") {
+            for (const TSNode each : parse::named_children(node)) {
+                if (parse::node_text(each, source_).starts_with("annotations")) {
+                    out_.push_back({kPostponed, each});
+                }
+            }
         } else if (is == "pattern_list" || is == "tuple_pattern" || is == "list_pattern") {
             // Python 2 takes a parameter apart: `def total((shape, limit)):`.
             if (ts_node_start_byte(node) >= parameters_end_) {
@@ -227,6 +233,24 @@ private:
 
 std::vector<PythonValue> python_values(TSNode root, std::string_view source) {
     return PythonValues(source).read(root);
+}
+
+std::uint8_t in_annotation(TSNode name, bool postponed) {
+    constexpr int most = 32; // nodes up: a sum of a thousand names is no annotation
+    bool typed = false;
+    auto around = parse::parent_of(name);
+    for (int up = 0; up < most; ++up) {
+        const auto is = type_of(around);
+        typed = typed || is == "type";
+        // `list[Till]`, `Till | None`, `typing.Optional[Till]`, `Callable[[Till], None]`
+        if (is != "type" && is != "generic_type" && is != "type_parameter" &&
+            is != "binary_operator" && is != "subscript" && is != "attribute" && is != "list") {
+            const bool late = postponed || is == "type_alias_statement";
+            return !typed ? std::uint8_t{0} : late ? kReadLate : kReadThere;
+        }
+        around = parse::parent_of(around);
+    }
+    return 0;
 }
 
 } // namespace ulsp::analysis::extract::detail

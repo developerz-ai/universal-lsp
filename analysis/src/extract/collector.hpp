@@ -132,8 +132,7 @@ public:
 
     /// A call of the macro `name` that the tree has not.
     void add_macro_call(TSNode name);
-    /// Of a Python module (python_values.hpp).
-    void add_value(std::string_view label, TSNode name);
+    void add_value(std::string_view label, TSNode name); // of a Python module: python_values.hpp
 
     /// What is added from here on is of `language`, embedded in the file at `region`. A document
     /// keeps where each of its snippets is, a program where each that it quotes is.
@@ -425,7 +424,8 @@ private:
     };
 
     std::vector<Snippet> snippets_;
-    bool quoted_ = false; // what add() is given is of a program quoted in a string
+    bool quoted_ = false;    // what add() is given is of a program quoted in a string
+    bool postponed_ = false; // Python: add_value() was given a kPostponed
     TSNode package_{};
     TSNode file_class_{};
     /// What other languages call a definition, and its name here (@name.elsewhere).

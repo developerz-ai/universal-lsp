@@ -35,6 +35,11 @@ public:
     /// `IncEx = Union[int, str]`, `class Till(Base)` of `Base = declarative_base()`.
     Outcome value(std::uint32_t ref);
 
+    /// `o`, what reference `ref` names, and, in an annotation, what the name is in the other of the
+    /// two places where a version of Python looks it up (extract::kReadThere): a guess where these
+    /// are not the same. What is bound nowhere above it is an error there, and no other view.
+    Outcome annotated(Outcome o, std::uint32_t ref);
+
     /// `o`, the member `name` of what an import binds `receiver` to, and the ones of what else its
     /// scope gives it: `try: from lib import api`, `except ImportError: api = Api()`. A guess, but
     /// where the statements at the top of the module leave one of them.

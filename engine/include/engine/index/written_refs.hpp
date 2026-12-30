@@ -8,7 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <set>
 #include <string_view>
 #include <vector>
 
@@ -33,7 +33,8 @@ private:
     static constexpr std::size_t most_kept = std::size_t{1} << 22;
 
     const IndexSnapshot& snap_;
-    analysis::FlatMap<std::uint32_t, std::optional<ByName>> files_; // null: asked about once
+    std::set<std::uint32_t> once_; // asked about before, and not known by its names
+    analysis::FlatMap<std::uint32_t, ByName> files_;
     std::size_t kept_ = 0;
 };
 

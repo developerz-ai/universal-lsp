@@ -27,7 +27,8 @@ std::vector<std::uint32_t> WrittenRefs::of(std::uint32_t file, std::string_view 
         return spells(facts, i, name) && facts.refs.keyword_owner(i) == nullptr;
     };
     Rows out;
-    if (files_.try_emplace(file).second) {
+    auto known = files_.find(file);
+    if (known == files_.end() && once_.insert(file).second) {
         for (std::uint32_t i = 0; i < size; ++i) {
             if (wanted(i)) {
                 out.push_back(i);
@@ -35,18 +36,19 @@ std::vector<std::uint32_t> WrittenRefs::of(std::uint32_t file, std::string_view 
         }
         return out;
     }
-    if (!files_.at(file)) {
+    if (known == files_.end()) {
         if (kept_ > most_kept) {
             files_.clear();
+            once_.clear();
             kept_ = 0;
         }
-        ByName& names = files_[file].emplace();
+        known = files_.try_emplace(file).first;
         for (std::uint32_t i = 0; i < size; ++i) {
-            names[facts.written(i)].push_back(i);
+            known->second[facts.written(i)].push_back(i);
         }
         kept_ += size;
     }
-    const ByName& names = *files_.at(file);
+    const ByName& names = known->second;
     const auto add = [&](std::string_view written) {
         if (const auto at = names.find(written); at != names.end()) {
             std::ranges::copy_if(at->second, std::back_inserter(out), wanted);

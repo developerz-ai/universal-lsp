@@ -209,14 +209,11 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
             return in;
         }
         // What a provider gives is what it called: `return Store()`.
-        const bool script = ws_.languages.family(called.language) == "javascript";
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
         const auto callee = there.callee_of(extract::called(type).name, target.def);
-        const bool told = script || (callee.certain() && callee.provenance == Provenance::resolved);
-        return !told || walks_ >= kMaxWalks ? std::nullopt
-               : script                     ? Signatures(there).given_bare(callee, type, target.def)
-                                            : PythonUses(there).given_by(callee.targets.front());
+        return walks_ < kMaxWalks ? Signatures(there).given_bare(callee, type, target.def)
+                                  : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.

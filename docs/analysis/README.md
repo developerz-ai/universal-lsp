@@ -475,12 +475,12 @@ count as changed.
   these answers is looked for in each folder above the importer, the nearest first, as when a project
   inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
-  of Python's library. A folder that is a package itself is no start, so `import json` in
-  `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
-  `jobs/run.py`). The importer's own folder is a start as when the file is run as a script: in a
-  package, `from html import escape` beside an `html.py` is the library's. So is `import store` in an
-  `app/main.py` that has `from app.store import Till` as well (`called_by_folder`): run as a script,
-  it would not find `app`.
+  of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
+  started in `far` gets the package. A folder that is a package itself is no start. A package in
+  another folder is not found (`backend/app` from `jobs/run.py`). The importer's own folder is a
+  start as when the file is run as a script: in a package, `from html import escape` beside an
+  `html.py` is the library's. So is `import store` in an `app/main.py` that has `from app.store
+  import Till` as well (`called_by_folder`): run as a script, it would not find `app`.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the
@@ -490,18 +490,25 @@ count as changed.
   `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
-    stands above it. An annotation, in quotes or not, is looked up once somebody asks for it, and
-    means what the module has in the end; a base is looked up where it stands.
+    stands above it. A base is looked up where it stands. An annotation is so too before Python
+    3.14; from there on, with `from __future__ import annotations` or in quotes it is once somebody
+    asks for it, and means what the module has in the end. Where nothing says which and the two are
+    not the same (`def line(till: Till)` between an import of `Till` and a `class Till`), both are
+    candidates (`PythonUses::annotated`).
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
+    `from pkg import x` runs no `pkg/x.py` where the package gives itself an `x` above its first
+    import (`PythonModules::has_itself`).
   - A file of a package is the package's name from the first import on that runs it, wherever that
     is: `from pkg import run` may be `pkg/run.py` although `pkg/__init__.py` has a `run`, unless a
     statement there runs the file first. That no file here imports it proves nothing: it is what a
     test runner or `import_module` loads. An editor's jump goes to what the package says. A module is
     never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
-    without one all but a `_name`. A list that is put together may leave out any name.
+    without one all but a `_name`. A list that is put together or changed (`__all__.append(..)`,
+    `del __all__[0]`) may leave out any name, and so may one that a star replaces: `from b import *`
+    where the `__all__` of `b` lists `__all__`.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
     other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
     knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).

@@ -138,6 +138,9 @@ public:
         return out;
     }
 
+    /// The files that `from shop import tills` runs none of.
+    std::vector<FileId> hidden() { return modules_.hidden(file_); }
+
 private:
     /// An import that runs files, and where it begins.
     struct Run {
@@ -221,14 +224,20 @@ void dependents_of_statements(Workspace& ws, FileId id, const extract::FileFacts
         readers(runs_of(path));
     }
     ws.python_ran.emplace_back(id, std::move(ran)); // it may run one that comes with this batch
+    const auto others_run = [&](const std::vector<FileId>& less, const std::vector<FileId>& more) {
+        for (const auto each : less) {
+            readers(runs_of(ws.files.path(each)));
+        }
+        for (const auto each : more) {
+            ws.python_ran.emplace_back(each, std::vector<FileId>{});
+        }
+    };
     // `from shop import *` anywhere runs the files that its `__all__` names.
     const auto [unlisted, listed] = gone_and_new(was.starred(), now.starred());
-    for (const auto each : unlisted) {
-        readers(runs_of(ws.files.path(each)));
-    }
-    for (const auto each : listed) {
-        ws.python_ran.emplace_back(each, std::vector<FileId>{});
-    }
+    others_run(unlisted, listed);
+    // `from shop import tills` runs that one, unless the package has a `tills` of its own.
+    const auto [shown, covered] = gone_and_new(was.hidden(), now.hidden());
+    others_run(covered, shown);
 }
 
 void dependents_of_circles(Workspace& ws, FlatSet<FileId>& dirty) {

@@ -83,6 +83,14 @@ public:
     bool is_package(FileId file);
     /// The file of the package whose `__init__.py` is `file` that is called `name`.
     std::vector<FileId> beside(FileId file, std::string_view name);
+    /// The imports of `file` that are an `import *` with no `__all__` of its own below them.
+    std::vector<std::uint32_t> stars_below_list(FileId file);
+    /// The package `file` gives itself `name` by a statement that ends by `above`, or, for kNone,
+    /// above its first import, from which on others may ask it: who takes the name from it gets
+    /// that, and runs no file that is called so.
+    bool has_itself(FileId file, std::string_view name, std::uint32_t above);
+    /// The files of the package `file` that nobody runs who takes them from it by has_itself().
+    std::vector<FileId> hidden(FileId file);
     /// The files that import `row` of `file` runs, had none run before: the packages on the way,
     /// the module, and what it takes of a package that is a file.
     std::vector<FileId> run_by(FileId file, std::uint32_t row);

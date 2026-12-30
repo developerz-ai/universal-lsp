@@ -11,6 +11,7 @@
 #include "import_scopes.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
+#include "python_values.hpp"
 #include "scala_imports.hpp"
 
 #include <algorithm>
@@ -45,6 +46,10 @@ void Collector::add_macro_call(TSNode name) {
 }
 
 void Collector::add_value(std::string_view label, TSNode name) {
+    if (label == kPostponed) {
+        postponed_ = true;
+        return;
+    }
     literals_.push_back({label, name, std::string(parse::node_text(name, source_))});
 }
 

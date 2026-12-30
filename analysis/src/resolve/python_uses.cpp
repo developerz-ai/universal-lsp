@@ -63,6 +63,45 @@ Outcome PythonUses::value(std::uint32_t ref) {
                : Outcome{};
 }
 
+Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
+    const auto& refs = in_.facts_.refs;
+    const bool type = refs.context[ref] == RefContext::type;
+    if ((!type && refs.context[ref] != RefContext::read) || refs.receiver[ref].length != 0 ||
+        (refs.mixin[ref] & (extract::kReadThere | extract::kReadLate)) == 0) {
+        return o;
+    }
+    const auto name = in_.ws_.strings.intern(in_.facts_.str(refs.name[ref]));
+    const auto& its = python_name(in_.ws_, in_.file_, name);
+    const auto& defs = in_.self_.surface().defs;
+    const auto enclosing = scope_of(in_.facts_, ref);
+    in_.at_ = refs.range[ref].bytes.begin;
+    if (!its.again || its.crowded || o.kind == Outcome::Kind::over_cap ||
+        extract::runs_at(in_.self_.surface(), in_.at_, enclosing) == extract::kNone ||
+        std::ranges::any_of(o.targets, [&](SymRef t) { // of a class around it
+            return t.file == in_.file_ && t.def != extract::kNone &&
+                   defs.parent[t.def] != extract::kNone;
+        })) {
+        return o;
+    }
+    const auto& there = statements(name, RefContext::inherit, enclosing);
+    const auto& late = statements(name, RefContext::type, enclosing);
+    if (there.defs == late.defs && there.guessed == late.guessed) { // a module is no type
+        return o;
+    }
+    const bool nothing = there.empty() && there.folders == 0 && !there.guessed;
+    auto other = in_.of_walk(type ? there : late, refs.context[ref]);
+    if (!other.found()) {
+        other.kind = Outcome::Kind::external;
+    }
+    if (nothing || (refs.mixin[ref] & extract::kReadLate) != 0) {
+        return type ? o : other;
+    }
+    other.targets.insert(other.targets.end(), o.targets.begin(), o.targets.end());
+    auto either = Outcome::of(std::move(other.targets), graph::Provenance::resolved);
+    either.demote();
+    return either.found() ? either : o;
+}
+
 bool PythonUses::of_module(Sid name, std::uint32_t row) const {
     const auto& facts = in_.self_.surface();
     const auto places = in_.self_.bound.find(name);
@@ -226,7 +265,7 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
         return untold();
     }
     // An annotation is looked up once somebody asks for it, from Python 3.14 on, with
-    // `from __future__ import annotations` or in quotes; type checkers read each one so.
+    // `from __future__ import annotations` or in quotes. Before that where it stands: annotated().
     const auto at = context == RefContext::type
                         ? extract::kNone
                         : extract::runs_at(in_.self_.surface(), in_.at_, enclosing);

@@ -85,12 +85,11 @@ bool holds(const ModuleFileLookup& files, std::string_view dir, std::string_view
 }
 
 /// `first`, of which the import names a part, is another one than that in `dir`, a folder above the
-/// importer: the workspace's own, that of a folder nearer to the importer, or the library's.
+/// importer: the workspace's own, or that of a folder nearer to the importer.
 bool means_another(const ImportRequest& r, const ModuleFileLookup& files, std::string_view first,
                    std::string_view dir) {
     const auto own = paths::dirname(r.importer);
-    if (of_the_library(first) || holds(files, "", first) || holds(files, "src", first) ||
-        holds(files, own, first)) {
+    if (holds(files, "", first) || holds(files, "src", first) || holds(files, own, first)) {
         return true;
     }
     for (auto at = paths::dirname(own); at != dir; at = paths::dirname(at)) {
@@ -105,8 +104,7 @@ bool means_another(const ImportRequest& r, const ModuleFileLookup& files, std::s
 /// a part of that package: `backend` for `backend/app/api/main.py`, by the `__init__.py` of each
 /// folder below it, or by an import that starts with the name of one, `app.models`. Any other
 /// folder above the importer is when a project inside the workspace is run from there: `backend`
-/// for `backend/tests/test_api.py`. A folder that is a package is none: `import json` in
-/// `far/json/read.py` is the library's.
+/// for `backend/tests/test_api.py`. A folder that is a package is none.
 void add_above(const ImportRequest& r, const ModuleFileLookup& files, std::vector<FileId>& out) {
     const auto module = dotted_to_path(r.spec);
     const auto first = std::string_view(module).substr(0, module.find('/'));
@@ -181,7 +179,10 @@ ImportResolution resolve_python(const ImportRequest& r, const ModuleFileLookup& 
             break; // first root that has the module wins, as on sys.path
         }
     }
-    if (out.targets.empty() && !spec.starts_with('.')) {
+    // `import json` in far/json/read.py is the library's, run as a script or from the root. That a
+    // folder above is a start as well nothing here says.
+    if (out.targets.empty() && !spec.starts_with('.') &&
+        !of_the_library(spec.substr(0, spec.find('.')))) {
         add_above(r, files, out.targets);
     }
     out.external = out.targets.empty();

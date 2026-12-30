@@ -262,6 +262,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                     kind = kind == EdgeKind::extends ? EdgeKind::reads : kind;
                 }
             }
+            if (rec.language == "python") {
+                o = PythonUses(lookup).annotated(std::move(o), r);
+            }
             if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
                 if (const auto by = run_by.of(r)) {
                     leave_to_its_own(ws, lookup.resolve(*by), o);

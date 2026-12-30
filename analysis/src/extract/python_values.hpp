@@ -7,6 +7,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -22,8 +23,15 @@ struct PythonValue {
     TSNode name;
 };
 
+/// The label of the name in `from __future__ import annotations`, for in_annotation(). No fact.
+inline constexpr std::string_view kPostponed = "postponed";
+
 /// Of the tree of a Python file and its text. The thread needs a parse::ParentCache.
 std::vector<PythonValue> python_values(TSNode root, std::string_view source);
+
+/// Refs::mixin of `name`, a type or a value read: extract::kReadThere, or kReadLate, in an
+/// annotation, else 0. `postponed`: the file has the import.
+std::uint8_t in_annotation(TSNode name, bool postponed);
 
 } // namespace ulsp::analysis::extract::detail
 

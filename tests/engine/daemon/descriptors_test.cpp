@@ -99,10 +99,18 @@ TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
     const core::BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first one
     const auto before = threads();
     const session::Lease lease = registry.acquire(repo);
+    const auto expect_three = [&](const char* when) {
+        EXPECT_EQ(lease.host().state(), session::HostState::warm) << when;
+        EXPECT_TRUE(test::wait_until([&] { return threads() <= before + 3; }, 60s))
+            << when << ", " << threads() - before << ": its own, and one of each pool";
+    };
     ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
-    EXPECT_TRUE(test::wait_until([&] { return threads() <= before + 3; }, 60s))
-        << threads() - before << ": its own, and one of each pool";
-    EXPECT_EQ(lease.host().state(), session::HostState::warm);
+    expect_three("indexed");
+    test::write_file(repo / "src/saved.ts", "export function saved(): void {}\n");
+    const auto saved = lease.host().settle({}, 60s).snapshot;
+    ASSERT_TRUE(saved);
+    ASSERT_FALSE(indexer::resolve_symbol(*saved, "saved").empty());
+    expect_three("after a save");
 }
 #endif
 

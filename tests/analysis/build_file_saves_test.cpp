@@ -142,14 +142,18 @@ TEST_P(BuildFileSaves, ResolveAllOrNobody) {
         for (const auto& [path, text] : files) {
             sources += graph->resolver().find(path) ? 1U : 0U;
         }
-        const auto kept = test::kept_of(*graph, files);
+        auto kept = test::kept_of(*graph, files);
         if (restored) {
             graph = test::restored(*graph, files, extracted);
         }
         const auto before = graph->dump_edges();
         files[edit.path] = edit.after;
         test::feed(*graph, edit.path, edit.after, extracted);
-        EXPECT_EQ(graph->settle().size(), edit.resolves_all ? sources : 0U);
+        const auto resolved = graph->settle();
+        for (const auto file : resolved) {
+            kept.erase(std::string(graph->resolver().path(file)));
+        }
+        EXPECT_EQ(resolved.size(), edit.resolves_all ? sources : 0U);
         EXPECT_EQ(graph->dump_edges() != before, edit.resolves_all);
         EXPECT_EQ(test::differs(*graph, files, kept, extracted), "");
     }

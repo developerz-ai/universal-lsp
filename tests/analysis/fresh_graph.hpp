@@ -61,42 +61,62 @@ struct Answers {
     std::vector<std::string> lines; // one an edge as the graph's sink has it, and one a file
 };
 
-/// The references that a file takes on trust (Resolver::trusted_refs), by path: of the files that a
-/// graph was restored with and has not resolved since. It has none of them, and the engine goes by
-/// its own records there (indexer::ResolvedTables), as they were when they were saved.
-using Kept = std::map<std::string, std::vector<std::uint32_t>>;
+/// What only resolving a file tells of it (indexer::ResolvedTables): the parameters that its
+/// keyword labels name, what it keeps of single references, and those it takes on trust. By node,
+/// as the engine has it: a definition moves, and its node stays the one it was.
+struct Tables {
+    struct Row {
+        std::uint32_t reference = 0;
+        graph::GraphId node = 0; // 0: nothing is proven
+        std::uint32_t parameter = 0;
+    };
 
-/// Those of the file at `path`: what a rename asks about, whoever resolved it last.
-inline std::vector<std::uint32_t> trusted(const graph::CodeGraph& g, const Kept& kept,
-                                          const std::string& path) {
+    std::vector<Row> labels;
+    std::vector<Row> proven;
+    std::vector<std::uint32_t> trusted;
+};
+
+/// Those of the files that a graph was restored with and has not resolved since, by path. It has
+/// none of them, and the engine goes by its own records there, as they were when they were saved.
+using Kept = std::map<std::string, Tables>;
+
+/// Those of the file at `path`: what a rename goes by, whoever resolved it last.
+inline Tables tables_of(const graph::CodeGraph& g, const Kept& kept, const std::string& path) {
     if (const auto at = kept.find(path); at != kept.end()) {
         return at->second;
     }
+    Tables out;
     const auto file = g.resolver().find(path);
     if (!file) {
-        return {}; // a build file, or one that is gone
+        return out; // a build file, or one that is gone
     }
-    const auto rows = g.resolver().trusted_refs(*file);
-    return {rows.begin(), rows.end()};
+    const auto& nodes = g.materializer();
+    for (const auto& k : g.resolver().keyword_targets(*file)) {
+        out.labels.push_back(
+            {.reference = k.reference, .node = nodes.node(k.callee), .parameter = k.parameter});
+    }
+    for (const auto& [reference, to] : g.resolver().proven_refs(*file)) {
+        const bool proven = to.file != resolve::kNoFile;
+        out.proven.push_back({.reference = reference, .node = proven ? nodes.node(to) : 0});
+    }
+    const auto trusted = g.resolver().trusted_refs(*file);
+    out.trusted.assign(trusted.begin(), trusted.end());
+    return out;
 }
 
 /// What is kept of each of `files` when `g` is saved, which has `before` of its own.
 inline Kept kept_of(const graph::CodeGraph& g, const Project& files, const Kept& before = {}) {
     Kept out;
     for (const auto& [path, text] : files) {
-        out.emplace(path, trusted(g, before, path));
+        out.emplace(path, tables_of(g, before, path));
     }
     return out;
 }
 
-/// What `g` answers. Not what the keyword labels of the files `kept` name, nor which of their
-/// references are proven.
+/// What `g` answers, and the engine by what is `kept`.
 inline Answers answers(const graph::CodeGraph& g, const Project& files, const Kept& kept) {
     const auto& resolver = g.resolver();
     const auto place = [&](resolve::SymRef at) {
-        if (at.file == resolve::kNoFile) {
-            return Place{.path = "nothing"};
-        }
         Place out{.path = resolver.path(at.file)};
         if (at.def != extract::kNone) {
             const auto& facts = resolver.surface(at.file);
@@ -119,23 +139,22 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files, const Ke
                                  .number = e.candidates,
                                  .to = place(e.to)});
         }
-        for (const auto& k : resolver.keyword_targets(*file)) {
-            if (kept.contains(path)) {
-                break;
-            }
-            out.edges.push_back({.from = {.path = path, .line = k.reference},
-                                 .kind = "label",
-                                 .number = k.parameter,
-                                 .to = place(k.callee)});
-        }
-        if (!kept.contains(path)) {
-            for (const auto& row : resolver.proven_refs(*file)) {
+        const auto tables = tables_of(g, kept, path);
+        for (const auto& row : tables.labels) {
+            if (const auto callee = g.materializer().symbol_of(row.node)) { // else it names none
                 out.edges.push_back({.from = {.path = path, .line = row.reference},
-                                     .kind = "means",
-                                     .to = place(row.to)});
+                                     .kind = "label",
+                                     .number = row.parameter,
+                                     .to = place(*callee)});
             }
         }
-        for (const auto reference : trusted(g, kept, path)) {
+        for (const auto& row : tables.proven) {
+            const auto to = g.materializer().symbol_of(row.node);
+            out.edges.push_back({.from = {.path = path, .line = row.reference},
+                                 .kind = "means",
+                                 .to = to ? place(*to) : Place{.path = "nothing"}});
+        }
+        for (const auto reference : tables.trusted) {
             out.edges.push_back({.from = {.path = path, .line = reference},
                                  .kind = "trusted",
                                  .to = {.path = path}});
@@ -209,12 +228,8 @@ inline std::string differs(const graph::CodeGraph& updated, const Project& files
                            ExtractedFiles& extracted) {
     graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
     load(fresh, files, extracted);
-    Kept own; // the same files
-    for (const auto& [path, rows] : kept) {
-        own.emplace(path, trusted(fresh, {}, path));
-    }
     const auto mine = answers(updated, files, kept);
-    const auto theirs = answers(fresh, files, own);
+    const auto theirs = answers(fresh, files, {});
     return only_in(mine.edges, theirs.edges, "  stale   ") +
            only_in(mine.lines, theirs.lines, "  stale   ") +
            only_in(theirs.edges, mine.edges, "  missing ") +

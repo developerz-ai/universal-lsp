@@ -32,10 +32,10 @@ constexpr std::uint64_t per_live_symbol = 800;
 
 } // namespace
 
-std::uint64_t
-default_memory_budget(std::uint64_t total_ram,
-                      [[maybe_unused]] std::optional<std::uint64_t> cgroup_limit) noexcept {
-    return std::min(total_ram / 4, max_default_budget);
+std::uint64_t default_memory_budget(std::uint64_t total_ram,
+                                    std::optional<std::uint64_t> cgroup_limit) noexcept {
+    const std::uint64_t share = std::min(total_ram / 4, max_default_budget);
+    return cgroup_limit ? std::min(share, *cgroup_limit / 2) : share;
 }
 
 std::uint64_t total_ram() {

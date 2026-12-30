@@ -4,25 +4,35 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { count, packed, tarOf } from './profile.ts';
+import { count, packed, SYSTEMS, tarOf, UNFINISHED } from './profile.ts';
 
 setDefaultTimeout(60_000);
 
-/** An `ulsp` that says what the workload reads, and leaves its counts at the end but where `silent` says. */
+/**
+ * An `ulsp` that says what the workload reads, and leaves its counts at the end but where `silent` says.
+ * A served session loads its index first: until it was waited for twice it knows no references, as the
+ * real one that counts, which is slower than the one on this machine.
+ */
 const program = (silent: string) => `#!${process.execPath}
 import { appendFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(process.cwd() + '.asked', args.join(' ') + '\\n');
-const answer = ({ id, method }) => ({
-  jsonrpc: '2.0', id,
-  result: method === 'tools/list'
-    ? { tools: [{ name: 'explore', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] }
-    : method === 'textDocument/documentSymbol'
-      ? [{ selectionRange: { start: { line: 0, character: 4 } } }]
-      : {},
-});
+let waited = 0;
+const text = (said) => ({ content: [{ type: 'text', text: said }], isError: false });
+const results = {
+  'tools/list': () => ({ tools: [{ name: 'explore', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } }] }),
+  'tools/call': ({ name }) => name === 'settle' ? text(++waited < 2 ? 'status: partial\\n' : 'status: ok\\n') : waited < 2 ? undefined : text('status: ok\\n'),
+  'ulsp/settle': () => ({ settled: ++waited > 1, folders: [] }),
+  'textDocument/documentSymbol': () => [{ selectionRange: { start: { line: 0, character: 4 } } }],
+  'textDocument/references': () => waited < 2 ? undefined : [],
+};
+const answer = ({ id, method, params }) => {
+  const result = (results[method] ?? (() => ({})))(params);
+  const error = { code: -32803, message: 'the index is still being loaded' };
+  return { jsonrpc: '2.0', id, ...(result === undefined ? { error } : { result }) };
+};
 const note = (said) => { if (said.method) appendFileSync(process.cwd() + '.asked', '  ' + said.method + '\\n'); };
-if (args[0] === 'search') console.log('{"handles":["#abc123","#abc124"]}');
+if (args[0] === 'search' && !process.cwd().endsWith('empty')) console.log('{"handles":["#abc123","#abc124"]}');
 if (args[0] === 'symbol') console.log('f  #abc123  src/a.py:1');
 if (args[1] === '--mcp')
   for await (const line of console) {
@@ -49,28 +59,33 @@ if (args[1] === '--lsp') {
 if (args[0] !== '${silent}') writeFileSync(process.env.LLVM_PROFILE_FILE.replace('%p', process.pid), 'counts');
 `;
 
-/** Counts it at work in one project of fifty files. */
-async function counted(silent = '') {
+/** Counts it at work in projects of fifty files, of which nothing is found in an `empty` one. */
+async function counted(silent = '', names = ['project']) {
   using scratch = scratchDir('ulsp-profile-test-');
   const { dir } = scratch;
   const binary = join(dir, 'ulsp.mjs');
   await Bun.write(binary, program(silent));
   chmodSync(binary, 0o755);
-  const project = join(dir, 'project');
-  for (let i = 10; i < 60; i++) await Bun.write(join(project, `src/${i}.py`), 'x = 1');
-  await Bun.write(join(project, 'src/a.py'), 'def f(): pass\n');
+  const projects = names.map((name) => join(dir, name));
+  for (const project of projects) {
+    for (let i = 10; i < 60; i++) await Bun.write(join(project, `src/${i}.py`), 'x = 1');
+    await Bun.write(join(project, 'src/a.py'), 'def f(): pass\n');
+  }
   mkdirSync(join(dir, 'work'));
-  await count(binary, [project], join(dir, 'work'));
+  const failed = await count(binary, projects, join(dir, 'work'));
+  const last = projects.at(-1);
   return {
-    asked: (await Bun.file(`${project}.asked`).text()).trimEnd().split('\n'),
+    failed,
+    asked: (await Bun.file(`${last}.asked`).text()).trimEnd().split('\n'),
     counts: readdirSync(join(dir, 'work/counts')).length,
-    edited: await Bun.file(join(project, 'src/49.py')).text(),
+    edited: await Bun.file(`${last}/src/49.py`).text(),
   };
 }
 
 describe('the work that a profile is taken from', () => {
   it('indexes, asks, edits, syncs, and ends a session of each protocol', async () => {
-    const { asked, counts, edited } = await counted();
+    const { failed, asked, counts, edited } = await counted();
+    expect(failed).toEqual([]);
     const steps = asked.filter((line) => !line.startsWith('  ')).map((line) => line.split(' ')[0]);
     expect(steps).toEqual([
       ...['init', 'explore', 'search'],
@@ -79,16 +94,36 @@ describe('the work that a profile is taken from', () => {
     ]);
     expect(counts).toBe(steps.length);
     expect(edited).toBe('x = 1\n');
-    expect(asked).toContain('  tools/call');
     expect(asked.slice(-2)).toEqual(['  shutdown', '  exit']);
     expect(asked).toContain('serve --mcp --no-daemon');
   });
 
-  it('is red at the step that left no counts: a process that ends by _Exit writes none', async () => {
-    await expect(counted('serve')).rejects.toThrow(
-      'ulsp serve --mcp: it ended and wrote no counts',
-    );
-    await expect(counted('sync')).rejects.toThrow('ulsp sync: it ended and wrote no counts');
+  it('asks a served session once its index is whole: before that much is refused', async () => {
+    const { failed, asked } = await counted();
+    expect(failed).toEqual([]);
+    const [, agent = [], editor = []] = asked
+      .join('\n')
+      .split('serve --')
+      .map((session) => session.trimEnd().split('\n  '));
+    // Two waits, then the one question that it has a tool for.
+    expect(agent.filter((method) => method === 'tools/call')).toHaveLength(3);
+    const waits = editor.flatMap((method, i) => (method === 'ulsp/settle' ? [i] : []));
+    expect(waits).toHaveLength(2);
+    expect(editor.indexOf('textDocument/didOpen')).toBeGreaterThan(waits[1] ?? Number.NaN);
+  });
+
+  it('names the step that left no counts: a process that ends by _Exit writes none', async () => {
+    const wrote = (step: string) => [
+      expect.stringContaining(`${step}: it ended and wrote no counts`),
+    ];
+    expect((await counted('serve')).failed).toEqual(wrote('ulsp serve --mcp'));
+    expect((await counted('sync')).failed).toEqual(wrote('ulsp sync'));
+  });
+
+  it('goes on to the next project where one fails: the binary took half an hour to make', async () => {
+    const { failed, asked } = await counted('', ['empty', 'project']);
+    expect(failed).toEqual([expect.stringMatching(/^empty: .*nothing is found to ask about$/)]);
+    expect(asked.at(-1)).toBe('  exit');
   });
 });
 
@@ -122,9 +157,17 @@ describe('profile.yml', async () => {
         string,
         {
           'runs-on': string;
+          'timeout-minutes'?: number;
           env?: Record<string, string>;
           strategy?: { 'fail-fast': boolean; matrix: { include: Array<Record<string, string>> } };
-          steps: Array<{ if?: string; run?: string; uses?: string; with?: Record<string, string> }>;
+          steps: Array<{
+            id?: string;
+            if?: string;
+            run?: string;
+            uses?: string;
+            with?: Record<string, string>;
+            'timeout-minutes'?: number;
+          }>;
         }
       >;
     };
@@ -172,5 +215,17 @@ describe('profile.yml', async () => {
         `bun run scripts/release/native-build.ts --target ${target} --profile generate`,
       );
     expect(runs).toContain('bun run scripts/release/profile.ts');
+  });
+
+  it('keeps what was counted when the work fails, and the binary, under a name nobody takes for a profile', () => {
+    const steps = take?.steps ?? [];
+    const work = steps.find(({ run }) => run === 'bun run scripts/release/profile.ts');
+    // A step that hangs ends by its own limit: the job's would cancel what comes after it too.
+    expect(work?.['timeout-minutes']).toBeLessThan(take?.['timeout-minutes'] ?? 0);
+    const kept = steps.find((step) => step.with?.name === `unfinished-$\{{ matrix.system }}`);
+    expect(kept?.if).toBe(`$\{{ !cancelled() && steps.${work?.id}.outcome == 'failure' }}`);
+    const paths = kept?.with?.path?.trim().split('\n').sort();
+    const binaries = Object.values(SYSTEMS).map(({ binary }) => binary);
+    expect(paths).toEqual([...new Set([UNFINISHED, ...binaries])].sort());
   });
 });

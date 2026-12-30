@@ -279,9 +279,8 @@ private:
     std::map<std::string_view, std::vector<const Binder*>> bound_; // by name, but for members
 };
 
-/// What the index says of one reference of a buffer.
+/// What the index says of one reference of a buffer that is as it was.
 enum class Told : std::uint8_t {
-    nothing, // it is new, it is written in another way, or what it goes by is another
     another, // it means another symbol than the one asked about
     guess,
     proven,
@@ -294,37 +293,28 @@ enum class Told : std::uint8_t {
 /// bases.
 class Unsaved {
 public:
-    /// `sites`: what the index has of the symbol in the file.
-    Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name,
-            std::span<const indexer::ReferenceSite> sites);
+    /// Where references of the indexed text begin that are all written alike.
+    using Alike = std::vector<std::uint32_t>;
 
-    Told of(std::uint32_t ref) const {
-        const auto told = told_.find(ref);
-        return told == told_.end() ? Told::nothing : told->second;
+    Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name);
+
+    /// Those that were as reference `ref` of the buffer is; null: it is new, it is written in
+    /// another way, or what it goes by is another.
+    const Alike* as(std::uint32_t ref) const {
+        const auto known = as_.find(ref);
+        return known == as_.end() ? nullptr : known->second;
     }
 
 private:
-    std::map<std::uint32_t, Told> told_; // by reference of the buffer
+    std::map<std::string, Alike> looks_; // of the indexed text
+    std::map<std::uint32_t, const Alike*> as_;
 };
 
-Unsaved::Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name,
-                 std::span<const indexer::ReferenceSite> sites) {
-    std::map<std::uint32_t, bool> proven; // by where it begins
-    for (const auto& site : sites) {
-        proven.emplace(site.begin, site.certain);
-    }
-    std::map<std::string, Told> looks;
+Unsaved::Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_view name) {
     Looks(indexed).each(name, [&](std::uint32_t ref, const std::string& look) {
-        const auto site = proven.find(indexed.refs.range[ref].bytes.begin);
-        const auto told = site == proven.end() ? Told::another
-                          : site->second       ? Told::proven
-                                               : Told::guess;
-        const auto [known, fresh] = looks.try_emplace(look, told);
-        if (!fresh && known->second != told) {
-            known->second = Told::guess;
-        }
+        looks_[look].push_back(indexed.refs.range[ref].bytes.begin);
     });
-    if (looks.empty()) {
+    if (looks_.empty()) {
         return;
     }
     const Names used = names_used(indexed);
@@ -338,11 +328,40 @@ Unsaved::Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_
         return;
     }
     Looks(buffer).each(name, [&](std::uint32_t ref, const std::string& look) {
-        if (const auto as = looks.find(look); as != looks.end()) {
-            told_.emplace(ref, as->second);
+        if (const auto were = looks_.find(look); were != looks_.end()) {
+            as_.emplace(ref, &were->second);
         }
     });
 }
+
+/// What the index has of a symbol in a file, for told().
+class Sites {
+public:
+    explicit Sites(std::span<const indexer::ReferenceSite> sites) {
+        for (const auto& site : sites) {
+            proven_.emplace(site.begin, site.certain);
+        }
+    }
+
+    /// Of a reference that is as `were` were.
+    Told told(const Unsaved::Alike& were) const {
+        std::optional<Told> all;
+        for (const auto begin : were) {
+            const auto site = proven_.find(begin);
+            const auto one = site == proven_.end() ? Told::another
+                             : site->second        ? Told::proven
+                                                   : Told::guess;
+            if (all.value_or(one) != one) {
+                return Told::guess;
+            }
+            all = one;
+        }
+        return all.value_or(Told::another);
+    }
+
+private:
+    std::map<std::uint32_t, bool> proven_; // by where it begins
+};
 
 /// Of `found`, rows of the index, what the reference at `cursor` may mean by its text. `alone`:
 /// what the text leaves open is proven too. Where it leaves out all, whatever else has the name is
@@ -389,22 +408,29 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
                                const std::stop_token& stop) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
     const FileFacts& live = view.facts(stop);
-    const Unsaved unsaved(snap.files()[file]->extracted->facts(), live, symbol.name, sites);
+    const Unsaved unsaved(snap.files()[file]->extracted->facts(), live, symbol.name);
+    const Sites its(sites);
+    std::map<const Unsaved::Alike*, Told> told; // each once, whatever number is alike
     std::vector<LiveUse> uses;
     std::vector<indexer::SitePlace> untold;
     std::vector<std::size_t> at; // each one's index among the uses
     for (std::uint32_t r = 0; r < live.refs.size(); ++r) {
-        const auto told = unsaved.of(r);
-        if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name ||
-            told == Told::another) {
+        if (live.refs.keyword_owner(r) != nullptr || live.written(r) != symbol.name) {
             continue;
         }
-        if (told == Told::nothing) {
+        const auto* const were = unsaved.as(r);
+        if (were != nullptr && !told.contains(were)) {
+            told.emplace(were, its.told(*were));
+        }
+        if (were != nullptr && told.at(were) == Told::another) {
+            continue;
+        }
+        if (were == nullptr) {
             const auto name = identifier_in(view.text(), live.refs.range[r].bytes, symbol.name);
             untold.push_back({file, name.begin, false});
             at.push_back(uses.size());
         }
-        uses.push_back({r, told == Told::proven});
+        uses.push_back({r, were != nullptr && told.at(were) == Told::proven});
     }
     if (untold.empty()) {
         return uses;
@@ -430,11 +456,9 @@ void hold_to_text(Service& service, const Context& ctx, const DocView& view, con
     if (record.is_config()) {
         return;
     }
-    const auto told = [&](std::span<const indexer::ReferenceSite> sites) {
-        return Unsaved(record.extracted->facts(), view.facts(stop), cursor.name, sites)
-            .of(cursor.index);
-    };
-    if (told({}) == Told::nothing) {
+    const Unsaved unsaved(record.extracted->facts(), view.facts(stop), cursor.name);
+    const auto* const were = unsaved.as(cursor.index);
+    if (were == nullptr) {
         hold(service, ctx, view, cursor, stop, false, found);
         return;
     }
@@ -445,9 +469,10 @@ void hold_to_text(Service& service, const Context& ctx, const DocView& view, con
     std::vector<Symbol> kept;
     for (const Symbol& each : found) {
         const auto twins = snap.graph().entity(snap.row_node(each.row));
-        const auto here = told(indexer::sites_between(snap, source, twins, cursor.name,
-                                                      each.certain ? indexer::EdgeProof::proven
-                                                                   : indexer::EdgeProof::guess));
+        const auto sites = indexer::sites_between(snap, source, twins, cursor.name,
+                                                  each.certain ? indexer::EdgeProof::proven
+                                                               : indexer::EdgeProof::guess);
+        const auto here = Sites(sites).told(*were);
         if (here != Told::another) {
             kept.push_back(each);
             kept.back().certain = here == Told::proven;

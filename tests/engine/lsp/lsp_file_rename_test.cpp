@@ -179,7 +179,10 @@ class LspUnreadRename : public LspFileRename {
 protected:
     void SetUp() override {
         spit(repo() / "src/till.js", "export const till = 1;\n");
-        spit(repo() / "src/blob.js", std::string("import { till } from './till.js';\n\0", 35));
+        // Git takes it for text, by its first 8,000 bytes, so it is in the index; and no parser
+        // does.
+        spit(repo() / "src/blob.js", "import { till } from './till.js';\n//" +
+                                         std::string(8050, '-') + std::string(1, '\0'));
         LspFileRename::SetUp();
     }
 };

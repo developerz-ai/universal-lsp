@@ -31,7 +31,11 @@ public:
           aliases_(meanings.aliases()), lines_(text) {}
 
     void into(std::vector<ModuleSpelling>& out) {
-        for (const ModulePlace& place : meanings_.places()->places) {
+        const auto* read = meanings_.places();
+        if (read == nullptr) {
+            return;
+        }
+        for (const ModulePlace& place : read->places) {
             if (auto told = tell(place)) {
                 out.push_back(std::move(*told));
             }
@@ -51,8 +55,12 @@ private:
         }
         const auto word = ModuleMeanings::without_root(written);
         const auto root = static_cast<std::uint32_t>(written.size() - word.size());
-        const auto ways = root != 0 ? std::vector<Way>{{.whole = std::string(first_part(word))}}
-                                    : meanings_.of(first_part(word), place.at);
+        std::vector<Way> ways;
+        if (root != 0) {
+            ways.push_back({.whole = std::string(first_part(word))});
+        } else {
+            ways = meanings_.of(first_part(word), place.at);
+        }
         for (const Way& way : ways) {
             if (auto told = by(place, place.begin + root, word, way)) {
                 return told;

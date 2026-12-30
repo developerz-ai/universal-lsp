@@ -84,8 +84,8 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
         out.say("the search for symbolic links to it stopped early\n");
     }
     out.say(
-        "not searched for it: ignored files, files over 4 MiB, and kinds that ulsp does not read "
-        "(.txt, .ini, justfile)\n");
+        "not searched for it: ignored files, binary ones (UTF-16 is to git), files over 4 MiB, and "
+        "kinds that ulsp does not read (.txt, .ini, justfile)\n");
     return out.take();
 }
 

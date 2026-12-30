@@ -106,8 +106,8 @@ const std::vector<FixedNames>& fixed_names() {
          .files = {{"till/till.gd", "class_name Till\n\nfunc _init():\n\tpass\n\n"
                                     "func open():\n\tpass\n"}},
          .constructors = {},
-         .of_no_name = {},
-         .unnamed = {"till/till.gd:_init"},
+         .of_no_name = {"till/till.gd:_init"},
+         .unnamed = {},
          .ordinary = {"till/till.gd:open"},
          .of_a_contract = {}},
         {.test = "Go",

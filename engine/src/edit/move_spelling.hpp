@@ -42,6 +42,10 @@ std::optional<std::string> joined(std::string_view dir, std::string_view path);
 /// How `path` is said from the directory `dir`: `../b/c.ts`, `c.ts`, and `` for `dir` itself.
 std::string relative_to(std::string_view dir, std::string_view path);
 
+/// `path`, which is said from the directory of the file, with `./` where `like` had it. Not for a
+/// script, whose `till` is no path.
+std::string dotted_like(std::string_view like, const std::string& path);
+
 /// The directory of a file as PHP has it, and as the spec of `require __DIR__ . "/till.php"`
 /// begins.
 inline constexpr std::string_view kHere = "__DIR__";

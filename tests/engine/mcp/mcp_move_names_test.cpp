@@ -170,8 +170,10 @@ TEST_F(EngineMcpMoveRead, AFileWhoseLineIsTooLongForTheIndex) {
 
 // One that nobody reads is no file without imports: its name is there, and a person looks.
 TEST_F(EngineMcpMoveRead, AFileThatIsNoText) {
-    const std::string data("import { till } from \"./till.js\";\n\0", 35);
-    write_only({{"src/till.js", kTill}, {"src/blob.js", data}, {"src/other.js", {"\0", 1}}});
+    // Git takes it for text, by its first 8,000 bytes, so it is in the index; and no parser does.
+    const std::string zero = std::string(8050, '-') + std::string(1, '\0');
+    const auto data = "import { till } from \"./till.js\";\n//" + zero;
+    write_only({{"src/till.js", kTill}, {"src/blob.js", data}, {"src/other.js", "//" + zero}});
     start();
     const auto r = move("src/till.js", "src/desk.js", R"(,"keep":["src/blob.js"],"apply":true)");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;

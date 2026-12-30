@@ -108,6 +108,102 @@ sub a {
 }
 1;
 )"}}},
+        // The period that ends a comment is none of the code below it.
+        {"BelowACommentPython",
+         {{"till.py", R"(class Till:
+    def <!open!>(self):
+        return 1
+)"},
+          {"use.py", R"(def use(till):
+    # Open it once.
+    till.<~open~>()
+    # And the
+    # other.
+    (till
+        # The last.
+        .<~open~>())
+)"}}},
+        {"BelowACommentTypeScript",
+         {{"till.ts", "export class Till {\n  <!open!>() { return 1; }\n}\n"},
+          {"use.ts", R"(export function use(till: any) {
+  // Open it once.
+  till.<~open~>();
+  /* Again. */
+  till.<~open~>();
+  /** The
+   *  last. */ till.<~open~>();
+  till
+    // Here.
+    .<~open~>();
+}
+)"}}},
+        {"BelowACommentGo",
+         {{"go.mod", "module shop\n\ngo 1.22\n"},
+          {"till.go", R"(package shop
+
+type Till struct{}
+
+func (t Till) <!Open!>() int { return 1 }
+)"},
+          {"use.go", R"(package shop
+
+import "lib/other"
+
+func use() {
+	till := other.Get()
+	// Open it once.
+	till.<~Open~>()
+}
+)"}}},
+        {"BelowACommentPhp",
+         {{"Till.php", "<?php\nclass Till { function <!open!>() { return 1; } }\n"},
+          {"use.php", R"(<?php
+function useIt($till) {
+    // Open it once.
+    $till-><~open~>();
+    # And Till::
+    $till-><~open~>();
+}
+)"}}},
+        {"BelowACommentRust",
+         {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", R"(pub mod till;
+use till::Till;
+pub fn a() {
+    let other = lib::get();
+    // As of Std::
+    other.<~open~>();
+    /// See other::
+    Till::<<open>>();
+}
+)"},
+          {"src/till.rs", "pub struct Till;\nimpl Till {\n    pub fn <!open!>() {}\n}\n"}}},
+        {"BelowACommentLua",
+         {{"till.lua", "local Till = {}\nfunction Till.<!open!>() return 1 end\nreturn Till\n"},
+          {"use.lua", R"(return function(till)
+  -- Open it once.
+  till.<~open~>()
+  --[[ Again. ]]
+  till.<~open~>()
+end
+)"}}},
+        // Nor is one in the string around it.
+        {"InsideAStringPhp",
+         {{"Till.php", "<?php\nclass Till {\n  public $<!kind!> = 1;\n}\n"}, {"use.php", R"(<?php
+function useIt($till, $kind) {
+  echo "Kind.$till-><~kind~>";
+  echo "Kind.$kind";
+}
+)"}}},
+        // What the comment ends in is no operator: `open` is a key there, and handed out.
+        {"KeyBelowACommentJavaScript",
+         {{"till.js", R"(function <!open!>() { return 1; }
+module.exports = {
+  // The old (one)
+  <<open>>,
+};
+)"},
+          {"use.js", "const { <<open>> } = require('./till');\n<<open>>();\n"}}},
     };
     return kCases;
 }

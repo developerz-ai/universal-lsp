@@ -30,3 +30,8 @@
     (string_literal)
     (interpolated_string_literal)
   ] @literal.env_var)
+
+; `use Till` runs `import`, an object that goes `DESTROY`, a call that nothing answers `AUTOLOAD`.
+([(subroutine_declaration_statement name: (bareword) @definition.implicit)
+  (method_declaration_statement name: (bareword) @definition.implicit)]
+  (#any-of? @definition.implicit "import" "unimport" "DESTROY" "AUTOLOAD"))

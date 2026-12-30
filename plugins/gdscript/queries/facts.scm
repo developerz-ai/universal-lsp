@@ -27,3 +27,6 @@
     .
     (identifier) @_g (#any-of? @_g "get_environment" "has_environment")
     arguments: (arguments . (string) @literal.env_var)))
+
+; A script is a class, which `Till.new()` makes one of.
+(source (constructor_definition "_init" @definition.implicit))

@@ -419,3 +419,10 @@
   @definition.macro
   (#any-of? @_k "defmacro" "defmacrop")
   (#not-any-of? @name "when" "\\\\"))
+
+; `use Shop.Till` runs it.
+(call
+  target: (identifier) @_k
+  (arguments . (call target: (identifier) @definition.implicit))
+  (#eq? @_k "defmacro")
+  (#eq? @definition.implicit "__using__"))

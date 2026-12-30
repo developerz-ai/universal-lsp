@@ -18,6 +18,7 @@
 #include <functional>
 #include <future>
 #include <iterator>
+#include <latch>
 #include <mutex>
 #include <numeric>
 #include <set>
@@ -86,6 +87,26 @@ private:
     std::mutex mutex_;
     std::set<pid_t> seen_;
 };
+
+// A thread keeps what its first task built: 1 MiB of arena, a parser, a Lua state.
+TEST(EnginePoolThreads, ABurstFindsTheThreadsOfTheOneBefore) {
+    BackgroundPool pool(8);
+    Workers workers;
+    for (int burst = 0; burst < 20; ++burst) {
+        std::latch all(8); // one task on each worker
+        std::vector<TaskHandle> tasks;
+        for (int i = 0; i < 8; ++i) {
+            tasks.push_back(pool.submit(0, [&](const std::stop_token&) {
+                workers.ran();
+                all.arrive_and_wait();
+            }));
+        }
+        for (const auto& task : tasks) {
+            task.wait();
+        }
+    }
+    EXPECT_EQ(workers.count(), 8U);
+}
 
 // A save is three to five tasks, each waited for before the next.
 TEST(EnginePoolThreads, OneTaskAfterTheOtherStartsNone) {

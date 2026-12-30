@@ -390,7 +390,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}
             : python && (context == RefContext::read || context == RefContext::type)
-                ? in_annotation(r.name, postponed_)
+                ? in_annotation(source_, r.name, context, postponed_)
                 : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));

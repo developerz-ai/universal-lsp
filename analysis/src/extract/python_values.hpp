@@ -5,6 +5,8 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_VALUES_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_PYTHON_VALUES_HPP
 
+#include "analysis/extract/vocabulary.hpp"
+
 #include <tree_sitter/api.h>
 
 #include <cstdint>
@@ -29,9 +31,10 @@ inline constexpr std::string_view kPostponed = "postponed";
 /// Of the tree of a Python file and its text. The thread needs a parse::ParentCache.
 std::vector<PythonValue> python_values(TSNode root, std::string_view source);
 
-/// Refs::mixin of `name`, a type or a value read: extract::kReadThere, or kReadLate, in an
-/// annotation, else 0. `postponed`: the file has the import.
-std::uint8_t in_annotation(TSNode name, bool postponed);
+/// Refs::mixin of `name`, by `context` a type or a value read: extract::kReadThere, or kReadLate,
+/// in an annotation, else 0. `postponed`: the file has the import.
+std::uint8_t in_annotation(std::string_view source, TSNode name, RefContext context,
+                           bool postponed);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -8,6 +8,7 @@
 #include "analysis/parse/tree_walk.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "import_scopes.hpp"
+#include "text_scan.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -229,13 +230,29 @@ private:
     bool in_values_;                   // `if (run := first()):`, somewhere in the file
 };
 
+/// Whether a value read stands as one does in an annotation: `Till | None`, `Optional[Till]`,
+/// `[Till, int]`, `Till.Kind`. The text says no of nearly each, and a parent costs a walk down the
+/// tree: 1.3 % of a first index of Django. Not told behind a comment.
+bool read_as_a_type(Text source, TSNode name) {
+    const auto before = skip_back(source, ts_node_start_byte(name), space);
+    const auto after = skip_fwd(source, ts_node_end_byte(name), space);
+    const char last = before == 0 ? '\0' : source[before - 1];
+    const char next = after < source.size() ? source[after] : '\0';
+    return last == '|' || next == '|' ||
+           (Text("[,:>").find(last) != Text::npos && Text("],.[").find(next) != Text::npos);
+}
+
 } // namespace
 
 std::vector<PythonValue> python_values(TSNode root, std::string_view source) {
     return PythonValues(source).read(root);
 }
 
-std::uint8_t in_annotation(TSNode name, bool postponed) {
+std::uint8_t in_annotation(std::string_view source, TSNode name, RefContext context,
+                           bool postponed) {
+    if (context != RefContext::type && !read_as_a_type(source, name)) {
+        return 0;
+    }
     constexpr int most = 32; // nodes up: a sum of a thousand names is no annotation
     bool typed = false;
     auto around = parse::parent_of(name);

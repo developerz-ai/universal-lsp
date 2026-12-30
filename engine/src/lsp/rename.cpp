@@ -173,16 +173,20 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
     unique_sites(sites);
 }
 
+/// The keys that hand a symbol out, by document and offset.
+struct Keys {
+    std::set<std::pair<std::string, std::uint32_t>> along; // renamed with it
+    std::set<std::pair<std::string, std::uint32_t>> stay;
+};
+
 /// Where files hand it out by its name (indexer::handed_out): the key goes along, and is written as
-/// `new_texts` would not, or it stays, and who takes it in no way known is not proven to. Those
-/// that go along, by document and offset.
-std::set<std::pair<std::string, std::uint32_t>>
-hand_out(Service& service, Places& places, const FilesByUri& files, const Symbol& symbol,
-         std::vector<Site>& sites, indexer::NameUses& uses, const std::stop_token& stop) {
-    std::set<std::pair<std::string, std::uint32_t>> along;
+/// `new_texts` would not, or it stays, and who takes it in no way known is not proven to.
+Keys hand_out(Service& service, Places& places, const FilesByUri& files, const Symbol& symbol,
+              std::vector<Site>& sites, indexer::NameUses& uses, const std::stop_token& stop) {
+    Keys keys;
     const auto written = indexed_places(files, symbol, sites).places;
     if (written.empty()) {
-        return along;
+        return keys;
     }
     const auto& snap = *symbol.snap;
     const auto uri = [&](std::uint32_t file) {
@@ -203,17 +207,20 @@ hand_out(Service& service, Places& places, const FilesByUri& files, const Symbol
         settle(use);
         if (const auto text = places.file(*symbol.folder, snap.files()[use.file]->path)) {
             sites.push_back({*text, {use.begin, use.end}, true, false, true});
-            along.emplace(uri(use.file), use.begin);
+            keys.along.emplace(uri(use.file), use.begin);
         }
     }
-    std::ranges::for_each(handed.stays, settle);
+    for (const auto& use : handed.stays) {
+        settle(use);
+        keys.stay.emplace(uri(use.file), use.begin);
+    }
     unique_sites(sites);
     for (const auto file : handed.doubtful) {
         for (Site& site : sites) {
             site.certain = site.certain && site.text.uri != uri(file);
         }
     }
-    return along;
+    return keys;
 }
 
 /// Takes out what goes along by itself: Ruby's bare `super` in a method that is renamed with this
@@ -417,21 +424,24 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     }
     auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);
-    const auto along = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
+    const auto keys = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
     leave_proven_elsewhere(files, t.symbol, own, sites);
     refuse_unproven(t.cursor.name, sites);
     refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
+    if (!keys.stay.contains({view->uri(), t.cursor.begin})) {
+        refuse_another(t.cursor, t.symbol, view->uri(), sites);
+    }
     const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());
     std::vector<Edit> edits;
     edits.reserve(sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
         edits.push_back({sites[i].text, sites[i].span,
-                         along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
-                         : use == nullptr                                         ? texts[i]
+                         keys.along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
+                         : use == nullptr                                              ? texts[i]
                                           : written(use->rename, t.cursor.name, new_name).text});
     }
     if (own) {

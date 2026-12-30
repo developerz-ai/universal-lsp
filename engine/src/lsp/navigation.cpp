@@ -314,14 +314,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                 live(d, true);
             }
         }
-    }
-    if (out.empty() && ctx.snap && !selector) {
-        // A common name can have thousands of same-family rows: stop at the cap
-        // instead of resolving every one of them.
-        for_same_name_rows(*ctx.snap, cursor.name, facts.language, [&](Row row) {
-            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            return out.size() < kMaxGuesses;
-        });
+        hold_in_sight(service, ctx, *view, cursor, stop, out);
     }
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
         return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);

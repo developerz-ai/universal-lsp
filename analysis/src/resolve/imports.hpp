@@ -32,6 +32,9 @@ struct FileRecord;
 struct Outcome;
 struct Workspace;
 
+/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+bool of_the_library(std::string_view module);
+
 struct ImportRequest {
     std::string_view language;
     std::string_view importer;

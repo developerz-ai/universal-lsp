@@ -415,8 +415,9 @@ private:
             const auto those = follow(of_use(facts, in, row), use.path, depth + 1, true);
             may_have.outside = may_have.outside || those.outside;
             may_have.untold = may_have.untold || those.untold;
-            // Of two modules of one name a build has one.
-            const bool always = !use.conditional && those.spaces.size() == 1;
+            // Of two modules of one name a build has one, and the other may be of a crate.
+            const bool always =
+                !use.conditional && those.spaces.size() == 1 && !those.outside && !those.untold;
             for (const auto& from : those.spaces) {
                 auto its = item(from, name, depth + 1, way, !tree_.inside(in, from));
                 its.builds = always ? its.builds : std::min(its.builds, Builds::some);

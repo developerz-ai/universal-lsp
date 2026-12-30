@@ -47,6 +47,15 @@ private:
 
 } // namespace
 
+namespace {
+
+/// Whether module `def` has a `#[path]`.
+bool moved(const FileFacts& facts, std::uint32_t def) {
+    return (facts.defs.modifiers[def] & extract::modifier::relocated) != 0;
+}
+
+} // namespace
+
 bool rust_out_of_line(const FileFacts& facts, std::uint32_t def) {
     return facts.defs.kind[def] == DefKind::module &&
            facts.defs.signature[def].end == facts.defs.range[def].bytes.end;
@@ -189,41 +198,71 @@ const std::set<RustItem>& RustTree::parents_of(FileId file) {
     return out;
 }
 
+bool RustTree::named_by_path(FileId file) {
+    for (auto dir = paths::dirname(files_.path(file));; dir = paths::dirname(dir)) {
+        const auto [known, fresh] = by_path_.try_emplace(std::string(dir));
+        for (const auto by : fresh ? files_.crates().sources_in(dir) : std::vector<FileId>{}) {
+            const auto* const facts = files_.facts(by);
+            for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
+                // One in a module lies where that does, which asks this again: left out.
+                if (facts->defs.parent[d] == kNone && moved(*facts, d) &&
+                    rust_out_of_line(*facts, d)) {
+                    if (const auto to = at(dir, facts->receiver_of(d))) {
+                        known->second.insert(*to);
+                    }
+                }
+            }
+        }
+        if (known->second.contains(file)) {
+            return true;
+        }
+        if (dir.empty()) {
+            return false;
+        }
+    }
+}
+
 std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
     const FileFacts& facts = *files_.facts(file);
     const auto& defs = facts.defs;
     const auto path = files_.path(file);
-    const auto moved = [&](std::uint32_t module) {
-        return (defs.modifiers[module] & extract::modifier::relocated) != 0;
-    };
     std::vector<std::uint32_t> modules{def}; // and those around it
     for (auto up = defs.parent[def]; up != kNone; up = defs.parent[up]) {
         modules.push_back(up);
     }
     // Each has a folder in that of the one around it, called as the module or as its `#[path]`
     // says. Of the outermost alone a `#[path]` starts where the file lies, whatever that is called.
-    const bool beside = is_root(file) || paths::basename(path) == "mod.rs" || moved(modules.back());
-    std::string place(beside ? paths::dirname(path) : paths::without_extension(path));
+    const bool beside =
+        is_root(file) || paths::basename(path) == "mod.rs" || moved(facts, modules.back());
     std::set<RustItem> out;
-    for (; !modules.empty(); modules.pop_back()) {
-        const auto module = modules.back();
-        const auto name = moved(module) ? facts.receiver_of(module) : facts.str(defs.name[module]);
-        auto below = paths::join(place, name);
-        if (defs.kind[module] != DefKind::module || name.empty() || !below) {
-            return out; // which is not told, or out of the workspace
-        }
-        place = *std::move(below);
-    }
     const auto add = [&](const std::string& its) {
         if (const auto found = files_.file(its)) {
             out.emplace(*found, kNone);
         }
     };
-    if (moved(def)) {
-        add(place);
-    } else {
-        add(place + ".rs");
-        add(place + "/mod.rs");
+    const auto look = [&](std::string_view from) {
+        std::string place(from);
+        for (auto at = modules.rbegin(); at != modules.rend(); ++at) {
+            const auto name =
+                moved(facts, *at) ? facts.receiver_of(*at) : facts.str(defs.name[*at]);
+            auto below = paths::join(place, name);
+            if (defs.kind[*at] != DefKind::module || name.empty() || !below) {
+                return; // which is not told, or out of the workspace
+            }
+            place = *std::move(below);
+        }
+        if (moved(facts, def)) {
+            add(place);
+        } else {
+            add(place + ".rs");
+            add(place + "/mod.rs");
+        }
+    };
+    look(beside ? paths::dirname(path) : paths::without_extension(path));
+    // A file that a `#[path]` names has its modules beside it, as mod.rs has. A plain `mod` may
+    // name it too.
+    if (!beside && named_by_path(file)) {
+        look(paths::dirname(path));
     }
     return out;
 }

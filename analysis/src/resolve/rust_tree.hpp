@@ -84,6 +84,8 @@ private:
     /// What those of the files do whose modules lie in `dir`, or, `beside`, of all in it.
     const Declared& declared_for(std::string_view dir, bool beside);
     std::vector<FileId> owners_in(std::string_view dir);
+    /// Whether a `#[path]` of a file beside it, or of one further up, names `file`.
+    bool named_by_path(FileId file);
     std::optional<FileId> at(std::string_view dir, std::string_view base);
     /// Those of a file's statements, `rows`; RustUse::conditional too.
     Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
@@ -95,6 +97,7 @@ private:
     Declared parents_;
     std::map<FileId, Declared> declared_;                      // declared_in()
     std::map<std::pair<std::string, bool>, Declared> folders_; // declared_for()
+    std::map<std::string, std::set<FileId>> by_path_;          // named_by_path(), by folder
     std::map<FileId, std::vector<std::uint32_t>> around_;      // modules_of()
     std::map<FileId, std::set<std::uint32_t>> writers_;        // writes_items()
     std::map<FileId, std::vector<std::uint32_t>> by_name_;     // called(): the rows, by name

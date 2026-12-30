@@ -276,6 +276,10 @@ INSTANTIATE_TEST_SUITE_P(
         of_the_hub("a glob, and what that of a crate may have",
                    "#[cfg(unix)]\npub use crate::a::*;\npub use std::a::*;\n",
                    "src/a.rs:T outside"),
+        of_the_hub("a glob of a module that is a crate's in another build",
+                   "pub mod low {\n    #[cfg(unix)]\n    pub use crate::a as m;\n"
+                   "    #[cfg(not(unix))]\n    pub use std::a as m;\n}\npub use low::m::*;\n",
+                   "src/a.rs:T outside"),
         of_the_hub("an item that a glob has, and what that of a crate may have",
                    "pub use crate::a::*;\npub use std::a::*;\n", "src/a.rs:T outside",
                    {{"src/a.rs", "#[cfg(unix)]\npub struct T;\n"}}),

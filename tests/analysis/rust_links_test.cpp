@@ -19,10 +19,10 @@ using test::Sources;
 
 TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
     const std::string tree =
-        "{crate::a::T, crate::low::T as Other, crate::a::Own as T, crate::low::T as T}";
+        "{crate::a::T as First, crate::low::T as Other, crate::a::Own as T, crate::low::T as T}";
     Given given({{"Cargo.toml", kEdition2021},
                  {"src/lib.rs", "pub mod a;\npub mod low;\npub mod user;\n"},
-                 {"src/a.rs", "pub struct T;\npub struct Own;\n"},
+                 {"src/a.rs", "pub struct T;\npub struct Own {}\n"},
                  {"src/low.rs", "pub fn T() {}\n"},
                  {"src/user.rs", "use " + tree + ";\n"}});
     const auto at = [&](std::string_view before) {
@@ -58,6 +58,42 @@ TEST(RustTakenOfAFolder, IsOfTheOneThatAPathNames) {
                     {"src/low/m/far/b.rs", t}},
                    "crate::low::m::a::b"),
               "src/low/m/far/b.rs:T");
+}
+
+// The modules of a file that a `#[path]` names lie beside it, as those of a mod.rs do; a plain
+// `mod` that names it too has them in its folder. Built with rustc, each.
+TEST(RustTakenOfAFolder, IsThatOfTheFileThatAPathNames) {
+    const auto said = [](Sources files, const std::string& path) {
+        files.insert({{"Cargo.toml", kEdition2021}, {"src/user.rs", "use " + path + "::T;\n"}});
+        files["src/lib.rs"] += "pub mod user;\n";
+        Given given(files);
+        return given.said(resolve::RustLinks(given).taken(*given.file("src/user.rs"), 0, "T"));
+    };
+    const std::string t = "pub struct T;\n";
+    const std::string child = "pub mod child;\n";
+    EXPECT_EQ(said({{"src/lib.rs", "#[path = \"actual.rs\"]\npub mod x;\n"},
+                    {"src/actual.rs", child},
+                    {"src/child.rs", t}},
+                   "crate::x::child"),
+              "src/child.rs:T");
+    EXPECT_EQ(said({{"src/lib.rs", "#[path = \"low/actual.rs\"]\npub mod x;\n"},
+                    {"src/low/actual.rs", child},
+                    {"src/low/child.rs", t}},
+                   "crate::x::child"),
+              "src/low/child.rs:T");
+    EXPECT_EQ(said({{"src/lib.rs", "#[path = \"actual.rs\"]\npub mod x;\npub mod actual;\n"},
+                    {"src/actual.rs", child},
+                    {"src/actual/child.rs", t},
+                    {"src/child.rs", t}},
+                   "crate::x::child"),
+              "src/actual/child.rs:T src/child.rs:T");
+    // Of a file that no `#[path]` names they lie in its folder alone.
+    EXPECT_EQ(said({{"src/lib.rs", "pub mod actual;\n"},
+                    {"src/actual.rs", child},
+                    {"src/actual/child.rs", t},
+                    {"src/child.rs", t}},
+                   "crate::actual::child"),
+              "src/actual/child.rs:T");
 }
 
 // The file that a `#[path]` in `mod a { }` names is a module of that: its `super` is `a`.

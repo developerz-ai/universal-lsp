@@ -158,6 +158,9 @@ private:
         case Target::Is::nothing:
             break;
         }
+        if (move.before != move.text()) {
+            detail::require_writable(move.from);
+        }
         directories_.make_for(move.to);
         staged_[i] =
             std::make_unique<detail::StagedFile>(move.to, move.text(), fs::canonical(move.from));

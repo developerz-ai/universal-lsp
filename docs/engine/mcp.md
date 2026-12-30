@@ -222,7 +222,7 @@ answer. Token estimate:
 Source is re-read from disk on every answer and checked against the indexed content
 hash. A file that drifted is served whole (when it fits) or not at all, never sliced
 at stale line numbers. The write tools refuse a drifted file outright, and write
-nothing when any file of the edit cannot be replaced. One that turns
+nothing when any file of the edit cannot be replaced, or is read-only. One that turns
 out so half way (the disk filled, somebody saved the file) takes the others back with
 it: the very files that were there, never over a save that came since, and the answer
 says `nothing was written` with the cause. Where one cannot go back either, the answer

@@ -245,6 +245,7 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
         try {
+            detail::require_writable(files[i].path);
             staged[i] = std::make_unique<detail::StagedWrite>(files[i].path, files[i].after);
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});

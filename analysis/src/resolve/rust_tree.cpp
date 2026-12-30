@@ -265,8 +265,9 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
                         bool plain = true;
                         for (auto up = d; up != kNone; up = parent->defs.parent[up]) {
                             plain = plain && !moved(*parent, up);
-                            name = std::string(parent->str(parent->defs.name[up])) +
-                                   (name.empty() ? "" : "/" + name);
+                            if (!name.empty())
+                                name.insert(0, "/");
+                            name.insert(0, parent->str(parent->defs.name[up]));
                         }
                         const auto from = files_.path(owner);
                         const auto matches = [&](std::string_view at) {

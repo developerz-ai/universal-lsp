@@ -4,12 +4,15 @@
 // nobody disturbed.
 #include "../workspace/fake_watcher.hpp"
 #include "damaged_cache.hpp"
+#include "engine/cache/byte_codec.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/facts_parts.hpp"
+#include "engine/cache/ulix.hpp"
 #include "engine/core/hash.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <fstream>
 #include <mutex>
 #include <set>
 #include <stdexcept>
@@ -17,6 +20,15 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#include "engine/core/handles.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace ulsp::test {
 namespace {
@@ -124,30 +136,37 @@ protected:
     }
 };
 
-TEST_F(FactsPartsTest, AKillAtEveryStepOfAPartIsGoneOnFrom) {
+struct PartCrash {
+    std::string_view step;
+    int nth;
+    std::string name;
+};
+
+// Each crash has its own workspace and CPU budget.
+class FactsPartCrashTest : public FactsPartsTest, public testing::WithParamInterface<PartCrash> {};
+
+TEST_P(FactsPartCrashTest, APartInterruptedAtAnyStepIsGoneOnFrom) {
+    const auto& [step, nth, name] = GetParam();
     const Answers wanted = undisturbed();
-    for (const auto& [step, nth] : std::vector<std::pair<std::string_view, int>>{{"rename", 1},
-                                                                                 {"part", 2},
-                                                                                 {"write", 2},
-                                                                                 {"write-half", 2},
-                                                                                 {"fsync", 2},
-                                                                                 {"rename", 2}}) {
-        SCOPED_TRACE(std::string(step) + " of part " + std::to_string(nth));
-        fs::remove_all(cache());
-        fs::create_directories(cache());
-        die_at(step, nth);
-        EXPECT_FALSE(fs::exists(cache() / cache::index_file));
-        ASSERT_EQ(segments().size(), static_cast<std::size_t>(nth - 1));
-        spit(cache() / "facts-9.ulf.tmp", "half of a pa"); // a killed process cleans nothing up
-        const auto report = go_on(wanted);
-        if (nth == 1) {
-            EXPECT_EQ(report.reused, 0U);
-        } else {
-            EXPECT_GE(report.reused, FactsParts::part_files);
-        }
-        EXPECT_FALSE(fs::exists(cache() / "facts-9.ulf.tmp"));
+    die_at(step, nth);
+    EXPECT_FALSE(fs::exists(cache() / cache::index_file));
+    ASSERT_EQ(segments().size(), static_cast<std::size_t>(nth - 1));
+    spit(cache() / "facts-9.ulf.tmp", "half of a pa"); // a killed process cleans nothing up
+    const auto report = go_on(wanted);
+    if (nth == 1) {
+        EXPECT_EQ(report.reused, 0U);
+    } else {
+        EXPECT_GE(report.reused, FactsParts::part_files);
     }
+    EXPECT_FALSE(fs::exists(cache() / "facts-9.ulf.tmp"));
 }
+
+INSTANTIATE_TEST_SUITE_P(
+    CrashPoints, FactsPartCrashTest,
+    testing::Values(PartCrash{"rename", 1, "FirstRename"}, PartCrash{"part", 2, "SecondPart"},
+                    PartCrash{"write", 2, "SecondWrite"}, PartCrash{"write-half", 2, "SecondHalf"},
+                    PartCrash{"fsync", 2, "SecondSync"}, PartCrash{"rename", 2, "SecondRename"}),
+    [](const auto& test) { return test.param.name; });
 
 TEST_F(FactsPartsTest, WhatWasExtractedIsExtractedNoMoreAndWrittenOnce) {
     const Answers wanted = undisturbed();
@@ -240,18 +259,58 @@ TEST_F(FactsPartsTest, APartThatIsNotWholeIsNotUsed) {
     const auto parts = segments();
     ASSERT_EQ(parts.size(), 2U);
     { // a page the disk lost
-        auto bytes = slurp(parts[0]);
+        const auto& part = parts[0];
+        auto bytes = slurp(part);
+        ASSERT_GT(bytes.size(), 1U);
+#if defined(_WIN32)
+        const auto intact = bytes;
+#endif
         bytes.at(bytes.size() / 2) ^= 0x5a;
-        spit(parts[0], bytes);
+#if defined(_WIN32)
+        // Deny in-place writes and replacement until the atomic writer reports contention.
+        auto reader =
+            core::own_handle(::CreateFileW(part.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        ASSERT_NE(reader, nullptr);
+        { // The old fixture did not check whether the truncating stream opened.
+            std::ofstream out(part, std::ios::binary | std::ios::trunc);
+            ASSERT_FALSE(out.is_open());
+        }
+        ASSERT_TRUE(slurp(part) == intact);
+        ASSERT_NO_THROW(cache::read_part(cache(), part.filename().string()));
+
+        bool blocked = false;
+        cache::write_atomic(part, bytes, [&](std::string_view step) {
+            if (step == "rename blocked") {
+                blocked = true;
+                reader.reset();
+            }
+        });
+        ASSERT_TRUE(blocked);
+#else
+        cache::write_atomic(part, bytes);
+#endif
+        ASSERT_TRUE(slurp(part) == bytes);
     }
     { // cut short
         const auto bytes = slurp(parts[1]);
-        spit(parts[1], bytes.substr(0, bytes.size() / 2));
+        ASSERT_GT(bytes.size(), 1U);
+        const auto truncated = std::string_view(bytes).substr(0, bytes.size() / 2);
+        cache::write_atomic(parts[1], truncated);
+        ASSERT_TRUE(slurp(parts[1]) == truncated);
     }
-    spit(cache() / "facts-77.ulf", "no segment at all");
+    const auto stray = cache() / "facts-77.ulf";
+    constexpr std::string_view garbage = "no segment at all";
+    cache::write_atomic(stray, garbage);
+    ASSERT_TRUE(slurp(stray) == garbage);
+    for (const auto& part : {parts[0], parts[1], stray}) {
+        SCOPED_TRACE(part.string());
+        ASSERT_TRUE(fs::exists(part));
+        ASSERT_THROW(cache::read_part(cache(), part.filename().string()), cache::CacheRejected);
+    }
     const auto report = go_on(wanted);
     EXPECT_EQ(report.reused, 0U);
-    EXPECT_FALSE(fs::exists(cache() / "facts-77.ulf"));
+    EXPECT_FALSE(fs::exists(stray));
 }
 
 // Its checksums are right and its entries do not decode: seen before any of them is used,

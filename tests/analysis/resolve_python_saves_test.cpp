@@ -56,20 +56,18 @@ TEST_P(PythonSaves, LeaveWhatAFreshGraphSays) {
         test::ExtractedFiles extracted;
         auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
         test::load(*graph, files, extracted);
-        std::set<std::string> unlabelled;
+        test::Kept kept;
         if (start == test::Start::restored) {
+            kept = test::kept_of(*graph, files);
             graph = test::restored(*graph, files, extracted);
-            for (const auto& [path, _] : files) {
-                unlabelled.insert(path);
-            }
         }
         const auto save = [&](const std::string& text) {
             files["pkg/__init__.py"] = text;
             test::feed(*graph, "pkg/__init__.py", text, extracted);
             for (const auto file : graph->settle()) {
-                unlabelled.erase(std::string(graph->resolver().path(file)));
+                kept.erase(std::string(graph->resolver().path(file)));
             }
-            return test::differs(*graph, files, unlabelled, extracted);
+            return test::differs(*graph, files, kept, extracted);
         };
         for (const auto& [below, second] : kStatements) {
             EXPECT_EQ(save(first + second), "") << above << ", and now below it " << below;
@@ -187,6 +185,9 @@ INSTANTIATE_TEST_SUITE_P(
 const std::string kTill = "class Till:\n    def open(self):\n        return 1\n\n\n";
 const std::string kGive = "def give() -> Till:\n    return KEPT[0]\n\n\n";
 const std::string kFromKit = "from kit import Till\n\n\n";
+/// Another file is not told which of two annotations it is that stands between the two: that of
+/// `give` is a guess beside this one (PythonUses::of_either_type).
+const std::string kNames = "class Low:\n    def put(self, till: Till):\n        return till\n\n\n";
 
 /// far.py calls what `give` of use.py gives, whose text is `before` and then `after`.
 test::Save moved(const char* what, const std::string& before, const std::string& after) {
@@ -200,19 +201,21 @@ test::Save moved(const char* what, const std::string& before, const std::string&
 // An annotation is read where it stands, or once the module is there (extract::kReadBetween).
 INSTANTIATE_TEST_SUITE_P(
     OfATypeBoundTwice, PythonSave,
-    testing::Values(moved("a function is moved between the two", kFromKit + kTill + kGive,
-                          kFromKit + kGive + kTill),
-                    moved("and from there", kFromKit + kGive + kTill, kFromKit + kTill + kGive),
-                    moved("the file says which it is", kFromKit + kGive + kTill,
-                          "from __future__ import annotations\n" + kFromKit + kGive + kTill),
-                    moved("a class that names none comes between", kFromKit + kTill + kGive,
-                          kFromKit + "class Low:\n    pass\n\n\n" + kTill + kGive),
-                    test::Save{
-                        "a star above it has one from now on",
-                        {{"kit.py", "LIMIT = 3\n"},
-                         {"use.py", "from kit import *\n\n\n" + kGive + kTill},
-                         {"far.py", "from use import give\n\n\ndef go():\n    give().open()\n"}},
-                        {{"kit.py", kTill}}}));
+    testing::Values(
+        moved("a function is moved between the two", kFromKit + kTill + kGive,
+              kFromKit + kGive + kTill),
+        moved("and from there", kFromKit + kGive + kTill, kFromKit + kTill + kGive),
+        moved("the file says which it is", kFromKit + kGive + kTill,
+              "from __future__ import annotations\n" + kFromKit + kGive + kTill),
+        moved("a class that names one comes between", kFromKit + kTill + kGive,
+              kFromKit + kNames + kTill + kGive),
+        moved("a class that names none comes between", kFromKit + kNames + kTill + kGive,
+              kFromKit + "class Low:\n    pass\n\n\n" + kTill + kGive),
+        test::Save{"a star above it has one from now on",
+                   {{"kit.py", "LIMIT = 3\n"},
+                    {"use.py", "from kit import *\n\n\n" + kGive + kTill},
+                    {"far.py", "from use import give\n\n\ndef go():\n    give().open()\n"}},
+                   {{"kit.py", kTill}}}));
 
 const std::string kBox = "\n    class Box(Till):\n        pass\n\n";
 /// It runs once the module is read, and finds what stands below it too.

@@ -14,3 +14,7 @@
 !packaging/minisign.pub
 !packaging/systemd/
 !packaging/launchd/
+!scripts/lib/cli.ts
+!scripts/lib/compile-commands.ts
+!scripts/lib/log.ts
+!scripts/release/profile-fit.ts

@@ -142,3 +142,9 @@ with `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_OMIT_DEPREC
   (`scripts/lint/sqlite-boundary.ts`): nothing reads an export back, and no query path
   touches SQLite (spec §2 — recursive CTEs measured 100x slower than native traversal).
 - **Cost.** About 1.5 MB of the static binary, under the release size guard.
+
+## Note 2026-12-30 — what the size came to
+
+The source of 1.6.0 is 97.5 MB as it was published, and 94.1 MB with a profile for the compiler
+([0037](0037-the-compilers-profile-is-in-the-tree.md)): what never runs is compiled for size. The cap is as it
+was. It goes down to 98 MB with the first release that has the profile, if that is under it.

@@ -89,6 +89,9 @@ It exits as the command did, and what that wrote to `$OUT` is in `tmp/remote/<ru
 the branch starts with the objects of this one. `--commit <branch>@<sha>` runs that commit and nothing
 of the checkout.
 
+`bin/dev profile-release` goes the same way, and takes [the profile](../engine/releasing.md#the-profile) of
+the release binary on a runner of each system.
+
 **A list of them, for several branches at once**: `bin/dev prove <file>` runs each line on a runner of its
 own, eight side by side, and says in a line how it ended and which tests ran, with the digest of what is red.
 `!` marks a commit that has the test and not the fix: a test of it has to fail. A build that broke, a regex that

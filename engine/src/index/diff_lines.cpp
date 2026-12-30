@@ -66,22 +66,29 @@ public:
             return std::nullopt;
         }
         number_lines();
+        // Looked for by the rarest line, and compared by number: a file may repeat one line, or a
+        // few, a hundred thousand times.
         std::vector<std::uint32_t> numbers;
         numbers.reserve(wanted.size());
+        const std::vector<std::uint32_t>* rarest = nullptr;
+        std::uint32_t before = 0; // the lines of `wanted` above it
         for (const std::string_view line : wanted) {
             const auto known = number_.find(line);
             if (known == number_.end()) {
                 return std::nullopt;
             }
+            const auto& places = places_[known->second];
+            if (rarest == nullptr || places.size() < rarest->size()) {
+                rarest = &places;
+                before = static_cast<std::uint32_t>(numbers.size());
+            }
             numbers.push_back(known->second);
         }
-        // Looked for by the rarest line, and compared by number: a file may repeat one line, or a
-        // few, a hundred thousand times.
-        const auto rarest = std::ranges::min_element(
-            numbers, {}, [&](std::uint32_t number) { return places_[number].size(); });
-        const auto before = static_cast<std::uint32_t>(rarest - numbers.begin());
+        if (rarest == nullptr) {
+            return std::nullopt; // no line at all
+        }
         std::optional<std::uint32_t> found;
-        for (const std::uint32_t place : places_[*rarest]) {
+        for (const std::uint32_t place : *rarest) {
             if (place < before || numbers.size() > text_.size() - (place - before) ||
                 !std::ranges::equal(numbers,
                                     std::span(text_).subspan(place - before, numbers.size()))) {

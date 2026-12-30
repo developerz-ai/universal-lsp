@@ -241,7 +241,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed/tier per language, failed files, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
 | `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                         |
-| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven)                                                                                                                                                                                                                                                                                                                                                                                       |
+| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                       |
 | `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                               |
 | `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                      |
 
@@ -652,6 +652,58 @@ when it went out: a body that a budget cut, or that `explore` showed the ends of
 (`tests/engine/mcp/mcp_dedup_test.cpp`). Off by default in both: one session
 serves many prompts (dz) and subagents (Claude Code), and a context can be compacted, so a
 reference to an answer the model never saw is a hole in its context.
+
+#### Moving a file
+
+`rename` with a path as its `handle` moves that file, or directory, to the path in `new_name`, and
+writes every import that led to it so that it still does
+([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md)):
+
+```text
+rename {"handle":"src/till.ts","new_name":"src/desk/till.ts"}
+
+rename from src/till.ts
+rename to src/desk/till.ts
+...
+-import { open } from "@app/till";
++import { open } from "@app/desk/till";
+```
+
+- **Both are paths from the workspace's root**, or absolute in it. `src/desk/` with its slash is
+  "into that directory". A bare `desk.ts` for a file in `src/` is asked about, for it may be meant
+  beside it. A name without a `/` that is a directory's and a symbol's is the symbol's.
+- **The style stays**: quotes, an extension or none, relative or an alias. Where no alias leads to the
+  new place a path does. An import that still leads there (`./till` for `till.ts` that became
+  `till/index.ts`) is left alone.
+- **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
+  `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
+  **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
+  own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
+  `require` and `require_relative`, **PHP** `require` and `include`, **Lua** `require`, **Sass** (a
+  module keeps its name with `as`), **CSS** and **HTML**.
+- **What the moved file imports** is written from its new place, a file that is not indexed too
+  (`./logo.svg`).
+- **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
+  `patch("app.till.open")`, a list in `CMakeLists.txt`, a page.
+- **A directory** goes with all that is in it, up to 5,000 files and 64 MiB. With a symbolic link or a
+  repository in it, it is refused.
+
+Refused, with the reason and nothing written:
+
+- an import that no spelling keeps for certain (`keep` says that you edit it yourself; `allow_heuristic`
+  says nothing here), files that are not indexed yet, and one that changed since it was;
+- a file at the new path, a path outside the workspace, a directory on the way that is a link;
+- a file whose place says what it declares: Java, Kotlin, Scala, a Go file that leaves its package or
+  its builds, Rust, a class that composer.json's PSR-4 rules or Zeitwerk load by its path. The answer
+  says what else has to change.
+
+Every edited text is read again as the index will read it, and has to lead to the moved file, before
+anything is written. On the disk the new file comes first, then who imports it, and the old one goes
+last: a call that is stopped half way leaves both, every import finds one of them, and the same call goes on from
+there. `git` sees the rename by the content; nothing is staged.
+
+Not seen: that git ignores the new place, where the index does not look; and that a script finds a
+module only because both stand in the workspace's root.
 
 ### Routes
 

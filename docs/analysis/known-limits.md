@@ -751,11 +751,12 @@ Then:
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
   `() => this`) is the object it is read of in the same file, and a guess in another. A
   `static make() { return new this(); }` gives no type.
-- **TypeScript, JavaScript: what an imported value gives.** After `import { repo } from "./repo"`,
-  where `export const repo = new Repo()`, `repo.find()` is certain and `repo.find().run()` a guess,
-  as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
-  file that imports the name does not know that it holds an object. Of an imported function
-  (`make().run()`) and an imported class it does.
+- **TypeScript, JavaScript: what an imported value gives** is followed where the file that writes it
+  says what it is (`export const repo = new Repo()`, `repo: Repo`), and is a guess where that is told
+  by more than a name: a property of an object that is written out (`api.repo.find()` of
+  `export const api = { repo: new Repo() }`, whose functions alone have a name here), what a library
+  makes (`z.object({ .. })`), a `let own = repo`, which may be given another, and JavaScript's
+  `export let repo`. Pinned: `ImportedChains`.
 - **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
   inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
   itself is certain, and so are the members of an `extends z.Day`.

@@ -87,6 +87,9 @@ struct Builtins {
     Sym constructor = kNoId;
     /// The plugin lists library types that hand on an argument (TypeRules::wrappers).
     bool wrappers = false;
+    /// A name that the file does not bind may be of a value, whose element is read (`rows[0]` of
+    /// an import): TypeScript, JavaScript. Elsewhere it is of a class.
+    bool names_values = false;
 };
 
 } // namespace ulsp::analysis::types

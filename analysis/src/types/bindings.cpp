@@ -166,7 +166,12 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     }
     // `const { load } = api` reads `api.load`, whatever `api` is.
     const bool members = script() && parse::type_of(target) == "object_pattern";
-    const auto held = members ? receiver(value, depth + 1) : expr(value, depth + 1);
+    // `const own = api` is that one for good.
+    const bool same = script() && declares && annotated == kNoId &&
+                      text(ts_node_child(parse::parent_of(n), 0)) == "const";
+    const auto held = members ? receiver(value, depth + 1)
+                      : same  ? held_value(value, depth + 1)
+                              : expr(value, depth + 1);
     for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
         visit(field(n, otherwise), depth + 1);
     }

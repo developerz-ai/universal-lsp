@@ -4,6 +4,7 @@
 #include "cpp_paths.hpp"
 #include "function_types.hpp"
 #include "global_types.hpp"
+#include "imported_values.hpp"
 #include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
@@ -22,6 +23,14 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
+
+/// `find` of `const api = { find() {} }`: the one object's own, and of no class.
+static bool of_object(const FileRecord& r, std::uint32_t def) {
+    const auto& defs = r.surface().defs;
+    const auto parent = defs.parent[def];
+    return r.unseen_names == extract::UnseenNames::es_module && parent != extract::kNone &&
+           may_hold_function(defs.kind[parent]);
+}
 
 /// Kotlin calls nothing but a companion's or an object's member there; in Rust, Python and
 /// Go any function of the type may be, and gives the same either way.
@@ -62,7 +71,10 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
             return {};
         }
         const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
-        auto o = Outcome::of(member_of(*cls, name, context, 0), p);
+        // `Kit . find()` of an `interface Kit` beside `const Kit`: the constant's.
+        const bool named = in.itself && self_.unseen_names == extract::UnseenNames::es_module;
+        auto o = Outcome::of(
+            named ? called_on(*cls, name, context) : member_of(*cls, name, context, 0), p);
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);
         }
@@ -205,6 +217,9 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
 
 std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (member == extract::kClassItself) {
+        if (auto value = ImportedValues(*this).named(in)) { // `repo . find()`, an object
+            return value;
+        }
         auto itself = in;
         itself.itself = true;
         return itself;
@@ -337,7 +352,8 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
     if (const bool shared = rec(target.file).is_static(target.def);
         in.itself ? !shared && marks_statics(rec(target.file).language) &&
-                        extract::is_member(rec(target.file).surface(), target.def)
+                        extract::is_member(rec(target.file).surface(), target.def) &&
+                        !of_object(rec(target.file), target.def)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }

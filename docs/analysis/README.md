@@ -463,6 +463,11 @@ count as changed.
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.
+- **What an imported value is** (`resolve/imported_values.cpp`): after `import { repo } from "./repo"`
+  the file knows a name. The path `repo . find()` starts with it, and its first step asks where
+  the name is written: a constant gives an object of its type, whichever way it is exported, a class
+  itself. `const own = repo`, a field `repo = repo` and an element `rows[0]` keep the path, so
+  `Defs::type` may be `repo .`, a name of that file.
 - **A method written in another file than its class** (`resolve/members_apart.cpp`): Go's
   `func (r *Repo) Find()`, Swift's `extension Repo`, C++'s `void Till::open() {}`. It is of the class
   that the name means there, not of whichever has the name: Go's of its package, Swift's of its module
@@ -973,7 +978,7 @@ count as changed.
   `open()`. `Till.open()` and `kit.Till.open()` ask the class, and `new Till().open()`, whose
   receiver is spelled the same, says that it is made (`extract::kMade`). What a module hands on by
   `export default new Till()` or `module.exports = new Till()` is an instance too, under whatever
-  name it is imported (`Lookup::of_made`). Where the side that is asked for has no member of the
+  name it is imported (`ImportedValues::of_made`). Where the side that is asked for has no member of the
   name, the other side's is a guess (`or_other_side`): nobody says in JavaScript what `Till` holds.
   What is given to an object there (`kit.open = () => 1`) says so in `Defs::receiver`, and no bare
   `open` means it, but where a variable of the name has it too: `var open = kit.open = () => 1`

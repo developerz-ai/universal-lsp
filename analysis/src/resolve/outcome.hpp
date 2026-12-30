@@ -169,6 +169,10 @@ bool accepts(extract::RefContext context, extract::DefKind kind,
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.
 bool of_value(extract::RefContext context) noexcept;
 
+/// `o`, what a name may be, for a use of it as a value: `const Kit` and not the `interface Kit`
+/// beside it.
+Outcome values_of(Workspace& ws, Outcome o);
+
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of
 /// Constructors (constructors.hpp). A call by the name alone runs one in Dart and C++; in Java

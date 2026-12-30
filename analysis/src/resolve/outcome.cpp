@@ -113,6 +113,24 @@ bool of_value(RefContext context) noexcept {
            context == RefContext::decorate;
 }
 
+Outcome values_of(Workspace& ws, Outcome o) {
+    const auto value = [&](SymRef t) {
+        return t.def == extract::kNone ||
+               extract::names_value(ws.records[t.file].surface().defs.kind[t.def]);
+    };
+    if (o.kind != Outcome::Kind::candidates || std::ranges::none_of(o.targets, value) ||
+        std::ranges::all_of(o.targets, value)) {
+        return o;
+    }
+    std::erase_if(o.targets, [&](SymRef t) { return !value(t); });
+    auto values = Outcome::of(std::move(o.targets), o.alone);
+    values.closed = o.closed && !values.certain();
+    if (o.in_doubt) {
+        values.demote();
+    }
+    return values;
+}
+
 std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class) {
     const auto first = found.front();
     if (first.def == extract::kNone) {

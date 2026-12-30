@@ -206,10 +206,14 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     // `Color.RED.label()`: read as the path of a type by its capital, and maybe a value's. Where
     // the type does not decide, the path does.
     const bool jvm = types.rules().style == Style::java || types.rules().style == Style::kotlin;
-    const auto itself = [&](std::uint32_t r) { // extract::name_itself
+    const bool script = types.rules().style == Style::typescript;
+    // Of `own` after `const own = repo` that it is `repo` (extract::name_itself). `repo.find()`
+    // spells the name, and needs no hint.
+    const auto on_name = [&](std::uint32_t r, TermId type) {
+        auto path = elsewhere(type, script);
         const auto on = facts.str(refs.receiver[r]);
-        return types.rules().style == Style::typescript &&
-               (on == extract::kObjectOfKey || on == "window");
+        const bool spelled = on != "window" && extract::name_itself(path) == on;
+        return spelled ? std::string{} : path;
     };
     const bool python = types.rules().style == Style::python;
     // How often the module gives a name a value that is no definition's.
@@ -263,7 +267,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
-        } else if (auto path = elsewhere(type, itself(r)); !path.empty()) {
+        } else if (auto path = on_name(r, type); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         } else if (python) {
             const auto on = facts.str(refs.receiver[r]);
@@ -279,7 +283,6 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
-    const bool script = types.rules().style == Style::typescript;
     const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;
     for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
@@ -344,7 +347,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                    (python || script) && !of.empty() && of == around) {
             // `this.me()`, where a base in another file has `me`: of whom this one is read of.
             say(i, *it->second, types.foreign_path(type, false, std::string(extract::kSelfType)));
-        } else if (auto path = elsewhere(type); !path.empty()) {
+        } else if (auto path = elsewhere(type, script); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));
         }

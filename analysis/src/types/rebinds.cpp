@@ -49,8 +49,18 @@ void Generator::hand_on(Binding& name) {
     }
 }
 
+TermId Generator::held_value(TSNode n, int depth) {
+    const auto* r = script() ? rule(n) : nullptr;
+    const bool elsewhere =
+        r != nullptr && r->role == Role::identifier && lookup(text(n)) == nullptr;
+    return elsewhere ? receiver(n, depth) : expr(n, depth);
+}
+
 TermId Generator::read_list(TSNode n, int depth) {
     const auto* r = rule(n);
+    if (r != nullptr && r->role == Role::identifier && script() && lookup(text(n)) == nullptr) {
+        return receiver(n, depth); // `rows[0]` of an import
+    }
     if (r != nullptr && r->role == Role::identifier && holds_anything()) {
         return identifier(n, *r, false);
     }

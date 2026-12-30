@@ -170,6 +170,7 @@ add_library(ulsp_analysis
     src/resolve/go_interfaces.cpp
     src/resolve/go_modules.cpp
     src/resolve/imported_names.cpp
+    src/resolve/imported_values.cpp
     src/resolve/accessors.cpp
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp

@@ -1,7 +1,7 @@
 // A member of a value that another module made: `shared.get()` after
 // `export const shared = new Store()`, whichever way the import is spelled. Certain when the
 // value's type is proven where it is written, and only a candidate where a local hides the
-// import or the value may be another one (module_names.cpp, held_member).
+// import or the value may be another one (module_names.cpp, held_member; imported_values.cpp).
 #include "edge_cases.hpp"
 
 namespace {

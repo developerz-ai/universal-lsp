@@ -316,7 +316,8 @@ bool Solver::elsewhere(TermId value) const {
     const Term& t = store_.term(value);
     return builtins_.wrappers &&
            (t.kind == TermKind::external ||
-            (t.kind == TermKind::foreign && store_.name(t.name) != kClassItself) ||
+            (t.kind == TermKind::foreign &&
+             (builtins_.names_values || store_.name(t.name) != kClassItself)) ||
             (t.kind == TermKind::nominal && !is_class(real(t.name))));
 }
 
@@ -365,6 +366,8 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                 }
             }
             unify(c.b, instance(term.name, {}), index);
+        } else if (foreign_type && builtins_.names_values) { // `const own = make; own()`
+            unify(c.b, store_.external(store_.term(store_.args(callee)[0]).name), index);
         } else if (foreign_type) {
             unify(c.b, made_elsewhere(store_.term(store_.args(callee)[0]).name, callee), index);
         } else if (term.kind == TermKind::foreign && !store_.name(term.name).ends_with(")")) {

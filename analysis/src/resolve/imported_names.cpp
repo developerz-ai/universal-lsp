@@ -3,6 +3,7 @@
 // spec means is imports.cpp's.
 #include "ambient_modules.hpp"
 #include "closed_sets.hpp"
+#include "imported_values.hpp"
 #include "imports.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
@@ -432,7 +433,7 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             (takes || item.empty())) {
             // `export default new Till()`: a Till, whatever is called as the import is. `require`
             // gives what CommonJS adds to it as well, `module.exports.open = ..`.
-            if (auto made = of_made(imp.targets, takes, name, context);
+            if (auto made = ImportedValues(*this).of_made(imp.targets, takes, name, context);
                 made.kind != Outcome::Kind::none) {
                 if (!made.found()) { // and never what the class of the name has for certain
                     auto other = in_exports(imp.targets, name, context);

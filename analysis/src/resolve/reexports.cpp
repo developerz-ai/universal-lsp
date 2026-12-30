@@ -2,6 +2,7 @@
 // walk through it.
 #include "analysis/extract/block_scopes.hpp"
 #include "closed_sets.hpp"
+#include "imported_values.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -439,7 +440,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     if (const auto walk = ws_.export_walks.find(key);
         walk != ws_.export_walks.end() && !walk->second.made.empty()) {
         const auto made = walk->second.made; // a copy: the next lookup may add a walk
-        if (auto o = of_made(made, true, name, context); o.found()) {
+        if (auto o = ImportedValues(*this).of_made(made, true, name, context); o.found()) {
             return o;
         }
     }

@@ -230,7 +230,8 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
-        const auto v = expr(value, depth + 1);
+        const bool lasts = rules_.closed_classes && !annotated; // `repo = repo`, an import
+        const auto v = lasts ? held_value(value, depth + 1) : expr(value, depth + 1);
         if (annotated) {
             flows(v, slot, value, "class.field");
         } else {

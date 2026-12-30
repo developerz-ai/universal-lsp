@@ -37,6 +37,30 @@ bool self_word(std::string_view word) {
     return std::ranges::find(words, word) != words.end();
 }
 
+std::optional<NameVerdict> FileNames::of_a_module(const NameSubject& subject,
+                                                  std::string_view receiver, std::uint32_t begin) {
+    if (language_->id() != "elixir" || subject.member) {
+        return std::nullopt;
+    }
+    const auto root = first_part(receiver);
+    if (!module_written(root)) {
+        // A module is a value like any other, and what a struct has is read without the brackets.
+        return text_.substr(begin + subject.name.size()).starts_with('(')
+                   ? std::optional(NameVerdict::open)
+                   : std::nullopt;
+    }
+    if (!subject.given_out) {
+        return std::nullopt;
+    }
+    const auto rows = binding(root, begin);
+    const bool elsewhere = rows.empty()
+                               ? root != "__MODULE__" && outside(receiver)
+                               : std::ranges::all_of(rows, [&](std::uint32_t row) {
+                                     return outside(facts_->str(facts_->imports.spec[row]));
+                                 });
+    return elsewhere ? NameVerdict::explained : NameVerdict::open;
+}
+
 /// `x.run`, `x::run`, whatever `x` is.
 NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                std::uint32_t begin) {
@@ -45,6 +69,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const bool path = place.kind == Place::Kind::path;
     const bool any = subject.member || subject.nested; // declared in a type
+    if (const auto told = of_a_module(subject, place.receiver, begin)) {
+        return *told;
+    }
     if (place.receiver == "?") {
         return any || path                ? NameVerdict::open
                : handed_on_whole(subject) ? NameVerdict::presumed

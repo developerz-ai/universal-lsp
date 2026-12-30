@@ -262,6 +262,10 @@ private:
     std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     // name_members.cpp
+    /// What Elixir's `Shop.Front.open()` and `desk.open()` say by more than the name; nothing for
+    /// any other place behind `receiver`.
+    std::optional<NameVerdict> of_a_module(const NameSubject& subject, std::string_view receiver,
+                                           std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
     bool may_initialize(const NameSubject& subject, std::uint32_t begin);

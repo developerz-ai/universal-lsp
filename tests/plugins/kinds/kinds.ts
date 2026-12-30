@@ -49,6 +49,8 @@ export const load = async (id: Id): Promise<void> => {}; // defs: function load
 namespace Geometry { // defs: module Geometry
   export const PI = 3.14; // defs: constant Geometry.PI
   export let scale = 1; // defs: variable Geometry.scale
+  export const half = PI > 3 ? (r: number) => r / 2 : Number; // defs: constant Geometry.half
+  let unit: string; // defs: variable Geometry.unit
   export function circle(r: number): number { // defs: function Geometry.circle
     return PI * r * r * scale;
   }
@@ -61,6 +63,15 @@ declare global {
   }
   const VERSION: string; // defs: constant VERSION
   var legacy: string; // defs: variable legacy
+}
+
+declare const BUILD: string; // defs: constant BUILD
+declare let mode: string; // defs: variable mode
+export declare const RELEASE: string; // defs: constant RELEASE
+
+declare module "db" { // defs: module db
+  export const row: Shape; // defs: constant db.row
+  let open: boolean; // defs: variable db.open
 }
 
 const object = { // defs: constant object

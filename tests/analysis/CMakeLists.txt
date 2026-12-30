@@ -208,7 +208,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
             resolve_imported_chains_test.cpp resolve_imported_values_test.cpp
-            resolve_meanings_test.cpp resolve_type_guards_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_meanings_test.cpp resolve_type_guards_test.cpp
+            resolve_declared_constants_test.cpp
+            resolve_literals_test.cpp resolve_loaded_modules_test.cpp
             resolve_nested_types_test.cpp resolve_written_types_test.cpp
             resolve_callable_fields_test.cpp
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp

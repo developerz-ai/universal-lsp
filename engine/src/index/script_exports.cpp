@@ -86,6 +86,11 @@ Exports ScriptExports::of(const FileFacts& facts, std::uint32_t file, std::uint3
         next_.pop_back();
         look(step);
     }
+    if (out_.found.empty()) {
+        for (const auto& step : unsaid_) {
+            hand_out(step, own_of(step.file, step.item));
+        }
+    }
     std::ranges::set_difference(out_.found, by_name_,
                                 std::inserter(out_.renamed, out_.renamed.end()));
     return std::move(out_);
@@ -104,7 +109,7 @@ void ScriptExports::go(Step step) {
 }
 
 void ScriptExports::follow(const Step& step, std::uint32_t import, std::string_view item) {
-    const auto& [file, _, rest, itself, renamed] = step;
+    const auto& [file, _, rest, itself, renamed, by_star] = step;
     const auto spec = facts(file).str(facts(file).imports.spec[import]);
     if (spec.starts_with(alias_of)) {
         auto [first, behind] = cut(spec.substr(alias_of.size()));
@@ -126,8 +131,14 @@ void ScriptExports::follow(const Step& step, std::uint32_t import, std::string_v
     if (files.empty()) {
         out_.away.emplace(spec, item);
     }
+    // `run.js` beside `run.d.ts` is one module, and each says a part of it.
+    const bool alone = files.size() == 1;
     for (const auto there : files) {
-        go({.file = there, .item = std::string(item), .rest = rest, .renamed = renamed});
+        go({.file = there,
+            .item = std::string(item),
+            .rest = rest,
+            .renamed = renamed,
+            .by_star = by_star && alone});
     }
 }
 
@@ -142,6 +153,7 @@ bool ScriptExports::taken(const Step& step, bool handed_on) {
                 its.str(imports.bound_names[at]) == step.item) {
                 const auto item = exported_item(its, i, at);
                 auto from = step;
+                from.by_star = false;
                 from.renamed =
                     step.renamed || (step.rest.empty() && gives_another(item, step.item));
                 follow(from, i, item);
@@ -190,7 +202,7 @@ ScriptExports::Own ScriptExports::own_of(std::uint32_t file, std::string_view na
 }
 
 bool ScriptExports::add(const Step& step, const Own& own) {
-    const auto& [file, _, rest, itself, renamed] = step;
+    const auto& [file, _, rest, itself, renamed, by_star] = step;
     const auto& defs = facts(file).defs;
     const auto& those = own.handed.empty() ? own.at_top : own.handed;
     const auto found = [&, of = file, by_name = !renamed](std::uint32_t def) {
@@ -218,8 +230,13 @@ bool ScriptExports::add(const Step& step, const Own& own) {
     return !those.empty();
 }
 
+void ScriptExports::hand_out(const Step& step, const Own& own) {
+    out_.assumed = out_.assumed || (own.handed.empty() && own.in_a_value);
+    add(step, own);
+}
+
 void ScriptExports::look(const Step& step) {
-    const auto& [file, item, rest, itself, renamed] = step;
+    const auto& [file, item, rest, itself, renamed, by_star] = step;
     if (!is_script(snap_.files()[file]->language())) {
         out_.unnamed = true; // `import Till from './Till.vue'`
         return;
@@ -274,13 +291,18 @@ void ScriptExports::look(const Step& step) {
         }
     }
     const auto own = own_of(file, item);
-    if (!own.handed.empty() || stars.empty()) {
-        out_.assumed = out_.assumed || (own.handed.empty() && own.in_a_value);
-        add(step, own);
+    if (by_star && own.handed.empty() && stars.empty()) {
+        unsaid_.push_back(step);
         return;
     }
+    if (!own.handed.empty() || stars.empty()) {
+        hand_out(step, own);
+        return;
+    }
+    auto from = step;
+    from.by_star = true;
     for (const auto i : stars) { // what the file has and does not export, no import takes
-        follow(step, i, item);
+        follow(from, i, item);
     }
 }
 

@@ -84,6 +84,7 @@ private:
         std::string rest;
         bool itself = false;
         bool renamed = false; // Exports::renamed, by the modules so far
+        bool by_star = false; // `export *` leads there, which hands on what the module exports
 
         friend auto operator<=>(const Step&, const Step&) = default;
     };
@@ -99,11 +100,16 @@ private:
     Own own_of(std::uint32_t file, std::string_view name) const;
     /// Whether the file has any.
     bool add(const Step& step, const Own& own);
+    /// The same for who imports it, of a file that may not say what it hands out by the name.
+    void hand_out(const Step& step, const Own& own);
 
     const IndexSnapshot& snap_;
     const std::filesystem::path& root_;
     std::map<std::uint32_t, NamedFiles> named_;
     std::vector<Step> next_;
+    /// Where a star led to a definition that nothing says is exported: it counts where no other is
+    /// found. Two of them that export the name nobody could import it from.
+    std::vector<Step> unsaid_;
     std::set<Step> seen_; // a barrel may hand on itself
     std::uint32_t asking_ = 0;
     const Facts* own_ = nullptr; // of the file that asks

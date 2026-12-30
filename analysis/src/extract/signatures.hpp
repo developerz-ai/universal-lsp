@@ -19,8 +19,8 @@ namespace ulsp::analysis::extract::detail {
 std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
                           std::uint32_t at);
 
-/// The Defs::type of `item` that its syntax says by itself: what a Rust alias stands for, and
-/// kTellsType of a TypeScript function. Empty for any other.
+/// The Defs::type of `item` that its syntax says by itself: what a Rust alias stands for, what a
+/// TypeScript one is the `typeof`, and kTellsType of a TypeScript function. Empty for any other.
 std::string stated_type(std::string_view language, TSNode item, std::string_view source);
 
 /// modifier::virtual_, override_ and final_ of a C++ member function: they stand before and

@@ -397,6 +397,8 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
         self_.push_back(store_.unknown());
     }
     push_scope({});
+    const auto holder = script() ? parse::type_of(parse::parent_of(n)) : std::string_view{};
+    scopes_.back().space = holder == "internal_module" || holder == "module";
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
             if (std::string_view(ts_node_type(c)) == r.names) {

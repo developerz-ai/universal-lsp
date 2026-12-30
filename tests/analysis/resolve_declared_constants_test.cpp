@@ -81,6 +81,8 @@ INSTANTIATE_TEST_SUITE_P(
         declared("a constant", "export const repo: Repo;\n"),
         declared("said to be declared", "export declare const repo: Repo;\n"),
         declared("a variable", "export declare let repo: Repo;\n"),
+        declared("one that is written as a type", "export let repo = JSON.parse('') as Repo;\n"),
+        declared("and a `var`", "export var repo: Repo = null!;\n"),
         of_module("a constant of a module", "export const repo: Repo;\n"),
         of_module("a variable of one", "export var repo: Repo;\n"),
         of_module("one that is not said to be handed on", "const repo: Repo;\n"),

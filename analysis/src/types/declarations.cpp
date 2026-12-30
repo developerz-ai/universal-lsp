@@ -45,7 +45,10 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         return;
     }
     if (nr == nullptr || nr->role != Role::identifier) {
-        (void)function(n, r, kNoId, depth, &result); // an object-literal method
+        (void)function(n, r, kNoId, depth, &result);
+        if (script()) { // `find() {}` in an object: what a call gives
+            site(name, SiteKind::def_type, result);
+        }
         return;
     }
     if (!scopes_.back().names.contains(text(name))) {

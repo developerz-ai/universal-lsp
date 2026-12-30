@@ -161,7 +161,7 @@ Outcome meant_as(Workspace& ws, Outcome o, RefContext context) {
 }
 
 Outcome base_of(Workspace& ws, Outcome o, bool value) {
-    if (value && !o.certain()) {
+    if (value) {
         o = values_of(ws, std::move(o));
     }
     if (const auto base = value ? o.definition() : std::nullopt) {

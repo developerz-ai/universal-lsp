@@ -24,6 +24,10 @@ std::string typescript_parameters(TSNode definition, std::string_view source, st
 /// says the type.
 std::string typescript_guard(TSNode definition, std::string_view source);
 
+/// `Till .` of `type Till = typeof Till`: that name itself (extract::name_itself). Empty for any
+/// other alias.
+std::string typescript_typeof(TSNode definition, std::string_view source);
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_TYPESCRIPT_SIGNATURES_HPP

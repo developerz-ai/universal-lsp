@@ -778,7 +778,9 @@ count as changed.
   `resolve/outcome.cpp`): of `interface Kit` and `const Kit` a call, a read and a `new` mean the
   constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
   `namespace Iterable` of functions is the library's. A class `extends` a value
-  (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both.
+  (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both. What the
+  constant has is nothing of a type of its name, but for `type Kit = typeof Kit` (`Defs::type`
+  `Kit .`).
 - **A constant of TypeScript that has no value**, `declare const NAME: string`, `export const repo: Repo;`
   in a `.d.ts`, one of `declare module "db" { }` or of a namespace, is a definition as any other is, and
   its written type says whose members it has.

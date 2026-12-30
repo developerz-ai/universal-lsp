@@ -112,7 +112,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
-    if (self_.unseen_names == extract::UnseenNames::es_module) {
+    // Of a guess by the name alone nothing is left out, for each of its files would be read.
+    if (self_.unseen_names == extract::UnseenNames::es_module && o.alone == Provenance::resolved) {
         // `export { Kit }` at the top of a file hands on the interface as well as the constant.
         const auto context = facts_.refs.context[ref];
         const bool all = context == RefContext::read && call.from == extract::kNone &&

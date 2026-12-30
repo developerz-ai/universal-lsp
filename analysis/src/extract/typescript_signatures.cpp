@@ -405,6 +405,18 @@ std::string typescript_guard(TSNode definition, std::string_view source) {
                        : std::string(kTellsType) + std::string(of_this ? kTellsOfThis : "") + out;
 }
 
+std::string typescript_typeof(TSNode definition, std::string_view source) {
+    if (type_of(definition) == "export_statement") {
+        definition = field(definition, "declaration");
+    }
+    const auto type =
+        type_of(definition) == "type_alias_declaration" ? field(definition, "value") : TSNode{};
+    const auto name = type_of(type) == "type_query" ? first_child(type) : TSNode{};
+    return type_of(name) == "identifier"
+               ? std::string(parse::node_text(name, source)).append(" ").append(kClassItself)
+               : std::string{};
+}
+
 std::string typescript_parameters(TSNode definition, std::string_view source, std::uint32_t at) {
     if (type_of(definition) == "export_statement") {
         definition = field(definition, "declaration");

@@ -77,7 +77,13 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
         if (target.def == extract::kNone) {
             continue;
         }
-        const auto& facts = in_.rec(target.file).surface();
+        // By the record: of a guess each candidate's file would be read.
+        const auto& there = in_.rec(target.file);
+        if (!checked &&
+            !in_.ws_.strings.str(there.def_type[target.def]).starts_with(extract::kTellsType)) {
+            continue;
+        }
+        const auto& facts = there.surface();
         if (checked) {
             if (extract::names_type(facts.defs.kind[target.def])) {
                 add(scope, {.type = target, .object = {}});
@@ -93,9 +99,6 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
             continue;
         }
         auto said = facts.str(facts.defs.type[target.def]);
-        if (!said.starts_with(extract::kTellsType)) {
-            continue;
-        }
         said.remove_prefix(extract::kTellsType.size());
         const bool of_this = said.starts_with(extract::kTellsOfThis);
         said.remove_prefix(of_this ? extract::kTellsOfThis.size() : 0);
@@ -103,11 +106,11 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
             continue; // `desks.filter(isOpen)` tells of no Desk that has a name here
         }
         const auto object = of_this && receiver != kExpression ? receiver : std::string_view{};
-        Lookup there(in_.ws_, target.file, facts, in_.consulted_, in_.stems_);
+        Lookup in(in_.ws_, target.file, facts, in_.consulted_, in_.stems_);
         while (!said.empty()) {
             const auto name = said.substr(0, said.find(','));
             said.remove_prefix(std::min(name.size() + 1, said.size()));
-            for (const auto type : there.types_named(name, target.def).targets) {
+            for (const auto type : in.types_named(name, target.def).targets) {
                 if (type.def != extract::kNone) {
                     add(scope, {.type = type, .object = object});
                 }

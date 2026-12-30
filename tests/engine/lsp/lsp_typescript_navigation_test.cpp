@@ -40,8 +40,8 @@ protected:
              "}\n");
         spit(repo() / "src/review-runner.ts",
              "import { Widget } from './review-lib';\n"
-             "test('a', () => {\n  const test = (n: number) => n;\n  test(1);\n});\n"
-             "test('b', async function run() {\n  run();\n});\nrun();\n");
+             "check('a', () => {\n  const check = (n: number) => n;\n  check(1);\n});\n"
+             "check('b', async function run() {\n  run();\n});\nrun();\n");
         LspNavigation::SetUp();
         for (const auto* path :
              {"src/review-local.ts", "src/review-comment.ts", "src/review-default.ts",
@@ -77,7 +77,7 @@ TEST_F(LspTypescriptImports, NestedAliasResolvesInItsDeclarationScope) {
     expect_type("src/review-alias.ts", 6, 50, {"src/review-alias.ts", 2, 40});
 }
 
-// `test` around the callback is the test runner's, which no file here declares.
+// `check` around the callback is the test runner's, which no file here declares.
 TEST_F(LspTypescriptImports, WhatACallbackHasForItselfIsSeenInItAlone) {
     const auto source = uri("src/review-runner.ts");
     const auto found = [&](std::uint32_t line, std::uint32_t column) {

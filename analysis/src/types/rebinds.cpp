@@ -104,7 +104,8 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
 bool Generator::writes_var(TSNode target) {
     const auto name = text(target);
     auto at = scopes_.size() - 1;
-    while (at > 0 && !scopes_[at].function && !scopes_[at].names.contains(name)) {
+    while (at > 0 && !scopes_[at].function && !scopes_[at].space &&
+           !scopes_[at].names.contains(name)) {
         --at;
     }
     if (scopes_[at].names.contains(name)) {

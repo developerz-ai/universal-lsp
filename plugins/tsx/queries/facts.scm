@@ -692,6 +692,15 @@
     (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant)
   (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant))])
+(program [
+  (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable)
+  (variable_declaration (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable)
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable))])
 (public_field_definition
   name: [(property_identifier) (private_property_identifier)] @name) @definition.field
 ; `static readonly LIMIT = 8`: one value, the class's.

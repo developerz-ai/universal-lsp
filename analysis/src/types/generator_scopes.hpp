@@ -93,6 +93,8 @@ struct Scope {
     bool isolated = false;
     /// A function's, with its parameters: its body is the next one.
     bool function = false;
+    /// A TypeScript namespace's, which has its `var`s as a function has.
+    bool space = false;
     /// A class's, holding its members' names.
     bool members = false;
     /// `self` is another object here: no member around it is meant.

@@ -397,6 +397,7 @@ void hold(Service& service, const Context& ctx, const DocView& view, const Curso
             }
             return kept.size() < kMaxGuesses;
         });
+        std::erase_if(kept, [&](const Symbol& s) { return out_of_sight(s, view, cursor, stop); });
     }
     found = std::move(kept);
 }

@@ -289,8 +289,11 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
 }
 
 std::string stated_type(std::string_view language, TSNode item, std::string_view source) {
-    return language == "typescript" || language == "tsx" ? typescript_guard(item, source)
-                                                         : std::string(rust_aliased(item, source));
+    if (language != "typescript" && language != "tsx") {
+        return std::string(rust_aliased(item, source));
+    }
+    auto itself = typescript_typeof(item, source);
+    return itself.empty() ? typescript_guard(item, source) : itself;
 }
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {

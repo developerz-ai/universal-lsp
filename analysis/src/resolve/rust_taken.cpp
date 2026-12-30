@@ -112,19 +112,17 @@ public:
                        follow(of_use(*facts, in, row), std::span(use.path).first(segments), 0,
                               segments < use.path.size())));
         };
-        bool on_the_way = false;
         for (std::size_t u = 0; !bound && u < uses.size(); ++u) {
             for (std::size_t i = 0; i < uses[u].path.size(); ++i) {
                 if (uses[u].path[i] == name && (!place || places[u][i] == *place)) {
                     add(uses[u], i + 1);
-                    on_the_way = true;
                 }
             }
         }
         for (const auto& use : uses) {
             const bool written = !use.path.empty() && use.path.back() == name; // met above
-            if (!use.glob && use.bound == name && !use.path.empty() && (bound || !written) &&
-                !(place && on_the_way)) {
+            if (!use.glob && use.bound == name && !use.path.empty() &&
+                (place ? use.bound_at == *place : bound || !written)) {
                 add(use, use.path.size());
             }
         }

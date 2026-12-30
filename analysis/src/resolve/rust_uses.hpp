@@ -29,6 +29,8 @@ struct RustUse {
     std::vector<std::string> path;
     /// The name it binds; empty for a glob and for `as _`.
     std::string bound;
+    /// Where in the text that name stands behind an `as`; kNone: there is none.
+    std::uint32_t bound_at = extract::kNone;
     bool glob = false;
 
     // Where it stands, for one of a file:

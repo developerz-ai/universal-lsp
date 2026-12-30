@@ -18,11 +18,12 @@ using test::kEdition2021;
 using test::Sources;
 
 TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
-    const std::string tree = "{crate::a::T, crate::low::T as Other, crate::a::Own as T}";
+    const std::string tree =
+        "{crate::a::T, crate::low::T as Other, crate::a::Own as T, crate::low::T as T}";
     Given given({{"Cargo.toml", kEdition2021},
                  {"src/lib.rs", "pub mod a;\npub mod low;\npub mod user;\n"},
                  {"src/a.rs", "pub struct T;\npub struct Own;\n"},
-                 {"src/low.rs", "pub struct T;\n"},
+                 {"src/low.rs", "pub fn T() {}\n"},
                  {"src/user.rs", "use " + tree + ";\n"}});
     const auto at = [&](std::string_view before) {
         const auto place = static_cast<std::uint32_t>(tree.find(before) + before.size());
@@ -31,7 +32,9 @@ TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
     };
     EXPECT_EQ(at("crate::a::"), "src/a.rs:T");
     EXPECT_EQ(at("crate::low::"), "src/low.rs:T");
+    // `T` is a type by the one `as`, and a function by the other.
     EXPECT_EQ(at("Own as "), "src/a.rs:Own");
+    EXPECT_EQ(at("Own as T, crate::low::T as "), "src/low.rs:T");
 }
 
 // In 2015 the path of a `use` starts at the root of the crate, wherever it is written.

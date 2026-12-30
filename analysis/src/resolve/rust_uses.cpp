@@ -72,9 +72,11 @@ public:
     }
 
 private:
+    std::uint32_t begin() const { return static_cast<std::uint32_t>(at_ - token_.size()); }
+
     void stands(Places& at) const {
         if (places_ != nullptr) {
-            at.push_back(static_cast<std::uint32_t>(at_ - token_.size()));
+            at.push_back(begin());
         }
     }
 
@@ -86,13 +88,18 @@ private:
 
     void named(std::vector<std::string> path, Places at) {
         auto bound = path.empty() ? std::string{} : path.back();
+        auto bound_at = kNone;
         if (take("as")) {
             bound = token_ == "_" ? std::string_view{} : token_;
+            bound_at = begin();
             advance();
         }
         if (!path.empty()) {
-            out_.push_back(
-                {.path = std::move(path), .bound = std::move(bound), .glob = false, .space = {}});
+            out_.push_back({.path = std::move(path),
+                            .bound = std::move(bound),
+                            .bound_at = bound_at,
+                            .glob = false,
+                            .space = {}});
             tell(std::move(at));
         }
     }

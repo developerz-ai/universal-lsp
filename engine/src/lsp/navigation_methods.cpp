@@ -1,6 +1,7 @@
 // L3 navigation: definition, declaration, typeDefinition (best effort),
 // implementation, references, documentHighlight.
 #include "engine/index/reference_sites.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
@@ -14,8 +15,6 @@
 
 namespace ulsp::lsp::detail {
 namespace {
-
-using analysis::graph::EdgeKind;
 
 std::optional<Cursor> request_cursor(const rpc::RequestContext& context, const ViewPtr& view,
                                      text::PositionEncoding encoding) {
@@ -168,20 +167,9 @@ rpc::MutVal implementation(Service& service, rpc::RequestContext& context, const
     }
     std::vector<Symbol> found;
     for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
-        if (!symbol.snap || symbol.row == kNoRow) {
-            continue;
-        }
-        const indexer::IndexSnapshot& snap = *symbol.snap;
-        for (const indexer::QueryEdge& e : snap.graph().in(snap.row_node(symbol.row))) {
-            const indexer::NodeRef& source = snap.graph().ref(e.node);
-            const bool implements = e.kind == EdgeKind::implements || e.kind == EdgeKind::extends ||
-                                    e.kind == EdgeKind::extends_candidate ||
-                                    e.kind == EdgeKind::overrides;
-            if (implements && source.row != indexer::kNoIndex) {
-                found.push_back(symbol_for_row(service, symbol.folder, symbol.snap, source.row,
-                                               !analysis::graph::is_candidate(e.kind),
-                                               context.stop()));
-            }
+        if (symbol.row != kNoRow || (symbol.view && symbol.def != kNone && !symbol.local)) {
+            std::ranges::move(implementations_of(service, symbol, context.stop()),
+                              std::back_inserter(found));
         }
     }
     Places places(service);
@@ -289,9 +277,8 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         return list;
     }
     // Else the name's occurrences in this document, but those of a local of the name.
-    LocalsAt locals(view, facts, context.stop());
     const auto another = [&](std::uint32_t at) {
-        const auto other = locals.at(at);
+        const auto other = local_at(view, facts, at, context.stop());
         return other && !other->shared;
     };
     std::set<std::uint32_t> seen;

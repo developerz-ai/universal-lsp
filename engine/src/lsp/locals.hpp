@@ -12,8 +12,10 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -51,39 +53,37 @@ struct Local {
     std::vector<const analysis::parse::LocalNames::Use*> uses() const;
 };
 
-/// For who asks at many places where a document writes a name: its definitions and imports are
-/// gone through once, and the definitions once more for each name.
-class LocalsAt {
-public:
-    /// `facts` are the view's, and must outlive it.
-    LocalsAt(ViewPtr view, const analysis::extract::FileFacts& facts, const std::stop_token& stop);
+/// Where a document declares its names, in the order that they are asked for: of each version once
+/// (DocView::declared), for an answer may ask at every reference of it.
+struct DeclaredNames {
+    DeclaredNames(const analysis::extract::FileFacts& facts,
+                  const analysis::parse::LocalNames* names);
 
-    /// The local the name at `offset` means. nullopt when it means none, and for the name
-    /// of an import: the index knows where that comes from.
-    std::optional<Local> at(std::uint32_t offset);
+    /// The definition whose name begins at `position`, or kNone.
+    std::uint32_t at(std::uint32_t position) const;
+
+    /// Those called `name`, in the order of the text.
+    std::span<const std::uint32_t> called(std::string_view name) const;
+
+    /// Whether `position` is in a statement that imports.
+    bool imports(std::uint32_t position) const;
+
+    /// Whether a function or a class of the name, written in a function, stands between `local`
+    /// and its use at `offset`: `function f(run) { function run() {} run(); }`.
+    bool hide(const analysis::parse::LocalNames::Variable& local, std::uint32_t offset) const;
 
 private:
-    using Names = analysis::parse::LocalNames;
-
-    /// A function or a class written in a function, whose name is taken in all of `scope`.
-    struct Taken {
-        std::uint32_t scope = 0;
-        std::uint32_t position = 0; // of the name
-    };
-
-    const std::vector<Taken>& taken(std::string_view name);
-    bool hidden(const Names::Variable& local, std::uint32_t offset);
-
-    ViewPtr view_;
-    const analysis::extract::FileFacts& facts_;
-    const Names* names_;
-    /// Of each definition, by where its name begins.
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> named_;
-    std::vector<analysis::extract::Span> imports_;         // by where they begin
-    std::map<std::string_view, std::vector<Taken>> taken_; // by scope
+    const analysis::parse::LocalNames* names_;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> at_; // by where the name begins
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_;
+    /// By where they begin; each ends where the last of those up to it does.
+    std::vector<analysis::extract::Span> imports_;
+    /// Where the names begin of what a scope has of a function in it.
+    std::map<std::pair<std::string_view, std::uint32_t>, std::vector<std::uint32_t>> taken_;
 };
 
-/// The same of one place.
+/// The local the name at `offset` means. nullopt when it means none, and for the name
+/// of an import: the index knows where that comes from. `facts` are the view's.
 std::optional<Local> local_at(const ViewPtr& view, const analysis::extract::FileFacts& facts,
                               std::uint32_t offset, const std::stop_token& stop);
 

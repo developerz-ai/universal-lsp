@@ -448,6 +448,8 @@ add_library(ulsp_index
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
     src/lsp/assist.cpp
+    src/lsp/built_on.cpp
+    src/lsp/calls.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp
@@ -470,7 +472,9 @@ add_library(ulsp_index
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp
+    src/lsp/receivers.cpp
     src/lsp/references.cpp
+    src/lsp/resolve.cpp
     src/lsp/rename.cpp
     src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp

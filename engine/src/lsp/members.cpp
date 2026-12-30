@@ -1,10 +1,10 @@
 #include "lsp/members.hpp"
 
 #include "analysis/extract/type_hints.hpp"
-#include "analysis/types/rules.hpp"
 #include "engine/core/hash.hpp"
 #include "lsp/features.hpp"
 #include "lsp/owners.hpp"
+#include "lsp/receivers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -80,211 +80,6 @@ std::optional<Probe> probe(const DocView& view, std::uint32_t begin, std::uint32
     return std::nullopt;
 }
 
-/// What a member is asked of.
-struct Receiver {
-    std::vector<Declared> types; // one; the bases for `super`
-    std::vector<Declared> exported;
-    bool instance = true; // of the type, or the type itself
-};
-
-class Reader {
-public:
-    Reader(Service& service, const Probe& probe, const std::stop_token& stop)
-        : owners_(service, probe.view, stop), facts_(*owners_.here().facts), ref_(probe.ref),
-          at_(probe.ref == kNone ? 0 : facts_.refs.range[probe.ref].bytes.begin) {}
-
-    /// An instance of the type that the document spells `spelled`.
-    Receiver typed(std::string_view spelled) { return value(spelled, owners_.here(), {}); }
-
-    Receiver receiver() {
-        const auto text = facts_.str(facts_.refs.receiver[ref_]);
-        const auto type = analysis::extract::held(facts_.str(facts_.refs.receiver_type[ref_])).type;
-        const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
-        if (own_name(text)) {
-            return enclosing ? of(*enclosing, !in_static() && text != "Self" && text != "static")
-                             : Receiver{};
-        }
-        if (text == "super" || text == "base" || text == "parent" || text == "super()") {
-            return enclosing ? Receiver{owners_.bases(*enclosing), {}, !in_static()} : Receiver{};
-        }
-        switch (facts_.refs.receiver_via[ref_]) {
-        case TypeVia::type:
-            return value(type, owners_.here(), enclosing);
-        case TypeVia::call_result:
-            return result(owners_.function(type, owners_.here()));
-        case TypeVia::member_path:
-            return along(type);
-        case TypeVia::none:
-            break;
-        }
-        if (text.empty() || text == "?") {
-            return {};
-        }
-        // A variable of the type its declaration spells, else a type or a module.
-        std::vector<std::uint32_t> rows;
-        for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {
-            if (facts_.str(facts_.bindings.name[b]) == text) {
-                rows.push_back(b);
-            }
-        }
-        const auto seen = facts_.binding_at(rows, facts_.refs.enclosing[ref_], at_);
-        if (seen.row) {
-            return value(facts_.str(facts_.bindings.type[*seen.row]), owners_.here(), enclosing);
-        }
-        if (seen.visible || variable(text)) {
-            return {}; // of a type nothing says
-        }
-        if (auto exported = owners_.exported(text, owners_.here()); !exported.empty()) {
-            return {{}, std::move(exported), false};
-        }
-        auto named = owners_.named(text, owners_.here());
-        return named ? of(std::move(*named), false) : Receiver{};
-    }
-
-    /// What a call of `function` returns, a read of a field gives; `on`: the object it is of.
-    Receiver result(const std::optional<Declared>& function,
-                    const std::optional<Declared>& on = {}) {
-        if (!function || ++results_ > kMostResults) {
-            return {};
-        }
-        const auto& there = *function->in.facts;
-        const auto type = analysis::extract::held(there.str(there.defs.type[function->def])).type;
-        return value(type, function->in, on ? on : Owners::around(function->in, function->def));
-    }
-
-    /// The member of `on` or of a base of it that a path step names; none when a type
-    /// has two of the name.
-    std::optional<Declared> member(const Receiver& on, std::string_view name) {
-        std::vector<Declared> level = on.types;
-        for (int depth = 0; depth < 32 && !level.empty(); ++depth) {
-            std::vector<Declared> found;
-            std::vector<Declared> next;
-            for (const auto& type : level) {
-                std::ranges::copy_if(owners_.members(type), std::back_inserter(found),
-                                     [&](const Declared& m) { return m.name() == name; });
-                std::ranges::move(owners_.bases(type), std::back_inserter(next));
-            }
-            if (!found.empty()) {
-                return found.size() == 1 ? std::optional(std::move(found.front())) : std::nullopt;
-            }
-            level = std::move(next);
-        }
-        return std::nullopt;
-    }
-
-    Owners& owners() { return owners_; }
-
-    const FileFacts& facts() const { return facts_; }
-
-    std::uint32_t enclosing() const { return facts_.refs.enclosing[ref_]; }
-
-private:
-    static bool own_name(std::string_view text) {
-        return text == "self" || text == "this" || text == "$this" || text == "@" ||
-               text == "Self" || text == "static";
-    }
-
-    static Receiver of(Declared type, bool instance) { return {{std::move(type)}, {}, instance}; }
-
-    bool in_static() const {
-        const auto def = facts_.refs.enclosing[ref_];
-        return def != kNone && (facts_.defs.modifiers[def] & modifier::static_) != 0;
-    }
-
-    /// Whether `name` is a local there, of whatever type.
-    bool variable(std::string_view name) const {
-        const auto* names = owners_.here().view->names({});
-        const auto* local = names == nullptr ? nullptr : names->index().definition(name, at_);
-        return local != nullptr && !names->index().scopes()[local->scope].file_scope;
-    }
-
-    /// An instance of the type that `spelled` names in `from`: `Store`, `*Store`,
-    /// `Store<T>`, `Store?`; `itself`, or what `self me()` gives of it.
-    Receiver value(std::string_view spelled, const Source& from,
-                   const std::optional<Declared>& itself) {
-        if (const auto end = std::min(spelled.find(' '), spelled.size());
-            spelled.substr(0, end) == analysis::extract::kSelfType) {
-            return itself ? along(spelled.substr(end), of(*itself, true)) : Receiver{};
-        }
-        spelled = analysis::extract::untagged(spelled);
-        constexpr std::string_view kMarks = "&*?! ";
-        while (!spelled.empty() && kMarks.find(spelled.front()) != std::string_view::npos) {
-            spelled.remove_prefix(1);
-        }
-        spelled = spelled.substr(0, spelled.find_first_of("<[({&*?! |"));
-        auto named = spelled.empty() || spelled == analysis::extract::kUndecided
-                         ? std::nullopt
-                         : owners_.named(spelled, from);
-        return named ? of(std::move(*named), true) : Receiver{};
-    }
-
-    /// TypeVia::member_path: `Repo find()`, `Repo . build()`; C++: `s * .m()`. Or its steps
-    /// alone, from `at`.
-    Receiver along(std::string_view path, std::optional<Receiver> at = {}) {
-        path.remove_prefix(at && !path.empty() ? 1 : 0); // the space before them
-        while (!path.empty()) {
-            const auto space = path.find(' ');
-            std::string_view step = path.substr(0, space);
-            path = space == std::string_view::npos ? std::string_view{} : path.substr(space + 1);
-            if (step.starts_with('@') && step.size() > 1) {
-                continue; // where C++ looks the base up: here, or near enough
-            }
-            if (!at) {
-                at = base(step);
-            } else if (step == analysis::extract::kClassItself) {
-                at->instance = false;
-            } else if (step != "*" && step != "&") {
-                if (step.size() > 1 && step.starts_with('.')) {
-                    step.remove_prefix(1);
-                }
-                const bool instance = step.ends_with("()~.");
-                const auto name = step.substr(0, step.find_first_of("(~"));
-                const auto found = member(*at, name);
-                // `new()~.`: an instance of the class, unless it has its own `new`.
-                at = found ? result(found, at->types.front()) : instance ? of(*at) : Receiver{};
-            }
-            if (at->types.size() != 1) {
-                return {};
-            }
-        }
-        return at.value_or(Receiver{});
-    }
-
-    static Receiver of(const Receiver& type) { return {type.types, {}, true}; }
-
-    Receiver base(std::string_view step) {
-        const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
-        if (step == "this") {
-            return enclosing ? of(*enclosing, true) : Receiver{};
-        }
-        if (step.ends_with("{}")) {
-            return value(step.substr(0, step.size() - 2), owners_.here(), enclosing);
-        }
-        if (step.ends_with("()")) {
-            return result(owners_.function(step.substr(0, step.size() - 2), owners_.here()));
-        }
-        std::vector<std::uint32_t> rows;
-        for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {
-            if (facts_.str(facts_.bindings.name[b]) == step) {
-                rows.push_back(b);
-            }
-        }
-        const auto seen = facts_.binding_at(rows, facts_.refs.enclosing[ref_], at_);
-        if (seen.row) {
-            return value(facts_.str(facts_.bindings.type[*seen.row]), owners_.here(), enclosing);
-        }
-        return seen.visible ? Receiver{} : value(step, owners_.here(), enclosing);
-    }
-
-    Owners owners_;
-    const FileFacts& facts_;
-    std::uint32_t ref_;
-    std::uint32_t at_;
-    /// Types lead to others, and round: `a() { return this.b(); }`, whose `b` gives `this.a()`.
-    static constexpr int kMostResults = 32;
-    int results_ = 0;
-};
-
 std::string_view directory(std::string_view path) {
     const auto slash = path.rfind('/');
     return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
@@ -359,6 +154,20 @@ std::string signature(Places& places, const Context& ctx, const Declared& def) {
         {*text, def.in.facts->defs.name_range[def.def].bytes, range, def.in.facts, def.def});
 }
 
+/// `found` as an answer has it. `view`: the document that was asked about, where the reader has a
+/// copy of it.
+std::optional<Symbol> symbol_of(const ViewPtr& view, Reader& reader, const Declared& found,
+                                const std::stop_token& stop) {
+    Symbol out = reader.owners().symbol(found);
+    if (out.row == kNoRow && found.in.facts == &reader.facts()) {
+        out.view = view; // not the copy that was asked
+        out.def = def_like(*found.in.facts, found.def, view->facts(stop));
+    }
+    return out.row == kNoRow && (out.view == nullptr || out.def == kNone)
+               ? std::nullopt
+               : std::optional(std::move(out));
+}
+
 } // namespace
 
 std::vector<Member> members_at(Service& service, const ViewPtr& view, std::uint32_t begin,
@@ -368,9 +177,9 @@ std::vector<Member> members_at(Service& service, const ViewPtr& view, std::uint3
     if (!there) {
         return out;
     }
-    Reader reader(service, *there, stop);
-    const Receiver receiver = reader.receiver();
     const Context ctx = context_of(service, *there->view, stop);
+    Reader reader(service, there->view, there->ref, ctx, stop);
+    const Receiver receiver = reader.receiver();
     Places places(service);
     const auto inside = Owners::around(reader.owners().here(), reader.enclosing());
     std::set<std::string, std::less<>> taken{std::string(kProbe)};
@@ -460,7 +269,7 @@ std::optional<Symbol> field_meant(Service& service, const ViewPtr& view,
     if (!there) {
         return std::nullopt;
     }
-    Reader reader(service, *there, stop);
+    Reader reader(service, there->view, there->ref, context_of(service, *there->view, stop), stop);
     Receiver on = value ? reader.receiver()
                         : reader.typed(view->text().substr(field.begin, field.end - field.begin));
     std::optional<Declared> found;
@@ -477,23 +286,24 @@ std::optional<Symbol> field_meant(Service& service, const ViewPtr& view,
     if (!found) {
         return std::nullopt; // a path of no names
     }
-    const Context& ctx = reader.owners().context();
-    const Source& in = found->in;
-    Symbol symbol{
-        ctx.folder, nullptr, kNoRow, in.view, found->def, true, std::string(found->name())};
-    if (in.facts == &reader.facts()) {
-        symbol.view = view; // not the copy that was asked
-        symbol.def = def_like(*in.facts, found->def, view->facts(stop));
-        return symbol.def == kNone ? std::nullopt : std::optional(std::move(symbol));
+    return symbol_of(view, reader, *found, stop);
+}
+
+std::optional<Symbol> member_meant(Asked& ask, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference ||
+        ask.facts.refs.receiver[cursor.index].length == 0) {
+        return std::nullopt;
     }
-    if (in.view) {
-        return symbol;
+    Reader reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop);
+    const Receiver on = reader.receiver();
+    const auto exported = std::ranges::find(on.exported, cursor.name, &Declared::name);
+    const auto found =
+        exported != on.exported.end() ? std::optional(*exported) : reader.member(on, cursor.name);
+    auto symbol = found ? symbol_of(ask.view, reader, *found, ask.stop) : std::nullopt;
+    if (symbol) {
+        symbol->certain = false; // so the type says; the index has not looked
     }
-    const Row row =
-        ctx.snap && in.file ? indexed_row(*ctx.snap, *in.file, *in.facts, found->def) : kNoRow;
-    return row == kNoRow
-               ? std::nullopt
-               : std::optional(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop));
+    return symbol;
 }
 
 } // namespace ulsp::lsp::detail

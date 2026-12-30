@@ -22,9 +22,13 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
 /// What the import that binds the cursor's name takes, in its statement by either name and where
 /// the name is used alone: a definition, through the imports of the packages between, or a module's
 /// file. nullopt where no import has the name, or its module does not say what that is.
-std::optional<std::vector<Symbol>> python_imported(Service& service, const DocView& view,
-                                                   const Cursor& cursor,
+std::optional<std::vector<Symbol>> python_imported(Service& service, const Context& ctx,
+                                                   const DocView& view, const Cursor& cursor,
                                                    const std::stop_token& stop);
+
+/// The file that each import of the document is of, kNone where that is none of the workspace: the
+/// module's, or of `from . import till` the one of `till`.
+std::vector<std::uint32_t> python_files(const Context& ctx, const FileFacts& facts);
 
 } // namespace ulsp::lsp::detail
 

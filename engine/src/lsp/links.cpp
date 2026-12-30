@@ -1,10 +1,11 @@
-// L5: documentLink (each import whose target file the index resolved) and
+// L5: documentLink (each import whose module is a file here) and
 // codeLens (how many places reference each definition — the same reference
 // sites `references` and `rename` use).
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/file_refs.hpp"
 #include "lsp/features.hpp"
+#include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
@@ -54,6 +55,25 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
         return list;
     }
     const indexer::IndexSnapshot& snap = *ctx.snap;
+    const FileFacts& facts = view->facts(context.stop());
+    const auto link = [&](std::uint32_t import, const std::string& target) {
+        const auto span = facts.imports.range[import].bytes;
+        rpc::MutVal to = out.object();
+        out.set(to, "range",
+                range_json(out, view->locator(), span.begin, span.end, service.encoding()));
+        out.set(to, "target", out.string(service.uri_for(*ctx.folder, target)));
+        out.set(to, "tooltip", out.string(target));
+        out.push(list, to);
+    };
+    if (const auto files = imported_files(service, ctx, *view, context.stop())) {
+        for (std::uint32_t i = 0; i < files->size(); ++i) {
+            if (const auto file = (*files)[i]; file != kNone) {
+                link(i, snap.files()[file]->path);
+            }
+        }
+        return list;
+    }
+    // By the edges of the text that was indexed, as far as the import says the same path.
     std::vector<std::string> targets;
     for (const indexer::QueryEdge& e : snap.graph().out(snap.file_node(*ctx.file))) {
         const indexer::NodeRef& ref = snap.graph().ref(e.node);
@@ -61,21 +81,13 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
             targets.push_back(snap.files()[ref.file]->path);
         }
     }
-    const FileFacts& facts = view->facts(context.stop());
-    for (std::size_t i = 0; i < facts.imports.size(); ++i) {
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
         const std::string module = module_path(facts.str(facts.imports.spec[i]));
         const auto target = std::find_if(targets.begin(), targets.end(),
                                          [&](const std::string& t) { return names(t, module); });
-        if (target == targets.end()) {
-            continue;
+        if (target != targets.end()) {
+            link(i, *target);
         }
-        const auto span = facts.imports.range[i].bytes;
-        rpc::MutVal link = out.object();
-        out.set(link, "range",
-                range_json(out, view->locator(), span.begin, span.end, service.encoding()));
-        out.set(link, "target", out.string(service.uri_for(*ctx.folder, *target)));
-        out.set(link, "tooltip", out.string(*target));
-        out.push(list, link);
     }
     return list;
 }

@@ -149,9 +149,9 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (open && open->language() != nullptr && open->content() != snap.files()[file]->content) {
             const auto& refs = open->facts(stop).refs;
             const auto shown = places.doc(open);
-            for (const auto& [ref, certain] : live_uses(service, symbol, file, *open, here, stop)) {
-                out.push_back({shown, refs.range[ref].bytes, certain,
-                               refs.context[ref] == RefContext::write, false});
+            for (const auto& use : live_uses(service, symbol, file, *open, here, stop)) {
+                out.push_back({shown, refs.range[use.ref].bytes, use.certain,
+                               refs.context[use.ref] == RefContext::write, false});
             }
             continue;
         }

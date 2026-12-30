@@ -1,49 +1,60 @@
 // L3 over the relationship graph: workspace/symbol (the index's ranked
 // search), callHierarchy/* and typeHierarchy/*. A hierarchy item carries
-// `data` naming its folder, file and qualified name, so the follow-up
-// request finds it again in whatever snapshot is current by then.
-#include "engine/index/callers.hpp"
+// `data` naming its folder, its file and what tells it from the others in
+// that, so the follow-up request finds it again in whatever text and
+// snapshot are current by then.
 #include "engine/index/queries.hpp"
-#include "engine/index/reference_sites.hpp"
-#include "index/file_refs.hpp"
+#include "lsp/asked.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
-#include "lsp/unsaved.hpp"
 
 #include <algorithm>
-#include <functional>
-#include <map>
-#include <set>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::lsp::detail {
 namespace {
 
-using analysis::graph::EdgeKind;
-
-bool type_edge(EdgeKind kind) noexcept {
-    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
-           kind == EdgeKind::implements;
-}
-
-struct Node {
-    FolderPtr folder;
-    indexer::SnapshotPtr snap;
-    std::uint32_t node = 0; // dense
+/// What tells a definition from the others of its file, also in another text of it.
+struct Identity {
+    std::string_view qualified_name;
+    std::int64_t kind = 0;
+    std::uint32_t ordinal = 0;
 };
 
-/// A hierarchy item for a dense node (a definition, or a file's top level).
-rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Node& n,
+Identity identity(const FileFacts& facts, std::uint32_t def) {
+    return {facts.str(facts.defs.qualified_name[def]), symbol_kind(facts.defs.kind[def]),
+            facts.defs.ordinal[def]};
+}
+
+/// The path of the file that `symbol` is in, in its folder.
+std::string path_of(Service& service, const Symbol& symbol) {
+    if (symbol.module != kNone) {
+        return symbol.snap->files()[symbol.module]->path;
+    }
+    if (symbol.row != kNoRow) {
+        return symbol.snap->files()[symbol.snap->row_file(symbol.row)]->path;
+    }
+    const auto& path = symbol.view->path();
+    const auto hit = path ? service.folders().locate(*path) : std::nullopt;
+    return hit ? hit->relative : std::string{};
+}
+
+/// A hierarchy item for a definition, or for what a file runs outside of any. Null: it is gone.
+rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Symbol& symbol,
                  const std::stop_token& stop) {
-    const indexer::IndexSnapshot& snap = *n.snap;
-    const indexer::NodeRef& ref = snap.graph().ref(n.node);
-    const std::string& path = snap.files()[ref.file]->path;
+    const std::string path = path_of(service, symbol);
+    if (!symbol.folder || path.empty()) {
+        return nullptr; // a document of no workspace: nobody finds it again
+    }
     rpc::MutVal data = out.object();
-    out.set(data, "folder", out.string(n.folder->uri));
+    out.set(data, "folder", out.string(symbol.folder->uri));
     out.set(data, "path", out.string(path));
     rpc::MutVal result = out.object();
-    if (ref.row == indexer::kNoIndex) {
-        const auto text = places.file(*n.folder, path);
+    if (symbol.module != kNone) {
+        const auto text = places.file(*symbol.folder, path);
         if (!text) {
             return nullptr;
         }
@@ -57,15 +68,17 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Node&
         out.set(result, "data", data);
         return result;
     }
-    const Symbol symbol = symbol_for_row(service, n.folder, n.snap, ref.row, true, stop);
     const auto at = place(places, symbol, stop);
-    if (!at) {
+    if (!at || at->facts == nullptr) {
         return nullptr;
     }
-    out.set(data, "qualifiedName", out.string(snap.symbols().qualified_name(ref.row)));
-    out.set(result, "name", out.string(snap.symbols().name(ref.row)));
-    out.set(result, "kind", out.integer(symbol_kind(snap.symbols().kind[ref.row])));
-    out.set(result, "detail", out.string(snap.symbols().qualified_name(ref.row)));
+    const Identity its = identity(*at->facts, at->def);
+    out.set(data, "qualifiedName", out.string(its.qualified_name));
+    out.set(data, "kind", out.integer(its.kind));
+    out.set(data, "ordinal", out.integer(its.ordinal));
+    out.set(result, "name", out.string(at->facts->str(at->facts->defs.name[at->def])));
+    out.set(result, "kind", out.integer(its.kind));
+    out.set(result, "detail", out.string(its.qualified_name));
     out.set(result, "uri", out.string(at->text.uri));
     out.set(result, "range",
             range_json(out, *at->text.locator, std::min(at->whole.begin, at->name.begin),
@@ -76,170 +89,79 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Node&
     return result;
 }
 
-/// The node an item's `data` names, in the folder's current snapshot.
-std::optional<Node> find_item(Service& service, const rpc::JsonValue& item,
-                              const std::stop_token& stop) {
+/// What an item's `data` names, in the folder's current snapshot, and in the buffer first where the
+/// file is open.
+std::optional<Symbol> find_item(Service& service, const rpc::JsonValue& item,
+                                const std::stop_token& stop) {
     const rpc::JsonValue data = item.require("data");
     const std::string_view folder_uri = data.require("folder").as_string();
-    for (const FolderPtr& folder : service.folders().all()) {
-        if (folder->uri != folder_uri) {
-            continue;
-        }
-        indexer::SnapshotPtr snap = folder->snapshot(stop);
-        if (!snap) {
-            return std::nullopt;
-        }
-        const auto file = snap->file_index(data.require("path").as_string());
-        if (!file) {
-            return std::nullopt;
-        }
-        const rpc::JsonValue qname = data.field("qualifiedName");
-        if (!qname.present()) {
-            return Node{folder, snap, snap->file_node(*file)};
-        }
-        for (const Row row : snap->rows_of_file(*file)) {
-            if (snap->symbols().qualified_name(row) == qname.as_string()) {
-                return Node{folder, snap, snap->row_node(row)};
+    const auto folders = service.folders().all();
+    const auto folder = std::ranges::find(
+        folders, folder_uri, [](const FolderPtr& each) { return std::string_view(each->uri); });
+    if (folder == folders.end()) {
+        return std::nullopt;
+    }
+    const std::string_view path = data.require("path").as_string();
+    const ViewPtr view = open_view(service, **folder, path);
+    const indexer::SnapshotPtr snap = (*folder)->snapshot(stop);
+    const auto file = snap ? snap->file_index(path) : std::nullopt;
+    if (!data.field("qualifiedName").present()) {
+        return file ? std::optional(Symbol{.folder = *folder,
+                                           .snap = snap,
+                                           .view = view,
+                                           .name = {},
+                                           .module = *file})
+                    : std::nullopt;
+    }
+    const rpc::JsonValue kind = data.field("kind");
+    const rpc::JsonValue ordinal = data.field("ordinal");
+    const auto wanted = [&, name = data.require("qualifiedName").as_string()](const Identity& its) {
+        return its.qualified_name == name && (!kind.present() || its.kind == kind.as_int()) &&
+               (!ordinal.present() || its.ordinal == ordinal.as_uint32());
+    };
+    if (view && view->language() != nullptr) {
+        const Asked ask(service, view, Context{*folder, std::string(path), snap, file}, stop);
+        for (std::uint32_t d = 0; d < ask.facts.defs.size(); ++d) {
+            if (wanted(identity(ask.facts, d))) {
+                return ask.symbol(d, true, std::string(ask.facts.str(ask.facts.defs.name[d])));
             }
         }
         return std::nullopt;
     }
-    return std::nullopt;
-}
-
-/// What a call of a node runs, and the names it is written by: its own, and for a constructor
-/// those of the types it makes.
-struct Called {
-    std::vector<std::uint32_t> nodes;
-    std::set<std::string_view> names;
-};
-
-Called called(const indexer::IndexSnapshot& snap, std::uint32_t node, indexer::FileRefs& read) {
-    Called out;
-    auto all = indexer::types_made_by(snap, node, read.constructors());
-    all.push_back(node);
-    for (const auto each : all) {
-        if (const auto row = snap.graph().ref(each).row; row != indexer::kNoIndex) {
-            out.names.insert(snap.symbols().name(row));
-            const auto twins = snap.graph().entity(each);
-            out.nodes.insert(out.nodes.end(), twins.begin(), twins.end());
-        }
-    }
-    return out;
-}
-
-struct Uses {
-    std::optional<Places::Text> text; // none: the file is gone from the disk
-    std::vector<analysis::extract::Span> spans;
-    bool gone = false; // there were some, and a buffer that is not saved has none of them
-};
-
-/// Where `source` (a definition or file top level) uses what `used` is, by `name`, one of its:
-/// where that is proven, or for want of any such place where it may be. In a buffer that is not
-/// what was indexed both (live_uses).
-Uses uses_in(Service& service, Places& places, indexer::FileRefs& read, const Node& n,
-             std::uint32_t source, const Called& used, std::string_view name,
-             indexer::EdgeProof edge, const std::stop_token& stop) {
-    const indexer::IndexSnapshot& snap = *n.snap;
-    const indexer::NodeRef& ref = snap.graph().ref(source);
-    const std::string& path = snap.files()[ref.file]->path;
-    std::vector<analysis::extract::Span> spans;
-    const ViewPtr open = open_view(service, *n.folder, path);
-    const bool shown = open && open->language() != nullptr;
-    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge, {}, &read);
-    // An import brings the name in, and calls nothing.
-    std::erase_if(sites, [&](const auto& s) { return s.import && ref.row != indexer::kNoIndex; });
-    // Beside a call by its name what only reads that is none. Without one something else says it
-    // is: Kotlin's `till.level` calls Java's `getLevel()`.
-    const bool called =
-        std::ranges::any_of(sites, std::logical_not{}, &indexer::ReferenceSite::reads);
-    if (called) {
-        std::erase_if(sites, [](const auto& site) { return site.reads; });
-    }
-    if (shown && open->content() != snap.files()[ref.file]->content) {
-        const FileFacts& live = open->facts(stop);
-        const std::uint32_t scope =
-            ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
-        const auto written = std::ranges::find_if(used.nodes, [&](std::uint32_t each) {
-            return snap.symbols().name(snap.graph().ref(each).row) == name;
-        });
-        const Symbol symbol =
-            symbol_for_row(service, n.folder, n.snap, snap.graph().ref(*written).row, true, stop);
-        for (const auto& use : live_uses(service, symbol, ref.file, *open, sites, stop)) {
-            if (live.refs.enclosing[use.ref] == scope &&
-                !(called && indexer::only_reads(live, use.ref))) {
-                spans.push_back(identifier_in(open->text(), live.refs.range[use.ref].bytes, name));
+    if (file && !snap->files()[*file]->is_config()) {
+        const FileFacts& facts = snap->files()[*file]->extracted->facts();
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if (wanted(identity(facts, d))) {
+                return symbol_for_row(service, *folder, snap, snap->rows_of_file(*file)[d], true,
+                                      stop);
             }
         }
-        return {places.doc(open), spans, !sites.empty() && spans.empty()};
     }
-    if (std::ranges::any_of(sites, &indexer::ReferenceSite::certain)) {
-        std::erase_if(sites, [](const auto& site) { return !site.certain; });
-    }
-    const auto text = shown ? std::optional(places.doc(open)) : places.file(*n.folder, path);
-    for (const auto& site : sites) {
-        if (text) {
-            spans.push_back(identifier_in(text->locator->text(), {site.begin, site.end}, name));
-        }
-    }
-    return {text, spans};
+    return std::nullopt;
 }
 
 rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming) {
     rpc::MutDoc& out = context.out();
-    const auto n = find_item(service, context.params().require("item"), context.stop());
-    if (!n) {
+    const auto symbol = find_item(service, context.params().require("item"), context.stop());
+    if (!symbol) {
         return out.null();
     }
-    const indexer::IndexSnapshot& snap = *n->snap;
     Places places(service);
-    indexer::FileRefs read(
-        snap); // the callers of a function stand together, as what one calls does
-    std::map<std::uint32_t, indexer::EdgeProof> others; // by dense node, the surest edge
-    for (const indexer::QueryEdge& e :
-         incoming ? indexer::uses_of(snap, n->node) : snap.graph().entity_out(n->node)) {
-        if (analysis::graph::is_call(e.kind)) {
-            auto& proof = others.try_emplace(e.node, indexer::EdgeProof::guess).first->second;
-            proof = std::max(proof, indexer::proof_of(e));
-        }
-    }
-    const auto ours = incoming ? called(snap, n->node, read) : Called{};
     rpc::MutVal list = out.array();
-    for (const auto& [other, proof] : others) {
+    for (const Call& call : incoming ? callers(service, places, *symbol, context.stop())
+                                     : callees(service, places, *symbol, context.stop())) {
         context.throw_if_cancelled();
-        const Node node{n->folder, n->snap, other};
-        rpc::MutVal entry = out.object();
-        rpc::MutVal it = item(service, out, places, node, context.stop());
-        if (it == nullptr) {
-            continue;
-        }
-        // Incoming: where the caller calls us. Outgoing: where we call it.
-        const std::uint32_t source = incoming ? other : n->node;
-        const auto used = incoming ? ours : called(snap, other, read);
-        if (used.names.empty()) {
+        rpc::MutVal end = item(service, out, places, call.end, context.stop());
+        if (end == nullptr) {
             continue;
         }
         rpc::MutVal ranges = out.array();
-        std::size_t written = 0;
-        bool gone = false;
-        for (const std::string_view name : used.names) {
-            const auto found =
-                uses_in(service, places, read, *n, source, used, name, proof, context.stop());
-            gone = gone || found.gone;
-            written += found.spans.size();
-            if (!found.text) {
-                continue;
-            }
-            const Locator& locator = *found.text->locator;
-            for (const auto& span : found.spans) {
-                out.push(ranges,
-                         range_json(out, locator, span.begin, span.end, service.encoding()));
-            }
+        for (const auto& span : call.at) {
+            out.push(ranges, range_json(out, *call.text->locator, span.begin, span.end,
+                                        service.encoding()));
         }
-        if (gone && written == 0) {
-            continue; // an edge of the text that was indexed, and no call by now
-        }
-        out.set(entry, incoming ? "from" : "to", it);
+        rpc::MutVal entry = out.object();
+        out.set(entry, incoming ? "from" : "to", end);
         out.set(entry, "fromRanges", ranges);
         out.push(list, entry);
     }
@@ -248,20 +170,16 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
 
 rpc::MutVal types(Service& service, rpc::RequestContext& context, bool super) {
     rpc::MutDoc& out = context.out();
-    const auto n = find_item(service, context.params().require("item"), context.stop());
-    if (!n) {
+    const auto symbol = find_item(service, context.params().require("item"), context.stop());
+    if (!symbol) {
         return out.null();
     }
     Places places(service);
     rpc::MutVal list = out.array();
-    std::set<std::uint32_t> seen;
-    for (const indexer::QueryEdge& e :
-         super ? n->snap->graph().out(n->node) : n->snap->graph().in(n->node)) {
-        if (type_edge(e.kind) && seen.insert(e.node).second) {
-            if (rpc::MutVal it =
-                    item(service, out, places, {n->folder, n->snap, e.node}, context.stop())) {
-                out.push(list, it);
-            }
+    for (const Symbol& end : super ? bases_of(service, *symbol, context.stop())
+                                   : built_on(service, *symbol, context.stop())) {
+        if (rpc::MutVal it = item(service, out, places, end, context.stop())) {
+            out.push(list, it);
         }
     }
     return list;
@@ -277,11 +195,12 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
     Places places(service);
     rpc::MutVal list = out.array();
     for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
-        if (symbol.snap && symbol.row != kNoRow) {
-            const Node n{symbol.folder, symbol.snap, symbol.snap->row_node(symbol.row)};
-            if (rpc::MutVal it = item(service, out, places, n, context.stop())) {
-                out.push(list, it);
-            }
+        // Of what a function declares for itself, a function or a type.
+        const bool defined = symbol.row != kNoRow || (symbol.view && symbol.def != kNone &&
+                                                      (!symbol.local || may_be_called(symbol)));
+        if (rpc::MutVal it =
+                defined ? item(service, out, places, symbol, context.stop()) : nullptr) {
+            out.push(list, it);
         }
         if (symbol.certain) {
             break;

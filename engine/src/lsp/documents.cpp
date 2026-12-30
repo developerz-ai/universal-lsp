@@ -7,6 +7,7 @@
 #include "engine/crash/activity.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/lsp/uri.hpp"
+#include "lsp/locals.hpp"
 
 #include <array>
 #include <fstream>
@@ -146,6 +147,12 @@ const analysis::parse::LocalNames* DocView::names(const std::stop_token& stop) c
         }
     });
     return names_ ? &*names_ : nullptr;
+}
+
+const DeclaredNames& DocView::declared(const std::stop_token& stop) const {
+    declared_once_.call(
+        [&] { declared_ = std::make_shared<const DeclaredNames>(facts(stop), names(stop)); });
+    return *declared_;
 }
 
 ViewPtr edited(const DocView& view, std::string text, const std::stop_token& stop) {

@@ -40,7 +40,14 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::indexer {
+struct FileRecord;
+} // namespace ulsp::indexer
+
 namespace ulsp::lsp::detail {
+
+class Compared;       // unsaved.hpp
+struct DeclaredNames; // locals.hpp
 
 /// Throws `error` as its typed class (`Result::value()` throws the base,
 /// which the dispatcher could not tell from a bug: a cancelled parse must
@@ -93,6 +100,15 @@ public:
     /// had to drop matches: what is missing would be a wrong answer.
     const analysis::parse::LocalNames* names(const std::stop_token& stop) const;
 
+    /// Where it declares its names, read on first call.
+    const DeclaredNames& declared(const std::stop_token& stop) const;
+
+    /// The document beside `record`, which is another text of it: read once for this version and
+    /// the last record that was asked about.
+    std::shared_ptr<const Compared>
+    compared(const std::shared_ptr<const indexer::FileRecord>& record,
+             const std::stop_token& stop) const;
+
     /// What a highlight request reads of the whole document, once for this version.
     const HighlightScan& highlight_scan() const noexcept { return highlight_scan_; }
 
@@ -118,6 +134,10 @@ private:
     mutable core::Once names_once_;
     mutable std::shared_ptr<const analysis::parse::CompiledQuery> names_query_; // names_ borrows it
     mutable std::optional<analysis::parse::LocalNames> names_;
+    mutable core::Once declared_once_;
+    mutable std::shared_ptr<const DeclaredNames> declared_; // borrows facts_ and names_
+    mutable std::mutex compared_mutex_;
+    mutable std::shared_ptr<const Compared> compared_; // borrows facts_; under compared_mutex_
     HighlightScan highlight_scan_;
 };
 

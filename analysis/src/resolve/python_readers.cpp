@@ -104,6 +104,7 @@ public:
     std::string of(std::string_view name) {
         std::vector<std::pair<std::uint32_t, std::string>> all;
         const auto binds = modules_.bindings(file_, name);
+        all.reserve(binds.size());
         for (const auto& by : binds) {
             all.emplace_back(by.end, in_words(by));
         }

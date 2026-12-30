@@ -4,15 +4,22 @@
 // found by its name: it then asks for what that definition's type or a base of that class is
 // called. A name that only bodies there use is asked for by nobody else: thousands of files
 // call a `join`, and `import { join } from 'node:path'` in one of them is no news to the others.
+//
+// An import that does not say what it brings may bring any of those: all are asked for.
 #include "analysis/extract/type_hints.hpp"
 #include "definition_readers.hpp"
+#include "imports.hpp"
 #include "invalidation.hpp"
 #include "paths.hpp"
 #include "records.hpp"
 #include "workspace.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <map>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -56,6 +63,96 @@ void each_mention(const extract::FileFacts& facts, F&& f) {
             each_word(facts.str(refs.receiver[r]), [&](std::string_view word) { f(word, cls); });
         }
     }
+}
+
+/// What an import says, and the namespace or class it says it in.
+using OpenImport = std::pair<std::string_view, std::string_view>;
+
+/// The imports that name nothing they bring, each with its first row: C#'s `using X;`,
+/// `import x.*`, `require 'x'`, a package's path in Go.
+using OpenImports = std::map<OpenImport, std::uint32_t>;
+
+OpenImports open_imports(const extract::FileFacts& facts) {
+    OpenImports out;
+    const auto& imports = facts.imports;
+    const auto& defs = facts.defs;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto count = imports.bound_count[i];
+        const auto bound = count == 0 ? std::string_view{}
+                                      : facts.str(imports.bound_names[imports.first_bound[i]]);
+        if (count != 0 && bound != "." && bound != "*") {
+            continue;
+        }
+        const auto around = extract::definition_at(facts, imports.range[i].bytes.begin);
+        const auto scope =
+            around == extract::kNone ? std::string_view{} : facts.str(defs.qualified_name[around]);
+        out.emplace(OpenImport{facts.str(imports.spec[i]), scope}, i);
+    }
+    return out;
+}
+
+/// Whether a declared `type` names something that is defined here.
+bool names_ours(Workspace& ws, std::string_view type) {
+    bool ours = false;
+    each_word(type, [&](std::string_view word) {
+        const auto sid = ours ? std::nullopt : ws.strings.find(word);
+        ours = ours || (sid && !ws.names.by_name(*sid).empty());
+    });
+    return ours;
+}
+
+/// Whether two of those that both have trade places, and bring something under one name: Go's do,
+/// each its package's, and a use means the first.
+bool trade_places(Workspace& ws, FileId id, const OpenImports& was, const OpenImports& now) {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> both; // where it was, and is
+    for (const auto& [import, row] : was) {
+        if (const auto at = now.find(import); at != now.end()) {
+            both.emplace_back(row, at->second);
+        }
+    }
+    std::ranges::sort(both);
+    if (std::ranges::is_sorted(both, {}, &std::pair<std::uint32_t, std::uint32_t>::second)) {
+        return false;
+    }
+    std::map<std::string, std::uint32_t> last; // of each name, where the one before it is now
+    return std::ranges::any_of(both, [&](const auto& each) {
+        const auto row = each.second;
+        const auto brings =
+            resolve_statement(ws, ws.records[id], ws.files.path(id), row, nullptr).implicit_binding;
+        const auto [at, first] = last.try_emplace(brings, row);
+        return !brings.empty() && !first && row < std::exchange(at->second, row);
+    });
+}
+
+/// Whether an import of `id` that names nothing it brings came or went, and brings something
+/// of the workspace's. Of C and C++ also whether one moved: it brings it to what is below.
+bool brings_otherwise(Workspace& ws, FileId id, const FileSurface& before,
+                      const FileSurface& after) {
+    const auto& record = ws.records[id];
+    if (before.source == nullptr) {
+        return false; // new: every name in it is
+    }
+    if (c_family(record.language)) {
+        return before.include_signature != after.include_signature;
+    }
+    const auto was = open_imports(before.source->surface());
+    const auto now = open_imports(record.surface());
+    // `record.imports` is still what the file's text before said (Resolver::upsert).
+    const bool resolved = record.imports.size() == before.source->surface().imports.size();
+    return std::ranges::any_of(was,
+                               [&](const auto& each) {
+                                   return !now.contains(each.first) &&
+                                          (!resolved ||
+                                           !record.imports[each.second].targets.empty());
+                               }) ||
+           std::ranges::any_of(now,
+                               [&](const auto& each) {
+                                   return !was.contains(each.first) &&
+                                          !resolve_statement(ws, record, ws.files.path(id),
+                                                             each.second, nullptr)
+                                               .targets.empty();
+                               }) ||
+           trade_places(ws, id, was, now);
 }
 
 } // namespace
@@ -156,6 +253,37 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
             if (there.contains(file)) {
                 dirty.insert(file);
             }
+        }
+    }
+}
+
+/// What such an import brings is in this file's scope, and there its declarations have their
+/// bases and their types. Who reads one from another file asked for it by its name, and for
+/// what it brought: nobody saw that change.
+void dependents_of_open_imports(Workspace& ws, FileId id, const FileSurface& before,
+                                const FileSurface& after, FlatSet<FileId>& dirty) {
+    if (!brings_otherwise(ws, id, before, after)) {
+        return;
+    }
+    const auto& facts = ws.records[id].surface();
+    const auto readers = [&](std::string_view name) {
+        if (const auto sid = ws.strings.find(name)) {
+            ws.reverse.dependents_of_name(*sid, dirty);
+        }
+    };
+    for (const auto& base : after.bases) {
+        readers(std::get<0>(base));
+    }
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (!names_ours(ws, facts.str(defs.type[d])) && !names_ours(ws, facts.parameters_of(d))) {
+            continue;
+        }
+        if (defs.parent[d] == extract::kNone) {
+            readers(facts.str(defs.name[d]));
+        }
+        for (auto p = defs.parent[d]; p != extract::kNone; p = defs.parent[p]) {
+            readers(facts.str(defs.name[p]));
         }
     }
 }

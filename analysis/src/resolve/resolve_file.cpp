@@ -240,6 +240,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 // A label binds a parameter, which is no graph node: no edge.
                 if (const auto target = keyword_argument(lookup, r)) {
                     rec.keyword_targets.push_back(*target);
+                    if (target->callee.file != file) {
+                        ws.labelled[target->callee.file].insert(file);
+                    }
                 }
                 continue;
             }

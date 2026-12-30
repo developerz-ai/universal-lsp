@@ -202,9 +202,7 @@ bool given_by_methods(const FileRecord& record, Sid klass, Sid name) {
                (defs.parent[before] != cls || !extract::callable(defs.kind[before]))) {
             --before;
         }
-        const bool inside =
-            before > cls && defs.name_range[row].bytes.begin < defs.range[before].bytes.end;
-        if (!inside) {
+        if (!assigned_in(defs, before > cls ? before : kNone, row)) {
             return false;
         }
         found = true;

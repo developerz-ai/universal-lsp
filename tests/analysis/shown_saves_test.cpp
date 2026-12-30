@@ -31,6 +31,14 @@ const std::string kCSharpMid = "namespace M { public class Mid { "
                                "public Item Make() { return null; } } }\n";
 const std::string kCSharpLow = "using M;\nclass Low { void Go(Mid m) { m.Make().Hit(); } }\n";
 
+/// A class, and a file with another part of it that calls what both have.
+const std::string kCSharpPart = "public partial class Till { public void Open() {} }\n";
+const std::string kCSharpClass = "public class Till { public void Open() {} }\n";
+const std::string kCSharpOther = "public interface IDoor { void Open(); }\n"
+                                 "public partial class Till : IDoor {\n  void IDoor.Open() {}\n"
+                                 "  public static void Open(string s) {}\n"
+                                 "  void Run() { Open(); }\n}\n";
+
 const std::string kTop = "fun top(): Int { return 1 }\n";
 const std::string kImportsTheClass = "package q;\nimport static p.UtilKt.top;\nclass Use {}\n";
 
@@ -40,6 +48,19 @@ const std::string kDropsOn = "macro_rules! on { ($($i:item)*) => {} }\n";
 const std::string kOff = "macro_rules! off { ($($i:item)*) => {} }\n";
 const std::string kRustLib = "#[macro_use]\nmod rules;\nmod net;\nmod real;\nuse net::dial;\n"
                              "fn run() { dial(); }\n";
+
+/// `side` of the class: its body declares it, or no more than a method assigns it.
+const std::string kAssigns = "    def __init__(self, side):\n        self.side = LIMIT\n";
+const std::string kDeclares = "LIMIT = 3\n\n\nclass Box:\n    side = LIMIT\n\n" + kAssigns;
+const std::string kOnlyAssigns = "LIMIT = 3\n\n\nclass Box:\n" + kAssigns;
+/// It assigns one of its own, but where a base declares it.
+const std::string kLow = "from box import Box\n\n\nclass Low(Box):\n    def put(self):\n"
+                         "        self.side = 1\n";
+const std::string kOfLow = "from low import Low\n\n\ndef go():\n    return Low(1).side\n";
+/// Whose decorator makes a constructor of the attributes that the bodies declare.
+const std::string kRow = "from lib import dataclass\nfrom box import Box\n\n\n@dataclass\n"
+                         "class Row(Box):\n    pass\n";
+const std::string kOfRow = "from row import Row\n\nRow(side=1)\n";
 
 const std::string kGlobals = "export {};\ndeclare global {\n  var shopEnv: string;\n}\n";
 
@@ -82,6 +103,13 @@ const std::vector<test::Save> kSaves{
       {"Low.cs", kCSharpLow},
       {"Mid.cs", "using Item = X.Item;\nusing Item = Y.Item;\n" + kCSharpMid}},
      {{"Mid.cs", "using Item = Y.Item;\nusing Item = X.Item;\n" + kCSharpMid}}},
+    // `partial` is a word of the class alone, and what it has is what it had.
+    {"CSharpAPartIsAClassOfItsOwn",
+     {{"A.cs", kCSharpPart}, {"B.cs", kCSharpOther}},
+     {{"A.cs", kCSharpClass}}},
+    {"CSharpAClassIsAPartOfAnother",
+     {{"A.cs", kCSharpClass}, {"B.cs", kCSharpOther}},
+     {{"A.cs", kCSharpPart}}},
     // The class of a Kotlin file has its package: whoever imports it uses nothing of it.
     {"JavaTheFileOfAnImportedClassLeavesThePackage",
      {{"p/util.kt", "package p\n" + kTop}, {"q/Use.java", kImportsTheClass}},
@@ -120,6 +148,20 @@ const std::vector<test::Save> kSaves{
       {"src/net.rs", "#[cfg(unix)]\npub fn dial() {}\nmod inner {\n}\nother! { fn more() {} }\n"},
       {"src/rules.rs", ""}},
      {{"src/net.rs", "#[cfg(unix)]\npub fn dial() {}\nmod inner {\nother! { fn more() {} }\n}\n"}}},
+    // Neither the name of an attribute says whether its class declares it, nor its kind.
+    {"PythonAClassDeclaresAnAttributeNoMore",
+     {{"box.py", kDeclares}, {"low.py", kLow}, {"use.py", kOfLow}},
+     {{"box.py", kOnlyAssigns}}},
+    {"PythonAClassDeclaresAnAttributeThatItAssigned",
+     {{"box.py", kOnlyAssigns}, {"low.py", kLow}, {"use.py", kOfLow}},
+     {{"box.py", kDeclares}}},
+    // No edge of use.py is another by that, but what its label names.
+    {"PythonALabelNamesTheParameterFromNowOn",
+     {{"box.py", kDeclares}, {"row.py", kRow}, {"use.py", kOfRow}},
+     {{"box.py", kOnlyAssigns}}},
+    {"PythonALabelNamesTheParameterNoMore",
+     {{"box.py", kOnlyAssigns}, {"row.py", kRow}, {"use.py", kOfRow}},
+     {{"box.py", kDeclares}}},
     // No import leads to a `declare global`: who uses the one of them sees the second.
     {"TypeScriptASecondGlobalOfTheNameComes",
      {{"a.ts", kGlobals},

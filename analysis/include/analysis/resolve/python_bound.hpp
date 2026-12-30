@@ -118,6 +118,11 @@ public:
     std::vector<FileId> run_with(FileId file);
     /// The modules that import each other and `file`, itself among them.
     const std::vector<FileId>& circle_of(FileId file);
+    /// Those of bindings() that have run for code at `at` of the file, kNone: all. Who asks at a
+    /// place reads what stands above the last of them, and that is news to nobody else: this is the
+    /// one way to it.
+    std::vector<extract::TopBinding> bindings_at(FileId file, std::string_view name,
+                                                 std::uint32_t at);
     /// The arms at the top of `file`, for who asks what it has by `name` in one.
     const extract::PythonArms& arms(FileId file, std::string_view name);
     /// Two modules may import each other. The first to be read is then taken from before it is read

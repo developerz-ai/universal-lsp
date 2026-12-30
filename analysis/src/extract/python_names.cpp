@@ -33,6 +33,18 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
            facts.str(said.label[static_cast<std::size_t>(here - said.range.begin())]) == kOnlyTyped;
 }
 
+/// The names that are kReadBetween in `facts`.
+FlatSet<std::string_view> names_read_between(const FileFacts& facts) {
+    FlatSet<std::string_view> out;
+    const auto& said = facts.literals;
+    for (std::uint32_t k = 0; k < said.size(); ++k) {
+        if (facts.str(said.label[k]) == kReadBetween) {
+            out.insert(facts.str(said.value[k]));
+        }
+    }
+    return out;
+}
+
 /// The names that a module binds more than once, a star counted for each, with what binds them but
 /// for the stars. What values alone bind is no type, and definitions alone are told apart by
 /// themselves.
@@ -325,6 +337,7 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
     const auto stars_above = [&](std::uint32_t end) {
         return std::ranges::lower_bound(stars, end, {}, &TopBinding::end) - stars.begin();
     };
+    const auto read = names_read_between(facts);
     std::vector<std::pair<std::string_view, std::string>> out;
     for (auto at = all.begin(); at != all.end();) {
         const auto end = std::find_if(at, all.end(),
@@ -337,8 +350,8 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
         while (last != at && !last->by.sure) {
             --last;
         }
-        std::string how;
         auto passed = last->by.sure ? stars_above(last->by.end) : 0;
+        std::string how = passed != 0 ? "*" : ""; // what stands further up finds one of them
         const auto pass_stars = [&](std::uint32_t to) {
             const auto above = stars_above(to);
             how += above == passed ? "" : " *" + std::to_string(above - passed);
@@ -353,6 +366,7 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
                                                  : taken(facts, last->by);
         }
         pass_stars(kNone);
+        how += read.contains(at->name) ? " read" : "";
         // One statement alone says what it is, and definitions are told apart by themselves.
         if (how.find_first_of("*?") != std::string::npos || !(alone || defined)) {
             out.emplace_back(at->name, std::move(how));

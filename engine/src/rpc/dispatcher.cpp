@@ -156,7 +156,10 @@ void Dispatcher::handle(const std::shared_ptr<const JsonDoc>& doc, const JsonVal
                "\"id\" must be an integer or a string");
         return;
     }
-    const JsonValue params = message.field("params");
+    JsonValue params = message.field("params");
+    if (params.is_null()) {
+        params = JsonValue{}; // some clients write out what they do not send
+    }
     if (params.present() && !params.is_object() && !params.is_array()) {
         reject(reply, id, ErrorCode::invalid_request, "\"params\" must be an object or an array");
         return;

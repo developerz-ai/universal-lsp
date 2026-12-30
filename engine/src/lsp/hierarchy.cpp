@@ -3,6 +3,7 @@
 // `data` naming its folder, its file and what tells it from the others in
 // that, so the follow-up request finds it again in whatever text and
 // snapshot are current by then.
+#include "analysis/index/beside_code.hpp"
 #include "engine/index/queries.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/ends.hpp"
@@ -10,9 +11,12 @@
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -209,6 +213,34 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
     return list;
 }
 
+/// Every symbol, as far as `limit` goes: what the code uses most first, what stands beside code or
+/// in files that rank lower last.
+std::vector<indexer::SearchHit> every_symbol(const indexer::IndexSnapshot& snap,
+                                             std::size_t limit) {
+    const auto& table = snap.symbols();
+    const auto lower = indexer::ranked_lower(snap);
+    std::vector<bool> last(snap.files().size());
+    for (std::size_t f = 0; lower && f < last.size(); ++f) {
+        last[f] = lower(snap.files()[f]->path);
+    }
+    std::vector<indexer::SearchHit> hits;
+    for (Row row = 0; row < table.size(); ++row) {
+        if (table.live(row)) {
+            const float used = table.pr_score[row];
+            const bool behind =
+                last[snap.row_file(row)] || analysis::index::beside_code(table, row);
+            hits.push_back({row, behind ? -1.0F / (1.0F + used) : used}); // below every other
+        }
+    }
+    const auto best =
+        std::next(hits.begin(), static_cast<std::ptrdiff_t>(std::min(limit, hits.size())));
+    std::ranges::partial_sort(hits, best, {}, [&](const indexer::SearchHit& hit) {
+        return std::tuple(-hit.score, table.path(hit.row), table.start_line[hit.row]);
+    });
+    hits.erase(best, hits.end());
+    return hits;
+}
+
 rpc::MutVal workspace_symbols(Service& service, rpc::RequestContext& context) {
     const std::string_view query = context.params().require("query").as_string();
     constexpr std::size_t limit = 100;
@@ -221,8 +253,9 @@ rpc::MutVal workspace_symbols(Service& service, rpc::RequestContext& context) {
 
     std::vector<Hit> hits;
     for (const FolderPtr& folder : service.folders().all()) {
-        if (auto snap = folder->snapshot(context.stop()); snap && !query.empty()) {
-            for (const auto& hit : indexer::search(*snap, query, limit)) {
+        if (auto snap = folder->snapshot(context.stop())) {
+            for (const auto& hit : query.empty() ? every_symbol(*snap, limit)
+                                                 : indexer::search(*snap, query, limit)) {
                 hits.push_back({folder, snap, hit});
             }
         }

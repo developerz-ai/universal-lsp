@@ -3,9 +3,11 @@
 // the same names: what a file waits for is what was asked on the way to its answers, so a loop that
 // leaves at the first of several goes by what they are and not by who came first (in_own_order).
 #include "fresh_graph.hpp"
+#include "joined_projects.hpp"
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 namespace {
 
 using namespace ulsp::analysis;
+namespace fs = std::filesystem;
 
 struct Program {
     std::string name;
@@ -23,29 +26,13 @@ void PrintTo(const Program& program, std::ostream* out) {
     *out << program.name;
 }
 
-/// Loads the sources of `files` from the last path to the first.
-void load_backwards(graph::CodeGraph& g, const test::Project& files,
-                    test::ExtractedFiles& extracted) {
-    for (const auto& [path, text] : files) {
-        if (resolve::Resolver::is_config(path)) {
-            test::feed(g, path, text, extracted);
-        }
-    }
-    for (auto file = files.rbegin(); file != files.rend(); ++file) {
-        if (!resolve::Resolver::is_config(file->first)) {
-            test::feed(g, file->first, file->second, extracted);
-        }
-    }
-    g.settle();
-}
-
 /// What two graphs of `files` say of them that differ in the order alone; empty when nothing.
 std::string differs_backwards(const test::Project& files) {
     test::ExtractedFiles extracted;
     graph::CodeGraph forth{parse::LanguageRegistry::builtin()};
     test::load(forth, files, extracted);
     graph::CodeGraph back{parse::LanguageRegistry::builtin()};
-    load_backwards(back, files, extracted);
+    test::load_backwards(back, files, extracted);
     const auto one = test::answers(forth, files, {});
     const auto other = test::answers(back, files, {});
     const auto waits = test::waits(forth, files);
@@ -90,5 +77,39 @@ INSTANTIATE_TEST_SUITE_P(
                  {"till.rb", "class Till\n  extend Maker\n  def tally\n  end\nend\n"},
                  {"use.rb", "def go\n  till = Till.new\n  till.tally\nend\n"}}}),
     [](const auto& program) { return program.param.name; });
+
+INSTANTIATE_TEST_SUITE_P(Joined, LoadOrder,
+                         testing::Values(Program{"frameworks", test::kFrameworks},
+                                         Program{"autoloads", test::kAutoloads},
+                                         Program{"modules", test::kModules},
+                                         Program{"confined", test::kConfined},
+                                         Program{"shared_packages", test::kSharedPackages},
+                                         Program{"shown", test::kShown},
+                                         Program{"type_places", test::kTypePlaces},
+                                         Program{"lua_modules", test::kLuaModules},
+                                         Program{"strangers", test::kStrangers}),
+                         [](const auto& program) { return program.param.name; });
+
+/// The projects of a language that the golden suites read, whatever they were written for.
+class LoadOrderOfFixtures : public testing::TestWithParam<std::string> {};
+
+TEST_P(LoadOrderOfFixtures, DecidesNothing) {
+    const fs::path tests{ULSP_ANALYSIS_TESTS};
+    int read = 0;
+    for (const auto& dir :
+         {tests / "fixtures" / GetParam() / "resolve", tests / "types" / "projects" / GetParam()}) {
+        if (fs::exists(dir)) {
+            ++read;
+            EXPECT_EQ(differs_backwards(test::read_tree(dir)), "") << dir;
+        }
+    }
+    EXPECT_GT(read, 0) << "a fixture directory that moved is not read";
+}
+
+INSTANTIATE_TEST_SUITE_P(Languages, LoadOrderOfFixtures,
+                         testing::Values("c", "cpp", "csharp", "elixir", "go", "java", "javascript",
+                                         "kotlin", "lua", "php", "python", "ruby", "rust", "swift",
+                                         "typescript"),
+                         [](const auto& language) { return language.param; });
 
 } // namespace

@@ -258,7 +258,7 @@
     object: (identifier) @_module
     property: (property_identifier) @_req)
   arguments: (arguments . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
-  (#eq? @_module "module") (#eq? @_req "require"))
+  (#eq? @_module "module") (#is-not? local @_module) (#eq? @_req "require"))
 
 ; Routes. Express, Koa, Fastify, Hono: app.get("/users/:id", auth, show), on
 ; what is called an app or a router, or on what this block makes one

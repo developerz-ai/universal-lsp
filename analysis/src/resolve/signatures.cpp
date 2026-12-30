@@ -279,7 +279,7 @@ std::optional<TypeIn> Signatures::given_bare(const Outcome& callee, std::string_
         return given(callee.targets, passed);
     }
     auto all = callee.targets;
-    if (const auto nearest = all.front();
+    if (const auto nearest = callee.targets.front();
         nearest.def != extract::kNone &&
         extract::is_member(in_.rec(nearest.file).surface(), nearest.def)) {
         const auto outside = in_.by_name(name, extract::RefContext::call, extract::kNone);

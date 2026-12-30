@@ -259,15 +259,16 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
                 for (const auto owner : files_.crates().sources_in(dir)) {
                     const auto* parent = files_.facts(owner);
                     for (std::uint32_t d = 0; parent != nullptr && d < parent->defs.size(); ++d) {
-                        if (!rust_out_of_line(*parent, d))
+                        if (!rust_out_of_line(*parent, d) || moved(*parent, d))
                             continue;
                         std::string name;
-                        bool plain = true;
+                        auto outer = d;
                         for (auto up = d; up != kNone; up = parent->defs.parent[up]) {
-                            plain = plain && !moved(*parent, up);
+                            outer = up;
                             if (!name.empty())
                                 name.insert(0, "/");
-                            name.insert(0, parent->str(parent->defs.name[up]));
+                            name.insert(0, moved(*parent, up) ? parent->receiver_of(up)
+                                                              : parent->str(parent->defs.name[up]));
                         }
                         const auto from = files_.path(owner);
                         const auto matches = [&](std::string_view at) {
@@ -275,13 +276,12 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
                             return target &&
                                    (*target + ".rs" == wanted || *target + "/mod.rs" == wanted);
                         };
-                        if (!plain)
-                            continue;
-                        if (matches(paths::dirname(from)) &&
-                            (is_root(owner) || paths::basename(from) == "mod.rs" ||
-                             named_by_path(owner)))
+                        const bool beside_owner = is_root(owner) ||
+                                                  paths::basename(from) == "mod.rs" ||
+                                                  moved(*parent, outer);
+                        if (matches(paths::dirname(from)) && (beside_owner || named_by_path(owner)))
                             return true;
-                        if (matches(paths::without_extension(from))) {
+                        if (!beside_owner && matches(paths::without_extension(from))) {
                             if (!named_by_path(owner))
                                 return true;
                             if (seen.insert(owner).second)

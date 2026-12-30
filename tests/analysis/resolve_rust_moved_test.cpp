@@ -167,19 +167,48 @@ TEST(RustMoved, AChildOfAMovedModuleFindsItsParentAndCrate) {
 }
 
 TEST(RustMoved, TakenUsesOnlyTheLayoutsThatMountTheParent) {
-    for (const bool plain : {false, true}) {
-        test::Given given({{"src/lib.rs", "#[path = \"moved/parent.rs\"]\nmod parent;\n"
-                                          "#[path = \"moved/container.rs\"]\nmod container;\n"
-                                          "use parent::child::f;\n"},
-                           {"src/moved/container.rs", plain ? "pub mod parent;\n" : ""},
+    for (const std::string owner : {"", "#[path = \"moved/container.rs\"] mod container;\n",
+                                    "#[path = \"moved\"] mod container { pub mod parent; }\n"}) {
+        SCOPED_TRACE(owner);
+        test::Given given({{"src/lib.rs", "#[path = \"moved/parent.rs\"]\nmod parent;\n" + owner +
+                                              "use parent::child::f;\n"},
+                           {"src/moved/container.rs", "pub mod parent;\n"},
                            {"src/moved/parent.rs", "pub mod child;\n"},
                            {"src/moved/child.rs", kF},
                            {"src/moved/parent/child.rs", kF}});
         const auto file = given.file("src/lib.rs");
         ASSERT_TRUE(file);
         const auto taken = resolve::RustLinks(given).taken(*file, 0, "f");
-        EXPECT_EQ(given.said(taken), plain ? "src/moved/child.rs:f src/moved/parent/child.rs:f"
-                                           : "src/moved/child.rs:f");
+        EXPECT_EQ(given.said(taken), owner.empty()
+                                         ? "src/moved/child.rs:f"
+                                         : "src/moved/child.rs:f src/moved/parent/child.rs:f");
+    }
+}
+
+TEST(RustMoved, BesideOwnersDoNotMountChildrenUnderTheirFileStem) {
+    for (const std::string owner :
+         {"src/lib.rs", "src/main.rs", "src/outer/mod.rs", "src/entry.rs"}) {
+        for (const std::string layout : {"child.rs", "child/mod.rs"}) {
+            SCOPED_TRACE(owner + ":" + layout);
+            const auto slash = owner.rfind('/');
+            const auto dir = owner.substr(0, slash);
+            const auto stem = owner.substr(slash + 1, owner.size() - slash - 4);
+            test::Given given(
+                {{"Cargo.toml",
+                  test::kEdition2021 +
+                      (owner == "src/entry.rs" ? "[lib]\npath = \"src/entry.rs\"\n" : "")},
+                 {owner, "mod parent;\n#[path = \"" + stem +
+                             "/parent.rs\"] mod moved;\n"
+                             "use moved::child::f;\n"},
+                 {dir + "/parent.rs", ""},
+                 {dir + "/" + stem + "/parent.rs", "pub mod child;\n"},
+                 {dir + "/" + stem + "/child.rs", kF},
+                 {dir + "/" + stem + "/parent/" + layout, kF}});
+            const auto file = given.file(owner);
+            ASSERT_TRUE(file);
+            EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
+                      dir + "/" + stem + "/child.rs:f");
+        }
     }
 }
 

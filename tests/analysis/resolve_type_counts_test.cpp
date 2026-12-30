@@ -45,6 +45,26 @@ TEST(TypeCounts, TellThePartsOfAPartialClassApart) {
     EXPECT_EQ(called(parts("Get(1);"), "One.cs:Pipe.Run"), Lines{"One.cs:Pipe.Get"});
 }
 
+// `Pipe<T>` is another class, whatever its parts have.
+TEST(TypeCounts, OfAClassSayWhichPartsAreOne) {
+    const auto of = [](const std::string& types, const std::string& other, const char* call) {
+        const auto type = [](const std::string& of_it) { return "partial class Pipe" + of_it; };
+        return called({{"One.cs", type(types) + " {\n  void Run() { " + call + " }\n}\n"},
+                       {"Two.cs", type(other) + " {\n  void Put(int t) {}\n}\n"}},
+                      "One.cs:Pipe.Run");
+    };
+    const Lines certain{"Two.cs:Pipe.Put"};
+    for (const auto* call : {"Put(1);", "this.Put(1);"}) {
+        SCOPED_TRACE(call);
+        EXPECT_EQ(of("", "", call), certain);
+        EXPECT_EQ(of("<T>", "<T>", call), certain);
+        EXPECT_EQ(of("<K, V>", "<K,V>", call), certain);
+        EXPECT_NE(of("", "<T>", call), certain);
+        EXPECT_NE(of("<T>", "", call), certain);
+        EXPECT_NE(of("<T>", "<K, V>", call), certain);
+    }
+}
+
 /// The method a call of `Run` means, by what it returns: one of `open`, `one` and `two`.
 Lines meant(const std::string& methods, const std::string& call) {
     return called({{"Pipe.cs", "class Pipe {\n  void Run() { " + call +

@@ -51,7 +51,7 @@ INSTANTIATE_TEST_SUITE_P(
         block("one after another", "use crate::c; use c::a; use a::f; f();", "src/c.rs:a::f",
               "certain"),
         block("at a module of the block", "mod z { pub fn f() {} } use z::f; f();",
-              "src/user.rs:z::f", "certain"),
+              "src/user.rs:run::z::f", "certain"),
         block("at one that some builds have", "#[cfg(unix)] use crate::a; use a::f; f();", kCrates,
               "candidate"),
         block("or at the module's then", "#[cfg(unix)] use crate::a; use a::f; f();", kModules,

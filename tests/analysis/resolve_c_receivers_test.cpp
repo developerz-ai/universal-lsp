@@ -106,6 +106,13 @@ TEST(CReceivers, AVariableNamedAsItsTypeHasIt) {
               Targets{"main.c:1"});
 }
 
+// One that is declared elsewhere says nothing here: `node` is a tag, and no type of its own.
+TEST(CReceivers, AVariableOfAHeaderIsNotTheStructOfItsName) {
+    EXPECT_EQ(uses("#include \"vt.h\"\nint run(void) { return node->n; }\n",
+                   {{"vt.h", "struct node { int n; };\nextern struct far *node;\n"}}),
+              (Targets{"? vt.h:1", "vt.h:2"}));
+}
+
 // A field's type is the file's, whatever the function that reads the field calls so too.
 TEST(CReceivers, AStructOfTheFunctionIsNotTheFields) {
     const std::string head = "struct N { int v; };\nstruct Q { struct N *n; };\n";

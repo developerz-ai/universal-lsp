@@ -53,6 +53,16 @@ test::Save member(std::string name, const std::string& use, const std::string& b
             {{"app.ts", imports + after}}};
 }
 
+const std::string kPartOne = "partial class Till {\n  void Go() { Open(1); this.Open(1); }\n}\n";
+const std::string kPartTwo = " {\n  public void Open(int n) {}\n}\n";
+const std::string kSwiftLow = "class Low: Use {\n  func kit(_ n: Int) {}\n"
+                              "  func go() { self.kit(1) }\n}\n";
+const std::string kSwiftUse = "class Use { func kit(_ s: String) {} }\n";
+const std::string kJavaTill = "class Till extends Gone implements Mix { void go() { shut(); } }\n";
+const std::string kKotlinUse =
+    "class Kit { fun read() = 1 }\nclass Kot { fun read() = 1 }\nclass Use {\n"
+    "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n"
+    "  fun bare() { val k = kit(); k.read() }\n}\n";
 const std::string kOnes = "export class One { run() {} }\nexport class Two { run() {} }\n";
 const std::string kLazy = "export class Row { grade() {} }\n";
 const std::string kAwaits =
@@ -162,6 +172,27 @@ const std::vector<test::Save> kSaves{
       {"low.py", "from mid import Mid\n\nclass Low(Mid):\n    def run(self): ...\n\n"
                  "def go():\n    Low().up().run()\n"}},
      {{"top.py", kTop + "        return Other()\n"}}},
+    {"CsharpAPartIsNoneAnyMore",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "class Till" + kPartTwo}}},
+    {"CsharpAPartIsOfAnotherClass",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till<T>" + kPartTwo}}},
+    {"CsharpAClassBecomesAPart",
+     {{"a.cs", kPartOne}, {"b.cs", "class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till" + kPartTwo}}},
+    {"SwiftALikelyBaseHasTheMethodToo",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Use {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"SwiftALikelyBaseComes",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Other {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"JavaABaseComes",
+     {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
+     {{"Gone.java", "class Gone { void shut() {} }\n"}}},
+    {"KotlinAFunctionOutsideComes",
+     {{"use.kt", kKotlinUse}, {"more.kt", "class Other\n"}},
+     {{"more.kt", "fun kit(): Kot = Kot()\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

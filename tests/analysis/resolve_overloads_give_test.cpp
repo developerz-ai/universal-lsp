@@ -22,6 +22,7 @@ struct Spoken {
     const char* callers;
     const char* sep = ".";
     const char* read = "read";
+    const char* dir = "";
 };
 
 const Spoken kJava{"Java", ".java",
@@ -75,7 +76,8 @@ const Spoken kKotlin{"Kotlin", ".kt",
                      "  fun shared() { val k = far(); k.read() }\n"
                      "}\n"};
 
-const Spoken kSwift{"Swift", ".swift",
+const Spoken kSwift{"Swift",
+                    ".swift",
                     "class Kit { func read() -> Int { return 1 } }\n"
                     "class Kot { func read() -> Int { return 1 } }\n",
                     "class Use {\n"
@@ -89,7 +91,20 @@ const Spoken kSwift{"Swift", ".swift",
                     "  func held(u: Use) { let k = u.kit(); k.read() }\n"
                     "  func chained(u: Use) { u.kit(1).read() }\n"
                     "  func shared() { let k = Use.far(); k.read() }\n"
-                    "}\n"};
+                    "}\n",
+                    ".",
+                    "read",
+                    "Sources/Shop/"};
+
+using Files = std::map<std::string, std::string>;
+
+/// `files`, which are in `dir`, with what says that those of `Sources/Shop` are one module.
+Files in_module(const std::string& dir, Files files) {
+    if (!dir.empty()) {
+        files["Package.swift"] = "let package = Package(name: \"Shop\")\n";
+    }
+    return files;
+}
 
 const Spoken kCpp{"C++",
                   ".cpp",
@@ -138,16 +153,18 @@ protected:
         const bool cpp = ext == ".cpp";
         const auto use = in.made + with(in.use, second);
         const bool bare = std::string(asked.from) == "bare";
-        std::map<std::string, std::string> files{{"use" + ext, use}};
+        const auto uses = in.dir + ("use" + ext);
+        const auto asks = in.dir + ("ask" + ext);
+        auto files = in_module(in.dir, {{uses, use}});
         if (asked.one_file) {
-            files["use" + ext] += in.callers;
+            files[uses] += in.callers;
         } else {
-            files["ask" + ext] = (cpp ? "#include \"use.cpp\"\n" : "") + std::string(in.callers);
+            files[asks] = (cpp ? "#include \"use.cpp\"\n" : "") + std::string(in.callers);
         }
-        const auto at = (bare || asked.one_file ? "use" : "ask") + ext;
+        const auto& at = bare || asked.one_file ? uses : asks;
         const std::string owner = bare ? "Use" : "Ask";
         const EdgeCase one{in.name, files, at + ":" + owner + in.sep + asked.from,
-                           "use" + ext + ":" + to + in.sep + in.read, ""};
+                           uses + ":" + to + in.sep + in.read, ""};
         return test::edge(one);
     }
 };
@@ -180,17 +197,17 @@ INSTANTIATE_TEST_SUITE_P(
                                          Asked{"chained", false}, Asked{"shared", false})),
     name_of);
 
-/// `Low` is built on `Use`, of another file, and `go` asks a `Low` for its kit.
+/// `Low` is built on `Use`, of another file, and `go` asks a `Low` for its kit. The files are in
+/// `dir`.
 EdgeCase low(const char* what, const std::string& ext, const std::string& use,
-             const std::string& own, const std::string& asks, const char* to,
-             const char* expected) {
+             const std::string& own, const std::string& asks, const char* to, const char* expected,
+             const std::string& dir = "") {
     const bool sharp = ext == ".cs";
     const std::string read = sharp ? ".Read" : ".read";
-    return {what,
-            {{"use" + ext, use}, {"low" + ext, own}, {"ask" + ext, asks}},
-            "ask" + ext + (sharp ? ":Ask.Go" : ":Ask.go"),
-            "use" + ext + ":" + to + read,
-            expected};
+    const Files files{
+        {dir + "use" + ext, use}, {dir + "low" + ext, own}, {dir + "ask" + ext, asks}};
+    return {what, in_module(dir, files), dir + "ask" + ext + (sharp ? ":Ask.Go" : ":Ask.go"),
+            dir + "use" + ext + ":" + to + read, expected};
 }
 
 const std::string kJavaUse = std::string(kJava.made) + "class Use { Kot kit() { return null; } }\n";
@@ -204,6 +221,9 @@ const std::string kCSharpAsk = "class Ask { void Go(Low u) { u.Make().Read(); } 
 const std::string kSwiftUse =
     std::string(kSwift.made) + "class Use { func kit() -> Kot { return Kot() } }\n";
 const std::string kSwiftAsk = "class Ask { func go(u: Low) { u.kit().read() } }\n";
+const std::string kSwiftKit = "class Low: Use { func kit(_ a: Int) -> Kit { return Kit() } }\n";
+const std::string kSwiftKot = "class Low: Use { func kit(_ a: Int) -> Kot { return Kot() } }\n";
+const std::string kShop = kSwift.dir;
 
 class OverloadsOfABase : public ::testing::TestWithParam<EdgeCase> {};
 
@@ -234,11 +254,36 @@ INSTANTIATE_TEST_SUITE_P(
         low("C#, of the same", ".cs", kCSharpUse,
             "class Low : Use { public Kot Make(int a) { return null; } }\n", kCSharpAsk, "Kot",
             "certain"),
-        low("Swift, of another type", ".swift", kSwiftUse,
-            "class Low: Use { func kit(_ a: Int) -> Kit { return Kit() } }\n", kSwiftAsk, "Kit",
-            "candidate"),
-        low("Swift, of the same", ".swift", kSwiftUse,
-            "class Low: Use { func kit(_ a: Int) -> Kot { return Kot() } }\n", kSwiftAsk, "Kot",
+        low("Swift, of another type", ".swift", kSwiftUse, kSwiftKit, kSwiftAsk, "Kit", "candidate",
+            kShop),
+        low("Swift, of the same", ".swift", kSwiftUse, kSwiftKot, kSwiftAsk, "Kot", "certain",
+            kShop),
+        // Where no file says its module `Use` is most likely that one, and may have what is meant.
+        low("Swift, of another type of a likely base", ".swift", kSwiftUse, kSwiftKit, kSwiftAsk,
+            "Kit", "candidate"),
+        low("Swift, of the same of a likely base", ".swift", kSwiftUse, kSwiftKot, kSwiftAsk, "Kot",
             "certain")));
+
+/// Kotlin: `kit()` where the class has two of its own, and the file or another one `outside`.
+EdgeCase outside(const char* what, const std::string& own, const std::string& more,
+                 const char* expected) {
+    return {what,
+            {{"use.kt", std::string(kKotlin.made) + "class Use {\n" + own +
+                            "  fun bare() { val k = kit(); k.read() }\n}\n"},
+             {"more.kt", more}},
+            "use.kt:Use.bare",
+            "use.kt:Kit.read",
+            expected};
+}
+
+const std::string kTwoKits = "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n";
+
+INSTANTIATE_TEST_SUITE_P(OutsideTheClass, OverloadsOfABase,
+                         ::testing::Values(outside("Kotlin, none", kTwoKits, "class Other\n",
+                                                   "certain"),
+                                           outside("Kotlin, one of another type", kTwoKits,
+                                                   "fun kit(): Kot = Kot()\n", "candidate"),
+                                           outside("Kotlin, one of the same", kTwoKits,
+                                                   "fun kit(): Kit = Kit()\n", "certain")));
 
 } // namespace

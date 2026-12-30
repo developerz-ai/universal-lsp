@@ -17,15 +17,32 @@ TEST_P(SwiftLabels, SayWhichIsMeant) {
     EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
 }
 
+/// Without a manifest nothing says that two files are of one module, and a base in another file is
+/// no more than a guess.
+const std::string kManifest = "let package = Package(name: \"Shop\")\n";
+
 /// `run` calls `call` on itself, in a class `Big` with the methods `own` that is built on `Till`
 /// with `base`. In an extension, in another file, it has `shut(late:)`.
 EdgeCase on_self(const char* what, const std::string& base, const std::string& own,
                  const std::string& call, const std::string& to, const char* expected) {
     return {what,
+            {{"Package.swift", kManifest},
+             {"Sources/Shop/Till.swift", "class Till {\n  " + base + "\n}\n"},
+             {"Sources/Shop/Big.swift",
+              "class Big: Till {\n  " + own + "\n  func run(s: String) { " + call + " }\n}\n"},
+             {"Sources/Shop/More.swift", "extension Big { func shut(late n: Int) {} }\n"}},
+            "Sources/Shop/Big.swift:Big.run",
+            "Sources/Shop/" + to,
+            expected};
+}
+
+/// The same in no module.
+EdgeCase alone(const char* what, const std::string& base, const std::string& own,
+               const std::string& call, const std::string& to, const char* expected) {
+    return {what,
             {{"Till.swift", "class Till {\n  " + base + "\n}\n"},
              {"Big.swift",
-              "class Big: Till {\n  " + own + "\n  func run(s: String) { " + call + " }\n}\n"},
-             {"More.swift", "extension Big { func shut(late n: Int) {} }\n"}},
+              "class Big: Till {\n  " + own + "\n  func run(s: String) { " + call + " }\n}\n"}},
             "Big.swift:Big.run",
             to,
             expected};
@@ -84,6 +101,20 @@ INSTANTIATE_TEST_SUITE_P(
         on_self("not the one beside", kOfFile, "func shut(now n: Int) {}", "shut(late: 1)",
                 "Big.swift:Big.shut", "none")));
 
+INSTANTIATE_TEST_SUITE_P(
+    WhereNoFileSaysItsModule, SwiftLabels,
+    ::testing::Values(
+        alone("the likely base has the same labels", "func open(_ s: String) {}",
+              "func open(_ n: Int) {}", "open(s)", kOwn, "candidate"),
+        alone("and may be meant", "func open(_ s: String) {}", "func open(_ n: Int) {}", "open(s)",
+              kInherited, "candidate"),
+        alone("what the own one overrides is not", "func open(_ n: Int) {}",
+              "override func open(_ n: Int) {}", "open(1)", kOwn, "certain"),
+        alone("nor what has other labels", kOfFile, kOfUrl, "open(url: 1)", kOwn, "certain"),
+        // Known limit: the likely base's is not offered, and the own one stays a guess.
+        alone("only the likely base has the label", kOfFile, kOfUrl, "open(file: s)", kOwn,
+              "candidate")));
+
 /// `self.open(file:)` in a class that is built on `View` of a library, which may have it.
 EdgeCase of_library(const char* what, const std::string& more, const std::string& to,
                     const char* expected) {
@@ -107,7 +138,7 @@ INSTANTIATE_TEST_SUITE_P(OfAClassOfALibrary, SwiftLabels,
 EdgeCase function(const char* what, const std::string& call, const std::string& to,
                   const char* expected) {
     return {what,
-            {{"Package.swift", "let package = Package(name: \"Shop\")\n"},
+            {{"Package.swift", kManifest},
              {"Sources/Shop/A.swift",
               "func free(a: Int) {}\nfunc free(b: Int) {}\nfunc load(_ n: Int) {}\n"
               "func run(s: String) { " +
@@ -131,11 +162,12 @@ INSTANTIATE_TEST_SUITE_P(
 EdgeCase initializer(const char* what, const std::string& call, const std::string& to,
                      const char* expected) {
     return {what,
-            {{"Till.swift", "class Till {\n  init(a: Int) {}\n}\n"},
-             {"More.swift", "extension Till {\n  convenience init(b: Int) {}\n}\n"},
-             {"Big.swift", "class Big: Till {\n  init(c: Int) { " + call + " }\n}\n"}},
-            "Big.swift:Big.init",
-            to,
+            {{"Package.swift", kManifest},
+             {"Sources/Shop/Till.swift", "class Till {\n  init(a: Int) {}\n}\n"},
+             {"Sources/Shop/More.swift", "extension Till {\n  convenience init(b: Int) {}\n}\n"},
+             {"Sources/Shop/Big.swift", "class Big: Till {\n  init(c: Int) { " + call + " }\n}\n"}},
+            "Sources/Shop/Big.swift:Big.init",
+            "Sources/Shop/" + to,
             expected};
 }
 

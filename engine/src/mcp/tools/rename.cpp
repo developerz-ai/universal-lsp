@@ -457,13 +457,11 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
 ToolSpec rename_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "rename",
-        .description = "Renames a symbol at its definition and at every use proved to be of it, a "
-                       "method with its overrides. A use that is not proven stops it and is "
-                       "listed: `keep` leaves it, "
-                       "allow_heuristic renames it. Also moves a file or a directory: `handle` "
-                       "its path, `new_name` the new one, and rewrites the imports that lead to "
-                       "it. Returns the diff, and writes it only with "
-                       "apply:true. Refuses an edit that adds a parse error.",
+        .description = "Renames a symbol with every proven use of it, a method with its overrides; "
+                       "or moves a file or directory (`handle`, `new_name`: paths) with every "
+                       "import of it. An unproven use stops it and is listed: `keep` leaves it, "
+                       "allow_heuristic renames it. Returns the diff; writes only with "
+                       "apply:true.",
         .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),
                       detail::heuristic_argument("Also rename the uses not proven"),
                       detail::keep_argument(), detail::apply_argument()},

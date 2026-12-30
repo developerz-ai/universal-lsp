@@ -17,8 +17,9 @@ When several classes have a method of that name, or the answer is several calls 
   `ulsp sg '<pattern>' --lang <id>`, with `$X` (one node) and `$$$` (any run).
 - Symbol lines carry a `#handle`; any tool accepts it in place of a name.
 - `mcp__ulsp__edit_symbol` and `mcp__ulsp__rename` preview by default (`apply: true`
-  writes) and refuse an edit that adds parse errors. `rename` also moves a file or directory
-  (`handle` its path, `new_name` the new one) with every import of it: not `git mv` and a search.
+  writes) and refuse an edit that adds parse errors. `rename` also moves a file or directory,
+  its path given for the handle and the new path for the name, with every import of it: not
+  `git mv` and a search.
   After writing files,
   `mcp__ulsp__settle` waits until the index has them.
 - Grep stays the right tool for strings, comments, log messages, config values and files

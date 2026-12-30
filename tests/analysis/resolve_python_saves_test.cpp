@@ -207,6 +207,8 @@ INSTANTIATE_TEST_SUITE_P(
                           "from __future__ import annotations\n" + kFromKit + kGive + kTill)));
 
 const std::string kBox = "\n    class Box(Till):\n        pass\n\n";
+/// It runs once the module is read, and finds what stands below it too.
+const std::string kMake = "\n    def Box():\n        return Till()\n\n";
 const std::string kNewTill = "    from a import Till\n";
 const std::string kOldTill = "    from b import Till\n";
 
@@ -227,11 +229,11 @@ INSTANTIATE_TEST_SUITE_P(
                               "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
                               "if NEW:\n" + kNewTill + "else:\n" + kOldTill + kBox),
                     in_an_arm("the other arm becomes an `if` of its own",
-                              "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
-                              "if NEW:\n" + kNewTill + kBox + "if OLD:\n" + kOldTill),
+                              "if NEW:\n" + kNewTill + kMake + "else:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + kMake + "if OLD:\n" + kOldTill),
                     in_an_arm("the other arm takes its import further in",
-                              "if NEW:\n" + kNewTill + kBox + "if OLD:\n" + kOldTill,
-                              "if NEW:\n" + kNewTill + kBox + "else:\n    if OLD:\n    " +
+                              "if NEW:\n" + kNewTill + kMake + "if OLD:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + kMake + "else:\n    if OLD:\n    " +
                                   kOldTill),
                     in_an_arm("a class is taken out of it",
                               "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,

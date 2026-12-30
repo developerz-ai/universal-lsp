@@ -17,7 +17,12 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
         }
     }
     const auto declared = out.overridden.size();
-    for (const auto asked : shapes_.stood_for(node)) {
+    const auto shapes = shapes_.stood_for(node);
+    if (!shapes) {
+        out.complete = false;
+        ++out.unread;
+    }
+    for (const auto asked : shapes.value_or(std::vector<std::uint32_t>{})) {
         if (std::ranges::find(out.overridden, asked) == out.overridden.end()) {
             out.overridden.push_back(asked);
         }

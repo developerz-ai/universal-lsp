@@ -123,8 +123,9 @@ IncludeWay include_way(std::string_view spec, std::string_view importer, std::st
     if (leads(directory_of(importer))) {
         return IncludeWay::beside;
     }
-    if (std::ranges::any_of(project.include_dirs_for(importer), leads) || leads("include") ||
-        leads("")) {
+    // Where a compile command says the directories, `include` is one of them or none.
+    const auto& dirs = project.include_dirs_for(importer);
+    if (std::ranges::any_of(dirs, leads) || (dirs.empty() && (leads("include") || leads("")))) {
         return IncludeWay::directory;
     }
     return target.ends_with(spec) ? IncludeWay::only_one : IncludeWay::none;

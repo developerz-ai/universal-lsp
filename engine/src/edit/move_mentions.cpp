@@ -52,6 +52,10 @@ Subject subject_of(const std::string& path) {
     return out;
 }
 
+bool quoted(std::string_view text, std::size_t at) {
+    return at != 0 && std::string_view("\"'`").find(text[at - 1]) != std::string_view::npos;
+}
+
 /// Whether `token` of the file at `path` is a way to say `subject`.
 bool says(std::string_view token, std::string_view path, const Subject& subject) {
     // `importlib.import_module(".till", __package__)`
@@ -108,7 +112,11 @@ public:
                     token.remove_suffix(1);
                 }
                 const auto line = text.rfind('\n', begin) + 1; // npos + 1 is 0
-                if (told.contains(line) || (facts != nullptr && known(*facts, begin, text)) ||
+                // "to store it" is not the directory `store`.
+                const bool plain =
+                    token == subject.path && token.find_first_of("./") == std::string_view::npos;
+                if (told.contains(line) || (plain && !quoted(text, begin)) ||
+                    (facts != nullptr && known(*facts, token, begin, text, subject)) ||
                     !(says(token, path, subject) ||
                       (facts != nullptr && imports(token, path, *facts, subject)))) {
                     continue;
@@ -120,18 +128,22 @@ public:
     }
 
 private:
-    /// An import, which the plan has judged, or code: `app.till.open()` of Python.
-    static bool known(const analysis::extract::FileFacts& facts, std::size_t at,
-                      std::string_view text) {
+    /// An import, which the plan has judged, or code. `app.till.open()` of Python too, but for a
+    /// file that says `import app` alone: it has the module by what the package imports.
+    static bool known(const analysis::extract::FileFacts& facts, std::string_view token,
+                      std::size_t at, std::string_view text, const Subject& subject) {
         if (import_style(facts.language) == ImportStyle::none) {
             return false;
         }
-        const char before = at == 0 ? '\0' : text[at - 1];
-        const bool quoted = before == '"' || before == '\'' || before == '`';
-        return (facts.language == "python" && !quoted) ||
-               std::ranges::any_of(facts.imports.range, [&](const auto& range) {
-                   return range.bytes.begin <= at && at < range.bytes.end;
-               });
+        if (facts.language == "python" && !quoted(text, at)) {
+            return subject.module.empty() || !token.starts_with(subject.module) ||
+                   std::ranges::any_of(facts.imports.spec, [&](const auto& ref) {
+                       return facts.str(ref).starts_with(subject.module);
+                   });
+        }
+        return std::ranges::any_of(facts.imports.range, [&](const auto& range) {
+            return range.bytes.begin <= at && at < range.bytes.end;
+        });
     }
 
     /// `vi.mock("@app/till")`: what an import of it would lead to.

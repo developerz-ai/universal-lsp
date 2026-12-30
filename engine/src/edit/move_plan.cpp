@@ -190,6 +190,14 @@ private:
         return dir == dirs.end() || beside || now(*dir) == *dir ? std::string{} : *dir;
     }
 
+    /// Whether a compiler finds the header by `spelling` as well as it did: where it was by a
+    /// directory it is given, not by a guess of ours.
+    bool is_included(const StaleImport& import, std::string_view spelling) const {
+        const auto was = include_way(import.was.spec, import.was.importer, import.target, project_);
+        return include_way(spelling, import.importer, import.now, project_after_) <=
+               std::max(was, IncludeWay::directory);
+    }
+
     /// Where the module of import `row` is written: behind a quote, as the last thing of the
     /// statement that is.
     static std::optional<Span> written(const FileFacts& facts, std::uint32_t row,
@@ -256,7 +264,8 @@ private:
             if (!leads_.same(Leads::lead(after_, then, style, !known), stale.expected, then,
                              style) ||
                 (style == ImportStyle::script && known && script_names(path, import.target) &&
-                 !script_names(spelling, import.now))) {
+                 !script_names(spelling, import.now)) ||
+                (style == ImportStyle::include && known && !is_included(import, spelling))) {
                 continue;
             }
             constexpr std::string_view here = "__DIR__"; // no part of PHP's string

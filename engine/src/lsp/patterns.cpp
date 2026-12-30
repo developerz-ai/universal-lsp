@@ -118,7 +118,7 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
         (!local && cursor.kind != Cursor::Kind::definition &&
          std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
         // The file of `import * as till`, which resolve() leaves out.
-        if (auto taken = imported(service, *view, cursor, stop)) {
+        if (auto taken = imported(service, context_of(service, *view, stop), *view, cursor, stop)) {
             out = std::move(*taken);
         }
     }

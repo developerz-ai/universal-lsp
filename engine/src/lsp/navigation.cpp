@@ -1,25 +1,19 @@
 #include "lsp/navigation.hpp"
 
-#include "analysis/parse/node_parts.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
-#include "lsp/patterns.hpp"
-#include "lsp/unsaved.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <set>
 #include <string_view>
-#include <tuple>
 
 namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::extract::Span;
-using analysis::graph::Provenance;
 
 bool word_byte(char c) noexcept {
     const auto u = static_cast<unsigned char>(c);
@@ -46,39 +40,6 @@ Identity identity(const FileFacts& facts, std::uint32_t def) {
 const FileFacts* snapshot_facts(const indexer::IndexSnapshot& snap, std::uint32_t file) {
     const auto& record = snap.files()[file];
     return record->is_config() ? nullptr : &record->extracted->facts();
-}
-
-bool proven(const indexer::QueryEdge& edge) noexcept {
-    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
-           edge.provenance == Provenance::resolved;
-}
-
-TSNode cursor_node(const analysis::parse::TreeHandle& tree, const Cursor& cursor) {
-    return tree ? ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
-                                                          cursor.begin, cursor.end)
-                : TSNode{};
-}
-
-bool python_attribute_selector(TSNode name) {
-    if (ts_node_is_null(name)) {
-        return false;
-    }
-    const TSNode parent = ts_node_parent(name);
-    return analysis::parse::type_of(parent) == "attribute" &&
-           ts_node_eq(name, analysis::parse::field(parent, "attribute"));
-}
-
-/// True when definition `def`'s scope (its parent) contains `at` (a def index or kNone).
-bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
-    const std::uint32_t scope = facts.defs.parent[def];
-    for (std::uint32_t e = at;; e = facts.defs.parent[e]) {
-        if (e == scope) {
-            return true;
-        }
-        if (e == kNone) {
-            return scope == kNone;
-        }
-    }
 }
 
 } // namespace
@@ -190,9 +151,15 @@ ViewPtr open_view(Service& service, const Folder& folder, std::string_view relat
 
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const Identity want = identity(from, def);
-    for (std::uint32_t d = 0; d < in.defs.size(); ++d) {
-        if (identity(in, d) == want) {
-            return d;
+    const auto count = static_cast<std::uint32_t>(in.defs.size());
+    // From where it was: an edit moves it by the few that it adds or takes away above it, and who
+    // asks of a thousand definitions goes through no thousand for each.
+    for (std::uint32_t away = 0; away <= std::max(def, count); ++away) {
+        if (away <= def && def - away < count && identity(in, def - away) == want) {
+            return def - away;
+        }
+        if (def + away < count && identity(in, def + away) == want) {
+            return def + away;
         }
     }
     return kNone;
@@ -209,13 +176,8 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     if (indexed == nullptr) {
         return kNoRow;
     }
-    const Identity want = identity(live, def);
-    for (const Row row : snap.rows_of_file(file)) {
-        if (identity(*indexed, snap.row_def(row)) == want) {
-            return row;
-        }
-    }
-    return kNoRow;
+    const auto was = def_like(live, def, *indexed);
+    return was == kNone ? kNoRow : snap.rows_of_file(file)[was];
 }
 
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
@@ -250,131 +212,6 @@ Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::
     return symbol;
 }
 
-std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
-                                        const std::stop_token& stop) {
-    const FileFacts& facts = view->facts(stop);
-    const Context ctx = context_of(service, *view, stop);
-    std::vector<Symbol> out;
-    const auto live = [&](std::uint32_t def, bool certain) {
-        const Row row =
-            ctx.snap && ctx.file ? indexed_row(*ctx.snap, *ctx.file, facts, def) : kNoRow;
-        out.push_back(
-            {ctx.folder, row == kNoRow ? nullptr : ctx.snap, row, view, def, certain, cursor.name});
-    };
-    const bool indexed_text = ctx.snap && ctx.file &&
-                              core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content;
-    if (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index)) {
-        if (indexed_text) {
-            if (const auto p = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index)) {
-                Symbol target{ctx.folder, ctx.snap, kNoRow, nullptr, kNone, true, cursor.name};
-                target.requires_exact_text = true;
-                target.param = p->parameter;
-                target.param_file = p->file;
-                const auto& indexed = ctx.snap->files()[p->file];
-                target.view = open_view(service, *ctx.folder, indexed->path);
-                if (!target.view || core::hash128(target.view->text()) == indexed->content) {
-                    out.push_back(std::move(target));
-                }
-            }
-        }
-        return out;
-    }
-    const auto tree = facts.language == "python" ? view->tree() : analysis::parse::TreeHandle{};
-    const bool selector = python_attribute_selector(cursor_node(tree, cursor));
-    if (ctx.snap && ctx.file) {
-        const indexer::IndexSnapshot& snap = *ctx.snap;
-        std::uint32_t source = snap.file_node(*ctx.file);
-        if (cursor.enclosing != kNone) {
-            const Row row = indexed_row(snap, *ctx.file, facts, cursor.enclosing);
-            source = row == kNoRow ? indexer::kNoIndex : snap.row_node(row);
-        }
-        std::set<Row> seen;
-        if (source != indexer::kNoIndex && cursor.kind == Cursor::Kind::reference) {
-            // Graph edges aggregate every occurrence in a definition. Python
-            // parameter uses need the current label or lexical binding above.
-            for (const indexer::QueryEdge& e : snap.graph().out(source)) {
-                const indexer::NodeRef& target = snap.graph().ref(e.node);
-                if (!indexer::is_dependency(e.kind) || target.row == indexer::kNoIndex ||
-                    snap.symbols().name(target.row) != cursor.name ||
-                    !seen.insert(target.row).second) {
-                    continue;
-                }
-                out.push_back(
-                    symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
-            }
-            if (!indexed_text) {
-                hold_to_text(service, ctx, *view, cursor, source, stop, out);
-            }
-        }
-    }
-    if (out.empty() && !selector) {
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            if (facts.str(facts.defs.name[d]) == cursor.name &&
-                visible_from(facts, d, cursor.enclosing)) {
-                live(d, true);
-            }
-        }
-        hold_in_sight(service, ctx, *view, cursor, stop, out);
-    }
-    std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
-        return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);
-    });
-    return out;
-}
-
-std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
-                            const std::stop_token& stop) {
-    const FileFacts& facts = view->facts(stop);
-    const Context ctx = context_of(service, *view, stop);
-    std::vector<Symbol> out;
-    const auto live = [&](std::uint32_t def, bool certain) {
-        const Row row =
-            ctx.snap && ctx.file ? indexed_row(*ctx.snap, *ctx.file, facts, def) : kNoRow;
-        out.push_back(
-            {ctx.folder, row == kNoRow ? nullptr : ctx.snap, row, view, def, certain, cursor.name});
-    };
-    const auto* names = view->names(stop);
-    if (const auto* member = names == nullptr ? nullptr : names->member_at(cursor.begin)) {
-        return entries(service, view, *member, stop);
-    }
-    const auto local = local_at(view, facts, cursor.begin, stop);
-    if (cursor.kind == Cursor::Kind::definition && !local) {
-        live(cursor.index, true);
-        // `self.scheme = 1`, of the `scheme: str` of a base.
-        const auto& own = out.back();
-        if (const auto of_base =
-                own.snap ? indexer::declared_above(*own.snap, own.snap->row_node(own.row))
-                         : indexer::kNoIndex;
-            of_base != indexer::kNoIndex) {
-            out = {symbol_for_row(service, ctx.folder, ctx.snap, ctx.snap->graph().ref(of_base).row,
-                                  true, stop)};
-        }
-        return out;
-    }
-    const bool indexed_text = ctx.snap && ctx.file &&
-                              core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content;
-    if (local && local->shared) {
-        live(local->def, true);
-        out.back().local = local;
-        return out;
-    }
-    if (local) {
-        Symbol symbol{ctx.folder, nullptr, kNoRow, view, local->def, true, cursor.name};
-        symbol.local = local;
-        const auto& spans = facts.params.span;
-        if (const auto p = std::ranges::find(spans, local->declaration()); p != spans.end()) {
-            symbol.param = static_cast<std::uint32_t>(p - spans.begin());
-            if (indexed_text) {
-                symbol.snap = ctx.snap; // calls that name it (`f(x=1)`) are the index's
-                symbol.param_file = *ctx.file;
-            }
-        }
-        out.push_back(std::move(symbol));
-        return out;
-    }
-    return resolve_imported(service, view, cursor, stop);
-}
-
 std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop) {
     std::vector<Symbol> out;
     if (!symbol.snap || symbol.row == kNoRow) {
@@ -403,7 +240,11 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
     const std::string key = core::path_to_utf8(folder.root / core::path_from_utf8(relative));
     auto found = disk_.find(key);
     if (found == disk_.end()) {
-        auto mapped = core::MappedFile::open_beneath(folder.root, core::path_from_utf8(relative));
+        const auto path = core::path_from_utf8(relative);
+        if (workspace::over_index_limit(folder.root / path)) {
+            return std::nullopt; // grown since it was indexed, which has it no more either
+        }
+        auto mapped = core::MappedFile::open_beneath(folder.root, path);
         if (!mapped) {
             return std::nullopt; // deleted since it was indexed
         }

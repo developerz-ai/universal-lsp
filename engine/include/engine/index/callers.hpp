@@ -123,7 +123,9 @@ private:
 /// Where code makes an instance of the types above: the uses of a constructor that do not
 /// spell its name. Sorted by file then offset. What reference_sites leaves out, as a
 /// rename of the constructor must.
-std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node);
+/// `read`: as of reference_sites().
+std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                              FileRefs* read = nullptr);
 
 /// What making an instance of type `node` runs, each overload of it: a constructor of its own, or
 /// of the nearest type above it that has one. Empty where that is not proven.
@@ -133,7 +135,9 @@ std::vector<analysis::index::Row> constructors_run(const IndexSnapshot& snap, st
 /// open_till as start`, through a file that hands it on too; or by the accessor another
 /// language of its family has for it (accessor_uses.cpp). Sorted by file then offset; left
 /// out by reference_sites for the same reason.
-std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node);
+/// `read`: as of those.
+std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                       FileRefs* read = nullptr);
 
 /// Whether reference `ref` spells `target` as an accessor: `cart.getSize()` for Kotlin's
 /// property `size`, `user.name` for Java's `getName()`.

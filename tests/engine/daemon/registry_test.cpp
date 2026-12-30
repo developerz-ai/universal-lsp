@@ -20,7 +20,6 @@
 #include <functional>
 #include <future>
 #include <memory>
-#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -324,7 +323,7 @@ TEST_F(RegistryTest, AHostWhoseThreadCouldNotStartStartsOneForTheNextRequest) {
         if (!limit.binds()) {
             GTEST_SKIP() << "RLIMIT_NPROC does not bind this user (root)";
         }
-        EXPECT_THROW(static_cast<void>(lease.host().prepare({}, {}, deadline)), std::system_error);
+        EXPECT_THROW(static_cast<void>(lease.host().prepare({}, {}, deadline)), core::IoError);
         EXPECT_FALSE(lease.host().has_thread());
     }
     EXPECT_FALSE(lease.host().settle({}, deadline).timed_out);

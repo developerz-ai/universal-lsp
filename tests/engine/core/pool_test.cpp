@@ -182,6 +182,25 @@ TEST(EnginePool, BackgroundThreadsRunTenNiceStepsLowerAtTheLowestBestEffortIoPri
     EXPECT_EQ(seen.ioprio, (2L << 13) | 7);
 }
 
+// Who pushes starts the thread, which begins with that one's priority: here a lowered worker.
+TEST(EnginePool, ABackgroundThreadThatAnotherOneStartsIsNoLowerThanThat) {
+    const int caller = this_thread_priority().nice;
+    ulsp::core::BackgroundPool pool(2, ulsp::core::Priority::background);
+    int first = 0;
+    int second = 0;
+    pool.submit(0,
+                [&](const std::stop_token&) {
+                    first = this_thread_priority().nice;
+                    pool.submit(
+                            0,
+                            [&](const std::stop_token&) { second = this_thread_priority().nice; })
+                        .wait(); // so another thread runs it
+                })
+        .wait();
+    EXPECT_EQ(first, std::min(caller + 10, 19));
+    EXPECT_EQ(second, first);
+}
+
 TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {
     const ThreadPriority caller = this_thread_priority();
     InteractivePool interactive(1);

@@ -124,6 +124,7 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (self_.language == "csharp") {
         // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
         at_ = ref.begin;
+        consult(name);
         const auto o = detail::csharp_visible_type(ws_, file_,
                                                    std::string(qualifier) + "." + std::string(name),
                                                    extract::RefContext::type, enclosing);

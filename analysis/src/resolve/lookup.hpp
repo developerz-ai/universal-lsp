@@ -203,7 +203,6 @@ private:
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                       std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
-    void follow(std::uint64_t statement); // (file << 32 | import): the answer depends on its files
     const std::vector<FileId>& leads_to(FileId file, std::uint32_t import); // until asked again
 
     CppKept cpp_kept_;
@@ -483,9 +482,8 @@ private:
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
-    FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
-    FlatSet<Sid> rust_stems_;        // in stems_
-    bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
+    FlatSet<Sid> rust_stems_; // in stems_
+    bool rust_value_ = false; // asked of a value: `x.len` is the field, `x.len()` the method
     Reading reading_ = Reading::either;             // of the read that is resolved
     MemberSide side_ = MemberSide::either;          // whose members direct_members() gives
     const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use

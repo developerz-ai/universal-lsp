@@ -1,9 +1,9 @@
 // Every loaded plugin, scoped by language id, file name, extension and shebang.
 // Immutable once built, so any thread may read it without a lock.
 //
-// Callbacks: each worker thread owns ONE Lua state holding every plugin of the
-// registry it last served (thread_local; Lua states are not thread-safe).
-// The first call on a thread runs each plugin.lua there and pins its
+// Callbacks: each worker thread owns ONE Lua state holding every plugin with callbacks
+// of the registry it last served (thread_local; Lua states are not thread-safe).
+// The first call on a thread runs each such plugin.lua there and pins its
 // functions; later calls reuse them. A callback that overruns its budget
 // returns `BudgetExceeded` — the construct is "unknown" — and bumps the
 // plugin's `budget_exceeded` counter, which `status` reports by plugin name.

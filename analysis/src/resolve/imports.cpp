@@ -18,6 +18,33 @@
 #include <vector>
 
 namespace ulsp::analysis::resolve {
+
+bool of_the_library(std::string_view module) {
+    constexpr std::string_view names =
+        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
+        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
+        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
+        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
+        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
+        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
+        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
+        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
+        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
+        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
+        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
+        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
+        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
+        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
+        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
+        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
+        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
+        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
+        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
+        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
+        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ";
+    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
+}
+
 namespace {
 
 void add(std::optional<FileId> id, std::vector<FileId>& out) {
@@ -46,33 +73,6 @@ void add_python(const ImportRequest& r, const ModuleFileLookup& files, const std
         add(files(module + ".py"), out);
         add(files(module + "/__init__.py"), out);
     }
-}
-
-/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
-bool of_the_library(std::string_view module) {
-    constexpr std::string_view names =
-        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
-        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
-        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
-        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
-        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
-        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
-        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
-        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
-        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
-        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
-        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
-        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
-        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
-        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
-        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
-        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
-        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
-        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
-        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
-        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
-        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ";
-    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
 }
 
 bool is_package(const ModuleFileLookup& files, std::string_view dir) {
@@ -451,40 +451,6 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
                    });
         });
     }
-}
-
-std::vector<std::string> import_stems(std::string_view spec) {
-    std::vector<std::string> out;
-    std::string cur;
-    auto flush = [&] {
-        const auto s = paths::without_extension(cur);
-        if (!s.empty() && std::ranges::find(out, s) == out.end()) {
-            out.emplace_back(s);
-        }
-        cur.clear();
-    };
-    for (const char c : spec) {
-        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ' ||
-            c == '\\') {
-            flush();
-        } else {
-            cur += c;
-        }
-    }
-    flush();
-    if (out.empty()) {
-        out.emplace_back(); // "." / "..": re-resolved whenever any file comes or goes
-    }
-    return out;
-}
-
-std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files) {
-    std::vector<std::string_view> out{paths::stem(path), {}};
-    if (const auto dir = paths::basename(paths::dirname(path)); !dir.empty()) {
-        out.push_back(dir);
-    }
-    std::ranges::copy(swift_modules(path, files), std::back_inserter(out));
-    return out;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -66,6 +66,23 @@ TEST_F(CacheUsageTest, AUseWithinTheHourWritesNothing) {
     EXPECT_EQ(usage().last_used, now_ + 72h);
 }
 
+// A clock that was a year ahead for a day (an empty battery, a machine that woke up): a stamp of
+// that day would keep a cache nobody uses for the year.
+TEST_F(CacheUsageTest, AStampAheadOfTheClockIsPutBack) {
+    const auto root = fs::canonical(repo());
+    cache::UsageStamp stamp(cache(), root, now_ + 24h * 365);
+    stamp.note_use(now_);
+    EXPECT_EQ(usage().last_used, now_);
+    cache::set_modified_time(cache() / cache::last_used_file, now_ + 24h * 365);
+    const cache::UsageStamp reopened(cache(), root, now_);
+    EXPECT_EQ(usage().last_used, now_);
+    cache::set_modified_time(cache() / cache::last_used_file, now_ + 24h * 365);
+    cache::touch_usage(cache(), now_);
+    EXPECT_EQ(usage().last_used, now_);
+    stamp.note_use(now_ - 59min);
+    EXPECT_EQ(usage().last_used, now_) << "a clock that is set by a little writes nothing";
+}
+
 TEST_F(CacheUsageTest, AnUnreadableStampIsRewritten) {
     spit(cache() / cache::last_used_file, "not a stamp\n");
     EXPECT_FALSE(cache::read_usage(cache()).problem.empty());

@@ -103,7 +103,6 @@ std::vector<SymRef> LuaModules::of_returned(std::span<const FileId> files, Sid n
             if (found.size() != before) {
                 break; // what it adds itself is nearer
             }
-            in_.follow((std::uint64_t{file} << 32U) | i);
             for (const auto next : in_.leads_to(file, i)) {
                 if (std::ranges::find(left, next) == left.end()) {
                     left.push_back(next);
@@ -155,7 +154,6 @@ bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
     }
     for (const auto k : there.bound.find(table)) {
         const auto i = import_of(there.surface().imports, k);
-        in_.follow((std::uint64_t{target.file} << 32U) | i);
         const auto& given = in_.leads_to(target.file, i);
         if (std::ranges::any_of(given, [&](FileId module) {
                 return std::ranges::find(modules, module) != modules.end();

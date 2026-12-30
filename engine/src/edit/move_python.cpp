@@ -39,18 +39,6 @@ std::string module_path(std::string_view file) {
     return std::string(name_of(file) == "__init__" ? directory_of(file) : file);
 }
 
-/// Whether every part of `path` is a name that an import can write.
-bool importable(std::string_view path) {
-    char before = '/';
-    for (const char c : path) {
-        if ((c != '/' && !name_char(c)) || (before == '/' && c >= '0' && c <= '9')) {
-            return false;
-        }
-        before = c;
-    }
-    return true;
-}
-
 class PythonImport {
 public:
     PythonImport(const analysis::extract::FileFacts& facts, std::uint32_t row,
@@ -196,7 +184,14 @@ private:
             out_.why = "it was found beside the file it is in, which stands elsewhere now";
             return {};
         }
-        return dotted(path.substr(root.empty() ? 0 : root.size() + 1));
+        auto name = dotted(path.substr(root.empty() ? 0 : root.size() + 1));
+        const auto first = name.substr(0, name.find('.'));
+        if (analysis::resolve::of_pythons_library(first) &&
+            first != spec_.substr(0, spec_.find('.'))) {
+            out_.why = "`" + first + "` is a module of Python's own library";
+            return {};
+        }
+        return name;
     }
 
     std::string now(std::string_view path) const { return path_after(layouts_.moves, path); }

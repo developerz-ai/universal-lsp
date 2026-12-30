@@ -11,7 +11,7 @@ namespace {
 /// Completes the task's handle as `Cancelled` without running its body.
 void complete_cancelled(detail::QueuedTask& task) {
     task.stop.request_stop();
-    task.run(task.stop.get_token());
+    task.run();
 }
 
 std::size_t checked(std::size_t threads) {
@@ -92,7 +92,7 @@ void InteractivePool::work(const std::stop_token& stop, std::size_t slot) {
                 ready_.notify_one(); // there is more than this worker can take
             }
             lock.unlock();
-            taken->task.run(taken->task.stop.get_token());
+            taken->task.run();
             taken.reset(); // what the task holds is released outside the lock
             worked = true;
             lock.lock();

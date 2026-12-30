@@ -24,11 +24,9 @@ using Tried = std::vector<std::pair<std::string, std::ptrdiff_t>>;
 
 /// The files of `name` in the order in which a project that names `conditions` tries them, each
 /// with the number of its conditions that it does not name.
-Tried tried(const PackageName& name, std::vector<std::string> conditions = {}) {
-    TsConfig project;
-    project.conditions = std::move(conditions);
+Tried tried(const PackageName& name, const std::vector<std::string>& conditions = {}) {
     Tried out;
-    for (const auto& [file, unmet] : choices(name, project)) {
+    for (const auto& [file, unmet] : choices(name, conditions)) {
         out.emplace_back(file->path, unmet);
     }
     return out;
@@ -63,7 +61,8 @@ TEST(ProjectConfig, TheConditionsOfAProjectAreSorted) { // `choices` looks each 
     ProjectConfig config("/ws");
     ASSERT_TRUE(config.set(
         "tsconfig.json", R"({"compilerOptions": {"customConditions": ["dev", "browser", "a"]}})"));
-    EXPECT_EQ(config.tsconfig_for("src/a.ts").conditions,
+    const auto conditions = config.import_rules_for("src/a.ts").conditions;
+    EXPECT_EQ(std::vector(conditions.begin(), conditions.end()),
               (std::vector<std::string>{"a", "browser", "dev"}));
 }
 
@@ -139,6 +138,45 @@ TEST(ProjectConfig, IncludeDirectoriesAreCapped) {
     EXPECT_EQ(config.include_dirs_for("a.h").size(), ProjectConfig::max_include_dirs);
     EXPECT_EQ(config.include_dirs_for("own.c").size(), ProjectConfig::max_include_dirs);
     EXPECT_EQ(config.include_dirs_for("f4999.c"), std::vector<std::string>{"d4999"});
+}
+
+// What a package closes is told from what is not read, and from a package without `exports`.
+TEST(ProjectConfig, NamesThatAPackageCloses) {
+    const auto closed = [](const std::string& fields) {
+        ProjectConfig config("/ws");
+        EXPECT_TRUE(config.set("package.json", R"({"name": "p", )" + fields + "}"));
+        return config.package_named("p")->closed;
+    };
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(closed(R"("exports": {"./*": "./src/*.js", "./internal/*": null})"),
+              Names{"./internal/*"});
+    EXPECT_EQ(closed(R"("imports": {"#db": {"node": null, "default": null}})"), Names{"#db"});
+    EXPECT_EQ(closed(R"("exports": {"./a": {"node": "./a.js", "default": null}})"), Names{});
+    EXPECT_EQ(closed(R"("exports": null)"), Names{});
+    EXPECT_EQ(closed(R"("main": "a.js")"), Names{});
+}
+
+TEST(ProjectConfig, WhereAPathIsWrittenWithItsEnding) {
+    const auto whole = [](const std::string& options) {
+        ProjectConfig config("/ws");
+        EXPECT_TRUE(config.set("tsconfig.json", R"({"compilerOptions": {)" + options + "}}"));
+        return config.takes_whole_paths("src/a.ts");
+    };
+    EXPECT_TRUE(whole(R"("module": "NodeNext")"));
+    EXPECT_TRUE(whole(R"("moduleResolution": "node16")"));
+    EXPECT_TRUE(whole(R"("module": "node18")"));
+    EXPECT_FALSE(whole(R"("moduleResolution": "node10")"));
+    EXPECT_FALSE(whole(R"("moduleResolution": "node")"));
+    EXPECT_FALSE(whole(R"("module": "nodenext", "moduleResolution": "bundler")"));
+    EXPECT_FALSE(whole(""));
+
+    ProjectConfig config("/ws");
+    EXPECT_FALSE(config.takes_whole_paths("a.ts"));
+    ASSERT_TRUE(config.set("tsconfig.json", R"({"compilerOptions": {"module": "nodenext"}})"));
+    ASSERT_TRUE(config.set("app/tsconfig.json", R"({"extends": "../tsconfig.json"})"));
+    EXPECT_TRUE(config.takes_whole_paths("app/src/a.ts"));
+    ASSERT_TRUE(config.set("web/tsconfig.json", R"({"extends": "./tsconfig.json"})")); // itself
+    EXPECT_FALSE(config.takes_whole_paths("web/a.ts"));
 }
 
 } // namespace

@@ -321,8 +321,12 @@ add_library(ulsp_index
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/definition_guard.cpp
+    src/edit/move_doubts.cpp
+    src/edit/move_entries.cpp
     src/edit/move_files.cpp
+    src/edit/move_leads.cpp
     src/edit/move_mentions.cpp
+    src/edit/move_own_paths.cpp
     src/edit/move_paths.cpp
     src/edit/move_plan.cpp
     src/edit/move_python.cpp
@@ -338,6 +342,7 @@ add_library(ulsp_index
     src/index/implied_uses.cpp
     src/index/made_by_name.cpp
     src/index/named_programs.cpp
+    src/index/aliases.cpp
     src/index/architecture.cpp
     src/index/association_users.cpp
     src/index/asked_name.cpp
@@ -360,6 +365,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/file_judge.cpp
+    src/index/file_refs.cpp
     src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
@@ -464,10 +470,12 @@ add_library(ulsp_index
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
-    src/index/written_refs.cpp
     src/lsp/assist.cpp
+    src/lsp/built_on.cpp
+    src/lsp/calls.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
+    src/lsp/diagnostics_report.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
     src/lsp/file_renames.cpp
@@ -480,6 +488,7 @@ add_library(ulsp_index
     src/lsp/kinds.cpp
     src/lsp/links.cpp
     src/lsp/locals.cpp
+    src/lsp/looks.cpp
     src/lsp/members.cpp
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
@@ -488,7 +497,9 @@ add_library(ulsp_index
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp
+    src/lsp/receivers.cpp
     src/lsp/references.cpp
+    src/lsp/resolve.cpp
     src/lsp/rename.cpp
     src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp
@@ -506,6 +517,7 @@ add_library(ulsp_index
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/bounded_lists.cpp
+    src/mcp/tools/carried_files.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
@@ -518,6 +530,7 @@ add_library(ulsp_index
     src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
+    src/mcp/tools/move_notes.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/relations_walk.cpp
@@ -531,6 +544,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
+    src/mcp/tools/stopped_move.cpp
     src/mcp/tools/structural_search.cpp
     src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp
@@ -589,6 +603,7 @@ endif()
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
     src/daemon/cache_sweeper.cpp
+    src/daemon/descriptor_limit.cpp
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp

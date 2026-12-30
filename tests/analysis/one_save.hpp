@@ -1,5 +1,5 @@
 // One save of a project, and the updated graph against a fresh one: a row of a table says what
-// is there, what the save writes, and that it changes an answer of a file it does not write.
+// is there, what the save writes, and what that changes for the files it does not write.
 #ifndef ULSP_TESTS_ANALYSIS_ONE_SAVE_HPP
 #define ULSP_TESTS_ANALYSIS_ONE_SAVE_HPP
 
@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <memory>
 #include <ostream>
@@ -22,14 +23,17 @@
 namespace ulsp::analysis::test {
 
 struct Save {
+    /// For the files it does not write. A save that changes nothing there is a row where a fresh
+    /// graph would note something else, by the order in which it asks for the same.
+    enum class Changes : std::uint8_t { answers, waits, nothing };
+
     friend void PrintTo(const Save& save, std::ostream* out) { *out << save.name; }
 
     std::string name;
     Project before;
     /// What the save writes, in this order; a file without text is gone.
     std::vector<std::pair<std::string, std::string>> written;
-    /// It changes what the other files wait for, and no answer of theirs yet.
-    bool only_waits = false;
+    Changes changes = Changes::answers;
 };
 
 /// What `files` say of the project: their edges, and what their names and imports came to. Of
@@ -89,7 +93,15 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
         others.erase(path);
     }
     const auto told = [&] {
-        return save.only_waits ? waits(updated, others) : says(updated, others);
+        auto out = waits(updated, others);
+        if (save.changes != Save::Changes::waits) {
+            auto said = says(updated, others);
+            if (save.changes == Save::Changes::answers) {
+                return said;
+            }
+            std::ranges::move(said, std::back_inserter(out));
+        }
+        return out;
     };
     const auto before = told();
     for (const auto& [path, text] : save.written) {
@@ -105,8 +117,12 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
         unlabelled.erase(std::string(updated.resolver().path(file)));
     }
     EXPECT_EQ(differs(updated, files, unlabelled, extracted), "");
-    EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
-                                 "find no stale answer";
+    if (save.changes == Save::Changes::nothing) {
+        EXPECT_EQ(told(), before);
+    } else {
+        EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
+                                     "find no stale answer";
+    }
 }
 
 } // namespace ulsp::analysis::test

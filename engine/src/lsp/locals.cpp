@@ -1,51 +1,17 @@
 #include "lsp/locals.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <utility>
 
 namespace ulsp::lsp::detail {
-namespace {
 
 using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
+using analysis::extract::Span;
 using analysis::parse::LocalNames;
-
-/// The definition whose name is at `position`, or kNone.
-std::uint32_t named_at(const FileFacts& facts, std::uint32_t position) {
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        if (facts.defs.name_range[d].bytes.begin == position) {
-            return d;
-        }
-    }
-    return kNone;
-}
-
-/// Whether a function or a class of the name, written in a function, stands
-/// between the local and its use: `function f(run) { function run() {} run(); }`.
-bool hidden(const FileFacts& facts, const LocalNames& names, const LocalNames::Variable& local,
-            std::uint32_t at) {
-    const auto scopes = names.index().scopes();
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        if (facts.defs.parent[d] == kNone || analysis::extract::is_member(facts, d) ||
-            facts.str(facts.defs.name[d]) != local.name ||
-            facts.defs.name_range[d].bytes.begin == local.position) {
-            continue;
-        }
-        const auto range = facts.defs.range[d].bytes;
-        auto scope = names.index().scope_at(range.begin);
-        while (scope != 0 && scopes[scope].begin >= range.begin && scopes[scope].end <= range.end) {
-            scope = scopes[scope].parent;
-        }
-        // A class body that no scope in it sees (Python's) hides nothing from one.
-        const bool sees = !scopes[scope].own && scopes[scope].begin <= at && at < scopes[scope].end;
-        if (sees && scope >= local.scope) { // parents before children
-            return true;
-        }
-    }
-    return false;
-}
-
-} // namespace
 
 bool of_a_type(const FileFacts& facts, std::uint32_t def) {
     return analysis::extract::is_member(facts, def) || facts.defs.kind[def] == DefKind::enum_member;
@@ -61,6 +27,73 @@ std::vector<const LocalNames::Use*> Local::uses() const {
     return out;
 }
 
+DeclaredNames::DeclaredNames(const FileFacts& facts, const LocalNames* names) : names_(names) {
+    const auto& defs = facts.defs;
+    at_.reserve(defs.size());
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        at_.emplace_back(defs.name_range[d].bytes.begin, d);
+        called_[facts.str(defs.name[d])].push_back(d);
+    }
+    std::ranges::sort(at_);
+    for (const auto& range : facts.imports.range) {
+        imports_.push_back(range.bytes);
+    }
+    std::ranges::sort(imports_, {}, &Span::begin);
+    for (std::size_t i = 1; i < imports_.size(); ++i) { // one may stand in another
+        imports_[i].end = std::max(imports_[i].end, imports_[i - 1].end);
+    }
+    if (names == nullptr) {
+        return;
+    }
+    const auto scopes = names->index().scopes();
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.parent[d] == kNone || analysis::extract::is_member(facts, d)) {
+            continue;
+        }
+        const auto range = defs.range[d].bytes;
+        auto scope = names->index().scope_at(range.begin);
+        while (scope != 0 && scopes[scope].begin >= range.begin && scopes[scope].end <= range.end) {
+            scope = scopes[scope].parent;
+        }
+        // A class body that no scope in it sees (Python's) hides nothing from one.
+        if (!scopes[scope].own) {
+            taken_[{facts.str(defs.name[d]), scope}].push_back(defs.name_range[d].bytes.begin);
+        }
+    }
+}
+
+std::span<const DeclaredNames::Placed> DeclaredNames::at(std::uint32_t position) const {
+    return std::ranges::equal_range(at_, position, {}, &Placed::first);
+}
+
+std::span<const std::uint32_t> DeclaredNames::called(std::string_view name) const {
+    const auto known = called_.find(name);
+    return known == called_.end() ? std::span<const std::uint32_t>{} : known->second;
+}
+
+bool DeclaredNames::imports(std::uint32_t position) const {
+    const auto after = std::ranges::upper_bound(imports_, position, {}, &Span::begin);
+    return after != imports_.begin() && position < std::prev(after)->end;
+}
+
+bool DeclaredNames::hide(const LocalNames::Variable& local, std::uint32_t offset) const {
+    const auto scopes = names_->index().scopes();
+    // From the inside out: parents stand before their children.
+    for (auto scope = names_->index().scope_at(offset); scope >= local.scope;
+         scope = scopes[scope].parent) {
+        const auto taken = taken_.find({local.name, scope});
+        if (taken != taken_.end() && std::ranges::any_of(taken->second, [&](std::uint32_t at) {
+                return at != local.position;
+            })) {
+            return true;
+        }
+        if (scope == 0) {
+            break;
+        }
+    }
+    return false;
+}
+
 std::optional<Local> local_at(const ViewPtr& view, const FileFacts& facts, std::uint32_t offset,
                               const std::stop_token& stop) {
     const auto* names = view->names(stop);
@@ -69,15 +102,12 @@ std::optional<Local> local_at(const ViewPtr& view, const FileFacts& facts, std::
         return std::nullopt;
     }
     const auto& local = names->variables()[use->variable];
-    if (std::ranges::any_of(facts.imports.range, [&](const analysis::extract::Range& range) {
-            return range.bytes.begin <= local.position && local.position < range.bytes.end;
-        })) {
-        return std::nullopt; // the import knows where the name comes from
+    const DeclaredNames& declared = view->declared(stop);
+    if (declared.imports(local.position) || declared.hide(local, use->position)) {
+        return std::nullopt; // of an import the index knows where the name comes from
     }
-    const auto def = named_at(facts, local.position);
-    if (hidden(facts, *names, local, use->position)) {
-        return std::nullopt;
-    }
+    const auto defs = declared.at(local.position);
+    const auto def = defs.empty() ? kNone : defs.front().second;
     const bool shared = def != kNone && (local.file_scope || of_a_type(facts, def));
     return Local{view, names, use->variable, {use->position, use->end()}, def, shared};
 }

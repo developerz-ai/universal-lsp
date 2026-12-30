@@ -304,6 +304,10 @@
     },
     "range": true
   },
+  "diagnosticProvider": {
+    "interFileDependencies": true,
+    "workspaceDiagnostics": false
+  },
   "definitionProvider": true,
   "declarationProvider": true,
   "typeDefinitionProvider": true,

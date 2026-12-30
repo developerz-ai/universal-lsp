@@ -32,6 +32,8 @@ TEST(EngineDaemonControlAnswer, ThePageOfNumbersIsForAPerson) {
     EXPECT_EQ(daemon::detail::stats_text(stats),
               "pid: 2663110\nanon_rss: 244.0 KiB\nmapped_rss: 1.5 GiB\n"
               "context_switches: 46,217\nidle_exit: 30m\nat_rest: false\n");
+    EXPECT_EQ(daemon::detail::stats_text({{"memory_budget", std::int64_t{2} << 30}}),
+              "memory_budget: 2.0 GiB\n");
     EXPECT_EQ(daemon::detail::stats_text({{"idle_exit_ms", std::int64_t{0}}}),
               "idle_exit: never\n");
     EXPECT_EQ(daemon::detail::stats_json(stats),

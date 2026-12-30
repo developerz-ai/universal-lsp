@@ -272,6 +272,11 @@ brackets are those of three folders of VS Code, unless another project is named.
   that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
   followed. Of all that a script may say is there, `declare const window: Desk` alone is a definition
   here: every `window` is that one then, and a guess. Pinned: `GlobalTypes`.
+- **A tsconfig by another name is not read.** The config of a directory is its `tsconfig.json` or
+  `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
+  `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
+  are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
+  and stops ([mcp.md](../engine/mcp.md#moving-a-file)).
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
 - **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
@@ -715,12 +720,16 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   where another file reopens it, a Rust `impl` or a Swift extension in another
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
-  Nor behind a name that the file imports and, as it is saved, does not use yet (`new Shop().`
-  typed first, in TypeScript): what a name means is asked of the index.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
   Behind a call of a method that gives what a type of another file gives, `make() { return
   this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and
   not of what `find` returns. That one is wrong, and definition and references of it are right.
+- **In a buffer that is not saved, an import that was typed since is followed in TypeScript,
+  JavaScript and Python**, and in Java, Kotlin, Scala, C#, PHP and Elixir, whose imports say whole
+  names. In another language the hierarchies and completion have what it brings once it is saved, and
+  document links go by the imports that the saved text has too.
+- **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
+  value whose type no declaration spells. The jump at it offers what is called so.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method

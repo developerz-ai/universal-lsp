@@ -47,7 +47,7 @@ using Stats = std::vector<std::pair<std::string, std::variant<std::int64_t, bool
 
 /// The line of `n` for a person: a size and a time with their unit, which `--json` leaves out.
 inline std::string stat_line(const std::string& key, std::int64_t n) {
-    if (key == "anon_rss" || key == "mapped_rss") {
+    if (key == "anon_rss" || key == "mapped_rss" || key == "memory_budget") {
         return key + ": " + core::size_text(static_cast<std::uint64_t>(n)) + "\n";
     }
     if (key == "idle_exit_ms") {

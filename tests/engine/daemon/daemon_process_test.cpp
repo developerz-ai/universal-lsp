@@ -278,6 +278,17 @@ TEST_F(DaemonProcessTest, TheControlCommandsAnswerTheirDocumentedJson) {
     EXPECT_EQ(session.process->wait(), 0) << why_running(*session.process);
 }
 
+// Its default is a share of the machine or of the cgroup: what it came to is said beside the
+// memory.
+TEST_F(DaemonProcessTest, StatsSayTheMemoryBudget) {
+    extra_env_["ULSP_MEMORY_BUDGET"] = "2G";
+    test::make_chain_repo(repo("a"), "alpha", 2);
+    const auto session = mcp(repo("a"));
+    const auto stats = ulsp({"daemon", "stats", "--json"}, home());
+    const std::string line = stats->read_line(10s).value_or("");
+    EXPECT_NE(line.find(R"("memory_budget":2147483648)"), std::string::npos) << line;
+}
+
 // A 0.x name that is still set stops the shim itself: not a daemon that refuses it where
 // nobody looks. What it says is in core's units_test.
 TEST_F(DaemonProcessTest, ARenamedVariableIsRefusedBeforeADaemonStarts) {

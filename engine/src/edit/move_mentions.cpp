@@ -1,9 +1,7 @@
 // Where a workspace writes the path of a file that moves, and no import does: what a test mocks, a
 // build file lists, a page links to.
-#include "edit/move_spelling.hpp"
-#include "engine/core/one_line.hpp"
+#include "edit/move_leads.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "engine/core/utf8.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -56,6 +54,11 @@ Subject subject_of(const std::string& path) {
 
 /// Whether `token` of the file at `path` is a way to say `subject`.
 bool says(std::string_view token, std::string_view path, const Subject& subject) {
+    // `importlib.import_module(".till", __package__)`
+    if (token.starts_with('.') && token.find('/') == std::string_view::npos &&
+        path.ends_with(".py") && subject.path.ends_with(".py")) {
+        return python_path(path, token) == subject.bare;
+    }
     if (!subject.module.empty() && token.starts_with(subject.module) &&
         (token.size() == subject.module.size() || token[subject.module.size()] == '.')) {
         return true;
@@ -148,17 +151,9 @@ private:
     void tell(std::string_view path, std::string_view text, std::size_t line) {
         if (plan_.mentions.size() == limit_) {
             ++plan_.more_mentions;
-            return;
+        } else {
+            plan_.mentions.push_back(mention_at(path, text, line));
         }
-        constexpr std::size_t longest = 160;
-        auto code = core::one_line(std::string(text.substr(line, text.find('\n', line) - line)));
-        code.erase(0, std::min(code.find_first_not_of(" \t"), code.size()));
-        plan_.mentions.push_back(
-            {std::string(path),
-             static_cast<std::uint32_t>(
-                 1 +
-                 std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(line), '\n')),
-             std::string(core::utf8::head(code, longest))});
     }
 
     const Layouts& layouts_;
@@ -166,6 +161,43 @@ private:
     std::size_t limit_;
     MovePlan& plan_;
 };
+
+/// The symbolic links of the workspace that lead to what moves. git keeps such a link as it is, and
+/// the index has none, so the disk is asked. False: the time was up.
+bool find_links(const std::filesystem::path& root, const std::vector<PathMove>& moves,
+                const std::function<bool()>& expired, MovePlan& plan) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto options = fs::directory_options::skip_permission_denied;
+    for (fs::recursive_directory_iterator each(root, options, ec), end; !ec && each != end;
+         each.increment(ec)) {
+        std::error_code ignored;
+        const auto kind = each->symlink_status(ignored).type();
+        if (kind == fs::file_type::directory) {
+            const auto name = core::path_to_utf8(each->path().filename());
+            if (name == ".git" || name == "node_modules") {
+                each.disable_recursion_pending(); // whoever fills those makes the link again
+            }
+            if (expired && expired()) {
+                return false;
+            }
+        }
+        if (kind != fs::file_type::symlink) {
+            continue;
+        }
+        const auto target = fs::read_symlink(each->path(), ignored);
+        const auto leads =
+            target.is_absolute()
+                ? target.lexically_relative(root)
+                : (each->path().parent_path() / target).lexically_relative(root).lexically_normal();
+        const auto path = core::path_to_utf8(leads);
+        if (!ignored && path_after(moves, path) != path) {
+            plan.mentions.push_back({core::path_to_utf8(each->path().lexically_relative(root)), 0,
+                                     "a symbolic link to " + core::path_to_utf8(target)});
+        }
+    }
+    return true;
+}
 
 } // namespace
 
@@ -184,6 +216,7 @@ void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::pa
     for (std::size_t f = 0; f < files.size(); ++f) {
         if (expired && expired()) {
             plan.unsearched += files.size() - f;
+            plan.links_unread = true;
             return;
         }
         const auto& file = *files[f];
@@ -200,6 +233,7 @@ void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::pa
             ++plan.unsearched;
         }
     }
+    plan.links_unread = !find_links(root, request.moves, expired, plan);
 }
 
 } // namespace ulsp::edit::detail

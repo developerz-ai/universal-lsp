@@ -321,8 +321,11 @@ add_library(ulsp_index
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/definition_guard.cpp
+    src/edit/move_doubts.cpp
     src/edit/move_files.cpp
+    src/edit/move_leads.cpp
     src/edit/move_mentions.cpp
+    src/edit/move_own_paths.cpp
     src/edit/move_paths.cpp
     src/edit/move_plan.cpp
     src/edit/move_python.cpp

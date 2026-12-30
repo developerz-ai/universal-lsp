@@ -21,9 +21,20 @@ Targets uses(const std::string& main, Files others = {}, const std::string& from
     return targets(others, "main.c:" + from);
 }
 
-/// What `run` in main.c has to `member`: "certain", "candidate" or "none" (edge_cases.hpp).
+/// What `run` in main.c has to `member`: "certain", "candidate" or "none" (edge_cases.hpp). A file
+/// that a cache gives has a surface without its reads (facts_source.hpp), and says the same.
 std::string read_of(const Files& files, const std::string& member) {
-    return edge({"", files, "main.c:run", member, "whatever it is"});
+    const EdgeCase asked{"", files, "main.c:run", member, "whatever it is"};
+    ulsp::analysis::graph::CodeGraph cached{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    ExtractedFiles extracted;
+    for (const auto& [path, text] : files) {
+        auto facts = extracted.of(path, text, *detect(path, text));
+        cached.upsert(path, std::make_shared<const CachedFacts>(std::move(facts)));
+    }
+    cached.settle();
+    const auto out = edge(asked);
+    EXPECT_EQ(edge(asked, cached), out) << member;
+    return out;
 }
 
 const std::string kRun = "void run(vt *v) { v->go(v->n); }\n";
@@ -418,6 +429,22 @@ TEST(CReceivers, ASaveOfTheHeaderIsSeen) {
               {{"it.h", types + "extern struct a it;\n"},
                {"main.c", read + "int run(void) { return it.n; }\n"}},
               {{"it.h", types + "extern struct b it;\n"}}},
+             {"the variable comes",
+              {{"it.h", types}, {"main.c", read + "int run(void) { return it.n; }\n"}},
+              {{"it.h", types + "extern struct b it;\n"}}},
+             {"the variable goes",
+              {{"it.h", types + "extern struct b it;\n"},
+               {"main.c", read + "int run(void) { return it.n; }\n"}},
+              {{"it.h", types}}},
+             {"another header brings it",
+              {{"it.h", types + "#include \"far.h\"\n"},
+               {"far.h", "int far;\n"},
+               {"main.c", read + "int run(void) { return it.n; }\n"}},
+              {{"far.h", "extern struct b it;\n"}}},
+             {"a macro takes its place",
+              {{"it.h", types + "extern struct b it;\n"},
+               {"main.c", read + "int run(void) { return it.n; }\n"}},
+              {{"it.h", types + "extern struct b it;\n#define it (*far())\n"}}},
              {"the type of a field in a struct without a tag",
               {{"it.h", types + "struct s { struct { struct a *x; } in; };\n"},
                {"main.c", read + "int run(struct s *s) { return s->in.x->n; }\n"}},

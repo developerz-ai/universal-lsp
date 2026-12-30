@@ -161,6 +161,11 @@ const std::string kShop = "export class Shop {\n  find(at: string): Row;\n"
                           "  static find(at: any): any { return at; }\n"
                           "  own() { this.find('a').run(); }\n}\n"
                           "export const shop = new Shop();";
+/// What a class declares hides what its base has, as where it declares one alone.
+const std::string kBuiltOn = "import { Base } from 'base';\n"
+                             "export class Shop extends Base {\n  find(at: string): Row;\n"
+                             "  find(at: number): Desk;\n  find(at: any): any { return at; }\n}\n"
+                             "export const shop = new Shop();";
 const std::string kFace =
     "export interface Shop { find(at: string): Row; find(at: number): Desk }\n"
     "export const shop: Shop = null as any;";
@@ -174,6 +179,8 @@ INSTANTIATE_TEST_SUITE_P(
         far("another of the same object", kShop, "shop.find('a'); shop.find(1).run();", "Desk"),
         far("one of the class itself", kShop, "Shop.find('a').run();", "Till"),
         far("and none of an object", kShop, "Shop.find('a').run();", "Row", "none"),
+        far("beside a base that is not here", kBuiltOn, "shop.find('a').run();"),
+        far("another beside that", kBuiltOn, "shop.find(1).run();", "Desk"),
         far("an interface's", kFace, "shop.find(1).run();", "Desk"),
         far("an alias's", kPlace, "shop.find(1).run();", "Desk"),
         near("a method of the file", kShop, "shop.find('a').run();"),

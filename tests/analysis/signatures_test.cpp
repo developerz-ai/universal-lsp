@@ -1,5 +1,6 @@
 // What says which of a base's methods one overrides (extract/signatures.hpp): its parameters
 // as spelled, C++'s words around its name, and the trait a Rust `impl` is of.
+#include "analysis/extract/type_hints.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -140,6 +141,22 @@ TEST(Signatures, TypeScriptTellsWhatEachOfSeveralAccepts) {
     };
     for (const auto& [text, wanted] : cases) {
         EXPECT_EQ(accepts(text), wanted) << text;
+    }
+}
+
+// Who counts in how many ways a file writes a name does not count what each call passes.
+TEST(Signatures, AHintIsReadWithoutWhatItsCallsPass) {
+    const std::vector<Case> cases{
+        {"Shop find;'row';t()", "Shop find()"},
+        {"find;'a'|n", "find"},
+        {"on;'data';c1(1) '(0)", "on(1) '(0)"},
+        {"Row<find;'a'(),'await>", "Row<find(),'await>"},
+        {"held:rows,size;Shop find;s()", "held:rows,size;Shop find()"},
+        {"Shop find()", "Shop find()"},
+        {"", ""},
+    };
+    for (const auto& [hint, wanted] : cases) {
+        EXPECT_EQ(extract::unpassed(hint), wanted) << hint;
     }
 }
 

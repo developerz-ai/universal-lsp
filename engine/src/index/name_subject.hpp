@@ -106,7 +106,7 @@ private:
 
 /// How a reference is written: its receiver, that one's type, and which reference it is
 /// where neither tells it from another.
-using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+using WrittenWay = std::tuple<std::string_view, std::string, std::uint32_t>;
 
 /// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
 /// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another

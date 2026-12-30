@@ -244,6 +244,21 @@ constexpr Held held(std::string_view hint) noexcept {
     return {.members = hint.substr(0, end), .type = hint.substr(end + 1)}; // npos + 1 is 0
 }
 
+/// `Shop find()` of the hint `Shop find;'row';t()`: whatever its calls pass (kPasses).
+inline std::string unpassed(std::string_view hint) {
+    const auto type = held(hint).type;
+    std::string out(hint.substr(0, hint.size() - type.size()));
+    bool passes = false;
+    for (const char c : type) {
+        passes =
+            c == kPasses || (passes && std::string_view("( ,>").find(c) == std::string_view::npos);
+        if (!passes) {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 /// Where the first step of a member path ends: at a space, or in an argument (`Wrapped`), at a
 /// comma, outside any `<..>`; its length when it has one step.
 constexpr std::size_t first_step(std::string_view path) noexcept {

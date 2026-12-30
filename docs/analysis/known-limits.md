@@ -788,7 +788,9 @@ Then:
   call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
   and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
   signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
-  tells what it passes. The call itself is a candidate of each signature. Pinned:
+  tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is: until
+  the save the editor reads the names of the file from its text, as after an edit of an import. Pinned:
   `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any

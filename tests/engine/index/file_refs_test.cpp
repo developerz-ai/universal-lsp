@@ -7,6 +7,7 @@
 #include "index_fixture.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -28,10 +29,15 @@ std::string said(const Sites& sites) {
 
 class FileRefsTest : public IndexFixture {
 protected:
+    /// The workspace as it is on disk. Once a test: a second index begins with what the first one
+    /// left, and settles without a file in its report.
+    indexer::SnapshotPtr indexed() {
+        index_ = open();
+        return index_->settle().snapshot;
+    }
+
     /// How many places all symbols of the workspace are used at, each asked for both ways.
-    std::size_t places() {
-        const auto index = open();
-        const auto snap = index->settle().snapshot;
+    static std::size_t places(const indexer::SnapshotPtr& snap) {
         indexer::FileRefs read(*snap);
         std::size_t out = 0;
         const auto& graph = snap->graph();
@@ -64,6 +70,9 @@ protected:
         }
         return out;
     }
+
+private:
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
 };
 
 class FileRefsOf : public FileRefsTest, public testing::WithParamInterface<const char*> {};
@@ -71,7 +80,7 @@ class FileRefsOf : public FileRefsTest, public testing::WithParamInterface<const
 TEST_P(FileRefsOf, EachSymbolIsUsedWhereItIsWhenAskedAlone) {
     fs::remove_all(repo());
     copy_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / GetParam() / "resolve", repo());
-    EXPECT_GT(places(), 0U);
+    EXPECT_GT(places(indexed()), 0U);
 }
 
 INSTANTIATE_TEST_SUITE_P(Languages, FileRefsOf,
@@ -102,9 +111,8 @@ TEST_F(FileRefsTest, WhatIsUsedByAnotherNameIsFoundTogetherToo) {
     spit(repo() / "jvm/User.java",
          "package jvm;\nclass User {\n  String getName() { return \"\"; }\n"
          "  int of(Cart cart) { return cart.getSize(); }\n}\n");
-    EXPECT_GT(places(), 0U);
-    const auto index = open();
-    const auto snap = index->settle().snapshot;
+    const auto snap = indexed();
+    EXPECT_GT(places(snap), 0U);
     indexer::FileRefs read(*snap);
     const auto alias = [&](const char* spec) {
         const auto rows = indexer::resolve_symbol(*snap, spec);

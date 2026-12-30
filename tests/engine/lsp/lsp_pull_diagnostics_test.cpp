@@ -137,7 +137,7 @@ protected:
 
     const std::string refreshes_ = R"({"diagnostics":{"refreshSupport":true}})";
     const std::string log_ts_ = uri("src/log.ts");
-    const std::vector<std::string> layer{"layer"};
+    const std::vector<std::string> both{"layer", "layer"}; // its import, and its call
 };
 
 TEST_F(LspPullLayers, TheClientAsksAgainOnceTheIndexHasMoreToSay) {
@@ -154,27 +154,29 @@ TEST_F(LspPullLayers, TheClientAsksAgainOnceTheIndexHasMoreToSay) {
     EXPECT_EQ(codes(early), none);
     held->open();
     (void)log_.wait(is_refresh, "the server asks the client to ask again");
-    EXPECT_EQ(codes(pull(log_ts_, id_of(early))), layer);
+    EXPECT_EQ(codes(pull(log_ts_, id_of(early))), both);
 }
 
-// An edit takes the warnings away, for they are of the text on the disk; the save, which changes no
-// text, has them back. A client that asks after edits alone would not see them again.
+// An edit takes the warnings away, for they are of the text on the disk; the save, which changes
+// nothing in the buffer, has them back. A client that asks after edits alone would not see them
+// again.
 TEST_F(LspPullLayers, TheClientAsksAgainWhenASaveBringsThemBack) {
     start_client(kPulls, refreshes_);
     settle_index();
     const std::string text = slurp(repo() / "src/log.ts");
     open(log_ts_, text, "typescript");
-    EXPECT_EQ(codes(pull(log_ts_)), layer);
+    EXPECT_EQ(codes(pull(log_ts_)), both);
     change(log_ts_, 2, text + "// said\n");
     EXPECT_EQ(codes(pull(log_ts_)), none);
-    change(log_ts_, 3, text);
+    spit(repo() / "src/log.ts", text + "// said\n");
+    settle_index();
     notify("textDocument/didSave", R"({"textDocument":{"uri":")" + log_ts_ + R"("}})");
     // On the document's lane: the save is done when it is answered.
     (void)request("textDocument/documentSymbol",
                   R"({"textDocument":{"uri":")" + log_ts_ + R"("}})");
     clock_.advance(std::chrono::milliseconds{150});
     (void)log_.wait(is_refresh, "the server asks the client to ask again");
-    EXPECT_EQ(codes(pull(log_ts_)), layer);
+    EXPECT_EQ(codes(pull(log_ts_)), both);
     // The thread that would have pushed is the one that asked for this.
     EXPECT_EQ(log_.count(is_push), 0U) << "the client asks for them";
     EXPECT_EQ(log_.count(is_refresh), 1U);

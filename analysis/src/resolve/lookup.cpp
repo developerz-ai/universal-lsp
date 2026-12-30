@@ -101,7 +101,7 @@ static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
 
 Outcome Lookup::resolve(std::uint32_t ref) {
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
-    const bool counted = extract::counts_arguments(self_.language);
+    const bool counted = extract::counts_arguments(self_.language) || self_.language == "swift";
     Call call = call_at(file_, facts_, ref);
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
@@ -426,7 +426,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     if (self_.language == "swift") {
-        if (auto o = swift_module(name, context); o.kind != Outcome::Kind::none) {
+        if (auto o = swift_module(name, context); ends(o)) {
             return o;
         }
     }

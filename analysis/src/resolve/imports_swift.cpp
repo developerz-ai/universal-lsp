@@ -8,6 +8,7 @@
 // workspace-wide names.
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -373,6 +374,9 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
         if (visible) {
             found.push_back(e.ref);
         }
+    }
+    if (auto refused = Overloads(*this).set_aside(found); !refused.empty()) {
+        found = std::move(refused); // none has the labels of the call
     }
     // A module's own declaration shadows an imported one of the same name.
     prefer_swift_module(found);

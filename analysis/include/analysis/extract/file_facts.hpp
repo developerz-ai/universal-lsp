@@ -53,8 +53,8 @@ struct Defs {
     std::vector<StrRef> type;
     /// What tells a definition from another of its name by how it is called. A method's
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
-    /// labels, Go with its results behind them. In Kotlin of a function too, and of an alias the
-    /// function type it names: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
+    /// labels, Go with its results behind them. In Swift and Kotlin of a function too, there of an
+    /// alias its function type: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
     /// `(&self)`, of a Rust macro what it makes of the items it is given
     /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
     /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
@@ -132,9 +132,8 @@ struct Refs {
     /// names another module after it. A base of the singleton class of the class around is credited
     /// to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
-    /// in Elixir and Erlang what passed() reads: the arguments and one; in C# and Kotlin the types
-    /// it writes (kTypesWritten). Of a read what behind_colons() does. Of a read and a type in
-    /// Python kReadThere or kReadLate.
+    /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
+    /// (kTypesWritten). Of a read behind_colons(), in Python and of a type kReadThere, kReadLate.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }

@@ -317,11 +317,13 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         prefer_inherent(local);
         return local;
     }
-    if (!local.empty()) {
+    // Swift: `open(url:)` in an extension elsewhere, beside an `open(file:)` that is no such call.
+    if (!local.empty() && (o.language != "swift" || Overloads(*this).any_takes(local))) {
         return local;
     }
     drop_of_another(out_of_line, owner);
-    return out_of_line;
+    local.insert(local.end(), out_of_line.begin(), out_of_line.end());
+    return local;
 }
 
 // A later direct base can precede a grandparent in Python's C3 order.

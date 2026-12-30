@@ -20,6 +20,7 @@
 #include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "ruby_rebinds.hpp"
+#include "swift_labels.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -428,6 +429,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             }
             if (counted && context == RefContext::call) {
                 add_call(f.arity.edit(), static_cast<std::uint32_t>(f.refs.size() - 1), r.name);
+            } else if (swift && context == RefContext::call) {
+                add_labels(f, intern, r.name, source_);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(

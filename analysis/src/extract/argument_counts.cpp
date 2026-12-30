@@ -100,7 +100,7 @@ std::optional<unsigned> passed_by(TSNode name) {
 /// The first list of parameters of a function; null when it has none. Swift's stand among the
 /// other parts of the function itself.
 TSNode parameters_of(TSNode function) {
-    if (has_token(function, "func")) {
+    if (has_token(function, "func") || type_of(function) == "init_declaration") {
         return function;
     }
     const auto list = parse::field(function, "parameters");

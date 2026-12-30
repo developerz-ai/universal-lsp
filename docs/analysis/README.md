@@ -662,12 +662,17 @@ count as changed.
   no `using` shows. Where the types of two methods are spelled in two ways, `Int` and `T` or
   `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
   a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
-  instance's method. Swift's labels are part of a name, `buffer(string:)` and `buffer(capacity:)`:
-  two methods, of a class and its base or of an `extension` in another file, are candidates where one
-  call fits both (`resolve/overloads_beside.cpp`; `Arity` has the defaults). No call has its labels
-  here, so of two that differ the nearest is meant, and `rename` asks where the other may be: it
-  reads the labels, and of the plain types a literal, `open("x")` is no `open(_ n: Int)`
-  (`engine/src/index/name_labels.cpp`).
+  instance's method.
+- **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
+  `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
+  call writes before its arguments says which it means, a block behind the call included. The rules
+  above hold for them as they do for a number of arguments: one that the call does not fit hides
+  nothing, whether the other is a base's, an `extension`'s in another file or a function's of another
+  file of the module. One that is left out has a default, of which `Arity` has only how many there
+  are. Two that the call fits are candidates, for types are not compared, and so are two that one
+  call may fit where the name stands without a call, `till.open` (`resolve/overloads_beside.cpp`);
+  `till.open(url:)` says which it is. Of the plain types a rename also reads a literal, `open("x")`
+  is no `open(_ n: Int)` (`engine/src/index/name_labels.cpp`).
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined

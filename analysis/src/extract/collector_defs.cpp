@@ -454,10 +454,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : script_blocks.around(d.node, outer));
-            const bool kotlin =
-                f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
             auto called =
-                kind == DefKind::method || script || kotlin
+                script || told_by_parameters(f.language, kind)
                     ? parameters_of(f.language, d.node, source_, defs.name_range.back().bytes.begin)
                     : std::string{};
             if (called.empty()) {

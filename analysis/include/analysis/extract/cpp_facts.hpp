@@ -176,7 +176,8 @@ struct CppFacts {
     std::vector<std::uint32_t> inline_namespaces;
     /// Argument-dependent lookup: (call reference row, a class-typed
     /// argument's type as spelled), sorted by row; `?` for an argument whose
-    /// type the file does not show.
+    /// type the file does not show. Swift: a call and what it writes before its
+    /// arguments (extract/swift_labels.hpp).
     std::vector<std::uint32_t> argument_call;
     std::vector<StrRef> argument_type;
     CppGiven given;

@@ -78,7 +78,10 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
         }
         if (!body) {
             --budget; // a leaf: a token
-            apply_keyword(parse::node_text(node, source), rules, out);
+            // Swift's `class Till {}` is one, and its `class func open()` is of the class.
+            if (field == nullptr || std::string_view(field) != "declaration_kind") {
+                apply_keyword(parse::node_text(node, source), rules, out);
+            }
         }
         // Next in document order: a sibling, else an ancestor's sibling; past the root, done.
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {

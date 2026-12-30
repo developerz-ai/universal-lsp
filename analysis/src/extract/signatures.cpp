@@ -263,6 +263,12 @@ std::string rust(TSNode function, std::string_view source) {
 
 } // namespace
 
+bool told_by_parameters(std::string_view language, DefKind kind) {
+    const bool kotlin = language == "kotlin";
+    return kind == DefKind::method || (callable(kind) && (kotlin || language == "swift")) ||
+           (kind == DefKind::type && kotlin);
+}
+
 std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
                           std::uint32_t at) {
     const auto kind = type_of(method);
@@ -275,7 +281,8 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = kotlin(method, source);
     } else if (language == "kotlin" && kind == "type_alias") {
         out = kotlin_alias(method, source);
-    } else if (language == "swift" && kind.ends_with("function_declaration")) {
+    } else if (language == "swift" &&
+               (kind.ends_with("function_declaration") || kind == "init_declaration")) {
         out = swift(method, source);
     } else if (language == "go" && kind.starts_with("method_")) {
         out = go(method, source);

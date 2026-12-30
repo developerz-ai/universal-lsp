@@ -2,9 +2,9 @@
 
 #include "asked.hpp"
 #include "cpp_lookup.hpp"
-#include "imports.hpp"
 #include "overrides.hpp"
 #include "quoted_programs.hpp"
+#include "swift_labels.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,9 +47,8 @@ bool is_private(const FileRecord& there, std::uint32_t def) {
 
 /// The languages where a class has several methods of a name, which the types of the arguments
 /// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
-/// them, but for a `using`. Swift tells them apart by the labels of the arguments first, which no
-/// call here has: only one that some call fits as well stands beside another (one_call_fits), and
-/// of the rest a rename asks (indexer::told_by_labels).
+/// them, but for a `using`. Swift tells them apart by the labels of the arguments first: one that
+/// the call fits as well stands beside another.
 bool overloads_by_type(std::string_view language) {
     return language == "java" || language == "kotlin" || language == "csharp" ||
            language == "cpp" || language == "swift";
@@ -85,6 +84,7 @@ Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref) {
     const auto more = facts.refs.context[ref] == RefContext::call ? facts.refs.mixin[ref] : 0U;
     Call call{.passed = told ? told : facts.refs.passed(ref),
               .types = std::nullopt,
+              .labels = swift_labels_of(facts, ref),
               .file = file,
               .from = scope_of(facts, ref)};
     if ((more & extract::kTypesWritten) != 0) {
@@ -114,7 +114,7 @@ bool takes_no_arguments(const FileRecord& there, std::uint32_t def) {
 
 bool Overloads::in_sight(SymRef target) const {
     const auto& there = in_.rec(target.file);
-    if (!is_private(there, target.def)) {
+    if (!is_private(there, target.def) || there.language == "swift") { // swift_sees() tells
         return true;
     }
     const auto& call = *in_.call_;
@@ -143,6 +143,9 @@ Tri Overloads::takes(SymRef target) const {
         return Tri::no;
     }
     const auto& there = in_.rec(target.file);
+    if (there.language == "swift") {
+        return labels_fit(there, target.def, in_.call_->labels) ? Tri::yes : Tri::no;
+    }
     const auto passed = in_.call_->passed;
     const bool another = there.language != in_.rec(in_.call_->file).language;
     if (!another && extract::counts_types(there.language) &&
@@ -290,8 +293,14 @@ void Overloads::settle(Outcome& o) const {
     }
     const bool of_library = in_.call_->of_library && !o.certain();
     const auto extends = [&](SymRef t) {
-        const auto& defs = in_.rec(t.file).surface().defs;
-        return t.def != kNone && (defs.modifiers[t.def] & extract::modifier::receiver) != 0;
+        const auto& there = in_.rec(t.file);
+        const auto& defs = there.surface().defs;
+        // `extension View { func open() {} }` adds it to a class of the library.
+        const bool swift = there.language == "swift" && t.def != kNone &&
+                           defs.parent[t.def] == kNone &&
+                           extract::is_member(there.surface(), t.def);
+        return swift ||
+               (t.def != kNone && (defs.modifiers[t.def] & extract::modifier::receiver) != 0);
     };
     auto left = o.targets;
     std::erase_if(left,
@@ -400,37 +409,6 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
     }
 }
 
-void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const {
-    const auto& record = in_.rec(target.file);
-    const auto partial = [&](SymRef def) {
-        return (in_.rec(def.file).surface().defs.modifiers[def.def] & extract::modifier::partial) !=
-               0;
-    };
-    const bool swift = record.language == "swift"; // `extension Till`, in any file
-    // A `partial` method is one, declared here and written there.
-    if (!swift && (record.language != "csharp" || !partial(cls) || partial(target))) {
-        return;
-    }
-    for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
-        in_.ws_.candidates_examined.step();
-        if (e.ref == target || e.family != record.family || !in_.reachable(e)) {
-            continue;
-        }
-        const auto other = class_of(e.ref);
-        if (swift ? other != cls
-                  : !other || !partial(*other) || partial(e.ref) ||
-                        detail::csharp_kin(in_.ws_, target.file, e.ref.file) ==
-                            CSharpProjects::Kin::none) {
-            continue;
-        }
-        // `void IDoor.Open() {}` takes what the `Open()` of another part takes, and is not it.
-        if (stands_beside(e.ref, swift ? found : std::vector<SymRef>{}) &&
-            std::ranges::find(found, e.ref) == found.end()) {
-            found.push_back(e.ref);
-        }
-    }
-}
-
 void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
     const auto& refs = in_.facts_.refs;
     const auto context = refs.context[ref];
@@ -469,6 +447,13 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
                     if (!outside.in_doubt && stands_beside(function, found)) {
                         found.push_back(function);
                     }
+                }
+            }
+        } else if (there.language == "swift" && there.surface().defs.parent[target.def] == kNone) {
+            // `func free(_ n: Int)` of the file, and of another one of its module.
+            for (const auto function : in_.swift_module(name, context).targets) {
+                if (stands_beside(function, found)) {
+                    found.push_back(function);
                 }
             }
         }

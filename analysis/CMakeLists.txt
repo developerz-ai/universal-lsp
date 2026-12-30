@@ -49,6 +49,7 @@ add_library(ulsp_analysis
     src/extract/collector_tests.cpp
     src/extract/argument_counts.cpp
     src/extract/type_counts.cpp
+    src/extract/swift_labels.cpp
     src/extract/associations.cpp
     src/extract/function_arity.cpp
     src/extract/global_paths.cpp
@@ -205,6 +206,7 @@ add_library(ulsp_analysis
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
     src/resolve/overloads_beside.cpp
+    src/resolve/swift_labels.cpp
     src/resolve/package_paths.cpp
     src/resolve/package_targets.cpp
     src/resolve/paths.cpp

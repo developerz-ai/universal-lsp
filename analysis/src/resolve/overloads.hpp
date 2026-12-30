@@ -1,7 +1,7 @@
 // Which methods of a name a call can mean in Java, Kotlin, C# and Scala, by how many arguments
 // it passes and where it stands. A class's own method that cannot be meant hides nothing: what
 // the class is built on is asked next, as the compiler asks it. C and C++: cpp_overloads.cpp.
-// Swift tells its methods apart by labels, which no call here has: overloads_beside.cpp.
+// Swift tells its methods apart by the labels of the arguments first: swift_labels.hpp.
 //
 // Only counts are compared, never types: of the arguments, and in C# and Kotlin of the types that a
 // call writes. Where a count is not told, any method may be meant.
@@ -24,6 +24,8 @@ struct Call {
     std::optional<std::uint8_t> passed;
     /// C#, Kotlin: how many types it writes, `Get<Row>(1)`; empty for none.
     std::optional<std::uint8_t> types;
+    /// Swift: what it writes before its arguments (swift_labels.hpp); empty: not told.
+    std::string_view labels;
     /// Where it is written: the file, and the definition around it.
     FileId file = 0;
     std::uint32_t from = extract::kNone;

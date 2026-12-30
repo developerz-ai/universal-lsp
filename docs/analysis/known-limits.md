@@ -183,11 +183,11 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
-- **Swift: an edge goes to the nearest method of a name**, whatever labels the call gives. Where `Big`
-  has `open(by:)` and its base `open(with:)`, `big.open(with: "x")` has a certain edge to the first.
-  A rename reads the labels, and leaves that call out of the first and asks of it for the second.
-  With the same labels, `open(_: Int)` and `open(_: String)`, a rename of the first writes
-  `big.open("x")` too: types are not compared. Pinned: `PassedOver`, `EngineMcpPassedOver`.
+- **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
+  guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
+  compared. So is a call that leaves out what only one of the two has a default for, and one of a
+  method whose parameters take more than 512 bytes to write. `self.init(by: 1)` has no edge. Pinned:
+  `SwiftLabels`, `PassedOver`, `EngineMcpPassedOver`.
 - **TypeScript, JavaScript: `this` in a member without a name is of either side.** `[Symbol.iterator]()
   { this.open(); }` is of an instance and `static { this.open(); }` of the class, and the index has
   neither. Where a class has an `open` on each side, or inherits one, both are guesses; where one side

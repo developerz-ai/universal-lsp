@@ -1,10 +1,9 @@
-// Whether one occurrence of a name in one file can mean a given symbol, once
-// everything the index knows is taken into account (index/name_uses.hpp).
+// Whether one occurrence of a name in one file can mean a given symbol, once everything the index
+// knows is taken into account (index/name_uses.hpp).
 //
-// "Explained" is a proof of absence and each rule below is one: another
-// definition, a scope the graph shows reaches only others, a local variable, a
-// name imported from outside the workspace, a place the language cannot mean
-// the symbol by. What no rule covers is open.
+// "Explained" is a proof of absence and each rule below is one: another definition, a scope the
+// graph shows reaches only others, a local variable, a name imported from outside the workspace, a
+// place the language cannot mean the symbol by. What no rule covers is open.
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 

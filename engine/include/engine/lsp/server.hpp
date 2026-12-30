@@ -25,6 +25,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -87,8 +88,13 @@ public:
     /// after it is handled.
     virtual void folders_changed(std::span<const WorkspaceFolder> added,
                                  std::span<const WorkspaceFolder> removed) = 0;
+    /// The whole text of a document, which may be open already.
     virtual void opened(std::string_view uri, std::string_view language_id, std::int64_t version,
                         std::string_view text) = 0;
+    /// The text that the backend has of `uri` is not the editor's any more, and what it is nobody
+    /// knows (DocumentStore): until `opened` gives the whole of it nothing may be said of the
+    /// document, and nothing that would have to say something of it.
+    virtual void lost(std::string_view uri) = 0;
     /// The edits the store applied, in order, in internal byte offsets.
     virtual void changed(std::string_view uri, std::int64_t version,
                          std::span<const ByteEdit> edits) = 0;
@@ -130,6 +136,10 @@ public:
 private:
     rpc::MutVal initialize(rpc::RequestContext& context);
     void did_open(const rpc::JsonValue& params);
+    /// Runs `read` for the text that a message has of `document`: when it throws, the document is
+    /// out of step, and the user is told so once.
+    void keep_in_step(const rpc::JsonValue& document, bool opens,
+                      const std::function<void(std::string_view uri)>& read);
     void did_change(const rpc::JsonValue& params);
     void did_save(const rpc::JsonValue& params);
     void did_close(const rpc::JsonValue& params);

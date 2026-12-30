@@ -332,6 +332,8 @@ public:
         told_->add("opened " + std::string(document));
     }
 
+    void lost(std::string_view document) override { told_->add("lost " + std::string(document)); }
+
     void changed(std::string_view /*uri*/, std::int64_t /*version*/,
                  std::span<const ulsp::lsp::ByteEdit> /*edits*/) override {}
 

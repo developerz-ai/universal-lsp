@@ -12,6 +12,7 @@
 #include "workspace/read_text.hpp"
 
 #include <array>
+#include <exception>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -257,6 +258,9 @@ ViewPtr Documents::open(std::string_view uri, std::string_view language_id, std:
     ViewPtr view = entry->view;
     const std::scoped_lock lock(mutex_);
     live_.insert_or_assign(std::string(uri), std::move(entry));
+    if (const auto lost = lost_.find(uri); lost != lost_.end()) {
+        lost_.erase(lost);
+    }
     return view;
 }
 
@@ -311,23 +315,58 @@ ViewPtr Documents::save(std::string_view uri) {
 
 void Documents::close(std::string_view uri) {
     const std::scoped_lock lock(mutex_);
+    const auto lost = lost_.find(uri);
     const auto found = live_.find(uri);
-    if (found == live_.end()) {
+    if (found == live_.end() && lost == lost_.end()) {
         throw not_open(uri);
     }
-    live_.erase(found);
+    if (lost != lost_.end()) {
+        lost_.erase(lost);
+    }
+    if (found != live_.end()) {
+        live_.erase(found);
+    }
 }
 
-ViewPtr Documents::find(std::string_view uri) const {
+void Documents::lose(std::string_view uri) {
+    std::optional<fs::path> path;
+    try {
+        path = uri_to_path(uri);
+        path = path ? std::optional(fs::weakly_canonical(*path)) : path;
+    } catch (const std::exception&) {
+        path.reset(); // no file has it, and no folder: that is why it could not be opened
+    }
+    const std::scoped_lock lock(mutex_);
+    lost_.insert_or_assign(std::string(uri), std::move(path));
+}
+
+Documents::Lost Documents::lost() const {
+    const std::scoped_lock lock(mutex_);
+    return lost_;
+}
+
+rpc::RpcError out_of_step(std::string_view uri) {
+    return {rpc::ErrorCode::content_modified, std::string(seam),
+            "a change of " + std::string(uri) + " could not be applied, and its text is not known",
+            "send the whole text: close it and open it again"};
+}
+
+ViewPtr Documents::last(std::string_view uri) const {
     const std::scoped_lock lock(mutex_);
     const auto found = live_.find(uri);
     return found == live_.end() ? nullptr : found->second->view;
 }
 
+ViewPtr Documents::find(std::string_view uri) const {
+    const std::scoped_lock lock(mutex_);
+    const auto found = live_.find(uri);
+    return found == live_.end() || lost_.contains(uri) ? nullptr : found->second->view;
+}
+
 ViewPtr Documents::find_path(const fs::path& path) const {
     const std::scoped_lock lock(mutex_);
     for (const auto& [uri, entry] : live_) {
-        if (entry->view->path() == path) {
+        if (entry->view->path() == path && !lost_.contains(uri)) {
             return entry->view;
         }
     }
@@ -339,7 +378,9 @@ std::vector<ViewPtr> Documents::all() const {
     std::vector<ViewPtr> views;
     views.reserve(live_.size());
     for (const auto& [uri, entry] : live_) {
-        views.push_back(entry->view);
+        if (!lost_.contains(uri)) {
+            views.push_back(entry->view);
+        }
     }
     return views;
 }
@@ -347,6 +388,9 @@ std::vector<ViewPtr> Documents::all() const {
 ViewPtr Documents::view(std::string_view uri) const {
     if (ViewPtr open = find(uri)) {
         return open;
+    }
+    if (lost().contains(uri)) {
+        throw out_of_step(uri);
     }
     const fs::path path = uri_to_path(uri).value_or(fs::path{});
     const auto refuse = [&](const std::string& why) {

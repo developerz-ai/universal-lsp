@@ -229,6 +229,12 @@ rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContex
     };
     const Claims claims = reads_of(method).claims;
     if (claims == Claims::all_there_is && subject() == Subject::a_name) {
+        for (const auto& [uri, path] : documents_.lost()) {
+            const auto hit = path ? folders_.locate(*path) : std::nullopt;
+            if (hit && std::ranges::find(folders, hit->folder) != folders.end()) {
+                throw out_of_step(uri); // it may have some of them
+            }
+        }
         refuse_what_lacks(rpc::ErrorCode::request_failed, [&](const Folder& folder) {
             return folder.lacks_after_catching_up(context.stop());
         });

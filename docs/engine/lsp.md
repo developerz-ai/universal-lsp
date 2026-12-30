@@ -89,6 +89,16 @@ the first load, a reload, a large checkout. Such a document is looked at once mo
 index is complete, and published again for the same version only if there is something to add
 or to take back.
 
+### When a change cannot be applied
+
+A `didChange` that is refused (no higher version, a position inside a character, a message that is not
+one) leaves the server with a text that the editor does not show, and the next change is of a text that
+is not here. So nothing is said of that document from then on: a request about it answers
+`ContentModified` (-32801), and so does one whose result is read as [all there
+is](#while-the-index-is-not-complete), in its folder. The user is told once, with
+`window/showMessage`. Its whole text puts it back: a `didOpen`, a second one too, or a change without a
+range. After `didClose` the file on the disk counts.
+
 ### Pushed or pulled
 
 A client that says in `initialize` that it can ask for diagnostics (`textDocument.diagnostic`: VS Code,

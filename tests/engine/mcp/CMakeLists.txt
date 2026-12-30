@@ -53,6 +53,7 @@ set(_suites
     tools
     type_rename
     unfinished
+    unread_file
     verdicts
     whole_answers
     write

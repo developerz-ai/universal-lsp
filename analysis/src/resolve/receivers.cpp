@@ -31,7 +31,7 @@ bool is_final(const FileRecord& in, std::uint32_t def) {
 
 } // namespace
 
-Outcome Lookup::members(Outcome o) const {
+Outcome Lookup::members(Outcome o, bool declared) const {
     if (!o.found()) {
         return o;
     }
@@ -56,7 +56,7 @@ Outcome Lookup::members(Outcome o) const {
     o.demote_if([&](SymRef r) {
         const auto& defs = rec(r.file).surface().defs;
         const auto owner = defs.parent[r.def];
-        return owner == extract::kNone || extract::names_type(defs.kind[owner]);
+        return !declared && (owner == extract::kNone || extract::names_type(defs.kind[owner]));
     });
     return o;
 }
@@ -274,7 +274,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o.kind = Outcome::Kind::external;
             return o;
         }
-        if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
+        if (auto o =
+                members(qualified(receiver.substr(cut + 1), name, context, extract::kNone), false);
             o.kind != Outcome::Kind::none) {
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
@@ -428,7 +429,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
-            o = members(std::move(o));
+            // C's `node *node` hides the type and is bound to nothing: to the type of its name.
+            const bool declared = self_.language == "c" && !receiver_binding.visible &&
+                                  cpp().c_name(receiver, RefContext::type, {.offset = at_}).kind ==
+                                      Outcome::Kind::parked;
+            o = members(std::move(o), declared);
         }
         // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
         if (imported_too && self_.unseen_names == extract::UnseenNames::package &&

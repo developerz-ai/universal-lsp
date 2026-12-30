@@ -11,6 +11,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
 #if !defined(_WIN32)
 #include <unistd.h>
 #endif
@@ -284,6 +289,23 @@ TEST(EngineEditText, SyntaxErrorsAreCounted) {
     ASSERT_NE(ts, nullptr);
     EXPECT_EQ(ulsp::edit::syntax_error_count(*ts, "const a = 1;\n"), 0U);
     EXPECT_GT(ulsp::edit::syntax_error_count(*ts, "const a = (1;\nfunction ( {\n"), 0U);
+}
+
+// The parser takes a suite with nothing in it, and Python does not.
+TEST(EngineEditText, AnEmptySuiteOfPythonIsASyntaxError) {
+    const auto* python = ulsp::analysis::parse::LanguageRegistry::builtin().find("python");
+    ASSERT_NE(python, nullptr);
+    for (const auto& [text, errors] : std::vector<std::pair<std::string, std::size_t>>{
+             {"def f():\n    return 1\n", 0},
+             {"def f(): return 1\n", 0},
+             {"class A: ...\n", 0},
+             {"def f():\n    \"\"\"Doc.\"\"\"\n", 0},
+             {"def f():\n", 1},
+             {"def f():\n    # nothing yet\n", 1},
+             {"class A:\n    def f(self):\n    x = 1\n", 1},
+             {"if a:\nb = 1\n", 1}}) {
+        EXPECT_EQ(ulsp::edit::syntax_error_count(*python, text), errors) << text;
+    }
 }
 
 } // namespace

@@ -671,6 +671,11 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 - `replace_body` keeps what stands before the definition unless `text` brings the same: a text
   with a decorator replaces the decorators there, one with a doc comment the doc and all after it.
   An attribute that goes for that, and is not in `text`, is named under the diff.
+- A `text` is written as it is given. Where that does not stand as the definition does, because
+  indentation is the syntax and the text is written from the first column, its lines get the
+  indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). The lines of a
+  string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
+  the parser takes, counts as a parse error.
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the

@@ -280,7 +280,7 @@ Definitions read_definitions(const analysis::parse::LanguageRegistry& languages,
     out.extents.row = row;
     auto tree = analysis::parse::parse({language.ts_language(), text, nullptr, {}}, stop);
     if (tree) {
-        out.syntax_errors = syntax_error_count(tree.value().get());
+        out.syntax_errors = syntax_error_count(language, tree.value().get());
         auto facts = analysis::extract::extract_from_tree(
             language, tree.value().get(), text,
             {.registry = &languages, .stop = stop, .skip = {}, .extents = &out.extents});

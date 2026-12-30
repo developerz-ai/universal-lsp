@@ -164,18 +164,24 @@ std::size_t syntax_error_count(const analysis::parse::Language& language, std::s
                                    std::string("parsing failed: ") + tree.error().what(),
                                    "report it: a parse with no stop token cannot fail");
     }
-    return syntax_error_count(tree.value().get());
+    return syntax_error_count(language, tree.value().get());
 }
 
-std::size_t syntax_error_count(const TSTree* tree) {
+std::size_t syntax_error_count(const analysis::parse::Language& language, const TSTree* tree) {
+    // `block` is there without a child where the lines of a suite are not indented, or are missing.
+    const bool suites = language.id() == "python";
+    const auto empty = [&](TSNode node) {
+        return suites && ts_node_child_count(node) == 0 &&
+               std::string_view(ts_node_type(node)) == "block";
+    };
     std::size_t errors = 0;
     analysis::parse::TreeCursor cursor(ts_tree_root_node(tree));
     for (;;) {
         const TSNode node = cursor.node();
-        if (ts_node_is_error(node) || ts_node_is_missing(node)) {
+        if (ts_node_is_error(node) || ts_node_is_missing(node) || empty(node)) {
             ++errors;
         }
-        if (ts_node_has_error(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
+        if ((suites || ts_node_has_error(node)) && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {

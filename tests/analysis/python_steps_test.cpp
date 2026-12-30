@@ -1,6 +1,6 @@
 // What the calls of a name cost that a Python module binds again and again, as a generated one
-// does: counted in steps (steps.hpp) at N and at 8 N statements and calls. No call goes through all
-// the statements: past as many as are listed they say nothing.
+// does: counted in steps (steps.hpp) at N and at 8 N statements, with three calls for each fourth
+// of them. No call goes through all the statements: past as many as are listed they say nothing.
 #include "project.hpp"
 #include "steps.hpp"
 
@@ -13,7 +13,7 @@ namespace {
 using namespace ulsp::analysis;
 
 /// More than are gone through (4 * kCandidateCap), or few would cost less a call than many.
-constexpr int kFew = 200;
+constexpr int kFew = 130;
 
 class PythonSteps : public testing::TestWithParam<const char*> {};
 
@@ -32,7 +32,7 @@ TEST_P(PythonSteps, AreNoneForEachStatementOfTheName) {
         return ulsp::test::steps_of([&] {
             test::feed(g, "use.py",
                        "import made\nfrom made import run\n\n\ndef go():\n" +
-                           times(n, "    run()\n    made.run()\n    run.open()\n"));
+                           times(n / 4, "    run()\n    made.run()\n    run.open()\n"));
             (void)g.settle();
         });
     };

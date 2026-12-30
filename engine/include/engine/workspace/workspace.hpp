@@ -119,6 +119,11 @@ public:
     /// those that could not be listed and have files in the table: no event says that they can.
     std::size_t look_at_unwatched();
 
+    /// Has the next commit list every directory and stat every file, whatever the watcher says: on
+    /// a mount whose kernel tells of no change it says nothing. A file is read only if its stat
+    /// does not prove it (docs/engine/filesystem-changes.md).
+    void look_everywhere();
+
     /// A client opened (`true`) or closed a file: its changes take the
     /// interactive lane, and background work on it is superseded now.
     void set_interactive(const std::string& path, bool interactive);

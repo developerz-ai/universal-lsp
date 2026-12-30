@@ -62,7 +62,7 @@ def module Shop.Macros @33:1-52:4 name@33:11-33:22 sig="defmodule Shop.Macros do
   def macro Shop.Macros.private_macro @40:3-40:36 name@40:13-40:26 vis=private sig="defmacrop private_macro(x), do: x"
   def macro Shop.Macros.is_side @42:3-42:63 name@42:12-42:19 sig="defguard is_side(value) when is_number(value) and value >= 0"
   def macro Shop.Macros.is_small @43:3-43:44 name@43:13-43:21 vis=private sig="defguardp is_small(value) when value < 10"
-  def macro Shop.Macros.__using__ @45:3-51:6 name@45:12-45:21 sig="defmacro __using__(opts) do"
+  def macro Shop.Macros.__using__ @45:3-51:6 name@45:12-45:21 mods=implicit sig="defmacro __using__(opts) do"
     def constant Shop.Macros.__using__.limit @49:7-49:40 name@49:8-49:13 sig="@limit unquote(opts[:limit] || 8)"
 def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
   def constant Shop.Store.limit @65:3-65:11 name@65:4-65:9 sig="@limit 8"

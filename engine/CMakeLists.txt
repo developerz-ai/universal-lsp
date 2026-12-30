@@ -388,6 +388,7 @@ add_library(ulsp_index
     src/index/asked_arity.cpp
     src/index/base_names.cpp
     src/index/callers.cpp
+    src/index/contracts.cpp
     src/index/own_blocks.cpp
     src/index/impact.cpp
     src/index/gone_definitions.cpp
@@ -396,6 +397,7 @@ add_library(ulsp_index
     src/index/handles.cpp
     src/index/index_layout.cpp
     src/index/indexed_rust.cpp
+    src/index/fixed_names.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp

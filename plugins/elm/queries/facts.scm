@@ -24,3 +24,9 @@
     name: (value_qid (lower_case_identifier) @_f) (#any-of? @_f "test" "fuzz" "todo"))
   .
   arg: (string_constant_expr) @name) @test
+
+; A program starts with it.
+(file
+  (value_declaration
+    (function_declaration_left . (lower_case_identifier) @definition.implicit))
+  (#eq? @definition.implicit "main"))

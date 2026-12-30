@@ -55,3 +55,13 @@
 ([(function_definition name: (identifier) @definition.implicit)
   (function_declaration name: (identifier) @definition.implicit)]
   (#match? @definition.implicit "^(apply|unapply|unapplySeq|update|unary_.*)$"))
+
+; What starts a program: `def main(args: Array[String])`.
+((function_definition
+  name: (identifier) @definition.implicit
+  parameters: (parameters
+    .
+    (parameter type: (generic_type type: (type_identifier) @_array))
+    .))
+  (#eq? @definition.implicit "main")
+  (#eq? @_array "Array"))

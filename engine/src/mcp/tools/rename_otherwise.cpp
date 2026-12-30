@@ -1,8 +1,10 @@
 #include "mcp/tools/rename_otherwise.hpp"
 
 #include "engine/core/count.hpp"
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
+#include "mcp/tools/common.hpp"
 
 #include <ranges>
 
@@ -20,14 +22,15 @@ bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& sh
 
 bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,
                     render::Frame& f) {
-    if (!indexer::runs_unnamed(snap, row)) {
+    const auto fixed = indexer::fixed_name(snap, row);
+    if (!fixed) {
         return false;
     }
     f.status = "refused";
-    f.summary = std::string(snap.symbols().name(row)) +
-                " is run by code that does not write its name (as `a == b` does), "
-                "and that is not looked for; nothing was written";
-    f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+    f.summary = std::string(snap.symbols().name(row)) + " " + fixed->why + "; nothing was written";
+    f.body = fixed->type == analysis::index::SymbolTable::kNoRow
+                 ? "fix: write a function of the new name beside it, and edit the uses you know\n"
+                 : "fix: to rename the type: " + node_line(snap, snap.row_node(fixed->type)) + "\n";
     return true;
 }
 

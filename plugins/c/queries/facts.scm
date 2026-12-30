@@ -142,3 +142,7 @@
     (declaration (MISSING ";")) .
     (expression_statement (call_expression function: (identifier) @name)) @definition.function)
 ])
+
+; The system starts a program by this name.
+((function_declarator declarator: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))

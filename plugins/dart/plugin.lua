@@ -24,7 +24,15 @@ return {
   },
 
   -- A bare `helper()` in a method is `this.helper()`.
-  receivers = { constructors = { "@type" }, implicit_self = true, unseen_names = "candidates" },
+  receivers = {
+    constructors = { "@type" },
+    contracts = {
+      { of = "Object", members = { "toString" } },
+      { of = "Object", members = { "hashCode" } },
+      { of = "Object", members = { "noSuchMethod" } },
+    },
+    implicit_self = true, unseen_names = "candidates",
+  },
 
   extraction = {
     keywords = { { token = "override", modifiers = { "override" } } }, -- of `@override`

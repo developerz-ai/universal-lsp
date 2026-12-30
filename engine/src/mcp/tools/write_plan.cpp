@@ -1,6 +1,7 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/session/workspace_host.hpp"
@@ -213,6 +214,45 @@ std::string definition_line(const edit::Definitions& in, std::string_view path, 
            std::to_string(defs.name_range[row].start_line + 1) + ")";
 }
 
+std::string written_in(std::string_view path, std::string_view before,
+                       const std::vector<edit::TextEdit>& edits) {
+    std::string out(path);
+    for (const auto& edit : edits) {
+        out.append("\0-", 2).append(before.substr(edit.begin, edit.end - edit.begin));
+        out.append("\0+", 2).append(edit.text);
+    }
+    return out;
+}
+
+bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes) {
+    if (env.session == nullptr) {
+        return false;
+    }
+    std::ranges::sort(writes);
+    std::string all;
+    for (const auto& each : writes) {
+        all.append(each).append("\0\n", 2);
+    }
+    const auto shown = core::hash128(all);
+    const auto call =
+        core::hash128(core::path_to_utf8(env.root) + "\n" +
+                      render::to_string(request.again.without("apply").without("keep")));
+    if (request.apply) {
+        const auto seen = env.session->take_preview(call);
+        if (!seen || *seen == shown) {
+            return false;
+        }
+    }
+    env.session->note_preview(call, shown);
+    return request.apply;
+}
+
+void refuse_news(render::Frame& preview, const WriteRequest& request, const std::string& what) {
+    preview.status = "refused";
+    preview.summary = request.target + ": the project changed since the preview, and this would " +
+                      "write something else: " + what + "; nothing was written";
+}
+
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
     render::Frame f;
@@ -220,12 +260,14 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     std::size_t in_all = 0;
     std::vector<std::string> paths;
     std::vector<edit::Replacement> files;
+    std::vector<std::string> writes;
     std::size_t edits = 0;
     for (const auto& plan : request.files) {
         const auto& rec = *snap.files()[plan.file];
         paths.push_back(rec.path);
         files.push_back({env.root / core::path_from_utf8(rec.path), plan.before,
                          edit::apply_edits(plan.before, plan.edits)});
+        writes.push_back(written_in(rec.path, plan.before, plan.edits));
         edits += plan.edits.size();
         if (refuses(env, request, plan, files.back().after, f)) {
             return f;
@@ -247,7 +289,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const std::string what = std::to_string(edits) + (edits == 1 ? " edit" : " edits") + " in " +
                              std::to_string(request.files.size()) +
                              (request.files.size() == 1 ? " file" : " files");
-    if (request.apply) {
+    const bool news = is_news(env, request, std::move(writes));
+    if (request.apply && !news) {
         const auto outcome = edit::replace_files(files, request.fault);
         if (outcome.written != files.size()) {
             f = unfinished(request, paths, outcome);
@@ -262,7 +305,10 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     } else {
         f.status = "preview";
         f.summary = request.target + ": " + what + " planned; nothing written";
-        offer_apply(f, request.again);
+        offer_apply(f, request.again.without("apply"));
+        if (news) {
+            refuse_news(f, request, what);
+        }
     }
     f.body = diff.text() + (notes.empty() ? "" : "\n" + notes);
     audit(env, request, f.status + " " + what);

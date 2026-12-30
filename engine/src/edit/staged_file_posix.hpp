@@ -34,13 +34,20 @@
 
 namespace ulsp::edit::detail {
 
-/// Starts every staging directory's name, so that one a crash left behind is
-/// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
-inline constexpr const char* staging_prefix = ".ulsp-tmp-";
-
-inline std::string random_staging_name() {
+/// `tag` says something of what is held, for whoever finds it after a crash.
+inline std::string random_staging_name(const std::string& tag = {}) {
     std::random_device random;
-    return staging_prefix + std::to_string(random());
+    return staging_prefix + tag + std::to_string(random());
+}
+
+/// Which file `path` is, of a link the link itself; nullopt: none.
+inline std::optional<FileId> file_id(const fs::path& path) {
+    struct stat info {};
+
+    if (::lstat(path.c_str(), &info) != 0) {
+        return std::nullopt;
+    }
+    return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
 }
 
 /// A fresh 0700 directory in `parent`, gone with everything the staging wrote
@@ -167,29 +174,37 @@ private:
     bool kept_ = false;
 };
 
-/// Moves the entry `name` to another directory, where nothing may be called so.
-inline std::error_code move_new(int from, int to, const char* name) {
+/// Moves an entry to where nothing may be; each path is relative to the directory before it.
+inline std::error_code move_new(int from, const char* old_name, int to, const char* new_name) {
 #if defined(__linux__)
     int refused =
-        static_cast<int>(::syscall(SYS_renameat2, from, name, to, name, RENAME_NOREPLACE));
+        static_cast<int>(::syscall(SYS_renameat2, from, old_name, to, new_name, RENAME_NOREPLACE));
 #elif defined(__APPLE__)
-    int refused = ::renameatx_np(from, name, to, name, RENAME_EXCL);
+    int refused = ::renameatx_np(from, old_name, to, new_name, RENAME_EXCL);
 #else
     int refused = -1;
     errno = ENOSYS;
 #endif
     if (refused != 0 && (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP)) {
-        refused = ::linkat(from, name, to, name, 0); // its first name goes with the directory
+        refused = ::linkat(from, old_name, to, new_name, 0);
+        if (refused == 0) {
+            ::unlinkat(from, old_name, 0); // two names of one file: the other is what counts
+        }
     }
     return refused == 0 ? std::error_code{} : std::error_code{errno, std::system_category()};
+}
+
+inline std::error_code move_new(const fs::path& from, const fs::path& to) {
+    return move_new(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str());
 }
 
 /// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
 /// there, and what a crash leaves is known by its name.
 class AsideFile {
 public:
-    explicit AsideFile(const fs::path& path)
-        : name_(path.filename().string()), dir_(path.parent_path(), random_staging_name) {}
+    AsideFile(const fs::path& path, const std::string& tag)
+        : name_(path.filename().string()),
+          dir_(path.parent_path(), [&tag] { return random_staging_name(tag); }) {}
 
     fs::path path() const { return dir_.path() / name_; }
 
@@ -211,11 +226,11 @@ public:
     /// Back to its place, unless something else is there: then it stays here.
     bool put_back() {
         const auto here = dir_.open();
-        if (!here.dir.valid() || move_new(here.dir.get(), here.parent.get(), name_.c_str())) {
+        if (!here.dir.valid() ||
+            move_new(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str())) {
             dir_.keep();
             return false;
         }
-        dir_.holds(name_);
         return true;
     }
 
@@ -232,7 +247,7 @@ public:
                const std::optional<fs::path>& original)
         : target_(target), name_(target.filename().string()),
           dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
-               random_staging_name) {
+               [] { return random_staging_name(); }) {
         const auto here = open();
         link_ = link_text(here.parent.get());
         if (original) {
@@ -321,7 +336,8 @@ public:
     /// Puts the file in place where nothing is; false: something is there.
     bool place() {
         const auto here = open();
-        if (const auto refused = move_new(here.dir.get(), here.parent.get(), name_.c_str())) {
+        if (const auto refused =
+                move_new(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str())) {
             if (refused == std::errc::file_exists) {
                 return false;
             }

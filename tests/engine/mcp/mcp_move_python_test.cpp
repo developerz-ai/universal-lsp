@@ -124,6 +124,16 @@ const MovedFiles kCases[] = {
                 "from ...lamp import open as lit\n\n\ndef open():\n    lit()\n"},
                {"main.py", "from app.shop import desk\nfrom app.shop.desk import till\n"
                            "from app.shop.desk.till import open\n"}}},
+    // `time` alone is Python's own. Behind a package's name it is that package's.
+    {.test = "ANameOfPythonsLibraryInAPackage",
+     .from = "app/till.py",
+     .to = "app/time.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/till.py", kTill},
+               {"app/a.py", "from .till import open\n"},
+               {"main.py", "from app.till import open\nimport app.till as t\n"}},
+     .after = {{"app/a.py", "from .time import open\n"},
+               {"main.py", "from app.time import open\nimport app.time as t\n"}}},
     {.test = "AStringThatNamesTheModuleIsTold",
      .from = "app/till.py",
      .to = "app/core/till.py",

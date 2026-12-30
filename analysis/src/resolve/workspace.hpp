@@ -146,14 +146,12 @@ struct Workspace {
     FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;
 
     /// A name looked up through re-exports from a set of files: every
-    /// definition reached, and the re-export statements that named no file
-    /// (one appearing later can change the answer).
+    /// definition reached.
     struct ExportWalk {
         std::vector<SymRef> defs;
-        std::vector<std::uint64_t> missing; // file << 32 | import
-        std::vector<Sid> names;             // asked for under, where one was renamed
-        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, each once
-        std::vector<FileId> made;           // whose default that is, FileRecord::made, each once
+        std::vector<Sid> names;      // asked for under, where one was renamed
+        std::vector<FileId> modules; // `export * as ns from`: what `ns` is, each once
+        std::vector<FileId> made;    // whose default that is, FileRecord::made, each once
         /// Through a `default` taken for its name, or where a Python module that is not here may
         /// have it.
         bool guessed = false;
@@ -281,9 +279,8 @@ struct Workspace {
         return roots_;
     }
 
-    /// Forgets all that is for one batch.
+    /// Forgets all that was answered in one batch.
     void clear_answers() {
-        edited.clear();
         written_answers.clear();
         written_here.clear();
         reexport_targets.clear();

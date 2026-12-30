@@ -36,6 +36,31 @@ const MovedFiles kCases[] = {
                 "#include \"../till/detail/lamp.hpp\"\nint open() { return 1; }\n"}},
      .told = {"- CMakeLists.txt:1  add_library(till lib/till/open.cpp)\n"},
      .back = false},
+    // The directories a compiler is given are said in the compile command alone.
+    {.test = "AHeaderThatACompileCommandFinds",
+     .from = "src/core/till.h",
+     .to = "src/core/desk.h",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Isrc/core -c app/main.c"},)"
+                R"({"file":"src/core/till.c","command":"cc -Isrc/core -c src/core/till.c"}])"},
+               {"src/core/till.h", "int till_open(void);\n"},
+               {"src/other/till.h", "int other_open(void);\n"},
+               {"src/core/till.c", "#include \"till.h\"\nint till_open(void) { return 1; }\n"},
+               {"app/main.c", "#include \"till.h\"\n#include <till.h>\n"
+                              "int main(void) { return till_open(); }\n"}},
+     .after = {{"src/core/till.c", "#include \"desk.h\"\nint till_open(void) { return 1; }\n"},
+               {"app/main.c", "#include \"desk.h\"\n#include <desk.h>\n"
+                              "int main(void) { return till_open(); }\n"}}},
+    // `include` is where many keep their headers, and no compiler looks there by itself.
+    {.test = "AHeaderThatLeavesTheDirectoriesOfTheBuild",
+     .from = "src/core/till.h",
+     .to = "include/till.h",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Isrc/core -c app/main.c"}])"},
+               {"src/core/till.h", "int till_open(void);\n"},
+               {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
+     .after = {{"app/main.c", "#include \"../include/till.h\"\nint main(void) { return 0; }\n"}},
+     .back = false},
     {.test = "Ruby",
      .from = "lib/shop/till.rb",
      .to = "lib/shop/core/till.rb",

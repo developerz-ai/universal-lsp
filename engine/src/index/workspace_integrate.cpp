@@ -334,4 +334,14 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     return report;
 }
 
+void WorkspaceIndex::drop_gone() {
+    reconcile();
+    std::set<std::string, std::less<>> gone;
+    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
+                         [this](const std::string& path) { return !ws_->files().find(path); });
+    if (!gone.empty()) {
+        integrate(&gone);
+    }
+}
+
 } // namespace ulsp::indexer

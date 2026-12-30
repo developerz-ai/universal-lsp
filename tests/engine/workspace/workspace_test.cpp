@@ -284,6 +284,25 @@ TEST(EngineWorkspace, WhereThereIsNoWatchASettleSeesWhatItIsAskedToLookAt) {
     EXPECT_EQ(ws.status().full_rescans, 1U);
 }
 
+// Each directory has its watch, and nothing comes from it: another machine wrote to the mount.
+TEST(EngineWorkspace, ALookEverywhereSeesWhatNoEventTold) {
+    Fixture fx;
+    for (const char* path : {"a/x.c", "a/deep/edited.c", "b/gone.c"}) {
+        fx.file(path, path);
+    }
+    Workspace ws = fx.open();
+    fx.file("a/deep/edited.c", "another text");
+    fx.file("b/new.c", "new");
+    fs::remove(fx.dir.path() / "b/gone.c");
+    EXPECT_TRUE(ws.settle().changed.empty()) << "not asked to look";
+    ws.look_everywhere();
+    EXPECT_EQ(ws.settle().changed,
+              (std::vector<std::string>{"a/deep/edited.c", "b/gone.c", "b/new.c"}));
+    EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::ok);
+    EXPECT_TRUE(ws.settle().changed.empty());
+    EXPECT_EQ(ws.status().full_rescans, 2U) << "the opening walk and one look, not one a settle";
+}
+
 // What it costs: the directories without a watch are listed, once each, and no other.
 TEST(EngineWorkspace, ALookListsTheDirectoriesWithoutAWatchAndNoOther) {
     Fixture fx;

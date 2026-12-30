@@ -43,6 +43,9 @@ struct TsConfig {
     bool has_conditions = false;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
     std::string extends;
+    /// `moduleResolution`, or `module` for it, is one of Node's own: a path is taken as written.
+    bool whole_paths = false;
+    bool has_resolution = false;
 
     bool operator==(const TsConfig&) const = default;
 };
@@ -111,6 +114,8 @@ struct PackageJson {
     std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
+    /// Names of `exports` and `imports` that stand for no file: `"./internal/*": null`.
+    std::vector<std::string> closed;
 
     bool operator==(const PackageJson&) const = default;
 };
@@ -153,6 +158,8 @@ public:
 
     /// Of the tsconfig governing `file`: the nearest one in an ancestor directory.
     ImportRules import_rules_for(std::string_view file) const;
+    /// Whether TypeScript has the path of a module written with its ending in `file`, as Node has.
+    bool takes_whole_paths(std::string_view file) const;
     const PackageJson* package_named(std::string_view name) const;
     /// The nearest package.json above `file`, whose `imports` it may name.
     const PackageJson* package_around(std::string_view file) const;

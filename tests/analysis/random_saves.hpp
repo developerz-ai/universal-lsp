@@ -6,6 +6,7 @@
 #ifndef ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 #define ULSP_TESTS_ANALYSIS_RANDOM_SAVES_HPP
 
+#include "engine/core/error.hpp"
 #include "fresh_graph.hpp"
 #include "restored.hpp"
 
@@ -42,20 +43,25 @@ public:
 
     bool any() const { return !paths_.empty(); }
 
-    /// `edits` of them, each saved, and settled once. What differs from a fresh graph: empty
-    /// when right.
+    /// `edits` of them, each saved, and settled once. What differs from a fresh graph, or what
+    /// either threw (a debug build's TableReads): empty when right.
     std::string step(int edits = 1) {
         const auto before = files_;
         auto what = edit();
         for (int more = 1; more < edits; ++more) {
             what += ", " + edit();
         }
-        const auto resolved = graph_->settle();
-        for (const auto file : resolved) {
-            kept_.erase(std::string(graph_->resolver().path(file)));
+        std::string wrong;
+        try {
+            const auto resolved = graph_->settle();
+            for (const auto file : resolved) {
+                kept_.erase(std::string(graph_->resolver().path(file)));
+            }
+            resolved_ = resolved.size();
+            wrong = differs(*graph_, files_, kept_, extracted_);
+        } catch (const core::InvariantError& e) {
+            return what + "\n  " + e.what() + "\n" + texts(before); // and the graph is half made
         }
-        resolved_ = resolved.size();
-        const auto wrong = differs(*graph_, files_, kept_, extracted_);
         // Every command of the CLI starts so; a daemon goes on for some saves. To compare reads
         // all of a graph: only the first save after a start meets one that is not read yet.
         if (++steps_ % 3 != 0 || edits > 1) {

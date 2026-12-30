@@ -443,19 +443,14 @@ SettleReport WorkspaceIndex::integrate_unsaved(const std::set<std::string, std::
     return report;
 }
 
-void WorkspaceIndex::drop_gone() {
-    reconcile();
-    std::set<std::string, std::less<>> gone;
-    std::ranges::copy_if(pending_, std::inserter(gone, gone.end()),
-                         [this](const std::string& path) { return !ws_->files().find(path); });
-    if (!gone.empty()) {
-        integrate(&gone);
-    }
-}
-
 std::size_t WorkspaceIndex::look_at_unwatched() {
     reconcile();
     return ws_->look_at_unwatched();
+}
+
+void WorkspaceIndex::look_everywhere() {
+    reconcile();
+    ws_->look_everywhere();
 }
 
 void WorkspaceIndex::catch_up() {

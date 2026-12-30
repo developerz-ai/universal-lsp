@@ -204,9 +204,11 @@ the same from either, and `rename` edits both.
 **A file that moves** has the plan of the MCP tool `rename`, over the open buffers
 ([mcp.md](mcp.md#moving-a-file)). File filters ask for it: the languages whose imports name files,
 and every folder. The editor moves the files itself, whatever is answered, so a
-`window/showMessage` says what is not followed: an import that no spelling keeps, a file whose
-place says what it declares, a move from one workspace folder to another. Places that write the
-path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
+`window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
+here can place and that may be of it (`@/till`), a string of the moved file that names something from
+the old place alone (`vi.mock("./dep")`), a file whose place says what it declares, a `.d.ts` that stays
+when the script it is of moves, a move from one workspace folder to another. Places elsewhere that
+write the path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the

@@ -66,6 +66,21 @@ const std::string kCSharp = "public interface IStore { void Put(); }\n"
                             "public class Cache { public void Put() {} }\n";
 const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
 
+const std::string kCSharpRoot = "namespace Core;\npublic class Root { public void Run() {} }\n";
+const std::string kCSharpBase = "namespace Lib;\npublic class Base : Core.Root {}\n";
+const std::string kCSharpOther = "namespace App.Lib;\npublic class Base {}\n";
+
+/// A call that leads through `class Till : Lib.Base`, in a third file.
+test::Save lib_base(std::string name, const std::string& before, const std::string& after) {
+    return {std::move(name),
+            {{"Root.cs", kCSharpRoot},
+             {"Base.cs", kCSharpBase},
+             {"Lib.cs", before},
+             {"Till.cs", "namespace App;\npublic class Till : Lib.Base {}\n"},
+             {"Use.cs", "namespace App;\nclass Use { void Go(Till t) { t.Run(); } }\n"}},
+            {{"Lib.cs", after}}};
+}
+
 /// A class with a method that another file has too, in what extends one of its name.
 const std::string kSwiftClass = "class Circle {\n"
                                 "    func scale() -> Int { return 1 }\n"
@@ -151,6 +166,9 @@ const std::vector<test::Save> kSaves{
     {"CSharpTheBaseLosesAFieldOfAParametersName",
      {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}, {"App.cs", kCSharpUse}},
      {{"Lib.cs", kCSharp + "public class Base { }\n"}}},
+    // What a class is built on is looked for in each namespace around it, the nearest first.
+    lib_base("CSharpABaseOfANearerNamespaceComes", "class Other {}\n", kCSharpOther),
+    lib_base("CSharpABaseOfANearerNamespaceGoes", kCSharpOther, "class Other {}\n"),
     // What the class calls may be the extension's, where that is of this class and no other.
     {"SwiftAnotherClassThatTheExtensionMayBeOfComes",
      {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "let c = 1\n"}},

@@ -185,4 +185,13 @@ describe('closing a session', () => {
       expect(performance.now() - started).toBeLessThan(3_000);
     }
   });
+
+  it('keeps nobody waiting who is done: a script ends with its last session', async () => {
+    const script =
+      `const { McpClient } = await import(${JSON.stringify(`${import.meta.dir}/client.ts`)});` +
+      "const c = new McpClient(['cat'], '/', {}); console.log((await c.closeAndTimeExit(60_000)).code);";
+    const proc = Bun.spawn([process.execPath, '-e', script], { stdout: 'pipe', timeout: 10_000 });
+    expect(await new Response(proc.stdout).text()).toBe('0\n');
+    expect(await proc.exited).toBe(0);
+  });
 });

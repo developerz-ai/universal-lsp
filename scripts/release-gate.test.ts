@@ -112,7 +112,8 @@ describe('release.yml', () => {
     ]);
     const regex = /'([^']+)'/.exec(ran[0] ?? '')?.[1] ?? '';
     expect(unreadable(regex)).toBeUndefined();
-    // By what they do, and not by their label: two that start threads never had it.
+    // By what they do. The label is what the deep check before a release selects them by, and two
+    // that start threads never had it.
     const dir = 'tests/graph-lite';
     const commands = commandsOf(await Bun.file(`${REPO_ROOT}/${dir}/CMakeLists.txt`).text());
     const suites = commands.flatMap(({ name, args }) =>
@@ -130,6 +131,8 @@ describe('release.yml', () => {
     }
     const checked = suites.filter(([suite]) => new RegExp(regex).test(`${suite}.Some.Test`));
     expect(checked.map(([suite]) => suite)).toEqual(threads);
+    const labelled = suites.filter((words) => words[words.indexOf('LABELS') + 1] === 'concurrency');
+    expect(labelled.map(([suite]) => suite)).toEqual(threads);
   });
 
   it('what writes, signs or publishes comes after `sign`, and only when that is green', () => {

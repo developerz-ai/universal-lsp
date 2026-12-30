@@ -5,3 +5,4 @@
 tests/**/fixtures/** -text -diff
 *.png binary
 *.so binary
+*.tar.zst binary

@@ -101,7 +101,10 @@ What this does not cover:
   `settle` a client asks for and every 30 s (plus one quiet period), not by any other request.
   `status` names the problem.
 - **A directory that cannot be read**: it becomes readable without an event. The next walk
-  of the workspace finds it; until then `status` counts it as unreadable.
+  of the workspace finds it; until then `status` counts it as unreadable. What is known of it
+  stays, for it is not empty (at a limit of open files that is every directory), and where there
+  is something, a `settle` that a client asks for and any event below it look again
+  (`unlisted_test.cpp`). A root that cannot be opened, with nothing known of it, is an error.
 - **A change made by another machine** on a network mount: the kernel here reports none.
 - **A directory created in a burst, with no request**: inotify reports nothing below it
   until the batch that watches it, so the quiet period counts from its creation and the

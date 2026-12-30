@@ -112,7 +112,7 @@ HostStatus WorkspaceHost::status() const {
     out.sessions = sessions_.load();
     out.memory_bytes = memory;
     out.last_used = last_used();
-    if (out.problem.empty() && is_shut) {
+    if (is_shut) { // whatever else is wrong, loading it included, comes of that
         out.problem = "this user may not read the directory, so nothing in it is found "
                       "(fix: run ulsp, or its container, as a user who may)";
     } else if (out.problem.empty() && !is_there) {

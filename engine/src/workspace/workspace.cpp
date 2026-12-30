@@ -108,6 +108,11 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
     }
     follow_clock();
     commit(watch::Batch{{}, {}, {""}, 0});
+    const auto unread = std::ranges::find(status_.problems, "", &WalkProblem::path);
+    if (table_.live_count() == 0 && unread != status_.problems.end()) {
+        throw core::IoError("workspace::Workspace", unread->reason,
+                            "make the directory readable, or raise the limit that the error names");
+    }
 }
 
 void Workspace::pump(std::chrono::milliseconds max_wait) {
@@ -199,7 +204,8 @@ void Workspace::commit(const watch::Batch& batch) {
     const std::int64_t verified = wall_ns(); // before any stat: the racy-clean reference
     Scan scan;
     scan.subtrees = batch.subtrees;
-    bool full = std::find(scan.subtrees.begin(), scan.subtrees.end(), "") != scan.subtrees.end();
+    bool full = unlisted_above("") != nullptr ||
+                std::find(scan.subtrees.begin(), scan.subtrees.end(), "") != scan.subtrees.end();
     for (const auto* paths : {&batch.interactive, &batch.background}) {
         for (const std::string& path : *paths) {
             // A changed ignore file re-decides every path below it: rescan all.
@@ -224,15 +230,22 @@ void Workspace::commit(const watch::Batch& batch) {
         walk_into({{"", above_root_}}, scan);
         ++status_.full_rescans;
     } else {
+        for (std::string& dir : scan.subtrees) {
+            if (const std::string* above = unlisted_above(dir)) {
+                dir = *above;
+            }
+        }
         keep_outermost(scan.subtrees);
         std::vector<WalkStart> starts;
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
             const auto info = scan.names.stat(root_, dir.substr(0, dir.size() - 1));
-            const bool present = parent != nullptr && info && info.value() &&
-                                 info.value()->kind == detail::EntryKind::directory;
+            const bool seen =
+                info && info.value() && info.value()->kind == detail::EntryKind::directory;
+            // One that cannot be looked at is walked, which says why and keeps what is known.
+            const bool present = parent != nullptr && (seen || !info);
             const std::string path = dir.substr(0, dir.size() - 1);
-            if (present) {
+            if (present && seen) {
                 scan.gone.insert(path); // the file that was there before the directory
             }
             const Verdict verdict = present
@@ -245,15 +258,20 @@ void Workspace::commit(const watch::Batch& batch) {
             if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
                 forget_skipped(path);
                 forget_unwatched(dir);
+                forget_unlisted(dir);
                 continue;
             }
             starts.push_back({dir, parent, verdict == Verdict::take_tracked});
         }
         walk_into(std::move(starts), scan);
     }
+    const auto kept =
+        unlisted_.empty() ? std::vector<core::FileId>{} : table_.live_under(unlisted_);
+    knows_unlisted_ = !kept.empty();
     for (const core::FileId id : table_.live_under(scan.subtrees)) {
-        if (!scan.candidates.contains(table_.path(id))) {
-            scan.gone.insert(table_.path(id));
+        const std::string& path = table_.path(id);
+        if (!scan.candidates.contains(path) && !std::ranges::binary_search(kept, id)) {
+            scan.gone.insert(path);
         }
     }
 
@@ -356,6 +374,10 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
         return;
     }
     const IgnoreLayer* layer = ignores_->layer_for_dir(prefix_ + parent_dir(path));
+    if (const std::string* above = unlisted_above(path); layer == nullptr && above != nullptr) {
+        scan.subtrees.push_back(*above); // nobody read what is ignored in there
+        return;
+    }
     const std::string git_path = prefix_ + path;
     const Verdict verdict = layer == nullptr || present->kind != detail::EntryKind::file
                                 ? Verdict::ignored
@@ -384,6 +406,7 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     };
     for (const WalkStart& start : starts) {
         forget_unwatched(start.dir);
+        forget_unlisted(start.dir);
     }
     const WalkSpec spec{root_, prefix_, std::move(starts), config_.get(), &tracked_, watch};
     WalkResult result = walk(spec, pool_, stop_);
@@ -395,6 +418,14 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
     for (auto& [git_dir, layer] : result.layers) {
         ignores_->set_dir(std::move(git_dir), layer);
     }
+    for (std::string& dir : result.unlisted) {
+        const auto info = dir.empty() ? detail::stat_path(root_)
+                                      : scan.names.stat(root_, dir.substr(0, dir.size() - 1));
+        if (!info || (info.value() && info.value()->kind == detail::EntryKind::directory)) {
+            unlisted_.push_back(std::move(dir)); // not one that went away under the walk
+        }
+    }
+    keep_outermost(unlisted_);
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }
@@ -444,25 +475,6 @@ void Workspace::forget_skipped(std::string_view path, const Scan* seen) {
         it =
             seen != nullptr && seen->candidates.contains(it->first) ? std::next(it) : drop_skip(it);
     }
-}
-
-std::string_view Workspace::lost_events_advice() noexcept {
-#if defined(__linux__)
-    return "raise fs.inotify.max_queued_events, or exclude directories in ulsp.toml";
-#else
-    return "exclude directories in ulsp.toml so fewer are watched";
-#endif
-}
-
-void Workspace::lost_events(std::string what) {
-    ++status_.overflows;
-    lost_events_ = std::move(what) + ". If it recurs: " + std::string(lost_events_advice());
-    degrade(lost_events_);
-}
-
-void Workspace::degrade(std::string reason) {
-    status_.watch = WorkspaceStatus::Watch::degraded;
-    status_.degraded_reason = std::move(reason);
 }
 
 void Workspace::report(std::vector<WalkProblem> problems) {

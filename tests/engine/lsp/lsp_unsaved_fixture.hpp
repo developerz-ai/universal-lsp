@@ -105,6 +105,8 @@ protected:
         const Reply r = request("textDocument/rename",
                                 R"({"textDocument":{"uri":")" + uri(path) + R"("},"position":)" +
                                     position(line, character) + R"(,"newName":"fresh"})");
+        EXPECT_NE(r.error(), static_cast<std::int64_t>(rpc::ErrorCode::content_modified))
+            << "nobody edited anything: " << r.message();
         if (r.error() != 0) {
             return std::nullopt;
         }

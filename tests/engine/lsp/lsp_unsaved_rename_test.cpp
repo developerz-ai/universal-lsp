@@ -110,9 +110,10 @@ TEST_F(LspUnsavedRename, AMethodThatOnlyTheEditorHas) {
 // The language runs it by that name.
 TEST_F(LspUnsavedRename, NotAConstructorThatWasTyped) {
     edit("bay/sub.ts", "{\n}", "{\n  constructor() { super(); }\n}");
-    EXPECT_EQ(renamed(spot("bay/sub.ts", "constructor")), std::nullopt);
+    const std::string why = "is a name of the language";
+    EXPECT_NE(refusal(spot("bay/sub.ts", "constructor")).find(why), std::string::npos);
     edit("cove/more.py", "    pass", "    def __init__(self):\n        self.one = 1");
-    EXPECT_EQ(renamed(spot("cove/more.py", "__init__")), std::nullopt);
+    EXPECT_NE(refusal(spot("cove/more.py", "__init__")).find(why), std::string::npos);
 }
 
 TEST_F(LspUnsavedRename, AFunctionThatOnlyTheEditorHas) {
@@ -184,6 +185,22 @@ TEST_F(LspUnsavedRename, IsRefusedForWhatNobodyCanTell) {
     EXPECT_NE(why.find("bay/new.ts:1"), std::string::npos) << why;
 }
 
+// `this.stow()` where a library has the base.
+TEST_F(LspUnsavedRename, IsRefusedForAMemberThatABaseMayHaveWhichNobodyKnows) {
+    create("bay/new.ts", "import { Far } from 'far';\nclass Late extends Far {\n"
+                         "  run() { return this.stow(); }\n}\n");
+    const auto why = refusal(spot("bay/base.ts", "stow"));
+    EXPECT_NE(why.find("bay/new.ts:3"), std::string::npos) << why;
+}
+
+// `self` is a word of Python, Ruby and Rust, and a name like any other here.
+TEST_F(LspUnsavedRename, OfAParameterThatIsCalledAsAnotherLanguageCallsTheObject) {
+    create("bay/new.ts", "import { Two } from './two';\nclass Quay {\n  veer() { return 0; }\n"
+                         "  turn(self: Two) { return self.veer(); }\n}\n");
+    EXPECT_EQ(renamed(spot("bay/two.ts", "veer")),
+              (Places{spot("bay/new.ts", "veer", 1), spot("bay/two.ts", "veer")}));
+}
+
 // Of another class, and of a function around it.
 TEST_F(LspUnsavedRename, LeavesWhatIsAnothersInAFileThatWasNeverSaved) {
     create("bay/new.ts", "class Other { stow() { return 1; } }\n"
@@ -193,6 +210,23 @@ TEST_F(LspUnsavedRename, LeavesWhatIsAnothersInAFileThatWasNeverSaved) {
     auto places = all_of("stow");
     std::erase_if(places, [](const Loc& at) { return std::get<0>(at) == "bay/new.ts"; });
     EXPECT_EQ(renamed(spot("bay/base.ts", "stow")), std::optional(places));
+}
+
+// Two modules have the name, and the file takes the one and then the other.
+class LspBoundTwice : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"cove/item.py", "class Item:\n    pass\n"},
+              {"cove/slow.py", "class Item:\n    pass\n"},
+              {"cove/use.py", "from cove.item import Item\n\nItem()\n\n"
+                              "from cove.slow import Item\n\n\ndef use(one):\n    return one\n"}});
+    }
+};
+
+TEST_F(LspBoundTwice, AStringIsNotOfTheClassThatTheFirstImportBrings) {
+    edit("cove/use.py", "def use(one)", "def use(one: \"Item\")");
+    const auto written = renamed(spot("cove/item.py", "Item")).value_or(Places{});
+    EXPECT_EQ(std::ranges::count(written, spot("cove/use.py", "Item", 3)), 0);
 }
 
 class LspRenamedByHand : public LspUnsavedRename {};

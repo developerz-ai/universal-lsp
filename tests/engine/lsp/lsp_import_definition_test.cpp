@@ -219,8 +219,8 @@ TEST_F(LspImportDefinition, ANameForAModuleIsItsFile) {
 TEST_F(LspImportDefinition, AnInstanceIsOfAClassAndRunsItsConstructor) {
     // Drawer has none of its own: Till's runs.
     EXPECT_EQ(jump(6, "Drawer"), (Locs{{"src/till.ts", 1, 2}, {"src/till.ts", 3, 13}}));
-    // `new all.Till()`: the index reads a member there.
-    EXPECT_EQ(jump(6, "Till"), (Locs{{"src/till.ts", 0, 13}}));
+    // `new all.Till()` as well.
+    EXPECT_EQ(jump(6, "Till"), (Locs{{"src/till.ts", 0, 13}, {"src/till.ts", 1, 2}}));
     EXPECT_EQ(jump(1, "Drawer"), (Locs{{"src/till.ts", 3, 13}}));
     // The nearest constructor, however far above, and none of a class that extends itself.
     EXPECT_EQ(jump(17, "C12", 1, 0, "src/chain.ts"),

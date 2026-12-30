@@ -37,6 +37,7 @@ class Config;
 
 namespace ulsp::indexer {
 
+class BaseNames;
 class IndexedRust;
 class IndexLayout;
 class ReadPlaces;
@@ -116,6 +117,9 @@ public:
     /// What the paths and languages of files() say (index/index_layout.hpp).
     IndexLayout& layout() const noexcept { return *body_->layout; }
 
+    /// What its types are built on by another name of that (index/base_names.hpp).
+    BaseNames& base_names() const noexcept { return *body_->base_names; }
+
     /// What the paths in its Rust files lead to (index/indexed_rust.hpp).
     IndexedRust& rust() const noexcept { return *body_->rust; }
 
@@ -182,6 +186,7 @@ private:
         std::shared_ptr<ReadPlaces> read_places; // goes before `languages`, which it borrows
         std::shared_ptr<IndexLayout> layout;     // of every version until a file comes or goes
         std::shared_ptr<IndexedRust> rust;       // of this version alone
+        std::shared_ptr<BaseNames> base_names;   // so too
         /// What the last search made in this lineage shares; null: none was.
         analysis::search::SymbolSearch::Shared earlier_search;
         mutable core::Once search_once;

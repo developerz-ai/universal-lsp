@@ -12,8 +12,10 @@
 
 namespace ulsp::mcp::detail {
 
-/// The other methods of the family, a line each; "" for none.
-std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family);
+/// The others of the family, a line each; "" for none. The first `proven` of its nodes are, and
+/// whoever asks said it of the rest (indexer::take_in).
+std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
+                            std::size_t proven);
 
 /// The bases that are not indexed and may declare the method, a line each with one that has it, and
 /// where they stop the rename (`blocked`) how to go on; "" for none.

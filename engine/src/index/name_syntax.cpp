@@ -217,6 +217,11 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
         place.receiver = taken_out_of(*tree, begin, end);
     }
+    if (tree->tree && tree->language->id() == "csharp") {
+        const TSNode node =
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), begin, end);
+        place.projected = projected(text_, node);
+    }
     return place;
 }
 
@@ -286,27 +291,27 @@ std::optional<std::uint32_t> NameSyntax::local(const Tree& tree, TSNode node) {
     if (definition == nullptr) {
         return std::nullopt;
     }
+    const auto position = static_cast<std::uint32_t>(definition->position);
     // `def f(): from conf import run` binds the imported symbol, no variable.
-    if (std::ranges::any_of(facts_.imports.range, [&](const analysis::extract::Range& r) {
-            return r.bytes.begin <= definition->position && definition->position < r.bytes.end;
-        })) {
+    if (tables_.statement(position, position + 1)) {
         return std::nullopt;
     }
     // A class or function named in itself: its own name, no variable of its body.
-    for (std::size_t d = 0; d < facts_.defs.size(); ++d) {
-        const auto name = facts_.defs.name_range[d].bytes;
+    const auto at = ts_node_start_byte(node);
+    for (const auto d : tables_.named_at(position)) {
         const auto whole = facts_.defs.range[d].bytes;
-        const auto at = ts_node_start_byte(node);
-        if (name.begin <= definition->position && definition->position < name.end &&
-            whole.begin <= at && at < whole.end) {
+        if (whole.begin <= at && at < whole.end) {
             return std::nullopt;
         }
     }
-    const auto& scope = index->scopes()[definition->scope];
-    if (declared_outer(text_.substr(scope.begin, scope.end - scope.begin), definition->name)) {
-        return std::nullopt;
+    const auto [outer, fresh] = outer_.try_emplace(
+        {&tree, std::size_t{definition->scope}, std::string(definition->name)}, false);
+    if (fresh) {
+        const auto& scope = index->scopes()[definition->scope];
+        outer->second =
+            declared_outer(text_.substr(scope.begin, scope.end - scope.begin), definition->name);
     }
-    return static_cast<std::uint32_t>(definition->position);
+    return outer->second ? std::nullopt : std::optional(position);
 }
 
 NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t end) {
@@ -350,6 +355,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         }
         if (const auto called = labelled_call(text_, node)) {
             return {Kind::label, *called, false};
+        }
+        if (const auto member = named_in_a_clause(text_, node, tree.language->id())) {
+            return *member;
         }
         // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
         if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {
@@ -457,9 +465,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     // know the variables of the file is a query of its own, over all of it.
     const bool no_variable =
         spoken == "rust" && ((type == "type_identifier" && above != "type_arguments") ||
-                             std::ranges::any_of(facts_.imports.range, [&](const auto& range) {
-                                 return range.bytes.begin <= begin && end <= range.bytes.end;
-                             }));
+                             tables_.statement(begin, end).has_value());
     const auto* index = exact && !no_variable ? locals(tree) : nullptr;
     const auto* itself = index == nullptr ? nullptr : index->inner_definition(node, text_);
     if (itself != nullptr && !itself->member_of.empty()) {

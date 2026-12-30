@@ -256,10 +256,15 @@ private:
         for (const auto& each : plan_.files) {
             edited.emplace(each.file, &each);
         }
-        constexpr std::size_t around = 2000; // the frame, and what went otherwise than planned
         constexpr std::size_t least = 4000;
-        const auto taken_up = notes.size() + around;
-        BoundedDiff diff(std::max(least, f.cap > taken_up ? f.cap - taken_up : 0));
+        std::vector<std::string> named;
+        named.reserve(edited.size());
+        for (const auto& [file, its] : edited) {
+            named.push_back(snap_.files()[file]->path);
+        }
+        const auto taken_up = notes.size() + room_for_names(named);
+        const auto room = room_beside(f, request_.again);
+        BoundedDiff diff(std::max(least, room > taken_up ? room - taken_up : 0));
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
         const auto text_after = [&](std::uint32_t file,

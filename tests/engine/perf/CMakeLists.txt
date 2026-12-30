@@ -19,7 +19,8 @@ ulsp_add_test(engine_import_allocations_test
 
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(engine_steps_test
-        SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp walk_steps_test.cpp
+        SOURCES steps_test.cpp explore_steps_test.cpp long_file_steps_test.cpp name_steps_test.cpp
+                walk_steps_test.cpp
                 place_steps_test.cpp rust_steps_test.cpp
         LINK    ulsp::index)
     target_compile_definitions(engine_steps_test PRIVATE

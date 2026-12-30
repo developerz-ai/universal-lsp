@@ -5,6 +5,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/callers.hpp"
+#include "index/base_names.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -107,6 +108,30 @@ std::string_view arguments(std::string_view rest) {
 /// `typedef`, `type Props = ...`: another name. Go's `type ID int` is a type of its own.
 bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
+}
+
+/// Whether `type` says nothing of a value whose member is written, for that was found out some
+/// other way: by a check above it, or as it runs. Java has neither: `t.dock()` of an `Object t` is
+/// no `dock` of ours, and C# asks `t is Till till` for a name of its own.
+bool holds_any(std::string_view type, std::string_view language) {
+    static constexpr auto kNames =
+        std::to_array<std::pair<std::string_view, std::string_view>>({{"csharp", "dynamic"},
+                                                                      {"dart", "Object"},
+                                                                      {"dart", "dynamic"},
+                                                                      {"kotlin", "Any"},
+                                                                      {"luau", "any"},
+                                                                      {"luau", "unknown"},
+                                                                      {"php", "mixed"},
+                                                                      {"php", "object"},
+                                                                      {"python", "Any"},
+                                                                      {"python", "object"},
+                                                                      {"swift", "AnyObject"},
+                                                                      {"typescript", "Object"},
+                                                                      {"typescript", "any"},
+                                                                      {"typescript", "object"},
+                                                                      {"typescript", "unknown"}});
+    const auto spoken = is_script(language) ? "typescript" : language;
+    return std::ranges::find(kNames, std::pair(spoken, type)) != kNames.end();
 }
 
 /// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
@@ -341,14 +366,24 @@ bool FileNames::same_template(std::string_view qualified, const NameSubject& sub
            (astray(qualified, part) || astray(subject.qualified, ours));
 }
 
-bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
+bool FileNames::gives_one(std::string_view name, const NameSubject& subject) const {
+    const auto& t = snap_.symbols();
+    return std::ranges::any_of(built_on(snap_, name), [&](std::string_view each) {
+        return subject.namesake_in(each) || std::ranges::any_of(snap_.exact(each), [&](Row row) {
+                   return t.name(row) == each && names_type(t.kind[row]) &&
+                          snap_.base_names().open_ended(snap_, snap_.row_node(row));
+               });
+    });
+}
+
+ByType FileNames::by_type(std::string_view written, const NameSubject& subject) {
     const auto type = head(written);
     // No owner: a module's method, or one of a class without a name. What includes the
     // one and what the other is made from is not recorded as its type.
     if (type.empty() || !subject.member || subject.owner.empty()) {
-        return false;
+        return ByType::open;
     }
-    const auto [it, fresh] = excluded_.try_emplace({&subject, std::string(written)}, false);
+    const auto [it, fresh] = typed_.try_emplace({&subject, std::string(written)}, ByType::open);
     if (!fresh) {
         return it->second;
     }
@@ -357,7 +392,7 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         return related(word, subject) || type_parameter(text_, word);
     };
     if (any_word(written, may_be)) {
-        return false;
+        return ByType::open;
     }
     bool workspace = false;
     for (const Row row : snap_.exact(type)) {
@@ -371,83 +406,29 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
             kind == NodeKind::interface &&
             (subject.language == "go" || speech(subject.language) == speech("typescript"));
         if (alias || structural) {
-            return false;
+            return ByType::open;
         }
         workspace = workspace || names_type(kind);
     }
     if (companion(type)) {
-        return false;
+        return ByType::open;
     }
     const auto rows = binding(type);
     const bool brought = std::ranges::any_of(
         rows, [&](std::uint32_t row) { return !outside(facts_->str(facts_->imports.spec[row])); });
     if (workspace && (rows.empty() || brought)) {
-        it->second = true; // a type of ours, and not related
-        return true;
+        // A type of ours, and not related. Where neither it nor a base of it has such a member the
+        // value is taken for something else there: `if (door is Till) door.open()`.
+        it->second = gives_one(type, subject) ? ByType::another : ByType::presumed;
+        return it->second;
     }
-    it->second = !brought && !worked_out(type, language_->id()) &&
-                 !inherits_outside(type, subject) &&
-                 !any_place(text_, type, [&](std::string_view rest, std::size_t) {
-                     return any_word(arguments(rest), may_be);
-                 });
+    const bool another = !holds_any(type, language_->id()) && !brought &&
+                         !worked_out(type, language_->id()) && !inherits_outside(type, subject) &&
+                         !any_place(text_, type, [&](std::string_view rest, std::size_t) {
+                             return any_word(arguments(rest), may_be);
+                         });
+    it->second = another ? ByType::another : ByType::open;
     return it->second;
-}
-
-/// `self.run`: the object's own, which its type or a base of it declares.
-NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, std::uint32_t begin) {
-    const auto types = types_around(begin);
-    if (types.empty() || !subject.member) {
-        return subject.member || subject.nested ? NameVerdict::open : NameVerdict::explained;
-    }
-    const auto type = types.front();
-    if (type == subject.owner) {
-        return NameVerdict::open;
-    }
-    if (subject.namesake_in(type) && !beside_its_own(type, subject)) {
-        return NameVerdict::explained;
-    }
-    if (subject.owner.empty() || related(type, subject)) {
-        return NameVerdict::open; // no owner: a module's method, of whatever includes it
-    }
-    // `self.run = run` in a method declares it, and a base this workspace does
-    // not have may: either way it is another type's.
-    const auto& defs = facts_->defs;
-    std::uint32_t def = enclosing(begin);
-    while (def != kNone && (!names_type(defs.kind[def]) || facts_->str(defs.name[def]) != type)) {
-        def = defs.parent[def];
-    }
-    if (def == kNone) {
-        return NameVerdict::open;
-    }
-    const auto span = defs.range[def].bytes;
-    const auto body = text_.substr(span.begin, span.end - span.begin);
-    const auto from = static_cast<std::size_t>(self.data() - text_.data());
-    const auto spelled = text_.substr(from, begin - from + subject.name.size());
-    for (auto at = body.find(spelled); at != std::string_view::npos;
-         at = body.find(spelled, at + 1)) {
-        const auto rest = body.substr(at + spelled.size());
-        const auto next = rest.find_first_not_of(" \t");
-        if (next != std::string_view::npos && !name_byte(rest.front()) &&
-            (rest[next] == ':' || (rest[next] == '=' && !rest.substr(next).starts_with("==")))) {
-            return NameVerdict::explained;
-        }
-    }
-    const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] == RefContext::inherit && refs.enclosing[i] == def) {
-            const auto base = facts_->str(refs.name[i]);
-            const auto rows = binding(base, begin);
-            const bool known = std::ranges::any_of(snap_.exact(base), [&](Row r) {
-                return snap_.symbols().name(r) == base && names_type(snap_.symbols().kind[r]);
-            });
-            if (!known || (!rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
-                    return outside(facts_->str(facts_->imports.spec[row]));
-                }))) {
-                return NameVerdict::explained;
-            }
-        }
-    }
-    return NameVerdict::open;
 }
 
 } // namespace ulsp::indexer

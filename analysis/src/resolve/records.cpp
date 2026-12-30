@@ -1,6 +1,7 @@
 #include "records.hpp"
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
@@ -87,7 +88,8 @@ static std::vector<std::pair<Sid, std::uint32_t>> module_words(StringPool& strin
     const auto& literals = facts.literals;
     for (std::uint32_t k = 0; facts.language == "python" && k < literals.size(); ++k) {
         if (const auto label = facts.str(literals.label[k]);
-            label == extract::kListedName || extract::gives_a_value(label)) {
+            label == extract::kListedName || extract::gives_a_value(label) ||
+            label == extract::kReadBetween || extract::is_arm(label)) {
             out.emplace_back(strings.intern(facts.str(literals.value[k])), k);
         }
     }

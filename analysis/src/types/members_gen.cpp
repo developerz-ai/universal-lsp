@@ -230,11 +230,10 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
-        const auto v = expr(value, depth + 1);
         if (annotated) {
-            flows(v, slot, value, "class.field");
+            flows(expr(value, depth + 1), slot, value, "class.field");
         } else {
-            equal(slot, v, value, "class.field");
+            equal(slot, given_value(value, depth + 1), value, "class.field");
         }
     }
 }

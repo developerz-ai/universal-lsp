@@ -69,6 +69,8 @@ std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites&
     for (const auto& [kind, title] :
          {std::pair{Kind::unexplained, "unexplained uses of the name, no edge says what they mean"},
           std::pair{Kind::candidate, "candidate uses, the receiver's type is not proven"},
+          std::pair{Kind::trusted, "uses through an attribute that is also written on an object of "
+                                   "no known class, which may be of the same"},
           std::pair{Kind::definition,
                     "other definitions that may be this symbol's, and their uses"}}) {
         const auto count = std::ranges::count(open, kind, &RenameSite::kind);

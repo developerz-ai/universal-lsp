@@ -39,13 +39,14 @@ protected:
 
 TEST_F(ResolveLimits, AFileThatTakesTooLongDoesNotHoldTheOthers) {
     // Each call has every definition of the name to look at.
-    std::string text = "def g(): pass\ng()\n";
+    const std::string script = "javascript"; // a Python module's are not gone through (PythonSteps)
+    std::string text = "function g() {}\ng();\n";
     constexpr std::size_t kTimes = 6000;
     for (std::size_t i = 0; i < kTimes; ++i) {
-        text += "def f(): pass\nf()\n";
+        text += "function f() {}\nf();\n";
     }
-    const auto slow = add("a.py", text);
-    const auto next = add("b.py", "def f(): pass\nf()\n");
+    const auto slow = add("a.js", text, script);
+    const auto next = add("b.js", "function f() {}\nf();\n", script);
 
     resolver_.resolve([](auto, auto) {}, 20ms);
 
@@ -56,7 +57,7 @@ TEST_F(ResolveLimits, AFileThatTakesTooLongDoesNotHoldTheOthers) {
     EXPECT_EQ(resolver_.resolution(slow).over_cap, kTimes) << "every reference is counted";
 
     // Edited to something that can be looked up, it is as any other.
-    add("a.py", "def g(): pass\ng()\n");
+    add("a.js", "function g() {}\ng();\n", script);
     resolver_.resolve([](auto, auto) {});
     EXPECT_TRUE(resolver_.cut_short().empty());
     EXPECT_EQ(resolver_.resolution(slow).over_cap, 0U);

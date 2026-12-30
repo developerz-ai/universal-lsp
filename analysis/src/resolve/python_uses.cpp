@@ -93,7 +93,6 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
         (bare || same)) { // a module alone is no type
         return o;
     }
-    const bool nothing = there.empty() && there.folders == 0 && !there.guessed;
     Outcome other;
     if (bare) {
         other = in_.of_walk(type ? there : late, refs.context[ref]);
@@ -104,7 +103,7 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     if (!other.found()) {
         other.kind = Outcome::Kind::external;
     }
-    if (nothing || read == extract::Annotation::late) {
+    if (there.nothing() || read == extract::Annotation::late) {
         return type ? o : other;
     }
     if (o.certain() && other.targets == o.targets) { // `m.Till` of a module that hands on a's
@@ -163,6 +162,9 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
     const auto item = star ? in_.ws_.strings.str(name) : exported_name(in_.self_, row, name);
     if (in_.self_.imports[row].targets.empty()) {
         return true; // of a module that is not here
+    }
+    if (in_.self_.imports[row].perhaps) {
+        return false;
     }
     if (item.empty()) {
         return spec.find('.') == std::string_view::npos; // `import a.b as c`: what `a` calls `b`
@@ -262,7 +264,9 @@ bool PythonUses::told_by_name(Sid name, std::uint32_t enclosing) {
 
 const Workspace::ExportWalk* PythonUses::bound(Sid name, RefContext context,
                                                std::uint32_t enclosing) {
-    return told_by_name(name, enclosing) ? nullptr : &statements(name, context, enclosing);
+    return told_by_name(name, enclosing) && in_arm(name, enclosing) == extract::kNone
+               ? nullptr
+               : &statements(name, context, enclosing);
 }
 
 const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context,
@@ -283,7 +287,15 @@ const Workspace::ExportWalk& PythonUses::statements(Sid name, RefContext context
     const auto at = context == RefContext::type
                         ? extract::kNone
                         : extract::runs_at(in_.self_.surface(), in_.at_, enclosing);
-    return in_.exported(std::array{in_.file_}, name, between(name, at));
+    const std::array files{in_.file_};
+    const WalkAsked key{
+        .files = files, .name = name, .at = between(name, at), .from = in_arm(name, enclosing)};
+    auto known = in_.ws_.export_walks.find(key);
+    if (known == in_.ws_.export_walks.end()) {
+        auto walk = python_exports(in_.ws_, files, name, key.at, key.from);
+        known = in_.ws_.export_walks.emplace(WalkKey(key), std::move(walk)).first;
+    }
+    return in_.asked(known->second);
 }
 
 bool PythonUses::of_library(Sid name, std::uint32_t enclosing) {
@@ -374,8 +386,10 @@ Outcome PythonUses::as_bound(Outcome o, std::string_view name, RefContext contex
 Outcome PythonUses::type_called(std::string_view name, std::uint32_t enclosing) {
     auto& its = python_name(in_.ws_, in_.file_, in_.ws_.strings.intern(name));
     // An import of a function is seen from there on alone, and a program in a string has names of
-    // its own. Else a type means the same in all of `enclosing`: nothing here asks where in it.
-    if (its.inside || in_.facts_.quoted_at(in_.at_) != extract::kNone) {
+    // its own. Else a type means the same in all of `enclosing`, but for the arms of the module:
+    // nothing here asks where in it.
+    if (its.inside || in_.facts_.quoted_at(in_.at_) != extract::kNone ||
+        (its.in_arms && enclosing == extract::kNone)) {
         return as_type(in_.by_name(name, RefContext::type, enclosing), name, enclosing);
     }
     if (const auto& [in, known] = found(its).type; known != nullptr && in == enclosing) {

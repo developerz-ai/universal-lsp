@@ -60,6 +60,7 @@ set(_suites
     same_name_rename
     struct_key_rename
     tools
+    trusted_rename
     type_rename
     unfinished
     unread_file

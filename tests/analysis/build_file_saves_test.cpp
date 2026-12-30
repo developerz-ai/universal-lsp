@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <memory>
 #include <ostream>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -139,12 +138,11 @@ TEST_P(BuildFileSaves, ResolveAllOrNobody) {
         test::ExtractedFiles extracted;
         auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
         test::load(*graph, files, extracted);
-        std::set<std::string> unlabelled;
         std::size_t sources = 0;
         for (const auto& [path, text] : files) {
             sources += graph->resolver().find(path) ? 1U : 0U;
-            unlabelled.insert(path);
         }
+        const auto kept = test::kept_of(*graph, files);
         if (restored) {
             graph = test::restored(*graph, files, extracted);
         }
@@ -153,7 +151,7 @@ TEST_P(BuildFileSaves, ResolveAllOrNobody) {
         test::feed(*graph, edit.path, edit.after, extracted);
         EXPECT_EQ(graph->settle().size(), edit.resolves_all ? sources : 0U);
         EXPECT_EQ(graph->dump_edges() != before, edit.resolves_all);
-        EXPECT_EQ(test::differs(*graph, files, unlabelled, extracted), "");
+        EXPECT_EQ(test::differs(*graph, files, kept, extracted), "");
     }
 }
 

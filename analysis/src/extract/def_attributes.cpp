@@ -180,22 +180,12 @@ Modifiers asked_for(std::string_view language, TSNode def) {
     return asked ? modifier::abstract_ : Modifiers{0};
 }
 
-std::uint8_t script_mark(TSNode name, RefContext context, bool checks) {
-    if (!checks && context != RefContext::inherit) {
-        return 0;
-    }
-    auto whole = name;
+bool script_base(TSNode name) {
     auto around = parse::parent_of(name);
     if (is(around, "member_expression")) { // `extends api.Base`
-        whole = around;
         around = parse::parent_of(around);
     }
-    const bool base = context == RefContext::inherit &&
-                      (is(around, "extends_clause") || is(around, "class_heritage"));
-    const bool checked = context == RefContext::read && is(around, "binary_expression") &&
-                         is(parse::field(around, "operator"), "instanceof") &&
-                         ts_node_eq(parse::field(around, "right"), whole);
-    return base || checked ? kBaseValue : std::uint8_t{0};
+    return is(around, "extends_clause") || is(around, "class_heritage");
 }
 
 Span signature_span(TSNode def, TSNode name, std::string_view source) {

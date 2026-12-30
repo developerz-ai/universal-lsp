@@ -39,6 +39,9 @@ private:
     /// The receiver of `type`, a member of another file's type, as `reason` read it.
     TermId receiver(TermId type, std::uint32_t reason, int depth);
     std::span<const Came> came_to(TermId origin);
+    /// Whether `type` is of the kind that a call of another file's function gives: `came_` has no
+    /// other, and most values of a file are none.
+    bool may_be_given(TermId type) const;
 
     /// No deeper than a path is (Solver::foreign).
     static constexpr int kDeepest = 12;

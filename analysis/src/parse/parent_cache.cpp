@@ -63,6 +63,18 @@ ParentCache::~ParentCache() {
 }
 
 TSNode ParentCache::parent(TSNode node) {
+    const auto known = found_.find(node.id);
+    if (known != found_.end() && known->second.tree == node.tree) {
+        return known->second;
+    }
+    const TSNode up = find(node);
+    if (!ts_node_is_null(up)) {
+        found_.insert_or_assign(node.id, up);
+    }
+    return up;
+}
+
+TSNode ParentCache::find(TSNode node) {
     const auto begin = ts_node_start_byte(node);
     if (!cursor_) {
         cursor_.emplace(ts_tree_root_node(node.tree));

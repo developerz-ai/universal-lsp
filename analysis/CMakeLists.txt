@@ -20,6 +20,7 @@ add_library(ulsp_analysis
     src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
+    src/extract/checked_classes.cpp
     src/extract/collector_defs.cpp
     src/extract/collector_imports.cpp
     src/extract/collector_attributes.cpp
@@ -131,6 +132,7 @@ add_library(ulsp_analysis
     src/parse/pattern_fields.cpp
     src/parse/locals.cpp
     src/parse/lua_pattern.cpp
+    src/parse/node_parts.cpp
     src/parse/parent_cache.cpp
     src/parse/siblings.cpp
     src/parse/parser_pool.cpp

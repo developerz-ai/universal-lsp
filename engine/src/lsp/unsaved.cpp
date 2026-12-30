@@ -2,6 +2,7 @@
 
 #include "index/name_syntax.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/in_sight.hpp"
 #include "lsp/members.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -58,8 +59,8 @@ private:
     std::map<std::uint32_t, bool> proven_; // by where it begins
 };
 
-/// Which definitions of the index the name at `cursor` can be, by its text: none where more than a
-/// few have it, or where the text is the one that was indexed.
+} // namespace
+
 std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor) {
     constexpr std::size_t kFew = 8;
     std::vector<Symbol> out;
@@ -97,6 +98,44 @@ std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor) {
     return out;
 }
 
+void add_namesakes(Asked& ask, const Cursor& cursor, const std::set<Row>& but,
+                   std::vector<Symbol>& out) {
+    // A common name can have thousands of same-family rows: stop at the cap
+    // instead of resolving every one of them.
+    for_same_name_rows(*ask.ctx.snap, cursor.name, ask.facts.language, [&](Row row) {
+        if (!but.contains(row)) {
+            out.push_back(
+                symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, row, false, ask.stop));
+            out.back().namesake = true;
+        }
+        return out.size() < kMaxGuesses;
+    });
+    std::erase_if(out,
+                  [&](const Symbol& s) { return out_of_sight(s, *ask.view, cursor, ask.stop); });
+}
+
+namespace {
+
+/// Whether a type of the document has a member called `name` that the index has not: what that says
+/// of `this.open()` is of the one above it.
+bool typed_anew(const Asked& ask, std::string_view name) {
+    return !ask.indexed &&
+           std::ranges::any_of(ask.view->declared(ask.stop).called(name), [&](std::uint32_t def) {
+               return analysis::extract::is_member(ask.facts, def) && ask.row(def) == kNoRow;
+           });
+}
+
+/// The member that the text gives what the reference at `cursor` is called on, where the index has
+/// not got that one. It is of the type that the text says, and nobody has looked.
+std::optional<Symbol> new_member(Asked& ask, const Cursor& cursor) {
+    auto member = member_meant(ask, cursor);
+    if (!member || member->symbol.row != kNoRow) {
+        return std::nullopt;
+    }
+    member->symbol.certain = false;
+    return std::move(member->symbol);
+}
+
 /// Of `found`, rows of the index, what the reference at `cursor` may mean by its text. `alone`:
 /// what the text leaves open is proven too. Where it proves none, the member of the name that the
 /// value has which it stands behind; and where it leaves out all, whatever else has the name is a
@@ -107,6 +146,10 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
     const Context& ctx = ask.ctx;
     if (auto type = type_in_a_string(ask, cursor); type && !type->empty()) {
         found = std::move(*type);
+        return;
+    }
+    if (auto member = typed_anew(ask, cursor.name) ? new_member(ask, cursor) : std::nullopt) {
+        found = {std::move(*member)};
         return;
     }
     if (auto proven = found.empty() ? proven_by_text(ask, cursor) : std::vector<Symbol>{};
@@ -145,18 +188,7 @@ void hold(Asked& ask, const Cursor& cursor, bool alone, std::vector<Symbol>& fou
         }
     }
     if (kept.empty()) {
-        // A common name can have thousands of same-family rows: stop at the cap
-        // instead of resolving every one of them.
-        for_same_name_rows(*ctx.snap, cursor.name, ask.facts.language, [&](Row row) {
-            if (!others.contains(row)) {
-                kept.push_back(
-                    symbol_for_row(ask.service, ctx.folder, ctx.snap, row, false, ask.stop));
-                kept.back().namesake = true;
-            }
-            return kept.size() < kMaxGuesses;
-        });
-        std::erase_if(
-            kept, [&](const Symbol& s) { return out_of_sight(s, *ask.view, cursor, ask.stop); });
+        add_namesakes(ask, cursor, others, kept);
     }
     found = std::move(kept);
 }
@@ -248,6 +280,9 @@ public:
             (!left_out || member->of_new_type)) {
             return true;
         }
+        if (member && member->symbol.row == kNoRow) {
+            return false; // that one's, and to the index, which has not got it, anybody's
+        }
         const auto& refs = ask_.facts.refs;
         if (left_out) {
             // Of a type that the index has not, which nothing here has found: it cannot tell.
@@ -338,15 +373,17 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
     const auto meanings = indexer::site_meanings(snap, snap.row_node(symbol.row), untold,
                                                  name_scan(ask.service, symbol, 0, ask.stop));
     ByText by_text(ask, symbol);
+    const bool anew = typed_anew(ask, symbol.name);
     std::vector<bool> anothers(uses.size(), false);
     for (std::size_t i = 0; i < untold.size(); ++i) {
         LiveUse& use = uses[at[i]];
         const bool left_out = meanings[i] == indexer::SiteMeaning::other;
-        const auto said = meanings[i] == indexer::SiteMeaning::subject ? std::optional(true)
-                                                                       : by_text(use.ref, left_out);
+        const bool subject = meanings[i] == indexer::SiteMeaning::subject &&
+                             !(anew && new_member(ask, ask.cursor(use.ref)));
+        const auto said = subject ? std::optional(true) : by_text(use.ref, left_out);
         use.certain = said.value_or(false);
         use.open = !said;
-        use.by_text = use.certain && meanings[i] != indexer::SiteMeaning::subject;
+        use.by_text = use.certain && !subject;
         anothers[at[i]] = said == false;
     }
     std::size_t each = 0;
@@ -394,12 +431,17 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
 
 void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
     const Context& ctx = ask.ctx;
-    const bool indexed = ctx.file && std::ranges::find(found, kNoRow, &Symbol::row) == found.end();
-    if (!ctx.snap || (!found.empty() && (cursor.kind != Cursor::Kind::reference || !indexed))) {
-        return; // nothing says more of it
+    if (found.empty()) {
+        if (ctx.snap) {
+            hold(ask, cursor, false, found);
+        }
+        return;
     }
-    const bool alone = !found.empty() && ask.facts.refs.receiver[cursor.index].length == 0;
-    hold(ask, cursor, alone, found);
+    if (!ctx.snap || !ctx.file || std::ranges::find(found, kNoRow, &Symbol::row) != found.end()) {
+        hold_to_sight(ask, cursor, found);
+    } else if (cursor.kind == Cursor::Kind::reference) {
+        hold(ask, cursor, ask.facts.refs.receiver[cursor.index].length == 0, found);
+    }
 }
 
 } // namespace ulsp::lsp::detail

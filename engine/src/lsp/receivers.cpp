@@ -194,4 +194,12 @@ Receiver Reader::base(std::string_view step) {
     return seen.visible ? Receiver{} : value(step, owners_.here(), enclosing);
 }
 
+std::vector<Declared> types_called_on(Asked& ask, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference || ask.view->language() == nullptr ||
+        ask.facts.refs.receiver[cursor.index].length == 0) {
+        return {};
+    }
+    return Reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop).receiver().types;
+}
+
 } // namespace ulsp::lsp::detail

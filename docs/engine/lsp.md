@@ -74,7 +74,10 @@ files whose text was indexed; of a buffer that holds another each reference is a
 there, as the jump at it is (`resolve` in `engine/src/lsp/asked.hpp`, the ends in
 `engine/src/lsp/ends.hpp`). So a call that was typed a second ago is in the hierarchy, from both its
 ends, and so are a function and a class that no saved file has. A call for which nothing speaks but
-its name is not: the jump offers what is called so, the hierarchy waits for the save.
+its name is not: the jump offers what is called so, the hierarchy waits for the save. To stand in a
+class that has the name proves nothing for a call on something else: `other.open()` there is the
+class's own `open` where the text says that `other` is of the class, another's where it says so, and
+else a guess, which stops a rename (`engine/src/lsp/in_sight.hpp`).
 
 Within a file that nobody changed a jump is of its place too: the edges of a function are of all that
 it writes, and of two methods called `open` in `till().open(); door().open()` each call goes to its

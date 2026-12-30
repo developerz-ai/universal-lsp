@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_LSP_RECEIVERS_HPP
 #define ULSP_ENGINE_SRC_LSP_RECEIVERS_HPP
 
+#include "lsp/asked.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/owners.hpp"
 
@@ -79,6 +80,10 @@ private:
     static constexpr int kMostResults = 32;
     int results_ = 0;
 };
+
+/// What the text says that the reference at the cursor is called on: the type of the value in front
+/// of it, or the type that it names there. None where nothing says it.
+std::vector<Declared> types_called_on(Asked& ask, const Cursor& cursor);
 
 } // namespace ulsp::lsp::detail
 

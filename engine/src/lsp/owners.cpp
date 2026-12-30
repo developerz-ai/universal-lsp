@@ -35,17 +35,6 @@ std::string_view take_last(std::string_view& path) {
     return name;
 }
 
-/// `path` is how `qualified` may be spelled from a scope around it:
-/// `shop.Store` and `Store` of `acme.shop.Store`.
-bool names(std::string_view path, std::string_view qualified) {
-    while (!path.empty()) {
-        if (qualified.empty() || take_last(path) != take_last(qualified)) {
-            return false;
-        }
-    }
-    return true;
-}
-
 std::string_view directory(std::string_view path) {
     const auto slash = path.rfind('/');
     return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
@@ -124,6 +113,15 @@ bool stands(const indexer::IndexSnapshot& snap, const Source& from, std::string_
 }
 
 } // namespace
+
+bool spells(std::string_view path, std::string_view qualified) {
+    while (!path.empty()) {
+        if (qualified.empty() || take_last(path) != take_last(qualified)) {
+            return false;
+        }
+    }
+    return true;
+}
 
 bool Owners::type_kind(DefKind kind) noexcept {
     return analysis::extract::owns_members(kind);
@@ -232,7 +230,7 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
     std::optional<std::uint32_t> own;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.str(facts.defs.name[d]) == name && wanted(facts.defs.kind[d]) &&
-            names(path, facts.str(facts.defs.qualified_name[d]))) {
+            spells(path, facts.str(facts.defs.qualified_name[d]))) {
             if (own) {
                 return std::nullopt;
             }

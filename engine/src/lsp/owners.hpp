@@ -35,6 +35,10 @@ struct Declared {
     analysis::extract::DefKind kind() const { return in.facts->defs.kind[def]; }
 };
 
+/// Whether `path` is how `qualified` may be spelled from a scope around it: `shop.Store` and
+/// `Store` of `acme.shop.Store`.
+bool spells(std::string_view path, std::string_view qualified);
+
 class Owners {
 public:
     /// Names are looked up as `view` has them, a document of `ctx` or an edited copy of it.

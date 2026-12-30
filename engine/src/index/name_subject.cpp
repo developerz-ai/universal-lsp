@@ -21,6 +21,23 @@ using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
+bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
+                       std::uint32_t at, std::span<const std::uint32_t> ours) {
+    using analysis::extract::DefKind;
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (facts.str(defs.name[d]) != name || defs.kind[d] == DefKind::method ||
+            defs.kind[d] == DefKind::field || !analysis::extract::given_alone(facts, d).empty()) {
+            continue; // no bare name means a member
+        }
+        const auto seen = analysis::extract::seen_within(facts, d);
+        if (seen.begin <= at && at < seen.end && std::ranges::find(ours, d) == ours.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string_view last_part(std::string_view chain) {
     const auto at = chain.find_last_of(".:\\> \t\r\n");
     return at == std::string_view::npos ? chain : chain.substr(at + 1);

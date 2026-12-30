@@ -22,8 +22,9 @@ struct LiveUse {
 
 /// Where `view`, a buffer of `file` that is not the text the index read, uses `symbol`, a row of
 /// the index, which has `sites` of it there. A reference that stands as it did means what it did:
-/// in the same definition, written the same way, on a value of the same type, while the names which
-/// the file writes come from where they came from. What any other means its own text says.
+/// in the same definition, written the same way, on a value of the same type, below the same
+/// statements that say what its name is, while the names which the file writes come from where they
+/// came from. What any other means its own text says.
 std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint32_t file,
                                const DocView& view, std::span<const indexer::ReferenceSite> sites,
                                const std::stop_token& stop);
@@ -31,9 +32,10 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
 /// Of `found`, what the edges say that the reference at `cursor` of `view` means, where that is not
 /// the text that was indexed: a reference that is not as it was means what its own text says, which
 /// leaves out some of them and proves others. Where it leaves out all, whatever else has the name
-/// is a guess.
+/// is a guess. Of several that one which is as it was keeps what it meant itself: the edges are of
+/// all that `source`, the node around it, writes.
 void hold_to_text(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
-                  const std::stop_token& stop, std::vector<Symbol>& found);
+                  std::uint32_t source, const std::stop_token& stop, std::vector<Symbol>& found);
 
 /// The same of a name that no edge explains, where `found` are the definitions of the document that
 /// it sees. One that the text leaves open is proven by its place only for a name that stands alone:

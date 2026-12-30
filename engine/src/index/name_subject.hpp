@@ -252,6 +252,11 @@ bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_vi
 /// to `a` is no proof that `b` is not meant.
 bool told_by_labels(const IndexSnapshot& snap, analysis::index::Row a, analysis::index::Row b);
 
+/// Whether a function around `at` has a definition `name` that code there sees, none of `ours`: it
+/// stands before what the file imports or has itself, and a bare `name` may mean it.
+bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
+                       std::uint32_t at, std::span<const std::uint32_t> ours);
+
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.

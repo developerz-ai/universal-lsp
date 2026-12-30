@@ -472,6 +472,7 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
             return !part.proven && snap_.row_file(part.row) == file_;
         };
         return !subject.member && !subject.nested &&
+               !hidden_by_another(*facts_, subject.name, begin, own_defs(subject)) &&
                (from_its_file(subject, subject.name, subject.name, begin) ||
                 (binding(subject.name, begin).empty() && subject.in_file(file_) &&
                  std::ranges::none_of(subject.namesakes(), another) &&

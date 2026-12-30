@@ -1,5 +1,6 @@
 #include "lsp/unsaved.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 
 #include <algorithm>
@@ -16,7 +17,9 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::DefKind;
 using analysis::extract::RefContext;
+using analysis::extract::Span;
 using analysis::extract::StrRef;
 using analysis::extract::to_string;
 using Names = std::set<std::string_view>;
@@ -55,6 +58,66 @@ Names names_used(const FileFacts& facts) {
     return out;
 }
 
+/// The function whose call runs the code at `at`, which is in definition `def`; kNone: that runs
+/// with the file, as the body of a class does, and the default of a parameter.
+std::uint32_t run_by(const FileFacts& facts, std::uint32_t at, std::uint32_t def) {
+    while (def != kNone && (!analysis::extract::callable(facts.defs.kind[def]) ||
+                            at < facts.defs.signature[def].end)) {
+        def = facts.defs.parent[def];
+    }
+    return def;
+}
+
+/// A statement that says what a name of the file is: an import, or a definition.
+struct Binder {
+    std::string_view name; // "*": whatever the module has
+    std::string said;
+    std::uint32_t begin = 0;
+    std::uint32_t runs = kNone; // run_by() of where it stands
+    Span seen{};                // by the code there alone; empty: by all of the file
+    bool member = false;        // of a type, in which one of a name takes no other's place
+};
+
+/// In the order of the text.
+std::vector<Binder> binders(const FileFacts& facts) {
+    std::vector<Binder> out;
+    const auto& im = facts.imports;
+    const auto& defs = facts.defs;
+    out.reserve(im.bound_names.size() + defs.size());
+    const auto full_name = [&](std::uint32_t def) {
+        return def == kNone ? std::string_view{} : facts.str(defs.qualified_name[def]);
+    };
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            const auto name = facts.str(im.bound_names[k]);
+            const auto seen = im.bound_visible[k];
+            const auto in = seen.empty() ? kNone : enclosing_def(facts, seen.begin);
+            // `import store.tills` binds `store`; Python's `*` and Go's `.` any name at all.
+            out.push_back(
+                {.name = name == "." ? "*" : name.substr(0, name.find('.')),
+                 .said = joined({facts.str(im.spec[i]), name, facts.str(im.exported_names[k]),
+                                 std::to_string(im.conditional[i]), full_name(in)}),
+                 .begin = im.range[i].bytes.begin,
+                 .runs = run_by(facts, im.range[i].bytes.begin, in),
+                 .seen = seen});
+        }
+    }
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        const auto up = defs.parent[d];
+        const auto kind = defs.kind[d];
+        out.push_back({.name = facts.str(defs.name[d]),
+                       .said = joined({full_name(d), to_string(kind), facts.str(defs.type[d]),
+                                       facts.called_with(d), facts.receiver_of(d)}),
+                       .begin = defs.range[d].bytes.begin,
+                       .runs = run_by(facts, defs.range[d].bytes.begin, up),
+                       .seen = analysis::extract::seen_within(facts, d),
+                       .member = kind == DefKind::method || kind == DefKind::field ||
+                                 (up != kNone && analysis::extract::names_type(defs.kind[up]))});
+    }
+    std::ranges::stable_sort(out, {}, &Binder::begin);
+    return out;
+}
+
 /// Where a file has its names from.
 struct Said {
     std::vector<std::string> of_names;
@@ -71,28 +134,20 @@ Said said_by(const FileFacts& facts, const Names& used, const Names& known) {
         return def == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[def]);
     };
     say({facts.package});
-    const auto& im = facts.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        const auto spec = facts.str(im.spec[i]);
-        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-            const auto name = facts.str(im.bound_names[k]);
-            // `import store.tills` binds `store`; Python's `*` and Go's `.` any name at all.
-            if (name == "*" || name == "." || used.contains(name.substr(0, name.find('.')))) {
-                const auto seen = im.bound_visible[k];
-                const auto in = seen.empty() ? kNone : enclosing_def(facts, seen.begin);
-                say({spec, name, facts.str(im.exported_names[k]), std::to_string(im.conditional[i]),
-                     full_name(in)});
-            }
-        }
-        if (im.bound_count[i] == 0) {
-            out.whole.insert(spec);
+    // What sorts the imports changes nothing: of each name alone the order counts.
+    std::map<std::string_view, std::size_t> above;
+    for (const Binder& each : binders(facts)) {
+        if (each.member && used.contains(each.name)) {
+            say({each.said});
+        } else if (each.name == "*" || used.contains(each.name)) {
+            say({each.said, std::to_string(above[each.name]++), std::to_string(above["*"])});
         }
     }
-    const auto& defs = facts.defs;
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if (used.contains(facts.str(defs.name[d]))) {
-            say({full_name(d), to_string(defs.kind[d]), facts.str(defs.type[d]),
-                 facts.called_with(d), facts.receiver_of(d)});
+    std::ranges::sort(out.of_names);
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        if (im.bound_count[i] == 0) {
+            out.whole.insert(facts.str(im.spec[i]));
         }
     }
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
@@ -117,9 +172,14 @@ Said said_by(const FileFacts& facts, const Names& used, const Names& known) {
 /// The ways in which a file writes a name.
 class Looks {
 public:
-    explicit Looks(const FileFacts& facts) : facts_(facts) {
+    explicit Looks(const FileFacts& facts) : facts_(facts), binders_(binders(facts)) {
         for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
             bindings_[facts.str(facts.bindings.name[b])].push_back(b);
+        }
+        for (const Binder& each : binders_) {
+            if (!each.member) {
+                bound_[each.name].push_back(&each);
+            }
         }
     }
 
@@ -143,17 +203,17 @@ private:
         const auto& defs = facts_.defs;
         const auto in = refs.enclosing[ref];
         const auto receiver = facts_.str(refs.receiver[ref]);
-        return joined({in == kNone ? "" : facts_.str(defs.qualified_name[in]),
-                       in == kNone ? "" : to_string(defs.kind[in]),
-                       std::to_string(in == kNone ? 0 : defs.ordinal[in]),
-                       to_string(refs.context[ref]), receiver,
-                       std::to_string(refs.receiver_is_path[ref]),
-                       facts_.str(refs.receiver_type[ref]),
-                       std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
-                       std::to_string(refs.mixin[ref]),
-                       std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)),
-                       held(receiver.empty() ? facts_.written(ref) : receiver, ref),
-                       blocks_around(refs.range[ref].bytes.begin)});
+        const auto first = receiver.empty() ? facts_.written(ref) : receiver;
+        return joined(
+            {in == kNone ? "" : facts_.str(defs.qualified_name[in]),
+             in == kNone ? "" : to_string(defs.kind[in]),
+             std::to_string(in == kNone ? 0 : defs.ordinal[in]), to_string(refs.context[ref]),
+             receiver, std::to_string(refs.receiver_is_path[ref]),
+             facts_.str(refs.receiver_type[ref]),
+             std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
+             std::to_string(refs.mixin[ref]),
+             std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), held(first, ref),
+             bound(first, ref), blocks_around(refs.range[ref].bytes.begin)});
     }
 
     /// The type of variable `name` where `ref` stands.
@@ -167,6 +227,27 @@ private:
         return seen.row       ? facts_.str(facts_.bindings.type[*seen.row])
                : seen.visible ? "?"
                               : std::string_view{};
+    }
+
+    /// Which statements say what the first name of `path` is where `ref` stands, and which of them
+    /// have run by then: Python's `f()` between `from a import f` and `from b import f` is a's.
+    std::string bound(std::string_view path, std::uint32_t ref) const {
+        const auto end = std::ranges::find_if_not(path, analysis::extract::name_byte);
+        const auto at = facts_.refs.range[ref].bytes.begin;
+        const auto runs = run_by(facts_, at, facts_.refs.enclosing[ref]);
+        std::string out;
+        for (const auto name : {std::string_view(path.begin(), end), std::string_view("*")}) {
+            const auto found = bound_.find(name);
+            for (std::size_t i = 0; found != bound_.end() && i < found->second.size(); ++i) {
+                const Binder& each = *found->second[i];
+                if (each.seen.empty() || (each.seen.begin <= at && at < each.seen.end)) {
+                    out += std::to_string(i);
+                    out += each.runs == runs && each.begin < at ? '<' : ' ';
+                }
+            }
+            out += ';';
+        }
+        return out;
     }
 
     /// What the blocks around `at` run on: Kotlin's `with(till) { open() }`. In C++ the namespaces
@@ -194,6 +275,8 @@ private:
 
     const FileFacts& facts_;
     std::map<std::string_view, std::vector<std::uint32_t>> bindings_;
+    std::vector<Binder> binders_;
+    std::map<std::string_view, std::vector<const Binder*>> bound_; // by name, but for members
 };
 
 /// What the index says of one reference of a buffer.
@@ -205,9 +288,10 @@ enum class Told : std::uint8_t {
 };
 
 /// Of the references of a buffer that write one name. Each means what those of the indexed text did
-/// that stood in the same definition and were written the same way, on a value of the same type;
-/// and that only while the names which the file wrote come from where they did: its imports, its
-/// own definitions, their types and their bases.
+/// that stood in the same definition and were written the same way, on a value of the same type,
+/// below the same statements that say what the name is; and that only while the names which the
+/// file wrote come from where they did: its imports, its own definitions, their types and their
+/// bases.
 class Unsaved {
 public:
     /// `sites`: what the index has of the symbol in the file.
@@ -337,17 +421,41 @@ std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint
 }
 
 void hold_to_text(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
-                  const std::stop_token& stop, std::vector<Symbol>& found) {
+                  std::uint32_t source, const std::stop_token& stop, std::vector<Symbol>& found) {
     if (found.empty() || !ctx.file) {
         return;
     }
-    const auto& record = *ctx.snap->files()[*ctx.file];
-    if (record.is_config() ||
-        Unsaved(record.extracted->facts(), view.facts(stop), cursor.name, {}).of(cursor.index) !=
-            Told::nothing) {
+    const indexer::IndexSnapshot& snap = *ctx.snap;
+    const auto& record = *snap.files()[*ctx.file];
+    if (record.is_config()) {
         return;
     }
-    hold(service, ctx, view, cursor, stop, false, found);
+    const auto told = [&](std::span<const indexer::ReferenceSite> sites) {
+        return Unsaved(record.extracted->facts(), view.facts(stop), cursor.name, sites)
+            .of(cursor.index);
+    };
+    if (told({}) == Told::nothing) {
+        hold(service, ctx, view, cursor, stop, false, found);
+        return;
+    }
+    if (found.size() == 1) {
+        return;
+    }
+    // The edges are of all that `source` writes: which of them is of this place?
+    std::vector<Symbol> kept;
+    for (const Symbol& each : found) {
+        const auto twins = snap.graph().entity(snap.row_node(each.row));
+        const auto here = told(indexer::sites_between(snap, source, twins, cursor.name,
+                                                      each.certain ? indexer::EdgeProof::proven
+                                                                   : indexer::EdgeProof::guess));
+        if (here != Told::another) {
+            kept.push_back(each);
+            kept.back().certain = here == Told::proven;
+        }
+    }
+    if (!kept.empty()) {
+        found = std::move(kept);
+    }
 }
 
 void hold_in_sight(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,

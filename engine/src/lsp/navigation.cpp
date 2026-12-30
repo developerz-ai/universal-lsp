@@ -303,7 +303,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                     symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
             }
             if (!indexed_text) {
-                hold_to_text(service, ctx, *view, cursor, stop, out);
+                hold_to_text(service, ctx, *view, cursor, source, stop, out);
             }
         }
     }

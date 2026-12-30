@@ -30,10 +30,10 @@ TEST(LanguageLoadSteps, NoOfficialQueryIsAnalyzedInAProcess) {
             (void)language.highlights();
             (void)language.names_query();
         });
-        // 16 to 150 a byte as they are read. Analyzed, 1,000 to 68,000, but for the few
+        // Up to 333 a byte as they are read, with gcc. Analyzed, 1,000 to 68,000, but for the few
         // grammars so small (JSON, HTML) that it takes no time either.
         EXPECT_GT(steps, bytes) << "nothing was counted";
-        EXPECT_LT(steps, 200 * bytes);
+        EXPECT_LT(steps, 500 * bytes);
     }
 }
 

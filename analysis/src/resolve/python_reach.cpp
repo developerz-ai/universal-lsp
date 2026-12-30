@@ -27,6 +27,17 @@ bool names_it(std::string_view whole, std::string_view said) {
            (whole.size() == said.size() || whole[whole.size() - said.size() - 1] == '.');
 }
 
+/// `app.store` of `..store` in a file of the folder `app.api`.
+std::string from_the_root(std::string_view folder, std::string_view spec) {
+    const auto dots = std::min(spec.find_first_not_of('.'), spec.size());
+    for (std::size_t up = 1; up < dots; ++up) {
+        const auto cut = folder.rfind('.');
+        folder = folder.substr(0, cut == std::string_view::npos ? 0 : cut);
+    }
+    const auto rest = spec.substr(dots);
+    return std::string(folder) + (folder.empty() || rest.empty() ? "" : ".") + std::string(rest);
+}
+
 } // namespace
 
 bool called_by_folder(const extract::FileFacts& facts, std::string_view importer,
@@ -37,18 +48,24 @@ bool called_by_folder(const extract::FileFacts& facts, std::string_view importer
     const auto behind = "." + std::string(first);
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
-        const auto spec = facts.str(im.spec[i]);
-        // `from .store import Till`, `from app.store import Till`, `import app.store.tills`.
-        const auto cut = spec.find(behind);
-        const auto end = cut + behind.size();
-        const bool ends = cut != std::string_view::npos && (end == spec.size() || spec[end] == '.');
-        if (ends && (cut == 0 || names_it(whole, spec.substr(0, end)))) {
-            return true;
+        const auto written = facts.str(im.spec[i]);
+        const bool relative = written.starts_with('.');
+        const auto spec = relative ? from_the_root(own, written) : std::string(written);
+        const auto names = [relative](std::string_view module, std::string_view said) {
+            return relative ? module == said : names_it(module, said);
+        };
+        // `from .store import Till`, `from app.store import Till`, `import app.store.tills`. In
+        // app/json/ the second `json` of `app.json.json` is the one.
+        for (auto cut = spec.find(behind); cut != std::string::npos;
+             cut = spec.find(behind, cut + 1)) {
+            const auto end = cut + behind.size();
+            if ((end == spec.size() || spec[end] == '.') && names(whole, spec.substr(0, end))) {
+                return true;
+            }
         }
         for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-            if (facts.str(im.exported_names[k]) == first && // `from . import store`
-                (spec == "." || names_it(own, spec))) {
-                return true;
+            if (facts.str(im.exported_names[k]) == first && names(own, spec)) {
+                return true; // `from . import store`
             }
         }
     }

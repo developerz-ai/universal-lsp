@@ -81,6 +81,27 @@ INSTANTIATE_TEST_SUITE_P(
                  "far/read.py:go",
                  "far/json.py:loads",
                  "none"},
+        // From the root and as a script it is the library's, started in `far` the package.
+        EdgeCase{"a library with the name of the outermost package",
+                 {{"far/json/__init__.py", "def loads(text):\n    return text\n"},
+                  {"far/json/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
+                 "far/json/read.py:go",
+                 "far/json/__init__.py:loads",
+                 "none"},
+        EdgeCase{"or of a folder that is none",
+                 {{"far/json/tools.py", "def loads(text):\n    return text\n"},
+                  {"far/json/v1/read.py",
+                   "from json import tools\n\n\ndef go():\n    tools.loads(1)\n"}},
+                 "far/json/v1/read.py:go",
+                 "far/json/tools.py:loads",
+                 "none"},
+        // The root comes before the library, for a program that is started there.
+        EdgeCase{"where the root has that package",
+                 {{"json/__init__.py", "def loads(text):\n    return text\n"},
+                  {"json/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
+                 "json/read.py:go",
+                 "json/__init__.py:loads",
+                 "certain"},
         EdgeCase{"where a script finds that file",
                  {{"far/json.py", "def loads(text):\n    return text\n"},
                   {"far/read.py", "import json\n\n\ndef go():\n    json.loads(1)\n"}},
@@ -109,6 +130,24 @@ INSTANTIATE_TEST_SUITE_P(
         beside("and what it has, from beside it", "import store\nfrom .store import Row\n", "none"),
         beside("and another file by the folder", "import store\nfrom app.stores import Row\n",
                "certain")));
+
+/// `json.loads(..)` in `importer`, which has `imports` and a json.py beside it.
+EdgeCase namesake(const char* what, const std::string& imports, const std::string& expected) {
+    return {what,
+            {{"app/json/json.py", "def loads(text):\n    return text\n"},
+             {"app/json/read.py", imports + "import json\n\n\ndef go():\n    json.loads(1)\n"}},
+            "app/json/read.py:go",
+            "app/json/json.py:loads",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideAFileOfTheFoldersName, PythonRoots,
+    ::testing::Values(
+        namesake("by its name alone", "", "certain"),
+        namesake("and by its folder", "from app.json.json import loads as ours\n", "none"),
+        namesake("from beside it", "from .json import loads as ours\n", "none"),
+        namesake("from above it", "from ..json.json import loads as ours\n", "none")));
 
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.

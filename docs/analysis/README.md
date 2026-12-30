@@ -475,12 +475,12 @@ count as changed.
   these answers is looked for in each folder above the importer, the nearest first, as when a project
   inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
-  of Python's library. A folder that is a package itself is no start, so `import json` in
-  `far/json/read.py` is the library's. A package in another folder is not found (`backend/app` from
-  `jobs/run.py`). The importer's own folder is a start as when the file is run as a script: in a
-  package, `from html import escape` beside an `html.py` is the library's. So is `import store` in an
-  `app/main.py` that has `from app.store import Till` as well (`called_by_folder`): run as a script,
-  it would not find `app`.
+  of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
+  started in `far` gets the package. A folder that is a package itself is no start. A package in
+  another folder is not found (`backend/app` from `jobs/run.py`). The importer's own folder is a
+  start as when the file is run as a script: in a package, `from html import escape` beside an
+  `html.py` is the library's. So is `import store` in an `app/main.py` that has `from app.store
+  import Till` as well (`called_by_folder`): run as a script, it would not find `app`.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the

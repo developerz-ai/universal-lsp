@@ -106,8 +106,10 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
             rest = php_path(was, rest);
         } else if (rest.empty()) {
             rest = ".";
+        } else if (style != ImportStyle::script) {
+            rest = dotted_like(was.spec, rest);
         } else if (was.spec.starts_with('.') && !rest.starts_with("..")) {
-            rest.insert(0, "./");
+            rest.insert(0, "./"); // `gen` is a package's name
         }
         spellings.push_back(std::move(rest));
     } else {

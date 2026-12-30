@@ -367,6 +367,36 @@ TEST_F(LspPythonPackage, AModuleWithAStubBesideItIsItsSource) {
     EXPECT_EQ(definition("use.py", 6, 13), (std::vector<Loc>{{"bank/tills.py", 0, 0}}));
 }
 
+/// `bill` is written for its types alone: no program here has the code.
+class LspPythonStub : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "mint/__init__.py", "");
+        spit(repo() / "mint/bill.pyi", "def total() -> int: ...\n");
+        spit(repo() / "mint/coin/__init__.pyi", "def stamp() -> int: ...\n");
+        spit(repo() / "mint/note.py", "");
+        spit(repo() / "mint/note/__init__.pyi", "");
+        spit(repo() / "mint/use.py", "from .bill import total\nfrom .coin import stamp\n"
+                                     "from . import bill\nfrom . import note\nbill.total()\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspPythonStub, IsWhereAnImportLeadsThatHasNoOther) {
+    const auto use = uri("mint/use.py");
+    open(use, slurp(repo() / "mint/use.py"), "python");
+    const auto definition = [&](std::uint32_t line, std::uint32_t character) {
+        return locations(request("textDocument/definition", at(use, line, character)));
+    };
+    const std::vector<Loc> bill{{"mint/bill.pyi", 0, 0}};
+    EXPECT_EQ(definition(0, 7), bill);
+    EXPECT_EQ(definition(2, 15), bill);
+    EXPECT_EQ(definition(4, 1), bill);
+    EXPECT_EQ(definition(0, 19), (std::vector<Loc>{{"mint/bill.pyi", 0, 4}}));
+    EXPECT_EQ(definition(1, 7), (std::vector<Loc>{{"mint/coin/__init__.pyi", 0, 0}}));
+    EXPECT_EQ(definition(3, 15), (std::vector<Loc>{{"mint/note.py", 0, 0}})) << "it is run";
+}
+
 class LspKeywordReceiverCollision : public LspNavigation {
 protected:
     void SetUp() override {

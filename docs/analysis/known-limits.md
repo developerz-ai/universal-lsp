@@ -399,10 +399,14 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   answer about its uses says that nothing looked for them
   ([mcp.md](../engine/mcp.md#what-a-zero-says)). C++'s `a.operator==(b)` has none either, but writes
   the name: it is `unexplained`.
-- **`map` with `mode: unreferenced` lists what five languages run without its name**: OCaml's
-  `let ( <+> )`, Objective-C's `dealloc`, Perl's `DESTROY`, R's `` `%+%` `` and GDScript's `_init`. Their
-  plugins do not mark them (`@definition.implicit`). TypeScript's `[Symbol.iterator]()` and R's
-  `"+.money" <- function` are no definitions.
+- **`map` with `mode: unreferenced` lists what two languages run without its name**: OCaml's
+  `let ( <+> )` and R's `` `%+%` ``. Their plugins do not mark them (`@definition.implicit`).
+  TypeScript's `[Symbol.iterator]()` and R's `"+.money" <- function` are no definitions.
+- **A name that a framework calls is renamed as any other where nothing says so**: Godot's `_ready`,
+  `init` and `handle_call` of an Elixir or Erlang behaviour, a method in Haskell's `instance Show`, a
+  property that a Swift protocol asks for (`description`), R's `print.till`, Zig's `build`, Java's
+  `readObject`. Of Go's interfaces only those are asked about that the library looks for in a value of
+  any type (`receivers.contracts`): where `io.Closer` is what a function takes, the compiler tells.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.

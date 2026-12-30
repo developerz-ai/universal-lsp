@@ -79,6 +79,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
         .any_case_literal = has(rt.constructions, 2),
         .new_method = has(rt.constructions, 3),
         .constructors = rt.constructors,
+        .contracts = rt.contracts,
         .instance_separator = rt.instance_separator,
         .declarations = rt.declarations ? static_cast<DeclarationOrder>(*rt.declarations + 1)
                                         : DeclarationOrder::none,
@@ -161,10 +162,11 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     static_cast<void>(injections);
     static_cast<void>(reopened); // no fact of a file depends on it
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
-                 instance_separator, declarations, implicit_self, directory_package, members_only,
-                 callable_fields, unseen_names, foreign_names, globals, agreeing_writes, family,
-                 elsewhere] = receivers;
+                 contracts, instance_separator, declarations, implicit_self, directory_package,
+                 members_only, callable_fields, unseen_names, foreign_names, globals,
+                 agreeing_writes, family, elsewhere] = receivers;
     static_cast<void>(constructors); // no fact of a file depends on them
+    static_cast<void>(contracts);
     static_cast<void>(family);
     static_cast<void>(elsewhere);
     static_cast<void>(instance_separator);

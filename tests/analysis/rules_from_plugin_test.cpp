@@ -115,6 +115,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     member_access = { "arrow", "colon" },
     constructions = { "type_call", "literal", "any_case_literal", "new_method" },
     constructors = { "initialize" },
+    contracts = { { of = "sort.Interface", members = { "Len()(int)", "Less" } } },
     instance_separator = "#",
     declarations = "type_name",
     implicit_self = true,
@@ -129,6 +130,9 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
     EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
+    ASSERT_EQ(r.contracts.size(), 1U);
+    EXPECT_EQ(r.contracts[0].of, "sort.Interface");
+    EXPECT_EQ(r.contracts[0].members, (std::vector<std::string>{"Len()(int)", "Less"}));
     EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only && r.callable_fields);
@@ -227,11 +231,12 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
                reopened, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(std::tie(attribute, provider_files)); // the resolver's
-        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
-               order, self, package, members, callable, unseen, foreign, globals, agreeing, family,
-               elsewhere] = receivers;
+        auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, contracts,
+               separator, order, self, package, members, callable, unseen, foreign, globals,
+               agreeing, family, elsewhere] = receivers;
         // No extraction reads them.
-        static_cast<void>(std::tie(constructors, separator, reopened, foreign, family, elsewhere));
+        static_cast<void>(
+            std::tie(constructors, contracts, separator, reopened, foreign, family, elsewhere));
         const auto all =
             std::tie(qualifier, module_qualifier, setter, keywords, wrappers, annotations, names,
                      limit, arrow, colon, type_call, literal, any_case, new_method, order, self,

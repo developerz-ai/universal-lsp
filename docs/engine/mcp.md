@@ -582,6 +582,7 @@ example in Markdown is there to be read. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
 `operator==`, the end of a scope a destructor, `till[0]` Python's `__getitem__`. Which one is not worked
 out, so the answer says that nothing looked for it, `unreferenced` leaves it out and `rename` refuses.
+So it is with what starts a program or runs when a module is loaded: `main`, Go's `init`.
 A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
@@ -658,6 +659,30 @@ rename and is named: a library calls it by the name it has there. That is any su
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
+
+**A name that the language gives** is not renamed, whatever is allowed, by `rename` or in an editor,
+where `prepareRename` says so already: by another one nothing would run the definition
+(`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:
+
+- a constructor's, `constructor`, `__construct`, `__init__`, `initialize`, `init` in Swift: the type,
+  whose handle it gives. One that is called as its type (Java, C#, Dart, C++) is renamed with it;
+- what starts a program: `main` where the language means that one. It is outside every type in C, C++,
+  Objective-C, Kotlin, Dart, Zig and Elm, in `package main` in Go, in Haskell's module `Main`, not `pub`
+  in Rust, `main(String[])` or `void main()` in Java, `main(Array[String])` in Scala, a static `Main` in
+  C#, in Swift that of a type with `@main`;
+- what the language runs by itself: an operator, a destructor, Python's `__str__`, Go's `init`,
+  Objective-C's `dealloc`, `+load` and `+initialize`, Perl's `import` and `DESTROY`, Elixir's
+  `__using__`, Julia's `__init__`, GDScript's `_init`.
+
+A method that merely is called `init` in Python or `main` in Ruby is an ordinary one. `edit_symbol`
+that takes such a name away says that no use in its list does not mean unused.
+
+**A name that a library calls** though the type names no base for it is asked about as a base that is
+not indexed is, and an editor refuses it: `toString()`, `equals(Object)`, `hashCode()`, `clone()` and
+`finalize()` of Java, `toString`, `hashCode` and `noSuchMethod` of Dart, and in Go `String() string`
+(`fmt.Stringer`), `GoString`, `Error() string` and the `Unwrap` beside it, `MarshalJSON`,
+`UnmarshalJSON`, `MarshalText`, `UnmarshalText`, and `Len`, `Less` and `Swap` of a type that has all
+three (`sort.Interface`). The plugin has the list (`receivers.contracts`).
 
 **What stands before the name** says whose it is, and is read past the comments between the two and
 out of no string (`engine/src/index/code_before.hpp`). `super.open()`, C#'s `base`, PHP's `parent::` and

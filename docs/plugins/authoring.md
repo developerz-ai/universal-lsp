@@ -296,7 +296,9 @@ These captures say what a shape alone does not:
   by what stands after the names: JavaScript's `const { a, b } = load()` defines them,
   `const { a, b } = require("x")` imports them.
 - `@definition.implicit`, on the name of a definition that another pattern has: code runs it without
-  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`. It is left out of the
+  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`, the `main` that starts a
+  program. Mark only what the language means by the name, a `main` at the top level and not a method
+  of that name, and no constructor of `receivers.constructors`. It is left out of the
   list of what nothing uses, an answer about its uses says that such a run is not looked for, and
   `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
   their own.
@@ -648,6 +650,11 @@ receivers = {
                                    -- "new_method" `Foo.new`
   constructors = { "__init__" },   -- what `Foo(...)` runs: `initialize`, `constructor`, ...;
                                    -- "@type": the method named as its type (Java, C#, C++)
+  contracts = {                    -- what a library calls on a type that names no base for it: a
+                                   -- rename asks. Of a type that has all the members, each a name
+                                   -- or with the types it takes (in Go, and gives) behind it
+    { of = "fmt.Stringer", members = { "String()(string)" } },
+  },
   instance_separator = "#",        -- how people write an instance's method where `.` is the
                                    -- type's own: Ruby's `Publish#call` and `Publish.call`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)

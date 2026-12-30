@@ -10,6 +10,86 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0](https://github.com/developerz-ai/universal-lsp/compare/v1.5.2...v1.6.0) (2026-12-30)
+
+
+### Features
+
+* **python:** `self` has its type in a property, in a class method and under any decorator, and what returns `self` gives the object it was called on ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** an attribute, a module's variable and what a function gives keep their class across files: 35,000 more uses are certain in Django, Celery, FastAPI, REST framework and Spark; a first index of a Python project takes 4 to 6 % longer for it than with 1.5.2 ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** go to definition, hover, references and rename follow a package's `from .x import *` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **ruby:** `create(:till)` is tied to `factory :till` and gives a `Till`, for FactoryBot and Fabrication, and `affected` goes from a factory to the specs that ask for it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** `z.iso.date()` is certain where a module hands on another by a name (`export * as iso from "./iso"`) ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** 150,000 more uses are certain in VS Code, Excalidraw, Zod and Hono: types written in place, imports taken apart, what an imported function made, functions with several returns ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+
+
+### Bug Fixes
+
+* `affected` no longer names a `conftest.py` or a spec's helper as a program that no runner is given ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a decorator `admin.action` is the `action` of `admin`, and `register.filter` a use of the method, in Python and TypeScript ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a method no longer hides one that its class inherits for other arguments, in Java, Kotlin, C# and C++, and a rename asks of such a call where it left it behind in silence ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a method that a class does not have is no longer certainly that of another module's class of the name (Go, Swift, C++, TypeScript, Python) ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename is no longer refused for the base of another class with the same name ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename no longer writes a member of another type with the same name, from another file or a library, and `log()` beside `logger.log()` is no question any more ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename no longer writes a place that is not proven because another one in the same function is, `other().open()` beside `till().open()`, and callers list such a line as uncertain ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename no longer writes into the import of another file that is called the same, `./b/mod` beside `./a/mod` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename no longer writes the import of another symbol of the same name, and such an import is no longer listed as a use ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename of a method `size()` no longer writes the field in `this.size`, which in Java, Kotlin and PHP is never the method ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a thread of the published Linux binary has 1 MiB of stack, not musl's 128 KiB, less than a walk over nested code may take ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a value that is handed on keeps its type, and so does what it is handed to ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **build:** the engine compiles with GCC 13 again, and the thread check runs ([#559](https://github.com/developerz-ai/universal-lsp/issues/559)) ([9dccc7a](https://github.com/developerz-ai/universal-lsp/commit/9dccc7a0dc421e6ca6da71833e1d880dac71f222))
+* **cpp:** a rename of a class writes the constructors that initialize it, `Square() : Shape(1) {}` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **daemon:** a workspace whose directory is gone no longer has its status published ten times a second ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* each module of a list is an import under its own name in Lua (`local a, b = require("a"), require("b")`), SCSS and PowerShell ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* Haskell's `hiding (f)` takes no `f`, Solidity's `{C as K}` binds `K`, and a type that Kotlin or Scala imports under another name is that type ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **java:** `till::open`, a method named behind a value, is a use of it, and a rename writes it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **javascript:** `export { make as default }` and `export { default } from "./store.js"` hand on a default, and `export default new Api()` an object: calls through them led nowhere, or to a guess ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **java:** what a record's accessor gives has its type, so `line.start().x()` is certain ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **kotlin:** `with(till) { open() }` is a call of the till's ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **lsp:** a rename asked at a library's name no longer renames the method of that name here ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **lsp:** completions behind what gives `this` or `self` are the members of the object ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **lsp:** rename, references and go to definition read an unsaved text as it stands: an import that was changed in it, a call that was added ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **lua:** a rename of `function M.open()` writes the `M.open()` in its own file, and so does that of JavaScript's `exports.open = () => {}` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **npm:** a copy that npx got while npm did not serve its binary yet heals at the next start, where it failed until the next version ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** `y = self.make()` and then `y = Store()` no longer prove that every other `self.make().run()` is `Store.run` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** a file of a package that is called like a module of the standard library, `utils/json.py`, is no longer taken for it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** a function's own import goes before a definition of the module with that name ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** a name that an import binds and something else in the module too is no longer proven to be the import's, nor is one that an `import *` further down may bind again ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** an `__all__` that is changed further down (`del __all__[0]`, `extend` in an expression) no longer proves which names a star brings ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** an annotation between an import and a class of the same name is a guess, for Python 3.13 and 3.14 read it apart, unless `from __future__ import annotations` settles it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** an import of the project's own package is found where that stands in a folder, as Spark's in `python/`, and where a project lies inside the project, as `examples/tutorial` in Flask ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** the last statement that binds a name decides what it is, across `import *`, `try` and `except ImportError`, a package's files and modules that import each other ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** what `__init__` gives an object is no longer taken for an attribute of its class ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** who asked for the base of a class asks again when an import is moved past it ([#555](https://github.com/developerz-ai/universal-lsp/issues/555)) ([a4d01e2](https://github.com/developerz-ai/universal-lsp/commit/a4d01e20e519cf1a7a9f82899eebd9a82621fbdf))
+* **ruby:** a rename of what `attr_accessor` declares writes `order.status = 1` too ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **rust:** `<Till as Open>::open` is the trait's ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **rust:** a function that calls the workspace's own `debug!` or `trace!` keeps its names certain ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **rust:** a name under an `#[cfg]` no longer hides what other builds mean by it, and an `extern crate kit as dep;` is followed from every module ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **swift:** a method no longer hides one of the same labels that its class inherits or that an extension in another file adds ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **swift:** a rename reads the labels of a call: `till.open(by: 1)` is none of `open(with:)` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** `declare const window` at the top of a script is that window, and not the browser's ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** `new Api()` beside a function's own `interface Api {}` makes the imported class ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** `Till.open()` is the class's own `open` and `till.open()` that of an object, where a class has one of the name on each side ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** `y = this.make()` and then `y = new Store()` no longer prove that every other `this.make().run()` is `Store.run`, in JavaScript and Lua too ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** a field keeps its written type where it is declared below the constructor that sets it, and a name with a written type keeps that in a list and behind a parameter ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** a name that a module exports itself is no longer taken from its `export * from` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** a rename of a type asks about what `declare module './till' { interface Till { .. } }` adds to it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** a type parameter no longer takes the type of a value that stands beside it, `Box<Other>.held` in a file with a `new Store()` ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** an interface no longer has the methods of a constant with its name ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** assigning to an inherited member no longer changes what the member is taken to be in that file ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** what `return this` gives is the object it was called on, across files too, where the base's method was proven ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **typescript:** what a module keeps to itself no longer hides what its `export * from` hands on, and a rename stops where a module hands a name on under one of its own ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **update:** an automatic update that failed is tried again an hour later, not a day ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+
+
+### Performance
+
+* a file of generated code with thousands of guesses, or of one name's definitions, is judged in one pass ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename goes through a file once, and no longer once for each place in it ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* a rename of a method that thousands override, and `map` of what is unused, no longer grow with the square: 4,000 classes took 9 s and 1.3 GB ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* in a file with thousands of calls of an imported function each is proven in time, and a rename is no longer refused there ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+* **python:** a new file or a changed import has only those files resolved again that asked for it: in Django one, where `from django.db import models` in a new file took 888 ([8578a34](https://github.com/developerz-ai/universal-lsp/commit/8578a34f884b8eaeed0aecee1fef6ab12e18d9e1))
+
 ## [1.5.2](https://github.com/developerz-ai/universal-lsp/compare/v1.5.1...v1.5.2) (2026-12-29)
 
 

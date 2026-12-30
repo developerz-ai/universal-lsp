@@ -274,22 +274,32 @@ void Generator::children(TSNode n, int depth) {
 }
 
 void Generator::visit(TSNode n, int depth) {
-    if (too_deep(depth) || cancelled()) {
-        incomplete_ = true;
-        return;
-    }
-    const auto* r = rule(n);
-    if (r == nullptr || r->role == Role::declares) {
-        const auto binds = index_.binds(n);
-        if (binds != RuleIndex::Binds::none && rebinds(n, binds, depth)) {
+    const NodeRule* r = nullptr;
+    for (;;) {
+        if (too_deep(depth) || cancelled()) {
+            incomplete_ = true;
             return;
         }
-    }
-    if (r == nullptr) {
-        if (!hands_on(n, depth)) {
-            children(n, depth);
+        r = rule(n);
+        if (r == nullptr || r->role == Role::declares) {
+            const auto binds = index_.binds(n);
+            if (binds != RuleIndex::Binds::none && rebinds(n, binds, depth)) {
+                return;
+            }
         }
-        return;
+        if (r != nullptr) {
+            break;
+        }
+        // `if (a) {} else if (b) {} else if ...` is a list that the grammar nests: the last child
+        // is read where the node is, or the thirtieth branch is too deep.
+        const auto inner = hands_on(n, depth) ? std::vector<TSNode>{} : named(n);
+        if (inner.empty()) {
+            return;
+        }
+        for (const auto c : std::span(inner).first(inner.size() - 1)) {
+            visit(c, depth + 1);
+        }
+        n = inner.back();
     }
     switch (r->role) {
     case Role::binding:

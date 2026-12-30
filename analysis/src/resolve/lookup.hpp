@@ -309,8 +309,8 @@ private:
     /// PHP `Shop\Store`: a class (`Shop\Store::m`), else a namespace (`Shop\Store\f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    /// `o`, found by a value's name, without what no value has. `declared`: as the type called so.
-    Outcome members(Outcome o, bool declared) const;
+    /// `o`, found by a value's name, without what no value has.
+    Outcome members(Outcome o) const;
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);

@@ -186,9 +186,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
         }
         const bool untyped =
             type.empty() && rules.agreeing_writes && f.refs.context[row] == RefContext::write;
-        // `Till` of a `Till` says nothing that the name does not, but in C, where no type is
-        // written before a `.` or a `->`: there it is what says that `node *node` is a variable.
-        if (name.empty() || name == "_" || (type.empty() && !untyped) || (name == type && !c)) {
+        if (name.empty() || name == "_" || (type.empty() && !untyped) || name == type) {
             return;
         }
         // Either view may point into f.strings, which interning the

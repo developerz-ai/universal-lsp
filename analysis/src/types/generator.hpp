@@ -367,7 +367,7 @@ private:
     /// a prototype's name a function, its definition type what it returns.
     void declarations(TSNode n, const NodeRule& r, int depth);
     /// Every member a C field declaration declares (`int x, *next;`).
-    void declarator_members(TSNode m, const NodeRule& r, Sym klass, int depth);
+    void declarator_members(TSNode m, const NodeRule& r, Sym klass, TermId self, int depth);
     /// `d` makes no array or function of the type: `*p`, `(p)`.
     bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);

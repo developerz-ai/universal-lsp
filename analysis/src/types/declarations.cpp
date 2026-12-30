@@ -49,7 +49,10 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         (void)function(n, r, kNoId, depth, &result); // an object-literal method
         return;
     }
-    if (!scopes_.back().names.contains(text(name))) {
+    // C: `int find(const Row *row);` in front of it says what it gives, and of `row` nothing.
+    const auto declared = scopes_.back().names.find(text(name));
+    if (declared == scopes_.back().names.end() ||
+        (index_.wrapping_declarators() && declared->second.annotated)) {
         declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                              .annotated = false,
                              .scheme = std::nullopt,
@@ -429,6 +432,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
                 break;
             }
         }
+    }
+    if (rules_.style == Style::c && unnamed_.untagged(body)) {
+        body = field(body, rule(body)->body); // `typedef struct { ... } point;`
     }
     scopes_.back().members = true;
     scopes_.back().begins = ts_node_start_byte(ts_node_is_null(body) ? n : body);

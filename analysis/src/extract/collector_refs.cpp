@@ -167,7 +167,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .global = f.language == "cpp" || f.language == "rust"
                                             ? GlobalPath::after_operator
                                         : ruby ? GlobalPath::after_space
-                                               : GlobalPath::none};
+                                               : GlobalPath::none,
+                              .plain_self = f.language == "c"};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;

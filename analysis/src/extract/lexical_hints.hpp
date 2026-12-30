@@ -33,6 +33,8 @@ struct MemberSyntax {
     bool decorator = false;
     /// `::f()`, `::a::g()` from the global namespace.
     GlobalPath global = GlobalPath::none;
+    /// `self` is a name like any other (C): `self->dims.side` is of `self->dims`, not of `dims`.
+    bool plain_self = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.

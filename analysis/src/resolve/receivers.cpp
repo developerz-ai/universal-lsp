@@ -32,7 +32,7 @@ bool is_final(const FileRecord& in, std::uint32_t def) {
 
 } // namespace
 
-Outcome Lookup::members(Outcome o, bool declared) const {
+Outcome Lookup::members(Outcome o) const {
     if (!o.found()) {
         return o;
     }
@@ -57,7 +57,7 @@ Outcome Lookup::members(Outcome o, bool declared) const {
     o.demote_if([&](SymRef r) {
         const auto& defs = rec(r.file).surface().defs;
         const auto owner = defs.parent[r.def];
-        return !declared && (owner == extract::kNone || extract::names_type(defs.kind[owner]));
+        return owner == extract::kNone || extract::names_type(defs.kind[owner]);
     });
     return o;
 }
@@ -175,6 +175,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (receiver == "?" || run) {
         return global(name_sid, context, true, false, enclosing);
     }
+    if (self_.language == "c" && !path) {
+        const CppLookup::Site site{.offset = at_, .enclosing = enclosing};
+        if (auto o = cpp().c_member(receiver, name, context, site); o.certain()) {
+            return o;
+        }
+    }
     if (self_.language == "ruby" && receiver.starts_with("::")) {
         return ruby().rooted(receiver.substr(2), path, name, context);
     }
@@ -276,8 +282,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o.kind = Outcome::Kind::external;
             return o;
         }
-        if (auto o =
-                members(qualified(receiver.substr(cut + 1), name, context, extract::kNone), false);
+        if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
@@ -331,10 +336,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     const auto receiver_binding =
         path ? extract::VisibleBinding{}
              : facts_.binding_at(bindings_around(receiver_sid, enclosing), enclosing, at_);
-    // C's `node *node`: of the type that it is called as, which is found by that name below.
-    const bool of_its_name =
-        receiver_binding.row && facts_.str(facts_.bindings.type[*receiver_binding.row]) == receiver;
-    if (const auto b = receiver_binding.row; b && !of_its_name) {
+    if (const auto b = receiver_binding.row) {
         Provenance p = Provenance::resolved;
         auto type = facts_.str(facts_.bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
@@ -434,7 +436,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
-            o = members(std::move(o), of_its_name);
+            o = members(std::move(o));
         }
         // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
         if (imported_too && self_.unseen_names == extract::UnseenNames::package &&

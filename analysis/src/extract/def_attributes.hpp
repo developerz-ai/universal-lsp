@@ -35,11 +35,16 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 
 /// Refs::mixin of the base `name` of a Ruby class. `extended`: of its singleton class.
 std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended);
-/// The same of a PHP class: `use Loggable;` in its body mixes that in.
-std::uint8_t php_mixin(TSNode name);
+/// The same of a base in the other languages: what a PHP class says `use Loggable;` of in its
+/// body, a Dart class `with Loggable`, and a Java class `implements Loggable`.
+std::uint8_t mixed_in(std::string_view language, TSNode name);
+/// modifier::abstract_ of what a class or trait asks for and does not write, without a word for
+/// it: Scala's `def open(): Unit` and `val size: Int`, Dart's `void open();`.
+Modifiers asked_for(std::string_view language, TSNode def);
 /// kBaseValue of `name` in TypeScript or JavaScript where a class `extends` it, which is a value;
-/// nothing of one it `implements`, nor of an interface's. The same of a read by `instanceof`.
-std::uint8_t script_mark(TSNode name, RefContext context);
+/// nothing of one it `implements`, nor of an interface's. The same of a read by `instanceof`, where
+/// the file has one: `checks`.
+std::uint8_t script_mark(TSNode name, RefContext context, bool checks);
 /// `C`, a constant, of `C.include(name)`, `C.prepend(name)`, `C.extend(name)` and
 /// `C.send(:include, name)`; a null node for any other call.
 TSNode ruby_mixed_into(TSNode name, std::string_view source);

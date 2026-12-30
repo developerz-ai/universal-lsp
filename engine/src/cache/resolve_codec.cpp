@@ -219,9 +219,9 @@ void ResolutionEncoder::State::add(const analysis::resolve::FileResolution& r) {
     body_.varint(r.imports.size());
     for (const auto& im : r.imports) {
         columns::put_column(body_, im.targets);
-        body_.u8(static_cast<std::uint8_t>((im.external ? external_flag : 0U) |
-                                           (im.wildcard ? wildcard_flag : 0U) |
-                                           (im.declaring_only ? declaring_only_flag : 0U)));
+        body_.u8(static_cast<std::uint8_t>(
+            (im.external ? external_flag : 0U) | (im.wildcard ? wildcard_flag : 0U) |
+            (im.declaring_only ? declaring_only_flag : 0U) | (im.perhaps ? perhaps_flag : 0U)));
         body_.varint(strings_.id(im.original));
         body_.varint(strings_.id(im.implicit_binding));
     }

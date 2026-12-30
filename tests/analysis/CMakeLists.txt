@@ -169,11 +169,12 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
             import_files_test.cpp
-            resolve_quoted_programs_test.cpp
+            resolve_quoted_programs_test.cpp resolve_lua_modules_test.cpp
+            resolve_type_counts_test.cpp resolve_cpp_value_names_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
-            resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
@@ -189,7 +190,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_go_overrides_test.cpp
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
-            resolve_swift_values_test.cpp
+            resolve_swift_values_test.cpp resolve_swift_labels_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
             resolve_own_initializer_test.cpp
@@ -233,7 +234,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_uses_test.cpp resolve_python_instances_test.cpp
             resolve_python_bound_test.cpp resolve_python_values_test.cpp
             resolve_python_lists_test.cpp resolve_python_annotations_test.cpp
+            resolve_python_arms_test.cpp resolve_python_cls_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
+            resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

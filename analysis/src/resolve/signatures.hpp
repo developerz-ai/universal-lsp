@@ -1,13 +1,16 @@
-// Which of the signatures of a TypeScript function a call means: `pick('a')` that of `pick(at:
-// string): Row` and not that of `pick(at: number): Desk`. The compiler takes the first, in the
-// order they are written, that the arguments fit. What is told of both is what is written
-// (extract::kPasses, extract/typescript_accepts.hpp), so of each signature it is known that it
-// fits, that it does not, or neither; and only what is known decides.
+// What a call gives that may mean one of several functions of a name. First which of them can be
+// meant. In TypeScript the arguments say it: `pick('a')` means `pick(at: string): Row` and not
+// `pick(at: number): Desk`, the first that they fit in the order the signatures are written. What
+// is told of both is what is written (extract::kPasses, extract/typescript_accepts.hpp), so of each
+// it is known that it fits, that it does not, or neither, and only what is known decides. In the
+// other languages a hint does not say what its call passes: any of them, and what a class inherits
+// beside its own. Then what those give: one type, or nothing is told.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_SIGNATURES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_SIGNATURES_HPP
 
 #include "outcome.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -21,18 +24,37 @@ class Signatures {
 public:
     explicit Signatures(Lookup& lookup) : in_(lookup) {}
 
-    /// What a call of `callee` gives, a step of a path or the callee of a hint, whose arguments
-    /// `passed` tells (extract::Called). `on`: the type whose method it is; null for none.
-    std::optional<TypeIn> given(const Outcome& callee, std::optional<std::string_view> passed,
-                                const TypeIn* on = nullptr);
+    /// Whether `callee` is several functions of one name, of which a call means one. As sure as one
+    /// alone is that they are all.
+    bool several(const Outcome& callee) const;
 
-    /// Those of `targets`, all the signatures of one function, that such a call may mean.
+    /// What a call gives that means one of `targets`: the type of each of those that it can mean.
+    /// `passed` tells its arguments (extract::Called). `on`: the type whose methods they are; null
+    /// for none.
+    std::optional<TypeIn> given(std::span<const SymRef> targets,
+                                std::optional<std::string_view> passed, const TypeIn* on = nullptr);
+
+    /// The same of a call of the bare name, `kit()` or `pick;'a'()`, in definition `enclosing`.
+    /// `callee`: what the name means there. Kotlin goes on from a class whose methods do not take
+    /// it to the functions outside, so those have a say too, but for an extension of another type.
+    std::optional<TypeIn> given_bare(const Outcome& callee, std::string_view call,
+                                     std::uint32_t enclosing);
+
+    /// Those of `targets`, all the signatures of one function, that a call passing `passed` may
+    /// mean: all where nothing is told.
     std::vector<SymRef> meant(std::span<const SymRef> targets,
                               std::optional<std::string_view> passed);
 
 private:
-    /// The same for the arguments of one call, `'a';n`.
+    /// The same with what their class has beside them, and without what the call cannot name.
+    std::vector<SymRef> can_mean(std::span<const SymRef> targets,
+                                 std::optional<std::string_view> passed, const TypeIn* on);
+    /// meant() for the arguments of one call, `'a';n`.
     void of_one(std::span<const SymRef> targets, std::string_view passed, std::vector<SymRef>& out);
+    /// TypeScript, JavaScript: `find: Finder` and `get find()` beside `find()`. What a call of it
+    /// gives is not the type it has.
+    bool holds_function(SymRef target) const;
+    bool script(SymRef target) const;
 
     Lookup& in_;
 };

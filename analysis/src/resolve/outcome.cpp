@@ -108,6 +108,21 @@ bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     return false;
 }
 
+Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::string_view language) {
+    const auto& refs = facts.refs;
+    if (refs.context[ref] != RefContext::read) {
+        return Reading::either;
+    }
+    const bool colons = refs.behind_colons(ref);
+    if (language == "java") {
+        return colons ? Reading::method : Reading::value;
+    }
+    return (language == "kotlin" && !colons) ||
+                   (language == "php" && refs.receiver[ref].length != 0)
+               ? Reading::value
+               : Reading::either;
+}
+
 bool of_value(RefContext context) noexcept {
     return context == RefContext::call || context == RefContext::instantiate ||
            context == RefContext::read || context == RefContext::write ||

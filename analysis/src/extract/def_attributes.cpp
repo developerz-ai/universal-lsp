@@ -78,7 +78,10 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
         }
         if (!body) {
             --budget; // a leaf: a token
-            apply_keyword(parse::node_text(node, source), rules, out);
+            // Swift's `class Till {}` is one, and its `class func open()` is of the class.
+            if (field == nullptr || std::string_view(field) != "declaration_kind") {
+                apply_keyword(parse::node_text(node, source), rules, out);
+            }
         }
         // Next in document order: a sibling, else an ancestor's sibling; past the root, done.
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
@@ -148,12 +151,39 @@ std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
                                      (listed ? kMixinListed : 0U));
 }
 
-std::uint8_t php_mixin(TSNode name) {
-    return static_cast<std::uint8_t>(is(parse::parent_of(name), "use_declaration") ? Mixin::included
-                                                                                   : Mixin::none);
+std::uint8_t mixed_in(std::string_view language, TSNode name) {
+    const auto around = parse::parent_of(name);
+    bool mixed = (language == "php" && is(around, "use_declaration")) ||
+                 (language == "dart" && is(around, "mixins"));
+    if (language == "java") { // `implements a.Till<Row>, Lamp`
+        constexpr int kDeepest = 4;
+        auto list = around;
+        for (int i = 0; i < kDeepest && !ts_node_is_null(list) && !is(list, "type_list"); ++i) {
+            list = parse::parent_of(list);
+        }
+        mixed = is(list, "type_list");
+    }
+    return static_cast<std::uint8_t>(mixed ? Mixin::included : Mixin::none);
 }
 
-std::uint8_t script_mark(TSNode name, RefContext context) {
+Modifiers asked_for(std::string_view language, TSNode def) {
+    const auto type = std::string_view(ts_node_type(def));
+    // Dart's `void open();` of a class; one with a body is a `method_signature` beside it.
+    const auto dart = [&] {
+        const auto head = ts_node_child(def, 0); // `external` and `static` stand before it
+        return type == "declaration" &&
+               (is(head, "function_signature") || is(head, "getter_signature") ||
+                is(head, "setter_signature") || is(head, "operator_signature"));
+    };
+    const bool asked =
+        (language == "scala" && type.ends_with("_declaration")) || (language == "dart" && dart());
+    return asked ? modifier::abstract_ : Modifiers{0};
+}
+
+std::uint8_t script_mark(TSNode name, RefContext context, bool checks) {
+    if (!checks && context != RefContext::inherit) {
+        return 0;
+    }
     auto whole = name;
     auto around = parse::parent_of(name);
     if (is(around, "member_expression")) { // `extends api.Base`

@@ -245,7 +245,8 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             auto& first = existing->second;
             first.overloaded = first.overloaded || first.constant;
             const auto gives = first.gives.empty() ? std::string_view{} : returned(c, source_);
-            first.several = first.several || (!gives.empty() && gives != first.gives);
+            first.several = first.several || overloads_functions(rules_.style) ||
+                            (!gives.empty() && gives != first.gives);
         } else if (r->role == Role::function) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).

@@ -14,6 +14,8 @@ add_library(ulsp_analysis
     src/extract/code_words.cpp
     src/extract/prose.cpp
     src/extract/python_names.cpp
+    src/extract/python_arms.cpp
+    src/extract/python_cls.cpp
     src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
@@ -48,6 +50,8 @@ add_library(ulsp_analysis
     src/extract/collector_routes.cpp
     src/extract/collector_tests.cpp
     src/extract/argument_counts.cpp
+    src/extract/type_counts.cpp
+    src/extract/swift_labels.cpp
     src/extract/associations.cpp
     src/extract/function_arity.cpp
     src/extract/global_paths.cpp
@@ -188,6 +192,7 @@ add_library(ulsp_analysis
     src/resolve/imports_elixir.cpp
     src/resolve/import_stems.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_python.cpp
     src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp
     src/resolve/included_text.cpp
@@ -208,9 +213,12 @@ add_library(ulsp_analysis
     src/resolve/lookup.cpp
     src/resolve/lookup_global.cpp
     src/resolve/lookup_nested.cpp
+    src/resolve/base_order.cpp
+    src/resolve/lua_modules.cpp
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
     src/resolve/overloads_beside.cpp
+    src/resolve/swift_labels.cpp
     src/resolve/package_paths.cpp
     src/resolve/package_targets.cpp
     src/resolve/paths.cpp
@@ -229,6 +237,7 @@ add_library(ulsp_analysis
     src/resolve/qualified_receivers.cpp
     src/resolve/member_paths.cpp
     src/resolve/member_writes.cpp
+    src/resolve/written_elsewhere.cpp
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
@@ -245,6 +254,7 @@ add_library(ulsp_analysis
     src/resolve/python_readers.cpp
     src/resolve/python_receivers.cpp
     src/resolve/python_super.cpp
+    src/resolve/python_types.cpp
     src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
@@ -277,6 +287,8 @@ add_library(ulsp_analysis
     src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
+    src/resolve/php_magic.cpp
+    src/resolve/rust_blocks.cpp
     src/resolve/rust_shown.cpp
     src/resolve/rust_crates.cpp
     src/resolve/rust_taken.cpp

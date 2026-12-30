@@ -56,7 +56,7 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
                              .arity = kNoId});
     }
     const auto x = lookup(text(name))->type;
-    const bool several = lookup(text(name))->several;
+    const bool several = script() && lookup(text(name))->several;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
     const auto around = parse::parent_of(n);

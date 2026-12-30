@@ -1,5 +1,6 @@
 #include "python_values.hpp"
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
@@ -11,7 +12,9 @@
 #include "text_scan.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <iterator>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,19 +30,30 @@ using parse::type_of;
 constexpr Text kList = "__all__";
 
 /// Whether a method of `__all__` may stand in `source`: a dot behind the name, as far as blanks, a
-/// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. The tree
-/// says whether it is one.
+/// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. Or
+/// something is given it: `(`, `,`, `=`, `:` or `[` before the name. The tree says whether it is
+/// so.
 bool may_change_list(Text source) {
     for (auto at = source.find(kList); at != Text::npos; at = source.find(kList, at)) {
+        const auto before = skip_back(source, static_cast<std::uint32_t>(at), space);
         at = source.find_first_not_of(" \t\r\n\\)", at + kList.size());
-        if (at == Text::npos) {
-            return false;
-        }
-        if (source[at] == '.' || source[at] == '#') {
+        if ((before != 0 && Text("(,=:[").find(source[before - 1]) != Text::npos) ||
+            (at != Text::npos && (source[at] == '.' || source[at] == '#'))) {
             return true;
         }
     }
     return false;
+}
+
+/// Functions of Python's own that read a list, or make another one of it.
+bool only_reads(Text function) {
+    constexpr std::array names{
+        Text("all"),    Text("any"),       Text("bool"),       Text("dict"),   Text("enumerate"),
+        Text("filter"), Text("frozenset"), Text("isinstance"), Text("iter"),   Text("len"),
+        Text("list"),   Text("map"),       Text("max"),        Text("min"),    Text("print"),
+        Text("repr"),   Text("reversed"),  Text("set"),        Text("sorted"), Text("str"),
+        Text("tuple"),  Text("type"),      Text("zip")};
+    return std::ranges::find(names, function) != names.end() || function.ends_with(".join");
 }
 
 /// `"run"` or `'run'`.
@@ -60,8 +74,17 @@ public:
 
     std::vector<PythonValue> read(TSNode root) {
         if (may_change_list(source_)) {
-            methods_of_list(root);
+            changes_of_list(root);
         }
+        walk(root);
+        if (!fixed_) {
+            std::ranges::move(changed_, std::back_inserter(out_));
+        }
+        return std::move(out_);
+    }
+
+private:
+    void walk(TSNode root) {
         parse::TreeCursor cursor(root); // a module nests as deep as its expressions do
         for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;) {
             const auto node = cursor.node();
@@ -69,15 +92,13 @@ public:
             more = inside && ts_tree_cursor_goto_first_child(cursor.get());
             while (!more && !ts_tree_cursor_goto_next_sibling(cursor.get())) {
                 if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return std::move(out_);
+                    return;
                 }
             }
             more = true;
         }
-        return std::move(out_);
     }
 
-private:
     /// Whether what is in `node` may bind a name of the module.
     bool visit(TSNode node, Text is) {
         if (node.id == skipped_) {
@@ -91,6 +112,8 @@ private:
             statement(ts_node_named_child(node, 0), type_of(parse::parent_of(node)) == "module");
         } else if (is == "assignment") {
             assignment(node);
+        } else if (is == "if_statement" || is == "try_statement") {
+            arms(node, is == "if_statement");
         } else if (is == "for_statement" || is == "augmented_assignment") {
             give(field(node, "left"));
         } else if (is == "named_expression") {
@@ -115,6 +138,69 @@ private:
         return is != "lambda" && is != "for_in_clause"; // whose names are their own
     }
 
+    /// Whether `node` is a statement of the module that runs once at most: in no function, class or
+    /// loop.
+    bool runs_once(TSNode node) const {
+        if (const auto at = ts_node_start_byte(node); at >= body_.begin && at < body_.end) {
+            return false;
+        }
+        for (auto up = parse::parent_of(node); type_of(up) != "module"; up = parse::parent_of(up)) {
+            const auto is = type_of(up);
+            const bool goes_on = is == "block" || is == "if_statement" || is == "elif_clause" ||
+                                 is == "else_clause" || is == "try_statement" ||
+                                 is == "except_clause" || is == "except_group_clause" ||
+                                 is == "finally_clause" || is == "with_statement";
+            if (!goes_on) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The arms of an `if` or of a `try`, unless they are of no interest to any name: imports
+    /// alone, which each name of has its place, or none that binds one (`if __name__ ==
+    /// "__main__":`).
+    void arms(TSNode node, bool on_condition) {
+        std::vector<PythonValue> found;
+        bool binds = false;
+        bool more = false; // than imports
+        const auto add = [&](Text label, TSNode body) {
+            if (type_of(body) != "block") {
+                return;
+            }
+            for (const TSNode each : parse::named_children(body)) {
+                const auto is = type_of(each);
+                const bool import = is == "import_statement" || is == "import_from_statement";
+                const bool assigns = is == "expression_statement" &&
+                                     type_of(ts_node_named_child(each, 0)).ends_with("assignment");
+                const bool none = is == "expression_statement" || is == "comment" ||
+                                  is == "pass_statement" || is == "raise_statement";
+                binds = binds || assigns || !none;
+                more = more || !(import || is == "comment" || is == "pass_statement");
+            }
+            found.push_back({label, body, kArm});
+        };
+        add(on_condition ? kIfArm : kTryArm, field(node, on_condition ? "consequence" : "body"));
+        for (const TSNode each : parse::named_children(node)) {
+            const auto is = type_of(each);
+            if (is == "elif_clause") {
+                add(kElseArm, field(each, "consequence"));
+            } else if (is == "else_clause") {
+                add(on_condition ? kElseArm : kExceptArm, field(each, "body"));
+            } else if (is.starts_with("except")) {
+                if (type_of(ts_node_child(each, 1)).starts_with('*')) {
+                    return; // `except* OSError:`, of which several may run
+                }
+                for (const TSNode part : parse::named_children(each)) {
+                    add(kExceptArm, part); // but what it catches
+                }
+            }
+        }
+        if (binds && more && runs_once(node)) {
+            std::ranges::move(found, std::back_inserter(out_));
+        }
+    }
+
     /// The body of a function or a class: its names are its own, but by `global`, and it can only
     /// change the list.
     void enter(TSNode body) {
@@ -131,18 +217,38 @@ private:
     }
 
     /// `__all__.append(..)`, wherever it stands: a statement, a value, in a `lambda`; and
-    /// `add = __all__.append`. Three of a list's methods change nothing.
-    void methods_of_list(TSNode root) {
+    /// `add = __all__.append`. Three of a list's methods change nothing. `fill(__all__)`, `names =
+    /// __all__` and `[__all__]` leave that to whoever has it from there.
+    void changes_of_list(TSNode root) {
         const auto of_list = [&](TSNode node) {
-            if (type_of(node) == "attribute") {
+            const auto is = type_of(node);
+            if (is == "attribute") {
                 const auto method = parse::node_text(field(node, "attribute"), source_);
                 if (method != "copy" && method != "count" && method != "index") {
                     more_of_list(field(node, "object"));
                 }
+            } else if (is == "call") {
+                if (const auto given = field(node, "arguments");
+                    !only_reads(parse::node_text(field(node, "function"), source_))) {
+                    any_of(given);
+                }
+            } else if (is == "assignment") {
+                more_of_list(field(node, "right"));
+            } else if (is == "named_expression" || is == "default_parameter" ||
+                       is == "keyword_argument" || is == "pair") {
+                more_of_list(field(node, "value"));
+            } else if (is == "list" || is == "tuple" || is == "expression_list") {
+                any_of(node);
             }
             return true;
         };
         parse::walk_tree(root, of_list, [] {});
+    }
+
+    void any_of(TSNode names) {
+        for (const TSNode each : parse::named_children(names)) {
+            more_of_list(each);
+        }
     }
 
     /// What an assignment that is a statement does. `top`: it is one of the module's own.
@@ -176,6 +282,7 @@ private:
     void listed(TSNode list, TSNode names) {
         const auto is = type_of(names);
         bool plain = is == "list" || is == "tuple";
+        fixed_ = is == "tuple";
         if (plain) {
             for (const TSNode each : parse::named_children(names)) {
                 const auto what = type_of(each);
@@ -199,7 +306,7 @@ private:
             name = ts_node_named_child(name, 0);
         }
         if (type_of(name) == "identifier" && parse::node_text(name, source_) == kList) {
-            out_.push_back({kGivenValue, name});
+            changed_.push_back({kGivenValue, name});
         }
     }
 
@@ -241,6 +348,8 @@ private:
     Text source_;
     PythonDeclarations declarations_;
     std::vector<PythonValue> out_;
+    std::vector<PythonValue> changed_; // where more than one plain list is made of `__all__`
+    bool fixed_ = false;               // it is a tuple, which nobody changes
     const void* skipped_ = nullptr;    // the last body that says nothing of the module
     Span body_;                        // the last one that may, in no other
     std::uint32_t parameters_end_ = 0; // of the last function's

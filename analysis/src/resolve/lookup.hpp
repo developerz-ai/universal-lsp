@@ -87,8 +87,7 @@ private:
 
     // lookup.cpp
     Outcome resolve_reference(std::uint32_t ref);
-    /// by_name() for every language but C++, whose scopes are its own
-    /// (cpp_lookup.hpp); there, what the name alone suggests.
+    /// by_name() for every language but C++ (cpp_lookup.hpp): there, what the name suggests.
     Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
     // cpp_answers.cpp
     /// No file here defines, imports by using or hides `name`: no C++ scope can have it.
@@ -148,8 +147,7 @@ private:
     /// One target for each C/C++ function. True when a C file's includes show a
     /// declaration: `targets` is then what they show, for certain.
     bool cpp_entities(std::vector<SymRef>& targets);
-    /// `void ns::f() {}`: tagged a method, its owner a namespace.
-    bool namespace_function(SymRef ref) const;
+    bool namespace_function(SymRef ref) const; // `void ns::f() {}`, which is tagged a method
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
@@ -205,7 +203,7 @@ private:
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                       std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
-    void follow(std::uint64_t statement); // (file << 32 | import): the answer depends on its files
+    const std::vector<FileId>& leads_to(FileId file, std::uint32_t import); // until asked again
 
     CppKept cpp_kept_;
     int member_depth_ = 0; // kept across a base type's named static imports
@@ -223,8 +221,8 @@ private:
     /// `receiver::name` in C++.
     Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
-    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type
-    /// (parked when the path or the member is not there); none when `Outer` is unresolved.
+    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type (parked when
+    /// it is not there); none when `Outer` is unresolved.
     Outcome nested_type_member(std::string_view type, std::string_view member,
                                extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
@@ -233,23 +231,22 @@ private:
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
-    /// The extensions `name` written on exactly `owner` (their receiver proven where
-    /// each is written); a Kotlin class's member table holds them beside its members.
-    /// nullopt: more of that receiver's name than one reference may look through.
+    /// The extensions `name` written on exactly `owner` (their receiver proven where each is
+    /// written); a Kotlin class's member table holds them beside its members. nullopt: more of
+    /// that receiver's name than one reference may look through.
     std::optional<std::vector<SymRef>> receiver_members(SymRef owner, std::string_view name,
                                                         extract::RefContext context);
     /// The class extension `def` of this file is written on (Defs::receiver), proven.
     std::optional<SymRef> extension_receiver(std::uint32_t def);
-    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain`
-    /// says), with the extension methods x may take instead. Certain: the one written on
-    /// cls or a base, its namespace in scope here. One in scope beside a member: both.
+    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain` says), with
+    /// the extension methods x may take instead. Certain: the one written on cls or a base, its
+    /// namespace in scope here. One in scope beside a member: both.
     Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
                               std::string_view name, extract::RefContext context,
                               std::uint32_t enclosing);
-    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace
-    /// around it, under a using, or under a global using of every project that compiles
-    /// this file (yes), or of a project that may (maybe; csharp_projects.hpp); and its
-    /// assembly seen by this file's compilation (csharp_sees).
+    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace around it,
+    /// under a using, or under a global using of every project that compiles this file (yes), or of
+    /// one that may (maybe; csharp_projects.hpp); and its assembly seen here (csharp_sees).
     Reach csharp_in_scope(SymRef e, std::uint32_t enclosing);
     /// C#: the types of the name a global using of this file's project shows.
     Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
@@ -260,8 +257,7 @@ private:
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
-    /// Where what definition `def` spells is looked up in C, for a use at `at_`.
-    std::uint32_t c_place(SymRef def) const;
+    std::uint32_t c_place(SymRef def) const; // where what `def` spells is looked up in C, for at_
     /// What `target` gives, a callee's type or a class's instance; `object`: `self` in it.
     std::optional<TypeIn> type_of(SymRef target, const TypeIn* object = nullptr);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
@@ -313,9 +309,8 @@ private:
     /// PHP `Shop\Store`: a class (`Shop\Store::m`), else a namespace (`Shop\Store\f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-
-    /// `o` without free functions where members_only says a value's member is never one.
-    Outcome members(Outcome o) const;
+    /// `o`, found by a value's name, without what no value has. `declared`: as the type called so.
+    Outcome members(Outcome o, bool declared) const;
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
@@ -397,7 +392,8 @@ private:
     /// What `text!(..)` at at_ is: by the text above it first, then as any other name.
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
-    RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
+    RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing,
+                           std::span<const std::uint32_t> without = {}); // RustBlocks
     /// Where the innermost block around `at` begins whose macros may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
     RustOpaqueBlocks rust_opaque_blocks();
@@ -419,8 +415,7 @@ private:
     void prefer_inherent(std::vector<SymRef>& found) const;
     /// The type that the `impl` around `def` of this file is for, qualified as `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
-    /// What `value.name` may be, whatever the value's type: a method where it is called,
-    /// else a field this module sees.
+    /// What `value.name` may be, of any type: a method where it is called, else a field seen here.
     bool rust_reaches(const NameEntry& e, extract::RefContext context);
     /// No macro whose rules are not known is given the use at at_, nor what `o` says it means.
     bool rust_handed_on(const Outcome& o); // rust_given.cpp
@@ -444,6 +439,7 @@ private:
                          std::uint32_t enclosing) const;
 
     friend class AmbientModules;
+    friend class BaseOrder;
     friend class ClosedSets;
     friend class CppLookup;
     friend class KotlinLookup;
@@ -460,6 +456,9 @@ private:
     friend class PackagePaths;
     friend class Wrappers;
     friend class Providers;
+    friend class LuaModules;
+    friend class PhpMagic;
+    friend class RustBlocks;
     friend class SharedPackages;
     friend class Signatures;
     friend class TypeGuards;
@@ -483,9 +482,8 @@ private:
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
-    FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
-    FlatSet<Sid> rust_stems_;        // in stems_
-    bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
+    FlatSet<Sid> rust_stems_; // in stems_
+    bool rust_value_ = false; // asked of a value: `x.len` is the field, `x.len()` the method
     Reading reading_ = Reading::either;             // of the read that is resolved
     MemberSide side_ = MemberSide::either;          // whose members direct_members() gives
     const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use

@@ -2,8 +2,12 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "closed_sets.hpp"
 #include "function_types.hpp"
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
+#include "python_uses.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -191,55 +195,116 @@ std::vector<SymRef> Signatures::meant(std::span<const SymRef> targets,
     return out;
 }
 
-std::optional<TypeIn> Signatures::given(const Outcome& callee,
-                                        std::optional<std::string_view> passed, const TypeIn* on) {
-    if (callee.certain()) {
-        return callee.provenance == Provenance::resolved ? in_.type_of(callee.targets.front(), on)
-                                                         : std::nullopt;
+bool Signatures::script(SymRef target) const {
+    return in_.ws_.languages.family(in_.rec(target.file).language) == "javascript";
+}
+
+bool Signatures::holds_function(SymRef target) const {
+    const auto& defs = in_.rec(target.file).surface().defs;
+    return script(target) && (!extract::callable(defs.kind[target.def]) ||
+                              (defs.modifiers[target.def] & extract::modifier::getter) != 0);
+}
+
+bool Signatures::several(const Outcome& callee) const {
+    return callee.kind == Outcome::Kind::candidates && !callee.in_doubt &&
+           (callee.closed || callee.alone == Provenance::resolved) &&
+           ClosedSets::one_name(in_, callee.targets);
+}
+
+std::vector<SymRef> Signatures::can_mean(std::span<const SymRef> targets,
+                                         std::optional<std::string_view> passed, const TypeIn* on) {
+    auto all = Overloads(in_, Overloads::Passed::untold).with_inherited(targets);
+    if (all.size() < 2) {
+        return all;
     }
+    if (on != nullptr) {
+        // `Use.kit()` is none of an object's, and TypeScript's `use.kit()` none of the class.
+        std::erase_if(all, [&](SymRef t) {
+            const auto& there = in_.rec(t.file);
+            const bool shared = t.def != extract::kNone && there.is_static(t.def);
+            return t.def != extract::kNone && marks_statics(there.language) &&
+                   extract::is_member(there.surface(), t.def) &&
+                   (on->itself ? !shared : shared && script(t));
+        });
+    }
+    return meant(all, passed);
+}
+
+std::optional<TypeIn> Signatures::given(std::span<const SymRef> targets,
+                                        std::optional<std::string_view> passed, const TypeIn* on) {
+    const auto all = can_mean(targets, passed, on);
     constexpr int kDeepest = 2; // what one gives may be what one of several others gives
-    if (!callee.closed || callee.targets.empty() || in_.walks_ > kDeepest) {
+    if (all.size() > 1 && in_.walks_ > kDeepest) {
         return std::nullopt;
     }
-    std::vector<SymRef> targets;
-    for (const auto target : callee.targets) {
-        const auto& record = in_.rec(target.file);
-        const auto& defs = record.surface().defs;
-        if (target.def == extract::kNone || !extract::callable(defs.kind[target.def]) ||
-            in_.ws_.languages.family(record.language) != "javascript" ||
-            (defs.modifiers[target.def] & extract::modifier::getter) != 0) {
+    std::optional<TypeIn> out;
+    std::string_view told; // what the first says it gives: alike beside it, that is one type
+    for (const auto target : all) {
+        if (target.def == extract::kNone || (all.size() > 1 && holds_function(target))) {
             return std::nullopt;
         }
-        // `find` of the class, beside that of its instances.
-        if (on == nullptr || !extract::is_member(record.surface(), target.def) ||
-            record.is_static(target.def) == on->itself) {
-            targets.push_back(target);
-        }
-    }
-    std::optional<TypeIn> out;
-    std::string_view told; // the types that are written alike in one place are one
-    const auto may = meant(targets, passed);
-    for (const auto target : may) {
         const auto& facts = in_.rec(target.file).surface();
         const auto said = facts.str(facts.defs.type[target.def]);
-        if (said.empty()) {
-            return std::nullopt;
-        }
-        const auto front = may.front();
-        if (out && said == told && front.file == target.file &&
+        const auto front = all.front();
+        if (out && !said.empty() && said == told && front.file == target.file &&
             facts.defs.parent[front.def] == facts.defs.parent[target.def] &&
             said.find(extract::kInPlace) == std::string_view::npos) {
             continue;
         }
-        const auto type = in_.type_of(target, on);
-        const auto both = !type ? std::nullopt : out ? FunctionTypes(in_).same(*out, *type) : type;
-        if (!both) {
+        auto type = in_.type_of(target, on);
+        if (type && out) {
+            type = FunctionTypes(in_).same(*out, *type);
+        }
+        if (!type) {
             return std::nullopt;
         }
-        out = both;
+        out = type;
         told = target == front ? said : told;
     }
     return out;
+}
+
+std::optional<TypeIn> Signatures::given_bare(const Outcome& callee, std::string_view call,
+                                             std::uint32_t enclosing) {
+    const auto [name, passed] = extract::called(call);
+    const bool one = callee.certain() && callee.provenance == Provenance::resolved;
+    if (in_.self_.language == "python" || name.starts_with(extract::kProvidedType)) {
+        // Two of a name are no overloads.
+        return one ? PythonUses(in_).given_by(callee.targets.front()) : std::nullopt;
+    }
+    if (!one && !several(callee)) {
+        return std::nullopt;
+    }
+    if (in_.self_.language != "kotlin") {
+        return given(callee.targets, passed);
+    }
+    auto all = callee.targets;
+    if (const auto nearest = all.front();
+        nearest.def != extract::kNone &&
+        extract::is_member(in_.rec(nearest.file).surface(), nearest.def)) {
+        const auto outside = in_.by_name(name, extract::RefContext::call, extract::kNone);
+        if (outside.kind == Outcome::Kind::external || outside.kind == Outcome::Kind::over_cap) {
+            return std::nullopt; // an import of what is not here, or too many to say
+        }
+        if (!outside.in_doubt) { // else what has the name, and is seen from here by nothing
+            all.insert(all.end(), outside.targets.begin(), outside.targets.end());
+        }
+    }
+    std::vector<SymRef> those;
+    for (const auto t : all) {
+        const bool extends =
+            t.def != extract::kNone &&
+            (in_.rec(t.file).surface().defs.modifiers[t.def] & extract::modifier::receiver) != 0;
+        const auto around =
+            extends ? in_.kotlin().extends_what_is_around(t, enclosing) : std::optional(true);
+        if (!around) {
+            return std::nullopt; // what it is called on may have one of its own
+        }
+        if (*around) {
+            those.push_back(t);
+        }
+    }
+    return given(those, passed);
 }
 
 } // namespace ulsp::analysis::resolve

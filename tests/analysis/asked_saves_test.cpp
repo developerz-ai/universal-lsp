@@ -53,6 +53,16 @@ test::Save member(std::string name, const std::string& use, const std::string& b
             {{"app.ts", imports + after}}};
 }
 
+const std::string kPartOne = "partial class Till {\n  void Go() { Open(1); this.Open(1); }\n}\n";
+const std::string kPartTwo = " {\n  public void Open(int n) {}\n}\n";
+const std::string kSwiftLow = "class Low: Use {\n  func kit(_ n: Int) {}\n"
+                              "  func go() { self.kit(1) }\n}\n";
+const std::string kSwiftUse = "class Use { func kit(_ s: String) {} }\n";
+const std::string kJavaTill = "class Till extends Gone implements Mix { void go() { shut(); } }\n";
+const std::string kKotlinUse =
+    "class Kit { fun read() = 1 }\nclass Kot { fun read() = 1 }\nclass Use {\n"
+    "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n"
+    "  fun bare() { val k = kit(); k.read() }\n}\n";
 const std::string kOnes = "export class One { run() {} }\nexport class Two { run() {} }\n";
 const std::string kLazy = "export class Row { grade() {} }\n";
 const std::string kAwaits =
@@ -65,6 +75,34 @@ const std::string kLazyThen =
 const std::string kCSharp = "public interface IStore { void Put(); }\n"
                             "public class Cache { public void Put() {} }\n";
 const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
+
+const std::string kCSharpRoot = "namespace Core;\npublic class Root { public void Run() {} }\n";
+const std::string kCSharpBase = "namespace Lib;\npublic class Base : Core.Root {}\n";
+const std::string kCSharpOther = "namespace App.Lib;\npublic class Base {}\n";
+
+/// A call that leads through `class Till : Lib.Base`, in a third file.
+test::Save lib_base(std::string name, const std::string& before, const std::string& after) {
+    return {std::move(name),
+            {{"Root.cs", kCSharpRoot},
+             {"Base.cs", kCSharpBase},
+             {"Lib.cs", before},
+             {"Till.cs", "namespace App;\npublic class Till : Lib.Base {}\n"},
+             {"Use.cs", "namespace App;\nclass Use { void Go(Till t) { t.Run(); } }\n"}},
+            {{"Lib.cs", after}}};
+}
+
+/// A class with a method that another file has too, in what extends one of its name.
+const std::string kSwiftClass = "class Circle {\n"
+                                "    func scale() -> Int { return 1 }\n"
+                                "    func area() -> Int { return scale() }\n"
+                                "}\n";
+const std::string kSwiftExtends = "extension Circle {\n"
+                                  "    func scale(by: Int = 1) -> Int { return by }\n"
+                                  "}\n";
+
+const std::string kOnSocket = "on! {\n    struct Socket;\n}\n";
+const std::string kSends = "impl Socket { pub fn send(&self) {} }\n";
+const std::string kOffHelper = "off! {\n    fn helper() {}\n}\n";
 
 const std::string kPython = "class Store:\n    def run(self): ...\n\n"
                             "class Other:\n    def run(self): ...\n\n"
@@ -142,6 +180,22 @@ const std::vector<test::Save> kSaves{
     {"CSharpTheBaseLosesAFieldOfAParametersName",
      {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}, {"App.cs", kCSharpUse}},
      {{"Lib.cs", kCSharp + "public class Base { }\n"}}},
+    // What a class is built on is looked for in each namespace around it, the nearest first.
+    lib_base("CSharpABaseOfANearerNamespaceComes", "class Other {}\n", kCSharpOther),
+    lib_base("CSharpABaseOfANearerNamespaceGoes", kCSharpOther, "class Other {}\n"),
+    // What the class calls may be the extension's, where that is of this class and no other.
+    {"SwiftAnotherClassThatTheExtensionMayBeOfComes",
+     {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "let c = 1\n"}},
+     {{"C.swift", "class Circle {}\n"}}},
+    {"SwiftAnotherClassThatTheExtensionMayBeOfGoes",
+     {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "class Circle {}\n"}},
+     {{"C.swift", "let c = 1\n"}}},
+    // Of two modules that have the class, the imports of the extension's file say which.
+    {"SwiftTheFileOfTheExtensionImportsTheOtherModule",
+     {{"Sources/Shapes/A.swift", "public " + kSwiftClass},
+      {"Sources/Geometry/B.swift", "public class Circle {}\n"},
+      {"Sources/App/C.swift", "import Shapes\n" + kSwiftExtends}},
+     {{"Sources/App/C.swift", "import Geometry\n" + kSwiftExtends}}},
     {"PythonWhatAClassMakesIsSaidByItsBase",
      {{"store.py", kPython + "\n    def __new__(cls) -> Other: ...\n"}, {"use.py", kPythonLow}},
      {{"store.py", kPython + "\n    def __new__(cls) -> Store: ...\n"}}},
@@ -162,12 +216,54 @@ const std::vector<test::Save> kSaves{
       {"low.py", "from mid import Mid\n\nclass Low(Mid):\n    def run(self): ...\n\n"
                  "def go():\n    Low().up().run()\n"}},
      {{"top.py", kTop + "        return Other()\n"}}},
+    {"CsharpAPartIsNoneAnyMore",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "class Till" + kPartTwo}}},
+    {"CsharpAPartIsOfAnotherClass",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till<T>" + kPartTwo}}},
+    {"CsharpAClassBecomesAPart",
+     {{"a.cs", kPartOne}, {"b.cs", "class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till" + kPartTwo}}},
+    {"SwiftALikelyBaseHasTheMethodToo",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Use {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"SwiftALikelyBaseComes",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Other {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"JavaABaseComes",
+     {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
+     {{"Gone.java", "class Gone { void shut() {} }\n"}}},
+    // `real` is the file beside it until there is one at the root. `a.lua` requires neither anew.
+    {"LuaAnotherFileAddsToAnotherTable",
+     {{"p/a.lua", "local M = require('q.real')\nlocal function run() M.open() end\n"},
+      {"q/b.lua", "local M = require('real')\nfunction M.open() end\n"},
+      {"q/real.lua", "local M = {}\nreturn M\n"}},
+     {{"real.lua", "local M = {}\nreturn M\n"}}},
+    {"KotlinAFunctionOutsideComes",
+     {{"use.kt", kKotlinUse}, {"more.kt", "class Other\n"}},
+     {{"more.kt", "fun kit(): Kot = Kot()\n"}}},
+    // What stands above the last definition of the name is no news, nor is it asked for: the one
+    // that comes below has the name.
+    {"PythonAnImportComesAboveTheLastDefinition",
+     {{"web/store.py", "load = 1\ndef load(id): ...\n"},
+      {"web/api.py", "from web.store import load\n\ndef show(id):\n    return load(id)\n"}},
+     {{"web/store.py", "load = 1\nfrom web.store import load\ndef load(id): ...\n"}},
+     test::Save::Changes::nothing},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},
       {"src/net.rs", "on! {\n    pub fn dial() {}\n}\n"},
       {"src/rules/deeper.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"}},
-     {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}}};
+     {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}},
+    // Of a macro that nobody here has, the items may be any: which of two is asked first does not
+    // hang on the one that is written first.
+    {"RustCallsThatAreGivenItemsTradePlaces",
+     {{"src/lib.rs", "mod net;\nfn run(s: &net::Socket) { s.send(); }\n"},
+      {"src/net.rs", "pub struct Socket;\nimpl Socket { pub fn send(&self) {} }\n"},
+      {"src/other.rs", kOnSocket + kSends + kOffHelper}},
+     {{"src/other.rs", kOffHelper + kSends + kOnSocket}},
+     test::Save::Changes::nothing}};
 
 class AskedSaves : public testing::TestWithParam<test::Save> {};
 

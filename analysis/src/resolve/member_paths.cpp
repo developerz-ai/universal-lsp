@@ -41,12 +41,12 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
     std::optional<TypeIn> at;
     if (called || base.ends_with(')')) {
         const auto [taker, parameter, given] = extract::taken(base);
-        const auto [name, passed] = extract::called(base);
-        const auto callee = callee_of(taker.empty() ? name : taker, here.enclosing);
-        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
+        const auto callee =
+            callee_of(taker.empty() ? extract::called(base).name : taker, here.enclosing);
         if (taker.empty()) {
-            at = Signatures(*this).given(callee, passed);
-        } else if (certain || callee.closed) {
+            at = Signatures(*this).given_bare(callee, base, here.enclosing);
+        } else if (callee.closed ||
+                   (callee.certain() && callee.provenance == Provenance::resolved)) {
             at = FunctionTypes(*this).taken(Signatures(*this).meant(callee.targets, given),
                                             parameter);
         }

@@ -48,8 +48,9 @@ struct ClassInfo {
     std::vector<TermId> params;
     /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
     FlatSet<Sym> uncounted;
-    /// TypeScript: those with signatures that give different types. Which one a call means the
-    /// resolver says.
+    /// The names that several of its methods have, where which one a call means, and so what it
+    /// gives, the resolver says. Java, C#, Kotlin, Swift: every such name. TypeScript: one whose
+    /// signatures give different types.
     FlatSet<Sym> several;
     /// Python: the members that its objects alone are given, `self.api = Api()`: read of the class
     /// itself, `api` is what a base has.

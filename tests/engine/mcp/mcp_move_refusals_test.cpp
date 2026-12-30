@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <regex>
 #include <utility>
 #include <vector>
 
@@ -77,11 +78,18 @@ TEST_F(EngineMcpMoveRefusals, ADirectoryIntoItself) {
     refuses("src/till", "src/till/old", "src/till/old is inside of what is to be moved");
 }
 
+// A preview is of what is known. A write asks the disk, and is of the text that was saved.
 TEST_F(EngineMcpMoveRefusals, AFileThatChangedSinceItWasIndexed) {
     begin({{"src/util.ts", "export const a = 1\n"}, {"src/a.ts", "import './util'\n"}});
     files_["src/a.ts"] = "// saved\nimport './util'\n";
     write_all(files_); // and no watcher says so
-    refuses("src/util.ts", "src/lib/util.ts", "src/a.ts changed on disk since it was indexed");
+    const auto preview = move("src/util.ts", "src/lib/util.ts");
+    EXPECT_NE(preview.text.find("src/a.ts changed on disk since it was indexed"), std::string::npos)
+        << preview.text;
+    expect_all(files_, preview.text);
+    const auto r = move("src/util.ts", "src/lib/util.ts", R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/a.ts", "// saved\nimport './lib/util'\n"}}, r.text);
 }
 
 // In these languages the path is a part of what the file declares.
@@ -236,11 +244,36 @@ TEST_F(EngineMcpMoveRefusals, AHeaderThatWouldHideTheSystems) {
     expect_all(files_, r.text);
 }
 
-// A symbol is still what a name without a path says.
+// One word is a path as well as a name, and what is there says which. Where both are, it is asked:
+// the one that is not meant is written all over the project.
 TEST_F(EngineMcpMoveRefusals, ASymbolCalledWhatADirectoryIs) {
-    begin({{"store/a.py", "def store():\n    return 1\n"}});
-    const auto r = move("store", "shop");
-    EXPECT_NE(r.text.find("store → shop #"), std::string::npos) << r.text;
+    begin({{"store/a.py", "def store():\n    return 1\n"}, {"main.py", "import store.a\n"}});
+    const auto r = refuses("store", "shop", "\"store\" is a directory and the name of 1 symbol");
+    EXPECT_NE(r.find("- directory ./store\n- function store (store/a.py:1) #"), std::string::npos)
+        << r;
+    EXPECT_NE(r.find(R"("handle":"./store")"), std::string::npos) << r;
+    std::smatch handle;
+    ASSERT_TRUE(std::regex_search(r, handle, std::regex("\"handle\":\"(#[^\"]+)\""))) << r;
+    const auto symbol = move(handle[1], "shop");
+    EXPECT_NE(symbol.text.find("store → shop #"), std::string::npos) << symbol.text;
+
+    const auto path = move("./store", "shop", R"(,"apply":true)");
+    EXPECT_TRUE(path.text.starts_with("status: applied\n")) << path.text;
+    expect_all({{"shop/a.py", files_.at("store/a.py")}, {"main.py", "import shop.a\n"}}, path.text);
+}
+
+TEST_F(EngineMcpMoveRefusals, AWordThatOnlyAPathIs) {
+    begin({{"inc/a.ts", "export const a = 1\n"},
+           {"main.ts", "import { a } from './inc/a'\n"},
+           {"note", "no language's\n"}});
+    const auto r = move("inc", "lib", R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"lib/a.ts", files_.at("inc/a.ts")}, {"main.ts", "import { a } from './lib/a'\n"}},
+               r.text);
+    const auto loose = move("note", "notes", R"(,"apply":true)");
+    EXPECT_NE(loose.text.find("\"note\" is not indexed"), std::string::npos) << loose.text;
+    const auto none = move("inch", "lib");
+    EXPECT_TRUE(none.text.starts_with("status: not_found\n")) << none.text;
 }
 
 #if !defined(_WIN32)

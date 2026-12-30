@@ -33,7 +33,7 @@ public:
         return of(type, at, 0).type;
     }
 
-    /// `a`, where `b` is the same type.
+    /// `a`, where `b` is the same type, or both are one of the library.
     std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
 
 private:

@@ -14,6 +14,9 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// Whether parameters_of() tells a `kind` of `language` from others of its name.
+bool told_by_parameters(std::string_view language, DefKind kind);
+
 /// Defs::parameters of `method`, whose name is at byte `at`. Empty in a language where a class has
 /// one method of a name, and where they are not plainly said.
 std::string parameters_of(std::string_view language, TSNode method, std::string_view source,

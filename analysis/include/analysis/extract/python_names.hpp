@@ -40,6 +40,10 @@ struct TopBinding {
     std::uint32_t end = kNone;
     /// It runs whatever else does. An indented one may not: `except ImportError:`.
     bool sure = false;
+    /// Where it begins, or for a value the name. `column`: kNone where the statement does more than
+    /// bind the name, as an assignment may.
+    std::uint32_t begin = 0;
+    std::uint32_t column = kNone;
 
     bool operator==(const TopBinding&) const = default;
 };
@@ -66,6 +70,10 @@ bool of_one_sort(const std::vector<TopBinding>& all);
 inline constexpr std::string_view kListedName = "exported";
 inline constexpr std::string_view kGivenValue = "assigned";
 inline constexpr std::string_view kOnlyTyped = "declared";
+/// Of a name in an annotation that Python looks up where it stands (kReadThere), between two
+/// statements that bind the name: it finds the one above before Python 3.14, and the last from then
+/// on. Of all between the same two the first is said.
+inline constexpr std::string_view kReadBetween = "read.between";
 /// What a kGivenValue is where a function gives it, by `global run`.
 inline constexpr std::string_view kGivenLater = "assigned.later";
 bool says_of_a_module(std::string_view label) noexcept;
@@ -88,6 +96,19 @@ enum class Annotation : std::uint8_t {
 };
 
 Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_view path);
+
+/// What is kReadBetween of a file with all its references, in their order.
+struct ReadBetween {
+    StrRef name;
+    Range at;
+};
+
+std::vector<ReadBetween> read_between(const FileFacts& facts);
+
+/// `reads`: where a name is kReadBetween, `all` that binds it in order. The end of the last above
+/// each, once.
+std::vector<std::uint32_t> bound_above(std::span<const std::uint32_t> reads,
+                                       const std::vector<TopBinding>& all);
 
 /// A variable: each value it is given is its own (TopBinding::By::value).
 bool keeps_its_values(DefKind kind) noexcept;

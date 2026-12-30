@@ -6,6 +6,7 @@
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
+#include "provided_as.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 
@@ -56,20 +57,26 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         const auto parent = defs.parent[p];
         const auto parent_q =
             parent == extract::kNone ? std::string_view{} : facts_.str(defs.qualified_name[parent]);
-        if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
+        // A module joins by its own separator: PHP's `Till::Shop\load` is in `Till::Shop`, a
+        // namespace in a function, and says nothing of a `Till`.
+        const bool nested = front.size() == parent_q.size() + self_.module_sep.size() &&
+                            front.starts_with(parent_q) && front.ends_with(self_.module_sep);
+        if (cut == std::string_view::npos || nested || q.substr(0, cut) == parent_q) {
             continue;
         }
         if (extends) {
             return extension_receiver(p); // its receiver as an import or an alias names it
         }
+        const auto written = q.substr(0, cut);
         if (self_.language == "rust") {
-            return rust_impl_type(p, q.substr(0, cut));
+            return rust_impl_type(p, written);
         }
+        // Whoever asks, the class's own file too: another one of the name leaves nothing to tell
+        // whose member it is. Also when nothing has the name yet: the class may still come.
+        const auto last = written.rfind(self_.sep);
+        consult(written.substr(last == std::string_view::npos ? 0 : last + self_.sep.size()));
         const bool cpp = self_.language == "cpp";
-        if (cpp) { // also when nothing has the name yet: the class may still come
-            consult(cpp_last(q.substr(0, cut)));
-        }
-        const auto qsid = ws_.strings.find(q.substr(0, cut));
+        const auto qsid = ws_.strings.find(written);
         if (!qsid) {
             continue;
         }
@@ -83,7 +90,8 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
             }
         }
         prefer_file(owners, file_);
-        if (self_.language == "swift") {
+        if (self_.language == "swift" && owners.size() > 1) {
+            consult(brought_by(ws_.files.path(file_))); // its imports say which, to other files too
             prefer_swift_module(owners);
         }
         if (owners.size() == 1) {
@@ -158,6 +166,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         const bool seen = self_.language == "csharp"  ? detail::csharp_nearest(ws_, file_, found)
                           : self_.language == "swift" ? prefer_swift_module(found)
                                                       : true;
+        if (self_.language == "swift") { // the labels of `Till.init(by: 1)` are part of its name
+            Overloads(*this).prefer_taking(found);
+        }
         auto o = Outcome::of(std::move(found), Provenance::resolved);
         if (!seen || (self_.language == "ruby" && scope == extract::kNone &&
                       ruby_constant(receiver) && ruby().in_library(enclosing))) {

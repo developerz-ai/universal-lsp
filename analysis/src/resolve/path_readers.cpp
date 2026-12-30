@@ -3,6 +3,7 @@
 #include "definition_readers.hpp"
 #include "imports.hpp"
 #include "invalidation.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "provided_as.hpp"
 #include "python_exports.hpp"
@@ -44,18 +45,25 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     const auto& facts = record.surface();
     const auto path = ws.files.path(waiting);
     const bool python = record.language == "python";
-    if (record.imports.size() != facts.imports.size()) {
-        if (python) {
-            readers_of_imports(ws, waiting, dirty);
-        }
+    if (python && record.imports.size() != facts.imports.size()) {
+        readers_of_imports(ws, waiting, dirty);
         return true; // new itself: not resolved yet
     }
     if (record.language == "rust" || record.language == "kotlin") {
         return true; // a path in its code asks for files as an import does
     }
+    const bool told = python || DefinitionReaders::of(ws, record.language);
+    // Lua: the functions that it adds to a table of another file, whoever has that from there.
+    const bool hands_on = record.reexports || !added_to(facts).empty();
+    // Given in this batch: `record.imports` is still what the text before it said, or nothing.
+    const bool given = !python && (record.imports.size() != facts.imports.size() ||
+                                   ws.edited.files().contains(waiting));
+    if (given && (record.imports.empty() || !(told || hands_on))) {
+        return true; // it resolves again, and nobody looked through it
+    }
     // A test, of the file that came or went. Its imports may say more, to others.
     const auto subject = subject_base(paths::basename(path));
-    bool moved = subject && stems.contains(paths::stem(*subject));
+    bool moved = given || (subject && stems.contains(paths::stem(*subject)));
     // Which of them it waits for, and whether an import of its own spells it. No set: a
     // monorepo has a thousand files that wait for a `src`.
     using Awaited = std::pair<std::string_view, bool>;
@@ -68,7 +76,6 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     std::ranges::sort(awaited);
     const auto again = std::ranges::unique(awaited);
     awaited.erase(again.begin(), again.end());
-    const bool told = python || DefinitionReaders::of(ws, record.language);
     // Which folder above a module of Python is a package says where an import of it is looked for.
     const auto package = std::ranges::lower_bound(awaited, "__init__", {}, &Awaited::first);
     const bool all = python && package != awaited.end() && package->first == "__init__" &&
@@ -82,8 +89,8 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     FlatSet<std::string_view> moved_specs;
     FlatSet<Sid> consulted;
     std::vector<std::string> named_stems;
-    for (std::uint32_t i = 0; i < facts.imports.size() && (record.reexports || told || !moved);
-         ++i) {
+    std::vector<FileId> led_to; // before, by an import that hands on all of them
+    for (std::uint32_t i = 0; i < facts.imports.size() && (hands_on || told || !moved); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         auto spelled = import_stems(spec);
         std::ranges::move(entry_stems(record.language, path, spec, ws),
@@ -101,8 +108,12 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
         auto now = resolve_statement(ws, record, path, i, &named_stems);
         detail::watch_import(ws, record.language, spec, now, consulted);
         leads = leads || (python && leads_through(facts, i, those.modules));
-        if (now == record.imports[i]) {
+        if (!given && now == record.imports[i]) {
             continue;
+        }
+        if (!given && !python && std::ranges::binary_search(record.star_exports, i)) {
+            const auto& was = record.imports[i].targets;
+            led_to.insert(led_to.end(), was.begin(), was.end());
         }
         moved = true;
         leads = leads || python;
@@ -113,6 +124,11 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
             if (shows) {
                 through.insert(*stems.find(stem));
             }
+        }
+    }
+    if (given && !moved_specs.empty() && !record.star_exports.empty()) {
+        for (const auto& import : record.imports) { // which of them had the star is not told
+            led_to.insert(led_to.end(), import.targets.begin(), import.targets.end());
         }
     }
     if (told && !moved_specs.empty()) {
@@ -130,9 +146,14 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
                 ws.reverse.dependents_of_name(record.def_name[d], dirty);
             }
         }
+    }
+    if (hands_on && !moved_specs.empty()) {
+        // By the names that it has from there now, and had: nobody waits for a file that another
+        // one names.
         FlatSet<Sid> reexported;
-        if (record.reexports) {
-            reexported_names(ws, path, record.language, facts, reexported);
+        reexported_names(ws, path, record.language, facts, reexported);
+        for (const auto file : led_to) {
+            shown_names(ws, file, reexported);
         }
         for (const auto name : reexported) {
             ws.reverse.dependents_of_name(name, dirty);

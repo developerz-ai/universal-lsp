@@ -25,9 +25,10 @@ std::string binding_of(std::string_view name, std::string_view path);
 /// (reexports_of): a line for each such name, which it starts with and a \x1f ends.
 std::vector<std::string> bound_lines(const extract::FileFacts& facts);
 
-/// What `files` have by the name; `at`: for code at that place of the one that it is.
+/// What `files` have by the name; `at`, `from`: for code at that place of the one that it is
+/// (python_bound()).
 Workspace::ExportWalk python_exports(Workspace& ws, std::span<const FileId> files, Sid sid,
-                                     std::uint32_t at);
+                                     std::uint32_t at, std::uint32_t from = extract::kNone);
 /// What the imports `rows` of `file`, which all bind the name, give it.
 Workspace::ExportWalk python_imported(Workspace& ws, FileId file,
                                       std::span<const std::uint32_t> rows, Sid sid);

@@ -212,5 +212,44 @@ TEST(ProjectConfig, IncludeDirectoriesAreCapped) {
     EXPECT_EQ(config.include_dirs_for("f4999.c"), std::vector<std::string>{"d4999"});
 }
 
+// What a package closes is told from what is not read, and from a package without `exports`.
+TEST(ProjectConfig, NamesThatAPackageCloses) {
+    const auto closed = [](const std::string& fields) {
+        ProjectConfig config("/ws");
+        EXPECT_TRUE(config.set("package.json", R"({"name": "p", )" + fields + "}"));
+        return config.package_named("p")->closed;
+    };
+    using Names = std::vector<std::string>;
+    EXPECT_EQ(closed(R"("exports": {"./*": "./src/*.js", "./internal/*": null})"),
+              Names{"./internal/*"});
+    EXPECT_EQ(closed(R"("imports": {"#db": {"node": null, "default": null}})"), Names{"#db"});
+    EXPECT_EQ(closed(R"("exports": {"./a": {"node": "./a.js", "default": null}})"), Names{});
+    EXPECT_EQ(closed(R"("exports": null)"), Names{});
+    EXPECT_EQ(closed(R"("main": "a.js")"), Names{});
+}
+
+TEST(ProjectConfig, WhereAPathIsWrittenWithItsEnding) {
+    const auto whole = [](const std::string& options) {
+        ProjectConfig config("/ws");
+        EXPECT_TRUE(config.set("tsconfig.json", R"({"compilerOptions": {)" + options + "}}"));
+        return config.takes_whole_paths("src/a.ts");
+    };
+    EXPECT_TRUE(whole(R"("module": "NodeNext")"));
+    EXPECT_TRUE(whole(R"("moduleResolution": "node16")"));
+    EXPECT_TRUE(whole(R"("module": "node18")"));
+    EXPECT_FALSE(whole(R"("moduleResolution": "node10")"));
+    EXPECT_FALSE(whole(R"("moduleResolution": "node")"));
+    EXPECT_FALSE(whole(R"("module": "nodenext", "moduleResolution": "bundler")"));
+    EXPECT_FALSE(whole(""));
+
+    ProjectConfig config("/ws");
+    EXPECT_FALSE(config.takes_whole_paths("a.ts"));
+    ASSERT_TRUE(config.set("tsconfig.json", R"({"compilerOptions": {"module": "nodenext"}})"));
+    ASSERT_TRUE(config.set("app/tsconfig.json", R"({"extends": "../tsconfig.json"})"));
+    EXPECT_TRUE(config.takes_whole_paths("app/src/a.ts"));
+    ASSERT_TRUE(config.set("web/tsconfig.json", R"({"extends": "./tsconfig.json"})")); // itself
+    EXPECT_FALSE(config.takes_whole_paths("web/a.ts"));
+}
+
 } // namespace
 } // namespace ulsp::analysis::resolve

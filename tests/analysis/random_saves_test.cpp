@@ -367,6 +367,7 @@ const std::map<std::string, const test::Project*> kProjects{
     {"given_items", &kGivenRust},
     {"frameworks", &test::kFrameworks},
     {"headers", &kHeaders},
+    {"lua_modules", &test::kLuaModules},
     {"macros", &kMacros},
     {"modules", &test::kModules},
     {"open_imports", &kOpenImports},
@@ -377,6 +378,7 @@ const std::map<std::string, const test::Project*> kProjects{
     {"routes", &kRoutes},
     {"shared_packages", &test::kSharedPackages},
     {"shown", &test::kShown},
+    {"strangers", &test::kStrangers},
     {"type_places", &test::kTypePlaces}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
@@ -398,7 +400,8 @@ TEST_P(RandomSavesOfProjects, LeaveWhatAFreshGraphSays) {
 
 INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("a_crate_of_scopes", "php_scopes",
-                                                          "python_scopes", "python_uses"),
+                                                          "python_scopes", "python_uses",
+                                                          "strangers"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -429,14 +432,14 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
 
 // What joins files that do not name each other: an autoloader, a test framework, a package, a
 // module between them; and what looks as if it did.
-INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("ambient_modules", "autoloads",
-                                                          "confined", "factories", "frameworks",
-                                                          "modules", "shared_packages", "shown",
-                                                          "type_places"),
-                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
-                                          testing::Values("extracted", "restored")),
-                         name_seed_start);
+INSTANTIATE_TEST_SUITE_P(
+    Joined, RandomSavesOfProjects,
+    testing::Combine(testing::Values("ambient_modules", "autoloads", "confined", "factories",
+                                     "frameworks", "lua_modules", "modules", "shared_packages",
+                                     "shown", "type_places"),
+                     testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                     testing::Values("extracted", "restored")),
+    name_seed_start);
 
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
@@ -475,9 +478,9 @@ INSTANTIATE_TEST_SUITE_P(
     Projects, RandomBatches,
     testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
                                      "confined", "crates", "factories", "frameworks", "given_items",
-                                     "headers", "macros", "modules", "overrides", "php_scopes",
-                                     "python_scopes", "python_uses", "routes", "shared_packages",
-                                     "shown", "type_places"),
+                                     "headers", "lua_modules", "macros", "modules", "overrides",
+                                     "php_scopes", "python_scopes", "python_uses", "routes",
+                                     "shared_packages", "shown", "strangers", "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

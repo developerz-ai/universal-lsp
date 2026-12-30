@@ -53,13 +53,13 @@ struct Defs {
     std::vector<StrRef> type;
     /// What tells a definition from another of its name by how it is called. A method's
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
-    /// labels, Go with its results behind them. In Kotlin of a function too, and of an alias the
-    /// function type it names: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
-    /// `(&self)`, of a Rust macro what it makes of the items it is given
-    /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
-    /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
-    /// Java enum's constant how many it passes. In Elixir and Erlang, of a function how many it
-    /// takes. Empty when that is not plainly said; absent when it is for all.
+    /// labels, Go with its results behind them. In Swift and Kotlin of a function too, there of an
+    /// alias its function type: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
+    /// `(&self)`, of a macro what it makes of its items (extract/rust_macro_names.hpp). Of a C#
+    /// `partial` type what it is given, `(K,V)`. Java, C#, Kotlin, Scala: of a constructor how many
+    /// arguments it takes (`1-2`, `1-` with no most), of a type the same of the one its head
+    /// declares, of a Java enum's constant how many it passes. In Elixir and Erlang, of a function
+    /// how many it takes. Empty when that is not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
@@ -112,19 +112,18 @@ struct Refs {
     /// association what the model calls it, `cart` or `lines[]` (kSeveral), via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
-    /// 1 for a base the class may not have: an `include` its body runs under a
-    /// condition (Ruby `include M if x`, `@reference.inherit.guarded`), or one of
-    /// its singleton class (`extend M if x`, `@reference.inherit.singleton.guarded`).
-    /// C++: one that names a parameter of a template around the class (`struct D :
-    /// B<T>`), in which a bare name is not looked up.
+    /// 1 for a base the class may not have: an `include` its body runs under a condition (Ruby
+    /// `include M if x`, `@reference.inherit.guarded`), or one of its singleton class (`extend M if
+    /// x`, `@reference.inherit.singleton.guarded`). C++: one that names a parameter of a template
+    /// around the class (`struct D : B<T>`), in which a bare name is not looked up.
     std::vector<std::uint8_t> guarded;
-    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same
-    /// call names another module after it. A base of the singleton class of the class
-    /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
-    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
-    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
-    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate. Of a base of
-    /// ECMAScript what base_is_value() does, of a read there what checked_against() does.
+    /// How the class around has a base (`Mixin`), with kMixinListed on it where the same call
+    /// names another module after it. A base of the singleton class of the class around is credited
+    /// to no definition (Ruby `extend M`, `self.extend M` in its body,
+    /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
+    /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
+    /// (kTypesWritten). Of a read behind_colons(), in Python and of a type kReadThere, kReadLate.
+    /// Of a base of ECMAScript base_is_value(), of a read there checked_against().
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const {
@@ -142,11 +141,12 @@ struct Refs {
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
 
-    /// How many arguments call `row` passes, in the languages where that says which function of
-    /// the name is meant (named_by_arity); nullopt where it is not told.
+    /// How many arguments call `row` passes, where that says which function of the name is meant
+    /// (named_by_arity); nullopt where it is not told.
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
-        const bool told = context[row] == RefContext::call && mixin[row] != 0;
-        return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+        const auto of = mixin[row];
+        const bool told = context[row] == RefContext::call && of != 0 && of < kTypesWritten;
+        return told ? std::optional(static_cast<std::uint8_t>(of - 1)) : std::nullopt;
     }
 
     /// Whether read `row` of Java or Kotlin is the name in `this::size`, `Till::size` or `::size`.

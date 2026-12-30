@@ -4,6 +4,7 @@
 #include "closed_sets.hpp"
 #include "lookup.hpp"
 #include "records.hpp"
+#include "rust_blocks.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -95,7 +96,8 @@ static void beside(RustFound& found, const RustFound& nearer) {
     found.doubt = found.doubt || either || (nearer.external && !nearer.refs.empty());
 }
 
-RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing) {
+RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing,
+                               std::span<const std::uint32_t> without) {
     const auto name = consult(text);
     enclosing = rust_around(enclosing);
     const auto at = place(enclosing);
@@ -150,7 +152,9 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     const auto& uses = ws_.rust.uses(file_);
     std::vector<Step> steps;
     const auto gather = [&](const auto& entry) {
-        if (const auto& use = uses.all[entry.row]; use.in_block && use.space == here.inner) {
+        if (const auto& use = uses.all[entry.row];
+            use.in_block && use.space == here.inner &&
+            std::ranges::find(without, use.row) == without.end()) {
             steps.push_back({entry.begin, entry.end, use.glob, &use});
         }
         return true;
@@ -160,19 +164,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
         return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
     });
-    // `use crate::a; use a::f;`: used() starts at the module, and the block has another `a`.
-    const auto starts_in_a_block = [&](const RustUse& use) {
-        bool any = false;
-        if (const auto first = ws_.strings.find(use.path.front())) {
-            uses.named.around(
-                *first, facts_.imports.range[use.row].bytes.begin, [&](const auto& entry) {
-                    const auto& other = uses.all[entry.row];
-                    any = other.in_block && other.space == here.inner && other.row != use.row;
-                    return !any;
-                });
-        }
-        return any;
-    };
+    RustBlocks blocks(*this, without);
     RustTrace trace;
     bool doubt = false;
     // What a `use` an `#[cfg]` may leave out answered: the next answer out is one too.
@@ -213,10 +205,8 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
         for (; i < steps.size() && steps[i].begin == level.begin && steps[i].glob == level.glob;
              ++i) {
             const auto& use = *steps[i].use;
-            const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
-                                        : ws_.rust.used(here, use, need, trace);
+            const auto one = blocks.used(use, text, need, trace);
             missed = missed || one.refs.empty();
-            found.doubt = found.doubt || (!use.path.empty() && starts_in_a_block(use));
             // A crate not indexed too, and what a glob finds under an `#[cfg]` of its own.
             conditional = conditional || use.conditional || (level.glob && one.absent);
             found.add(one);
@@ -476,7 +466,7 @@ void Lookup::rust_imports(std::vector<ImportResolution>& imports) {
         import = {};
     }
     for (const auto& use : ws_.rust.uses(file_).all) {
-        const auto found = ws_.rust.files(file_, use, trace);
+        const auto found = RustBlocks(*this).files(use, trace);
         auto& import = imports[use.row];
         inside[use.row] = inside[use.row] || !found.refs.empty();
         for (const auto ref : found.refs) {

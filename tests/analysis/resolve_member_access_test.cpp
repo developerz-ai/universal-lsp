@@ -153,7 +153,8 @@ TEST(MemberReads, MeanNoMethodWhereACallIsWrittenAsOne) {
     expect(kotlin, "a.kt:Held.call -calls[resolved]-> a.kt:Held.run");
 
     // Laravel's `$this->ropes` runs `ropes()`, where nothing declares such a property.
-    const auto php = edges({{"a.php", "<?php\nclass Base { protected $size = 1; }\n"
+    const auto php = edges({{"a.php", "<?php\nuse Illuminate\\Database\\Eloquent\\Model;\n"
+                                      "class Base extends Model { protected $size = 1; }\n"
                                       "class Till extends Base {\n"
                                       "  function size() { return $this->size; }\n"
                                       "  function ropes() { return 1; }\n"
@@ -188,6 +189,15 @@ TEST(PrivateMembers, OfAnotherFileAreNoCandidates) {
     expect(edges({{"a.cs", "partial class Q { private void Run() { } }\n"},
                   {"b.cs", "partial class Q { void Go() { Pick().Run(); } }\n"}}),
            "b.cs:Q.Go -calls_candidate[heuristic of 1]-> a.cs:Q.Run");
+}
+
+// A line in the wrong place, as a file has it while it is written: `load` is of the namespace, and
+// of no class that is called as the function around that.
+TEST(TypeQualifiers, APhpFunctionAroundANamespaceIsNoClass) {
+    const auto found = edges({{"a.php", "<?php\nfunction Till() {\nnamespace Shop;\n"
+                                        "function load() { $this->sell(); }\n}\n"},
+                              {"b.php", "<?php\nclass Till { function sell() {} }\n"}});
+    expect(found, "a.php:Till::Shop\\load -calls_candidate[heuristic of 1]-> b.php:Till::sell");
 }
 
 } // namespace

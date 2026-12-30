@@ -6,6 +6,7 @@
 // (PythonModules::halts). Of a name it asked too who asks for a class that has it as its base, by
 // what stands above that class. An import of a library, and one more function anywhere in a file,
 // are no news to any of these.
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/resolve/python_bound.hpp"
 #include "invalidation.hpp"
 #include "paths.hpp"
@@ -62,7 +63,7 @@ private:
 class Statements {
 public:
     Statements(Workspace& ws, FileId file, const extract::FileFacts& facts)
-        : modules_(ws, file, facts), file_(file), facts_(facts) {
+        : modules_(ws, file, facts), file_(file), facts_(facts), arms_(facts) {
         const auto& im = facts.imports;
         const auto folder = paths::dirname(ws.files.path(file));
         const bool package = modules_.is_package(file);
@@ -79,7 +80,14 @@ public:
                 run_.push_back({im.range[i].bytes.begin, std::move(run)});
             }
         }
+        const auto& said = facts.literals;
+        for (std::uint32_t k = 0; k < said.size(); ++k) {
+            if (facts.str(said.label[k]) == extract::kReadBetween) {
+                annotated_[facts.str(said.value[k])].push_back(said.range[k].bytes.begin);
+            }
+        }
         read_above_all();
+        read_in_arms();
     }
 
     /// The names that it says something of.
@@ -100,7 +108,9 @@ public:
     /// module reads it before the last of those; "*": its stars.
     std::string of(std::string_view name) {
         std::vector<std::pair<std::uint32_t, std::string>> all;
-        for (const auto& by : modules_.bindings(file_, name)) {
+        const auto binds = modules_.bindings(file_, name);
+        all.reserve(binds.size());
+        for (const auto& by : binds) {
             all.emplace_back(by.end, in_words(by));
         }
         const auto& im = facts_.imports;
@@ -126,6 +136,15 @@ public:
             out += '\x1f' + words;
         }
         until(run_.size());
+        if (const auto read = annotated_.find(name); read != annotated_.end()) {
+            for (const auto place : extract::bound_above(read->second, binds)) {
+                const auto above = std::ranges::upper_bound(binds, place, {}, &TopBinding::end);
+                out += '\x1c' + std::to_string(above - binds.begin());
+            }
+        }
+        if (const auto armed = armed_.find(name); armed != armed_.end() && binds.size() > 1) {
+            out += '\x1b' + arms_.words(binds, armed->second.at, armed->second.by);
+        }
         if (const auto early = early_.find(name); early != early_.end()) {
             const auto bound = std::views::keys(all);
             for (const auto& [at, by] : early->second) {
@@ -156,12 +175,34 @@ public:
     /// The files that `from shop import tills` runs none of.
     std::vector<FileId> hidden() { return modules_.hidden(file_); }
 
+    /// Where the imports that both texts have lead otherwise: what else a file says tells whether
+    /// its folder is a root (PythonLead).
+    bool lead_elsewhere(Statements& other) {
+        auto now = other.leads();
+        return std::ranges::any_of(leads(), [&](const auto& each) {
+            const auto its = now.find(each.first);
+            return its != now.end() && its->second != each.second;
+        });
+    }
+
 private:
     /// An import that runs files, and where it begins.
     struct Run {
         std::uint32_t at = 0;
         std::vector<FileId> files;
     };
+
+    /// By module, but for the ones that are named from the file's own folder.
+    std::map<std::string_view, PythonModules::Called> leads() {
+        std::map<std::string_view, PythonModules::Called> out;
+        const auto& spec = facts_.imports.spec;
+        for (std::uint32_t i = 0; i < spec.size(); ++i) {
+            if (const auto its = facts_.str(spec[i]); !its.starts_with('.')) {
+                out.try_emplace(its, modules_.lead(file_, i));
+            }
+        }
+        return out;
+    }
 
     /// Who asks what `Box` of `class Box(lib.Base)` has asks for the `lib` of the place where that
     /// stands, and an import may be moved past it.
@@ -188,6 +229,25 @@ private:
             early_[std::string(name)].emplace_back(at, by);
             if (!all.stars().empty()) {
                 early_["*"].emplace_back(at, by);
+            }
+        }
+    }
+
+    /// Who asks what `Box` of `if NEW: class Box(Base)` has asks for the `Base` of that arm.
+    void read_in_arms() {
+        const auto& refs = facts_.refs;
+        const bool starred = !extract::TopNames(facts_).stars().empty();
+        for (std::uint32_t r = 0; !arms_.empty() && r < refs.size(); ++r) {
+            const auto at = refs.range[r].bytes.begin;
+            if (!arms_.around(at)) {
+                continue;
+            }
+            const auto path = facts_.str(refs.receiver[r]);
+            const auto name =
+                path.empty() ? facts_.str(refs.name[r]) : path.substr(0, path.find('.'));
+            armed_[std::string(name)].add(at, made_at(at));
+            if (starred) {
+                armed_["*"].add(at, std::string(name) + ' ' + made_at(at));
             }
         }
     }
@@ -236,12 +296,28 @@ private:
     FileId file_;
     const extract::FileFacts& facts_;
     std::vector<Run> run_;
+    /// By name, where an annotation means another than in the end (extract::kReadBetween).
+    std::map<std::string_view, std::vector<std::uint32_t>> annotated_;
     /// The files of the package that it runs, by name, and by which imports.
     std::map<std::string, std::vector<std::uint32_t>, std::less<>> beside_;
     std::map<std::pair<std::size_t, std::size_t>, std::string> between_;
     /// By name, where what runs with the module reads it above some statement that binds one, and
     /// for what; "*": any name.
     std::map<std::string, std::vector<std::pair<std::uint32_t, std::string>>, std::less<>> early_;
+
+    /// The same of what reads it in an arm of an `if` or a `try`, whenever that runs.
+    struct Read {
+        std::vector<std::uint32_t> at;
+        std::vector<std::string> by;
+
+        void add(std::uint32_t place, std::string in) {
+            at.push_back(place);
+            by.push_back(std::move(in));
+        }
+    };
+
+    extract::PythonArms arms_;
+    std::map<std::string, Read, std::less<>> armed_;
 };
 
 } // namespace
@@ -277,6 +353,9 @@ void dependents_of_statements(Workspace& ws, FileId id, const extract::FileFacts
         std::ranges::set_difference(all, old, std::back_inserter(out.second));
         return out;
     };
+    if (was.lead_elsewhere(now)) {
+        readers(imports_of(path));
+    }
     auto ran = was.run();
     if (!gone_and_new(ran, now.run()).first.empty()) {
         readers(runs_of(path));

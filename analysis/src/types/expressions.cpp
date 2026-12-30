@@ -415,8 +415,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     const auto* bound = bare ? lookup(text(callee)) : nullptr;
     const bool several = bound != nullptr && bound->several; // `args` may move what it stands in
-    // What a function of another file gives, or one with several signatures: the resolver holds
-    // each against what is passed.
+    // What a function of another file gives, or one of several here: the resolver holds each
+    // against what is passed.
     const auto as_resolved = [&] {
         return called_as(solver_, store_.external(store_.intern(text(callee))), n, args,
                          why(n, "call"));
@@ -427,9 +427,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         }
         return store_.unknown();
     }
-    if (bare && bound == nullptr) {
-        // A function this file does not define: what it returns is the
-        // resolver's to find (Defs.type of the target, across files).
+    if (bare && (bound == nullptr || (several && !script()))) {
+        // Not one function of this file: what it gives (Defs::type) is the resolver's to find.
         const bool runs_on_given =
             rules_.style == Style::kotlin && lambda && arg_nodes.size() == 1 &&
             std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end();

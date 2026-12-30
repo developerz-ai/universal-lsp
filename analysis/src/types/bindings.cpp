@@ -166,9 +166,11 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     }
     // `const { load } = api` reads `api.load`, whatever `api` is.
     const bool members = script() && parse::type_of(target) == "object_pattern";
-    // `const own = api` is that one for good.
-    const bool same = script() && declares && annotated == kNoId &&
-                      text(ts_node_child(parse::parent_of(n), 0)) == "const";
+    // `const own = api` is that one for good, and Python's `kind = Store` may be a class elsewhere.
+    const bool same =
+        annotated == kNoId &&
+        (rules_.style == Style::python ||
+         (script() && declares && text(ts_node_child(parse::parent_of(n), 0)) == "const"));
     const auto held = members ? receiver(value, depth + 1)
                       : same  ? held_value(value, depth + 1)
                               : expr(value, depth + 1);

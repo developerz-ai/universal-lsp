@@ -20,7 +20,7 @@ std::string function_takes(std::string_view language, DefKind kind, TSNode node,
                            std::string_view source);
 
 /// Refs::passed of a call by `name`, as Refs::mixin holds it: 0 where the syntax does not settle
-/// it (`f(unquote_splicing(all))`), and in the other languages.
+/// it (`f(unquote_splicing(all))`). Of C# and Kotlin types_written(); 0 in the other languages.
 std::uint8_t arguments_passed(std::string_view language, TSNode name, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail

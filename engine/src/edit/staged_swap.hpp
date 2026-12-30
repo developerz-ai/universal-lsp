@@ -24,6 +24,16 @@ namespace fs = std::filesystem;
 inline constexpr const char* space_fix = "check the directory is writable and the disk has space";
 inline constexpr const char* replace_fix = "check the file is writable";
 
+/// Starts every staging directory's name, so that one a crash left behind is
+/// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
+inline constexpr const char* staging_prefix = ".ulsp-tmp-";
+
+/// What Windows calls the file that is replaced, for as long as it is in the staging directory.
+inline constexpr const char* replaced_name = "old";
+
+/// Which file it is, on which disk, by whatever path it is reached.
+using FileId = std::array<std::uint64_t, 2>;
+
 enum class Swap : std::uint8_t {
     done,        // the target holds the staged file, and the stage the target's
     unsupported, // this filesystem cannot

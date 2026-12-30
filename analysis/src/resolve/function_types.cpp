@@ -82,7 +82,9 @@ std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     }
     if (!spelled) {
         const auto one = definition(a);
-        if (!one || one != definition(b)) {
+        // `String` in two files, neither of which has a type of the name, is the library's.
+        const bool library = !one && a.file != b.file && a.type == b.type;
+        if (one != definition(b) || (!one && !library)) {
             return std::nullopt;
         }
     }

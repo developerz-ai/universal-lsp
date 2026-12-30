@@ -273,6 +273,19 @@ bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t 
     return true;
 }
 
+bool Solver::read_several(Sym owner, TermId on, TermId slot, const Constraint& c,
+                          std::uint32_t index) {
+    // `kit()` beside `kit(int)` are no one function, and which is meant is not told here: the
+    // resolver, which sees what each gives, says it.
+    const auto* info = find_class(owner);
+    const bool several = info != nullptr && info->several.contains(c.member) &&
+                         store_.shallow(slot) == store_.unknown();
+    if (several) {
+        read_elsewhere(on, c, index);
+    }
+    return several;
+}
+
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {
     const auto it = otherwise_.find(index);
     if (it == otherwise_.end()) {

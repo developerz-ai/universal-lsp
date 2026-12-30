@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_MCP_TOOL_ENV_HPP
 
 #include "engine/core/clock.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/index/disk_looks.hpp"
 #include "engine/index/index_snapshot.hpp"
@@ -20,6 +21,7 @@
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
@@ -84,17 +86,24 @@ public:
     void note_focus(const std::vector<std::string>& items);
     std::vector<std::string> focus() const;
 
+    /// Keeps that a preview of `call` showed the edits `shown`; both are hashes.
+    void note_preview(core::Hash128 call, core::Hash128 shown);
+    /// What the last preview of `call` showed, once: whoever asks writes it or shows another.
+    std::optional<core::Hash128> take_preview(core::Hash128 call);
+
     /// Where the last scan for a name stopped: the next call for it goes on from there.
     indexer::ScanProgress& scanned() noexcept { return scanned_; }
 
 private:
     static constexpr std::size_t max_focus = 32;
+    static constexpr std::size_t max_previews = 32;
 
     const bool resumed_;
     mutable std::mutex mutex_;
     std::set<std::string, std::less<>> sent_;
     std::set<std::pair<std::filesystem::path, std::uint64_t>> epochs_; // resumed: told since
     std::vector<std::string> focus_;
+    std::vector<std::pair<core::Hash128, core::Hash128>> previews_; // newest last
     indexer::ScanProgress scanned_;
 };
 

@@ -6,7 +6,6 @@
 #include <gtest/gtest.h>
 
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -189,7 +188,7 @@ const std::vector<Save> kSaves{
     {"RustAParentModuleComes",
      {{"src/face/args.rs", "use super::h;\n"}},
      {{"src/face.rs", "// to come\n"}},
-     true},
+     Save::Changes::waits},
     // A file whose text moves is not resolved again; who looks a member up through its class
     // is, for another reason. The import and the call are references before the base.
     {"PythonAClassMovesBetweenItsBaseAndItsUser",
@@ -476,10 +475,10 @@ TEST(MovedRows, AreFollowedThroughEverySaveOfABatch) {
         test::ExtractedFiles extracted;
         auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
         test::load(*graph, files, extracted);
-        std::set<std::string> unlabelled;
+        test::Kept kept;
         if (start == test::Start::restored) {
+            kept = test::kept_of(*graph, files);
             graph = test::restored(*graph, files, extracted);
-            unlabelled = {"a.ts", "b.ts", "use.ts"};
         }
         const std::vector<std::pair<std::string, int>> saves{
             {"a.ts", 3}, {"b.ts", 2}, {"a.ts", 0}, {"a.ts", 2}, {"b.ts", 1}};
@@ -490,9 +489,9 @@ TEST(MovedRows, AreFollowedThroughEverySaveOfABatch) {
         for (const auto file : graph->settle()) {
             const std::string path(graph->resolver().path(file));
             EXPECT_NE(path, "use.ts") << "it is resolved anew, and nothing of it is moved";
-            unlabelled.erase(path);
+            kept.erase(path);
         }
-        EXPECT_EQ(test::differs(*graph, files, unlabelled, extracted), "");
+        EXPECT_EQ(test::differs(*graph, files, kept, extracted), "");
     }
 }
 

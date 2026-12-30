@@ -321,8 +321,12 @@ add_library(ulsp_index
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/definition_guard.cpp
+    src/edit/move_doubts.cpp
+    src/edit/move_entries.cpp
     src/edit/move_files.cpp
+    src/edit/move_leads.cpp
     src/edit/move_mentions.cpp
+    src/edit/move_own_paths.cpp
     src/edit/move_paths.cpp
     src/edit/move_plan.cpp
     src/edit/move_python.cpp
@@ -433,6 +437,7 @@ add_library(ulsp_index
     src/index/reference_sites.cpp
     src/index/single_refs.cpp
     src/index/proven_elsewhere.cpp
+    src/index/trusted_sites.cpp
     src/index/protobuf.cpp
     src/index/query_edge.cpp
     src/index/query_graph.cpp
@@ -513,6 +518,7 @@ add_library(ulsp_index
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/bounded_lists.cpp
+    src/mcp/tools/carried_files.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
@@ -525,6 +531,7 @@ add_library(ulsp_index
     src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
+    src/mcp/tools/move_notes.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/relations_walk.cpp
@@ -538,6 +545,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
+    src/mcp/tools/stopped_move.cpp
     src/mcp/tools/structural_search.cpp
     src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp

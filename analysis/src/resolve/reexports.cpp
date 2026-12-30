@@ -5,6 +5,7 @@
 #include "imported_values.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
 #include "python_uses.hpp"
@@ -89,6 +90,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
         return out;
     }
     std::ranges::move(bound_lines(facts), std::back_inserter(out));
+    std::ranges::move(added_to(facts), std::back_inserter(out));
     std::ranges::move(alias_lines(facts), std::back_inserter(out));
     return out;
 }
@@ -120,8 +122,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
 
 const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid name,
                                               std::uint32_t at) {
-    // Shared by every lookup of this batch; the stems of what it followed are
-    // replayed into this file's.
+    // Shared by every lookup of this batch: what it asked for, each that asks for it notes. That a
+    // statement leads elsewhere is told by the names it hands on (path_readers.cpp).
     const WalkAsked key{.files = of, .name = name, .at = at};
     auto it = ws_.export_walks.find(key);
     if (it == ws_.export_walks.end()) {
@@ -144,9 +146,6 @@ const Workspace::ExportWalk& Lookup::asked(const Workspace::ExportWalk& walk) {
         if (consulted_.insert(all.front()).second) {
             consulted_.insert(all.begin(), all.end());
         }
-    }
-    for (const auto k : walk.missing) {
-        follow(k);
     }
     return walk;
 }
@@ -186,13 +185,19 @@ bool Lookup::says_default(std::span<const FileId> files) {
     });
 }
 
-void Lookup::follow(std::uint64_t statement) {
-    if (stemmed_.insert(statement).second) {
-        const auto& facts = rec(static_cast<FileId>(statement >> 32U)).surface();
-        for (auto& s : import_stems(facts.str(facts.imports.spec[statement & 0xFFFFFFFFU]))) {
-            stems_.push_back(std::move(s));
-        }
+const std::vector<FileId>& Lookup::leads_to(FileId file, std::uint32_t import) {
+    const auto key = (std::uint64_t{file} << 32U) | import;
+    auto it = ws_.reexport_targets.find(key);
+    if (it == ws_.reexport_targets.end()) {
+        const auto& r = rec(file);
+        auto res = resolve_import({.language = r.language,
+                                   .importer = ws_.files.path(file),
+                                   .spec = r.surface().str(r.surface().imports.spec[import]),
+                                   .bound = {}},
+                                  ws_);
+        it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
     }
+    return it->second;
 }
 
 void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
@@ -216,23 +221,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t 
         // What statement `i` brings in as `called`, in the module it names.
         const auto pass_on = [&](std::uint32_t i, std::string_view called, Sid as) {
             ws_.candidates_examined.step();
-            const auto key = (std::uint64_t{f} << 32U) | i;
-            auto it = ws_.reexport_targets.find(key);
-            if (it == ws_.reexport_targets.end()) {
-                auto res = resolve_import({.language = r.language,
-                                           .importer = ws_.files.path(f),
-                                           .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
-                                          ws_);
-                it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
-            }
-            if (it->second.empty()) {
-                out.missing.push_back(key);
-            }
+            const auto targets = leads_to(f, i); // a copy: the recursion may rehash the map
             // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
             // module does not say what its default is, most likely one called `run`, unproven.
             auto there = exported_name(r, i, as);
-            const auto targets = it->second; // a copy: the recursion may rehash the map
             if (there == extract::kWholeModule) {
                 std::ranges::copy_if(targets, std::back_inserter(out.modules), [&](FileId module) {
                     return std::ranges::find(out.modules, module) == out.modules.end();
@@ -311,6 +303,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const std::vector<std::string>& but) {
     if (language == "rust") {
         out.insert(ws.strings.intern(rust_uses_of(importer)));
+        if (std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; })) {
+            out.insert(ws.strings.intern(rust_crates_of(importer)));
+        }
         // A file a `#[path]` names, or named before, has another place in the crate: it
         // asked for what its own path says (RustPaths::Query::depend_on_place).
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -331,6 +326,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 name && !std::ranges::binary_search(but, line)) {
                 out.insert(*name);
             }
+        }
+        for (const auto& line : added_to(facts)) {
+            out.insert(ws.strings.intern(line.substr(0, line.find('\x1f'))));
         }
         const auto lines = but.empty() ? std::vector<std::string>{} : alias_lines(facts);
         for (std::uint32_t a = 0; a < names.size(); ++a) {
@@ -373,6 +371,18 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         }
     };
     walk(walk, importer, language, facts, 0);
+}
+
+void shown_names(Workspace& ws, FileId file, FlatSet<Sid>& out) {
+    const auto& record = ws.records[file];
+    if (!record.live) {
+        return;
+    }
+    record.exports.for_each_name([&](Sid name) { out.insert(name); });
+    record.exported_as.for_each_name([&](Sid name) { out.insert(name); });
+    if (record.reexports) {
+        reexported_names(ws, ws.files.path(file), record.language, record.surface(), out);
+    }
 }
 
 Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,

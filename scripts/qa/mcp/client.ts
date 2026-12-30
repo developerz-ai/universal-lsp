@@ -155,11 +155,16 @@ export class McpClient implements AsyncDisposable {
   async closeAndTimeExit(limitMs: number): Promise<{ ms: number | null; code: number | null }> {
     const started = performance.now();
     this.proc.stdin.end();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const exited = await Promise.race([
       // A child of the server's may hold the pipe open after it.
       Promise.all([this.proc.exited, this.pump]).then(([code]) => ({ code })),
-      Bun.sleep(limitMs).then(() => null),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), limitMs);
+      }),
     ]);
+    // Or the script goes on for as long as it would have waited.
+    clearTimeout(timer);
     if (exited === null) return { ms: null, code: null };
     return { ms: performance.now() - started, code: exited.code };
   }

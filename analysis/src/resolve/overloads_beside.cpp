@@ -1,10 +1,11 @@
 // Whether a method that a rule passed over may be meant beside the one it chose. No types of
-// arguments are compared: an override is that method again, Swift's labels tell two apart that no
-// call fits both, and a call on a class names nothing of an instance.
+// arguments are compared: an override is that method again, Swift's labels tell two apart
+// (swift_labels.hpp), and a call on a class names nothing of an instance.
+#include "imports.hpp"
 #include "overloads.hpp"
-#include "override_types.hpp"
 #include "overrides.hpp"
 #include "quoted_programs.hpp"
+#include "swift_labels.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -12,80 +13,15 @@
 #include <vector>
 
 namespace ulsp::analysis::resolve {
-namespace {
+
+bool overloads_by_type(std::string_view language) {
+    return language == "java" || language == "kotlin" || language == "csharp" ||
+           language == "scala" || language == "cpp" || language == "swift";
+}
 
 using extract::DefKind;
 using extract::kNone;
 using extract::RefContext;
-
-/// An argument that a Swift method takes, `twice:Bool`. `values:Int...` is two: one of its label,
-/// and any number behind that, which have none.
-struct Labelled {
-    std::string_view label;
-    bool block = false; // which stands behind the call, and has no label there
-    bool first = false; // of `Int...`: without it there are none behind it
-    bool many = false;  // the ones behind it
-};
-
-struct Takes {
-    std::vector<Labelled> arguments;
-    std::size_t parameters = 0;
-
-    /// Behind the parameter that starts at `i`, when no argument is given to it.
-    std::size_t past(std::size_t i) const { return i + (arguments[i].first ? 2 : 1); }
-};
-
-Takes labelled(std::string_view parameters) {
-    Takes out;
-    for (auto list = parameters.substr(1, parameters.size() - 2); !list.empty();) {
-        ++out.parameters;
-        const auto one = take_type(list);
-        const bool block = one.find("->") != std::string_view::npos;
-        const bool several = one.ends_with("...");
-        out.arguments.push_back(
-            {.label = one.substr(0, one.find(':')), .block = block, .first = several});
-        if (several) {
-            out.arguments.push_back({.label = "_", .block = block, .many = true});
-        }
-    }
-    return out;
-}
-
-/// Whether some call fits two Swift methods by its labels, and by how many arguments each needs:
-/// `open("x")` is one of `open(_ n: Int)` and of `open(_ s: String, twice: Bool = false)`.
-bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
-                   std::uint32_t other) {
-    const auto mine = a.surface().parameters_of(own);
-    const auto its = b.surface().parameters_of(other);
-    if (mine.empty() || its.empty()) {
-        return true; // not told
-    }
-    const auto left = labelled(mine);
-    const auto right = labelled(its);
-    // The most arguments that both take, of those from these two on: a list has no more than 512
-    // bytes (extract::detail::parameters_of).
-    std::vector<std::vector<std::size_t>> most(
-        left.arguments.size() + 1, std::vector<std::size_t>(right.arguments.size() + 1));
-    for (auto i = left.arguments.size(); i-- > 0;) {
-        for (auto j = right.arguments.size(); j-- > 0;) {
-            const auto& l = left.arguments[i];
-            const auto& r = right.arguments[j];
-            most[i][j] = std::max(most[left.past(i)][j], most[i][right.past(j)]);
-            if (l.label == r.label || (l.block && r.block)) {
-                const auto& next = most[l.many && !r.many ? i : i + 1];
-                most[i][j] = std::max(most[i][j], 1 + next[r.many && !l.many ? j : j + 1]);
-            }
-        }
-    }
-    const auto needs = [](const FileRecord& of, std::uint32_t def, std::size_t all) {
-        const auto counts = counts_of(of, def);
-        return counts ? std::size_t{counts->least} : all;
-    };
-    return most[0][0] >=
-           std::max(needs(a, own, left.parameters), needs(b, other, right.parameters));
-}
-
-} // namespace
 
 std::optional<bool> Overloads::of_class(std::uint32_t ref) const {
     const auto& facts = in_.facts_;
@@ -97,17 +33,17 @@ std::optional<bool> Overloads::of_class(std::uint32_t ref) const {
     }
     const auto receiver = facts.str(refs.receiver[ref]);
     const auto from = scope_of(facts, ref);
-    if (language == "swift") { // where nothing here says of a `class func` that it is no instance's
-        const bool value = refs.receiver_via[ref] == extract::TypeVia::type && receiver != "self";
-        return value ? std::optional(false) : std::nullopt;
-    }
-    if (receiver.empty()) {
+    // `self` is a value, or in a `static func` the type.
+    const bool swift = language == "swift";
+    if (receiver.empty() || (swift && receiver == "self")) {
         auto around = from;
         while (around != kNone && !extract::is_member(facts, around)) {
             around = facts.defs.parent[around];
         }
         const bool in_static = around != kNone && in_.self_.is_static(around);
-        return in_static ? std::optional(true) : std::nullopt;
+        // Swift alone names nothing of the class so in a method of a value.
+        const bool told = swift && around != kNone && extract::callable(facts.defs.kind[around]);
+        return in_static || told ? std::optional(in_static) : std::nullopt;
     }
     if (refs.receiver_via[ref] != extract::TypeVia::none) { // a value; Java's names both
         const bool told = refs.receiver_via[ref] == extract::TypeVia::type && language != "java";
@@ -136,6 +72,11 @@ bool Overloads::overrides(SymRef own, SymRef member, const std::vector<SymRef>& 
     // `Int` over `T`, or beside `[Int]`: where it does not say that it overrides one, it is
     // another, but for what an interface asks for. Kotlin alone wants the word there.
     const auto cls = class_of(member);
+    if (language == "scala" && (mine.defs.modifiers[own.def] & extract::modifier::override_) == 0) {
+        // It has to say so over one that is written, in a trait too.
+        return (in_.rec(member.file).surface().defs.modifiers[member.def] &
+                extract::modifier::abstract_) != 0;
+    }
     if (!cls || (mine.defs.modifiers[own.def] & extract::modifier::override_) == 0) {
         return cls && language != "kotlin" &&
                in_.rec(cls->file).surface().defs.kind[cls->def] == DefKind::interface;
@@ -159,14 +100,78 @@ bool Overloads::stands_beside(SymRef member, const std::vector<SymRef>& found,
                    (*in_.passed_ > counts->most && counts->most != extract::kAnyArity))) {
         return false;
     }
-    if (there.language == "swift" && (in_.swift_sees(member) == Lookup::Reach::no ||
-                                      std::ranges::none_of(found, [&](SymRef own) {
-                                          return one_call_fits(in_.rec(own.file), own.def, there,
-                                                               member.def);
-                                      }))) {
+    // Of a method that is named and not called, `till.open`, no labels are told.
+    const bool told = in_.call_ != nullptr && !in_.call_->labels.empty();
+    const auto fits_both = [&](SymRef own) {
+        return one_call_fits(in_.rec(own.file), own.def, there, member.def);
+    };
+    if (there.language == "swift" &&
+        (in_.swift_sees(member) == Lookup::Reach::no ||
+         (!told && !untold_ && std::ranges::none_of(found, fits_both)))) {
         return false;
     }
     return std::ranges::none_of(found, [&](SymRef own) { return overrides(own, member, beside); });
+}
+
+void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const {
+    const auto& record = in_.rec(target.file);
+    const auto partial = [&](SymRef def) {
+        return (in_.rec(def.file).surface().defs.modifiers[def.def] & extract::modifier::partial) !=
+               0;
+    };
+    const bool swift = record.language == "swift"; // `extension Till`, in any file
+    // A `partial` method is one, declared here and written there.
+    if (!swift && (record.language != "csharp" || !partial(cls) || partial(target))) {
+        return;
+    }
+    for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
+        in_.ws_.candidates_examined.step();
+        if (e.ref == target || e.family != record.family || !in_.reachable(e)) {
+            continue;
+        }
+        const auto other = class_of(e.ref);
+        if (swift ? other != cls
+                  : !other || !partial(*other) || partial(e.ref) ||
+                        detail::csharp_kin(in_.ws_, target.file, e.ref.file) ==
+                            CSharpProjects::Kin::none) {
+            continue;
+        }
+        // `void IDoor.Open() {}` takes what the `Open()` of another part takes, and is not it.
+        if (stands_beside(e.ref, swift ? found : std::vector<SymRef>{}) &&
+            std::ranges::find(found, e.ref) == found.end()) {
+            found.push_back(e.ref);
+        }
+    }
+}
+
+bool Overloads::constructs(std::string_view language, Sid name) const {
+    const auto* rules = in_.ws_.languages.find(language);
+    return rules != nullptr &&
+           std::ranges::find(rules->constructors(), in_.ws_.strings.str(name)) !=
+               rules->constructors().end();
+}
+
+std::vector<SymRef> Overloads::with_inherited(std::span<const SymRef> targets) const {
+    std::vector<SymRef> found(targets.begin(), targets.end());
+    for (const auto target : targets) {
+        const auto& there = in_.rec(target.file);
+        // C++ hides what a base has of the name.
+        if (target.def == kNone || !overloads_by_type(there.language) || there.language == "cpp" ||
+            !extract::callable(there.surface().defs.kind[target.def])) {
+            continue;
+        }
+        const auto name = there.def_name[target.def];
+        in_.consulted_.insert(name);
+        if (in_.ws_.names.by_name(name).size() <= found.size() || // nothing else is called that
+            constructs(there.language, name)) {
+            continue;
+        }
+        if (const auto cls = class_of(target)) {
+            add_other_parts(target, *cls, found);
+            add_inherited({.cls = *cls}, in_.ws_.strings.str(name), RefContext::call, found);
+        }
+    }
+    return found;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/definitions_around.hpp"
+#include "index/trusted_sites.hpp"
 #include "lsp/locals.hpp"
 #include "lsp/rename_callers.hpp"
 
@@ -279,12 +280,17 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
                 (function.constructs && function.type != kNone &&
                  def->name == facts.defs.name_range[function.type].bytes));
     };
+    const auto on_trust = [&](const DocView& view, const Cursor& cursor) {
+        const auto there = context_of(service, view, stop);
+        return there.file && indexer::trusted_at(*there.snap, *there.file, view.text(), cursor.name,
+                                                 cursor.begin);
+    };
     // An edge speaks for a scope: beside `a.total(x=1)`, `b.total(x=1)` has both.
     const auto resolved = [&](const ViewPtr& view, std::uint32_t at) {
         const auto cursor = cursor_at(*view, view->facts(stop), at);
         const auto targets = cursor ? resolve(service, view, *cursor, stop) : std::vector<Symbol>{};
         const auto certain = std::ranges::all_of(targets, &Symbol::certain);
-        if (targets.empty() || !certain ||
+        if (!cursor || targets.empty() || !certain || on_trust(*view, *cursor) ||
             std::ranges::any_of(targets, is_own) != std::ranges::all_of(targets, is_own)) {
             return Meaning::unproven;
         }

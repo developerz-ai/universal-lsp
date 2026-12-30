@@ -28,9 +28,13 @@ struct FileFacts;
 
 namespace ulsp::analysis::resolve {
 
+enum class BaseRow : std::uint32_t;
 struct FileRecord;
 struct Outcome;
 struct Workspace;
+
+/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+bool of_the_library(std::string_view module);
 
 struct ImportRequest {
     std::string_view language;
@@ -104,6 +108,7 @@ ImportResolution resolve_swift(const ImportRequest& r, FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
+ImportResolution resolve_python(const ImportRequest& r, const FileSet& files);
 /// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
 /// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
 bool system_header(std::string_view spec);
@@ -119,6 +124,15 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 /// come first, so csharp_visible_type decides, not the lexical scope.
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing);
+/// Swift: the classes that base `row` of `file`, which is in no module and has nothing that proves
+/// one, most likely names. None in a module, where the files of it have that or nobody.
+std::vector<SymRef> swift_likely_bases(Workspace& ws, FileId file, BaseRow row,
+                                       FlatSet<Sid>& consulted);
+/// Parts of type `def` may stand in other files: Swift's extensions, C#'s where it says `partial`.
+bool in_parts(const FileRecord& r, std::uint32_t def);
+/// Types `a` and `b`, of two files, are parts of one: both say `partial`, have one name and the
+/// same type parameters, and one project may compile both. Whoever asks notes the name.
+bool parts_of_one(Workspace& ws, SymRef a, SymRef b);
 /// How near the project of `other` is to that of `file`, cached per batch.
 CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
 /// `def` is in no namespace.

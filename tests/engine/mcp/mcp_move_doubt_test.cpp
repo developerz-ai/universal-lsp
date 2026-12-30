@@ -1,0 +1,289 @@
+// What `rename` of a path cannot prove is named: an import that nothing here can place and that
+// spells the file, a path in the moved file that means another one from there, a spelling that a
+// package or a runtime does not take.
+#include "moved_files.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+using ulsp::test::MovedFiles;
+
+constexpr auto kApply = R"(,"apply":true)";
+constexpr auto kTill = "export const till = 1;\n";
+constexpr auto kUse = "import { till } from \"@/till\";\n";
+
+struct Doubt {
+    std::string test;
+    std::string from;
+    std::string to;
+    std::map<std::string, std::string> files;
+    std::vector<std::string> told; // lines of the answer
+};
+
+std::ostream& operator<<(std::ostream& out, const Doubt& c) {
+    return out << c.test;
+}
+
+class EngineMcpMoveDoubt : public ulsp::test::FileMoves,
+                           public ::testing::WithParamInterface<Doubt> {};
+
+// Each of them would no longer find it: nothing is written before somebody has looked.
+const Doubt kStops[] = {
+    {.test = "AnAliasOfABundler",
+     .from = "src/till.js",
+     .to = "src/lib/desk.js",
+     .files = {{"package.json", R"({"name":"x","type":"module"})"},
+               {"vite.config.js", "export default { resolve: { alias: { '@': '/src' } } };\n"},
+               {"src/till.js", kTill},
+               {"src/main.js", kUse},
+               {"src/App.vue", "<script setup>\nimport { till } from \"@/till.js\";\n</script>\n"}},
+     .told = {"- src/main.js:1  import { till } from \"@/till\";\n  nothing that is read here says "
+              "where `@/till` leads, and src/till.js fits\n",
+              "- src/App.vue:2  import { till } from \"@/till.js\";\n"}},
+    {.test = "PathsOfATsconfigThatIsExtended",
+     .from = "src/till.ts",
+     .to = "src/lib/till.ts",
+     .files = {{"tsconfig.base.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"},
+               {"tsconfig.json", R"({"extends":"./tsconfig.base.json"})"},
+               {"src/till.ts", kTill},
+               {"src/main.ts", kUse}},
+     .told = {"- src/main.ts:1  import { till } from \"@/till\";\n"}},
+    {.test = "PathsOfATsconfigThatIsReferenced",
+     .from = "src/till.ts",
+     .to = "src/lib/till.ts",
+     .files = {{"tsconfig.app.json", R"({"compilerOptions":{"paths":{"@/*":["./src/*"]}}})"},
+               {"tsconfig.json", R"({"files":[],"references":[{"path":"./tsconfig.app.json"}]})"},
+               {"src/till.ts", kTill},
+               {"src/main.ts", kUse}},
+     .told = {"- src/main.ts:1  import { till } from \"@/till\";\n"}},
+    {.test = "ADirectoryBehindAnAlias",
+     .from = "src/shop",
+     .to = "src/desk",
+     .files = {{"package.json", R"({"name":"x"})"},
+               {"src/shop/index.js", kTill},
+               {"src/shop/open.js", kTill},
+               {"src/main.js",
+                "import { till } from \"~/shop\";\nexport * from \"~/shop/open\";\n"}},
+     .told = {"- src/main.js:1  import { till } from \"~/shop\";\n",
+              "- src/main.js:2  export * from \"~/shop/open\";\n"}},
+    {.test = "PythonBelowASourceRoot",
+     .from = "src/deep/pkg/till.py",
+     .to = "src/deep/pkg/desk.py",
+     .files = {{"src/deep/pkg/__init__.py", ""},
+               {"src/deep/pkg/till.py", "x = 1\n"},
+               {"main.py", "from pkg.till import x\nfrom pkg import till\nimport pkg.till\n"}},
+     .told = {"- main.py:1  from pkg.till import x\n", "- main.py:2  from pkg import till\n",
+              "- main.py:3  import pkg.till\n"}},
+    {.test = "ANamespacePackage",
+     .from = "app/core",
+     .to = "app/engine",
+     .files = {{"app/core/till.py", "VAL = 1\n"},
+               {"main.py",
+                "import app.core.till\nfrom app.core import till\nfrom app import core\n"}},
+     .told = {"- main.py:3  from app import core\n"}},
+    {.test = "AnIncludeThatTwoHeadersFit",
+     .from = "src/core/till.h",
+     .to = "src/core/desk.h",
+     .files = {{"src/core/till.h", "int till_open(void);\n"},
+               {"src/other/till.h", "int other_open(void);\n"},
+               {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
+     .told = {"- app/main.c:1  #include \"till.h\"\n"}},
+    // The include is right again once the build says the new directory.
+    {.test = "AnIncludeDirectoryThatMovesItself",
+     .from = "inc",
+     .to = "include",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Iinc -c app/main.c"}])"},
+               {"inc/till.h", "int till_open(void);\n"},
+               {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
+     .told = {"- app/main.c:1  #include \"till.h\"\n  it is found in the include directory inc, "
+              "which moves"}},
+};
+
+TEST_P(EngineMcpMoveDoubt, StopsTheMoveAndIsNamed) {
+    const auto& c = GetParam();
+    write_only(c.files);
+    start();
+    const auto preview = move(c.from, c.to);
+    EXPECT_NE(preview.text.find("so apply is refused"), std::string::npos) << preview.text;
+    const auto r = move(c.from, c.to, kApply);
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    for (const auto& told : c.told) {
+        EXPECT_NE(r.text.find(told), std::string::npos) << told << "\n" << r.text;
+    }
+    expect_all(c.files, r.text);
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, EngineMcpMoveDoubt, ::testing::ValuesIn(kStops),
+                         [](const auto& c) { return c.param.test; });
+
+class EngineMcpMoveTold : public ulsp::test::FileMoves {
+protected:
+    /// Moves it, and the answer has `told` and none of `untold`.
+    std::string moves(const std::map<std::string, std::string>& files, const std::string& from,
+                      const std::string& to, const std::vector<std::string>& told,
+                      const std::vector<std::string>& untold = {}) {
+        write_only(files);
+        start();
+        const auto r = move(from, to, kApply);
+        EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+        for (const auto& each : told) {
+            EXPECT_NE(r.text.find(each), std::string::npos) << each << "\n" << r.text;
+        }
+        for (const auto& each : untold) {
+            EXPECT_EQ(r.text.find(each), std::string::npos) << each << "\n" << r.text;
+        }
+        return r.text;
+    }
+};
+
+// A package is called like a file of nearly every project: that alone stops no move.
+TEST_F(EngineMcpMoveTold, APackageOfTheNameIsNoReason) {
+    moves({{"package.json", R"({"name":"x","dependencies":{"@angular/core":"1","debug":"4"}})"},
+           {"src/core.ts", kTill},
+           {"src/main.ts", "import { Component } from '@angular/core';\n"
+                           "import till from 'debug';\nimport { join } from 'node:core';\n"}},
+          "src/core.ts", "src/lib/core.ts", {"1 file moved, 0 edits in 0 files"},
+          {"- src/main.ts"});
+}
+
+TEST_F(EngineMcpMoveTold, AWordThatMayBeOfItIsNamed) {
+    moves({{"requests.py", "x = 1\n"},
+           {"tool/debug.js", kTill},
+           {"tool/main.js", "import debug from 'debug';\n"}},
+          "tool/debug.js", "tool/lib/debug.js",
+          {"imports that nothing here can place, and that may be of it (1):\n"
+           "- tool/main.js:1  import debug from 'debug';\n"});
+}
+
+// `rootDirs` lays two directories over another, and is not read here.
+TEST_F(EngineMcpMoveTold, APathThatLeadsNowhereAndHasTheName) {
+    moves({{"tsconfig.json", R"({"compilerOptions":{"rootDirs":["src","made"]}})"},
+           {"made/a/till.ts", kTill},
+           {"src/a/main.ts", "import { till } from \"./till\";\nimport \"./lamp\";\n"}},
+          "made/a/till.ts", "made/a/desk.ts",
+          {"imports that nothing here can place, and that may be of it (1):\n"
+           "- src/a/main.ts:1  import { till } from \"./till\";\n"});
+}
+
+TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesByItsPlace) {
+    moves({{"src/dep.ts", "export const dep = 1;\n"},
+           {"src/near.test.ts", kTill},
+           {"src/till.test.ts",
+            "import { dep } from \"./dep\";\nvi.mock(\"./dep\");\n"
+            "jest.mock('./dep', () => ({}));\nconst a = import(`./dep`);\n"
+            "const c = require.resolve(\"./dep\");\nconst d = new URL(\"./dep.ts\", x);\n"
+            "const e = \"./nowhere\";\nconst f = 'dep';\n"}},
+          "src/till.test.ts", "tests/unit/till.test.ts",
+          {"paths in what moves that lead elsewhere from the new place (5):\n"
+           "- src/till.test.ts:2  vi.mock(\"./dep\");\n",
+           "- src/till.test.ts:3  jest.mock('./dep', () => ({}));\n",
+           "- src/till.test.ts:4  const a = import(`./dep`);\n",
+           "- src/till.test.ts:5  const c = require.resolve(\"./dep\");\n",
+           "- src/till.test.ts:6  const d = new URL(\"./dep.ts\", x);\n"},
+          {"- src/till.test.ts:7", "- src/till.test.ts:8"});
+}
+
+TEST_F(EngineMcpMoveTold, WhatAMovedPageNamesByItsPlace) {
+    moves({{"a/q.html", "<p>q</p>\n"},
+           {"a/i.png", "png"},
+           {"s.css", "a{}\n"},
+           {"a/p.html", "<img src=\"i.png\">\n<a href=\"q.html#top\">q</a>\n"
+                        "<a href=\"https://q.html/q.html\">q</a>\n<a href=\"none.html\">n</a>\n"}},
+          "a/p.html", "b/c/p.html",
+          {"- a/p.html:1  <img src=\"i.png\">\n", "- a/p.html:2  <a href=\"q.html#top\">q</a>\n"},
+          {"- a/p.html:3", "- a/p.html:4"});
+}
+
+// What goes along is still beside it.
+TEST_F(EngineMcpMoveTold, NotWhatMovesWithIt) {
+    moves({{"src/a/dep.ts", kTill}, {"src/a/till.test.ts", "vi.mock(\"./dep\");\n"}}, "src/a",
+          "src/b", {"2 files moved"}, {"paths in what moves"});
+}
+
+TEST_F(EngineMcpMoveTold, ARelativeModuleInAString) {
+    moves({{"app/__init__.py", ""},
+           {"app/till.py", "VAL = 1\n"},
+           {"app/m.py", "import importlib\nt = importlib.import_module(\".till\", __package__)\n"}},
+          "app/till.py", "app/desk.py",
+          {"- app/m.py:2  t = importlib.import_module(\".till\", __package__)\n"});
+}
+
+// The package brings it, and no import of this file says so.
+TEST_F(EngineMcpMoveTold, AModuleThatIsUsedThroughItsPackage) {
+    moves({{"app/__init__.py", "from .till import open\n"},
+           {"app/core/__init__.py", ""},
+           {"app/till.py", "def open():\n    return 1\n"},
+           {"by_name.py", "import app.till\n\napp.till.open()\n"},
+           {"main.py", "import app\n\napp.till.open()\n"}},
+          "app/till.py", "app/core/till.py", {"- main.py:3  app.till.open()\n"},
+          {"- by_name.py", "- main.py:1"});
+}
+
+TEST_F(EngineMcpMoveTold, AWordIsNoDirectoryUnlessItIsQuoted) {
+    moves({{"store/a.py", "VAL = 1\n"},
+           {"docs/use.md", "To store it is easy.\nIt is in `store`.\nLook at store/a.py first.\n"}},
+          "store", "shop",
+          {"- docs/use.md:2  It is in `store`.\n", "- docs/use.md:3  Look at store/a.py first.\n"},
+          {"- docs/use.md:1"});
+}
+
+// Its declarations are of it: who imports the one reads the other.
+TEST_F(EngineMcpMoveTold, TheDeclarationsOfAModuleGoAlong) {
+    const auto told =
+        moves({{"src/till.js", kTill},
+               {"src/till.d.ts", "export const till: number;\n"},
+               {"src/main.js", "import { till } from \"./till.js\";\n"},
+               {"src/typed.ts", "import { till } from \"./till\";\nimport \"./till.js\";\n"}},
+              "src/till.js", "src/lib/desk.js", {"with it, as its declarations: src/till.d.ts\n"});
+    expect_all(
+        {{"src/lib/desk.js", kTill},
+         {"src/lib/desk.d.ts", "export const till: number;\n"},
+         {"src/main.js", "import { till } from \"./lib/desk.js\";\n"},
+         {"src/typed.ts", "import { till } from \"./lib/desk\";\nimport \"./lib/desk.js\";\n"}},
+        told);
+}
+
+class EngineMcpMoveNever : public ulsp::test::FileMoves {
+protected:
+    void refuses(const std::map<std::string, std::string>& files, const std::string& from,
+                 const std::string& to, const std::string& told) {
+        write_only(files);
+        start();
+        const auto r = move(from, to, kApply);
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find(told), std::string::npos) << r.text;
+        expect_all(files, r.text);
+    }
+};
+
+TEST_F(EngineMcpMoveNever, TheDeclarationsWithoutTheModule) {
+    refuses({{"src/till.js", kTill},
+             {"src/till.d.ts", "export const till: number;\n"},
+             {"src/main.js", "import { till } from \"./till.js\";\n"}},
+            "src/till.d.ts", "src/lib/till.d.ts",
+            "src/till.d.ts has the declarations of src/till.js, which stays");
+}
+
+TEST_F(EngineMcpMoveNever, ANameThatThePackageForbids) {
+    refuses({{"packages/a/package.json",
+              R"({"name":"@acme/a","exports":{"./internal/*":null,"./*":"./src/*.ts"}})"},
+             {"packages/a/src/till.ts", kTill},
+             {"packages/b/package.json", R"({"name":"@acme/b"})"},
+             {"packages/b/main.ts", "import { till } from \"@acme/a/till\";\n"}},
+            "packages/a/src/till.ts", "packages/a/src/internal/desk.ts",
+            "- packages/b/main.ts:1  import { till } from \"@acme/a/till\";\n  no path that leads "
+            "to packages/a/src/internal/desk.ts from here is certain\n");
+}
+
+// `import time` is Python's, whatever stands beside.
+TEST_F(EngineMcpMoveNever, AModuleOfPythonsLibrary) {
+    refuses({{"till.py", "VAL = 1\n"}, {"main.py", "import till\nprint(till.VAL)\n"}}, "till.py",
+            "./time.py", "`time` is a module of Python's own library");
+}
+
+} // namespace

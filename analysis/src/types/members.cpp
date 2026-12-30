@@ -175,15 +175,14 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             }
             return true;
         }
-        if (classes_[owner].several.contains(c.member)) {
-            read_elsewhere(whole, c, index);
-            return true;
-        }
         if ((!extensions_.empty() || !local_extensions_.empty()) && seen_extension(c) != kNoId) {
             return true; // the arguments decide between the two
         }
         if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {
             return true; // its own `apply`, or the standard one: the arguments decide
+        }
+        if (read_several(owner, whole, found, c, index)) {
+            return true;
         }
         // `new B().far`, a getter of the class above that gives `this.near`: whose, once it is
         // known. For `this` in its own class it is the same.
@@ -212,8 +211,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         searched_class(klass, c.member);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {
-                const bool several = info->several.contains(c.member);
-                unify(c.b, several ? foreign(foreign_class(klass), c.member) : s->second, index);
+                if (!read_several(klass, foreign_class(klass), s->second, c, index)) {
+                    unify(c.b, s->second, index);
+                }
                 return true;
             }
         }

@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "base_order.hpp"
 #include "closed_sets.hpp"
 #include "companions.hpp"
 #include "constructors.hpp"
@@ -10,6 +11,7 @@
 #include "inherited_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "overloads.hpp"
+#include "php_magic.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
@@ -81,37 +83,21 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     return false;
 }
 
-static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
-                          std::string_view language) {
-    const auto& refs = facts.refs;
-    if (refs.context[ref] != RefContext::read) {
-        return Reading::either;
-    }
-    const bool colons = refs.behind_colons(ref);
-    if (language == "java") {
-        return colons ? Reading::method : Reading::value;
-    }
-    return (language == "kotlin" && !colons) ||
-                   (language == "php" && refs.receiver[ref].length != 0)
-               ? Reading::value
-               : Reading::either;
-}
-
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto told = facts_.arity->passes(ref);
-    const auto passed = told ? told : facts_.refs.passed(ref);
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
-    const bool counted = extract::counts_arguments(self_.language);
-    Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
+    const bool counted = extract::counts_arguments(self_.language) || self_.language == "swift";
+    Call call = call_at(file_, facts_, ref);
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
     reading_ = reading_of(facts_, ref, self_.language);
-    passed_ = counted ? std::nullopt : passed;
+    passed_ = counted ? std::nullopt : call.passed;
     miscounted_.clear();
+    ws_.behind.clear();
     QuotedPrograms quoted(*this);
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    o = or_behind(ws_, std::move(o), facts_.str(facts_.refs.name[ref]));
     // Of a guess by the name alone nothing is left out, for each of its files would be read.
     if (self_.unseen_names == extract::UnseenNames::es_module && o.alone == Provenance::resolved) {
         // `export { Kit }` at the top of a file hands on the interface as well as the constant.
@@ -129,6 +115,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const Overloads overloads(*this);
     overloads.settle(o);
     overloads.or_passed_over(o, ref);
+    PhpMagic(*this).doubt(o, ref);
     call_ = nullptr;
     reading_ = Reading::either;
     if (o.found() &&
@@ -446,7 +433,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     if (self_.language == "swift") {
-        if (auto o = swift_module(name, context); o.kind != Outcome::Kind::none) {
+        if (auto o = swift_module(name, context); ends(o)) {
             return o;
         }
     }

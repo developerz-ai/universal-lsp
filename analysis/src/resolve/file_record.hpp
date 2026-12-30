@@ -127,6 +127,9 @@ struct Resolved {
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
     std::vector<ProvenRef> proven_refs; // by reference (proven_refs.hpp)
+    /// The references with a certain edge that rests on what a class gives its objects, where a
+    /// file writes the same on an object of no known class (WrittenBy::stranger); ascending.
+    std::vector<std::uint32_t> trusted_refs;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;
@@ -297,7 +300,8 @@ struct FileRecord : Resolved {
     /// `shop.tills` and `shop` of `import shop.tills`.
     Index bound;
     /// Python: what the module's `__all__` lists, and what it gives a value that no definition
-    /// stands for -> rows of facts.literals (extract::says_of_a_module).
+    /// stands for, extract::kReadBetween and extract::kArm -> rows of facts.literals
+    /// (extract::says_of_a_module).
     OnDemand<Index> module_words;
     /// The imports that hand on every name of their module (`export * from`).
     std::vector<std::uint32_t> star_exports;

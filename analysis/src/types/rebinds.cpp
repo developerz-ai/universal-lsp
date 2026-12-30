@@ -50,7 +50,7 @@ void Generator::hand_on(Binding& name) {
 }
 
 TermId Generator::held_value(TSNode n, int depth) {
-    const auto* r = script() ? rule(n) : nullptr;
+    const auto* r = script() || rules_.style == Style::python ? rule(n) : nullptr;
     const bool elsewhere =
         r != nullptr && r->role == Role::identifier && lookup(text(n)) == nullptr;
     return elsewhere ? receiver(n, depth) : expr(n, depth);

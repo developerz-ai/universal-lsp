@@ -258,6 +258,15 @@ INSTANTIATE_TEST_SUITE_P(
                   "compat.py:_Db.open", "candidate"),
         stands_in("and by a star", "from lib import db\nfrom compat import *", "compat.py:_Db.open",
                   "candidate"),
+        // Read while the module is: the library's is not bound yet, and of two values nobody says
+        // which it is.
+        EdgeCase{"above the library's",
+                 {{"a.py", kDb + "if FAST:\n    db = _Db()\n\n\nclass Early:\n"
+                                 "    got = db.open()\n\n\ndb = (lambda: 1)\n"
+                                 "from lib import db\n"}},
+                 "a.py:Early.got",
+                 "a.py:_Db.open",
+                 "candidate"},
         EdgeCase{"beside a function and a file of the name",
                  {{"shop/__init__.py",
                    "def db():\n    pass\n\n\n" + kDb + "if FAST:\n    db = _Db()" + kOpens},

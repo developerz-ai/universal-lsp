@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { argvOf, shellWords } from './compile-commands.ts';
+import { argvOf, shellWords, windowsWords } from './compile-commands.ts';
 
 describe('shellWords', () => {
   it('splits words exactly as a POSIX shell', () => {
@@ -20,6 +20,25 @@ m"`),
     expect(shellWords('cc -include \\\n  /b/p.h -c')).toEqual(['cc', '-include', '/b/p.h', '-c']);
     // Only blanks and newlines separate words: U+00A0 is part of one.
     expect(shellWords('cc -I/a b\t-c\nx')).toEqual(['cc', '-I/a b', '-c', 'x']);
+  });
+});
+
+describe('windowsWords', () => {
+  it('splits words as a program on Windows does: a backslash is one, but before a quote', () => {
+    expect(
+      windowsWords(
+        String.raw`C:\PROGRA~1\bin\CLANG_~1.EXE -DV=\"1.2\" "-IC:\a b\\" -o x\a.obj  -c D:/a/x.cpp ""`,
+      ),
+    ).toEqual([
+      String.raw`C:\PROGRA~1\bin\CLANG_~1.EXE`,
+      '-DV="1.2"',
+      '-IC:\\a b\\',
+      '-o',
+      String.raw`x\a.obj`,
+      '-c',
+      'D:/a/x.cpp',
+      '',
+    ]);
   });
 });
 

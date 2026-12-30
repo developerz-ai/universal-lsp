@@ -132,7 +132,7 @@ public:
 
     /// A call of the macro `name` that the tree has not.
     void add_macro_call(TSNode name);
-    void add_value(std::string_view label, TSNode name); // of a Python module: python_values.hpp
+    void add_value(std::string_view label, TSNode name, std::string_view text); // PythonValue
 
     /// What is added from here on is of `language`, embedded in the file at `region`. A document
     /// keeps where each of its snippets is, a program where each that it quotes is.

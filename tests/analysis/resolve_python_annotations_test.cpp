@@ -52,6 +52,8 @@ INSTANTIATE_TEST_SUITE_P(
                 "kit.py", "candidate"),
         between("of a part of it", "def line(till: Till.Kind):\n    return 1\n", "kit.py",
                 "candidate"),
+        between("in parentheses", "def line(till: (Till | None)):\n    return 1\n", "kit.py",
+                "candidate"),
         between("in quotes it is read late", "def line(till: \"Till\"):\n    return 1\n", "use.py",
                 "certain"),
         between("and with the import that says so", kPlain, "use.py", "certain", kFuture),
@@ -82,5 +84,88 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.py:line",
                  "use.py:Till",
                  "candidate"}));
+
+const std::string kKinds = "class Till:\n    class Kind:\n        pass\n";
+
+/// What `line` names of `m` and `p`, which use.py takes for the modules `a` and `pkg` above it and
+/// for `b` and `pkh` below.
+EdgeCase behind(const char* what, const std::string& text, const std::string& to,
+                const std::string& expected, const std::string& above = "") {
+    return {what,
+            {{"a.py", kKinds},
+             {"b.py", kKinds},
+             {"pkg/__init__.py", ""},
+             {"pkg/sub.py", kKinds},
+             {"pkh/__init__.py", ""},
+             {"pkh/sub.py", kKinds},
+             {"use.py", above +
+                            "import typing\nimport a as m\nimport pkg.sub\nimport pkh.sub\n"
+                            "import pkg as p\n\n\n" +
+                            text + "\n\nimport b as m\nimport pkh as p\n"}},
+            "use.py:line",
+            to,
+            expected};
+}
+
+const std::string kOfM = "def line(till: m.Till):\n    return 1\n";
+const std::string kOfP = "def line(till: p.sub.Till):\n    return 1\n";
+const std::string kOrNone = "def line(till: m.Till | None):\n    return 1\n";
+const std::string kPart = "def line(till: m.Till.Kind):\n    return 1\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAModuleBoundTwice, PythonAnnotations,
+    ::testing::Values(behind("the class of the one above", kOfM, "a.py:Till", "candidate"),
+                      behind("the class of the one below", kOfM, "b.py:Till", "candidate"),
+                      behind("in a package, above", kOfP, "pkg/sub.py:Till", "candidate"),
+                      behind("in a package, below", kOfP, "pkh/sub.py:Till", "candidate"),
+                      behind("or None, above", kOrNone, "a.py:Till", "candidate"),
+                      behind("or None, below", kOrNone, "b.py:Till", "candidate"),
+                      behind("a class in it, above", kPart, "a.py:Till.Kind", "candidate"),
+                      behind("a class in it, below", kPart, "b.py:Till.Kind", "candidate"),
+                      behind("what it returns", "def line() -> m.Till:\n    return 1\n",
+                             "b.py:Till", "candidate"),
+                      behind("in a list", "def line(till: list[m.Till]):\n    return 1\n",
+                             "b.py:Till", "candidate"),
+                      behind("in an optional",
+                             "def line(till: typing.Optional[m.Till]):\n    return 1\n",
+                             "b.py:Till", "candidate"),
+                      behind("with the import that says so", kOfM, "b.py:Till", "certain", kFuture),
+                      behind("which is then not the one above", kOfM, "a.py:Till", "none", kFuture),
+                      behind("a default is read where it stands",
+                             "def line(till=m.Till):\n    return till\n", "a.py:Till", "certain"),
+                      behind("a variable of a function is of nobody's interest",
+                             "def line():\n    till: m.Till = make()\n    return till\n",
+                             "b.py:Till", "certain"),
+                      EdgeCase{"one class by both modules",
+                               {{"a.py", kKinds},
+                                {"hub.py", "from a import Till\n"},
+                                {"use.py", "import a as m\n\n\n" + kOfM + "\n\nimport hub as m\n"}},
+                               "use.py:line",
+                               "a.py:Till",
+                               "certain"},
+                      // Before 3.14 that is a NameError.
+                      EdgeCase{"a module that nothing binds above",
+                               {{"a.py", kKinds},
+                                {"b.py", kKinds},
+                                {"use.py", kOfM + "\n\nimport a as m\nimport b as m\n"}},
+                               "use.py:line",
+                               "b.py:Till",
+                               "certain"},
+                      EdgeCase{"a class in a class that is bound twice, above",
+                               {{"a.py", kKinds},
+                                {"use.py", "from a import Till\n\n\ndef line(till: Till.Kind):\n"
+                                           "    return 1\n\n\n" +
+                                               kKinds}},
+                               "use.py:line",
+                               "a.py:Till.Kind",
+                               "candidate"},
+                      EdgeCase{"a class in a class that is bound twice, below",
+                               {{"a.py", kKinds},
+                                {"use.py", "from a import Till\n\n\ndef line(till: Till.Kind):\n"
+                                           "    return 1\n\n\n" +
+                                               kKinds}},
+                               "use.py:line",
+                               "use.py:Till.Kind",
+                               "candidate"}));
 
 } // namespace

@@ -37,7 +37,8 @@ public:
 
     /// `o`, what reference `ref` names, and, in an annotation, what the name is in the other of the
     /// two places where a version of Python looks it up (extract::kReadThere): a guess where these
-    /// are not the same. What is bound nowhere above it is an error there, and no other view.
+    /// are not the same. What is bound nowhere above it is an error there, and no other view. Of
+    /// `m.Till` the places say what `m` is.
     Outcome annotated(Outcome o, std::uint32_t ref);
 
     /// `o`, the member `name` of what an import binds `receiver` to, and the ones of what else its

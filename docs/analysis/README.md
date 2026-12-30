@@ -497,8 +497,9 @@ count as changed.
     stands above it. A base is looked up where it stands. An annotation is so too before Python
     3.14; from there on, with `from __future__ import annotations` or in quotes it is once somebody
     asks for it, and means what the module has in the end. Where nothing says which and the two are
-    not the same (`def line(till: Till)` between an import of `Till` and a `class Till`), both are
-    candidates (`PythonUses::annotated`).
+    not the same (`def line(till: Till)` between an import of `Till` and a `class Till`, or `m.Till`
+    between `import a as m` and `import b as m`), both are candidates (`PythonUses::annotated`), and
+    a rename of either asks (`PythonFiles::read_early`).
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.

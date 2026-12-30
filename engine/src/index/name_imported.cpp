@@ -277,7 +277,8 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         }
         // A buffer that is not what was indexed has it of all that the scope writes.
         if (certain && (as_indexed() || reach(subject, refs.enclosing[*ref]).ways <= 1) &&
-            (refs.receiver[*ref].length != 0 || !bound_elsewhere(subject, subject.name, begin))) {
+            !(refs.receiver[*ref].length == 0 ? bound_elsewhere(subject, subject.name, begin)
+                                              : read_early(*ref).has_value())) {
             return SiteMeaning::listed;
         }
         if (const auto told = by_namespace(subject, *ref)) {

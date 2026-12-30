@@ -278,12 +278,45 @@ EdgeCase outside(const char* what, const std::string& own, const std::string& mo
 
 const std::string kTwoKits = "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n";
 
-INSTANTIATE_TEST_SUITE_P(OutsideTheClass, OverloadsOfABase,
-                         ::testing::Values(outside("Kotlin, none", kTwoKits, "class Other\n",
-                                                   "certain"),
-                                           outside("Kotlin, one of another type", kTwoKits,
-                                                   "fun kit(): Kot = Kot()\n", "candidate"),
-                                           outside("Kotlin, one of the same", kTwoKits,
-                                                   "fun kit(): Kit = Kit()\n", "certain")));
+/// `body` in a class that has a `kit()` from its base, beside an extension of the name for `Box`.
+EdgeCase extended(const char* what, const std::string& body) {
+    return {what,
+            {{"use.kt", std::string(kKotlin.made) +
+                            "class Box\nfun Box.kit(): Kot = Kot()\n"
+                            "fun <T> on(what: T, block: T.() -> Unit) {}\n"
+                            "open class Low { fun kit(): Kit = Kit() }\n"
+                            "class Use : Low() {\n  fun bare() { " +
+                            body + " }\n}\n"}},
+            "use.kt:Use.bare",
+            "use.kt:Kot.read",
+            "candidate"};
+}
+
+/// `body` in a class that has two of its own, beside an extension for `Box`.
+EdgeCase in_a_block(const char* what, const std::string& body, const char* expected) {
+    return {what,
+            {{"use.kt", std::string(kKotlin.made) +
+                            "class Box\nfun Box.kit(): Kot = Kot()\nclass Use {\n" + kTwoKits +
+                            "  fun bare(box: Box) { " + body + " }\n}\n"}},
+            "use.kt:Use.bare",
+            "use.kt:Kit.read",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OutsideTheClass, OverloadsOfABase,
+    ::testing::Values(
+        outside("Kotlin, none", kTwoKits, "class Other\n", "certain"),
+        outside("Kotlin, one of another type", kTwoKits, "fun kit(): Kot = Kot()\n", "candidate"),
+        outside("Kotlin, one of the same", kTwoKits, "fun kit(): Kit = Kit()\n", "certain"),
+        outside("Kotlin, an extension of what is not around", kTwoKits,
+                "fun String.kit(): Kot = Kot()\n", "certain"),
+        extended("Kotlin, that is none that is called", "val k = kit(); k.read()"),
+        extended("Kotlin, that may be none that is called", "on(\"\") { val k = kit(); k.read() }"),
+        // What a block runs on is asked of what that is given: the same call.
+        in_a_block("Kotlin, in a block on what it gives", "val k = kit(); with(k) { k.read() }",
+                   "certain"),
+        in_a_block("Kotlin, in a block on what the extension is for",
+                   "box.apply { val k = kit(); k.read() }", "candidate")));
 
 } // namespace

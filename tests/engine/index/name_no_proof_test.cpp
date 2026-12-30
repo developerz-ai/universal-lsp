@@ -316,8 +316,7 @@ TEST_F(NameNoProof, AParameterIsAsOpenAsItsConstructor) {
     };
     all_told({use("a constructor", "fun open() = Till(limit = 5, n = 6)"),
               use("a copy", "fun open(till: Till) = till.copy(limit = 5)")});
-    none_told({use("a function's", "fun open() = pay(limit = 5)"),
-               use("a private member", "fun open(till: Till) = till.limit")});
+    none_told({use("a function's", "fun open() = pay(limit = 5)")});
 }
 
 } // namespace

@@ -274,6 +274,9 @@ bool FileNames::out_of_reach(const NameSubject& subject, const Place& place,
         place.kind == Place::Kind::quoted) {
         return false; // JavaScript names what is private in TypeScript, and so may a string
     }
+    if (language == "kotlin" && place.kind == Place::Kind::label) {
+        return false; // `Till(limit = 5)` of a `private val limit`: the parameter is not private
+    }
     const auto types = types_around(begin);
     if (std::ranges::find(types, subject.confined) != types.end()) {
         return false;

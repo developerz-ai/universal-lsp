@@ -155,8 +155,9 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         const auto spec = facts.str(facts.imports.spec[i]);
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
-            const bool sure = rec.language != "swift" ||
-                              ws.files.swift_home(file).package == ws.files.swift_home(t).package;
+            const bool sure = !imp.perhaps &&
+                              (rec.language != "swift" ||
+                               ws.files.swift_home(file).package == ws.files.swift_home(t).package);
             if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},

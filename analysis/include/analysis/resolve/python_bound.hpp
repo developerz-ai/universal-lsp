@@ -24,11 +24,20 @@ namespace ulsp::analysis::resolve {
 /// The modules of who asks: which file is where, and what one binds.
 class PythonModules {
 public:
+    /// The modules that a statement may name: one for each root of sys.path that it may be found at
+    /// (PythonLead), and whether it may be a library's as well.
+    struct Called {
+        std::vector<FileId> modules;
+        bool outside = false; // or, with none of them, nothing here says where it is
+
+        bool operator==(const Called&) const = default;
+    };
+
     /// What was asked of the files already. Good until one of them changes, comes or goes.
     struct Known {
         std::map<FileId, extract::TopNames> names;
         // By file << 32 | import.
-        FlatMap<std::uint64_t, std::vector<FileId>> named;
+        FlatMap<std::uint64_t, Called> named;
         FlatMap<std::uint64_t, std::vector<FileId>> run;
 
         /// The modules that import each other, however far around, have one number; `circles`: by
@@ -74,11 +83,19 @@ public:
         return names == nullptr ? extract::Listed::nothing : names->lists(name);
     }
 
-    /// The files of module `spec`, as `file` calls it: none where it is not here.
-    std::vector<FileId> called(FileId file, std::string_view spec);
-    /// Those of the module that import `row` of `file` names; what it takes of a package may be a
-    /// file as well, and is none of them.
-    std::vector<FileId> named(FileId file, std::uint32_t row);
+    /// Module `spec`, as `file` calls it: none where it is not here.
+    Called lead(FileId file, std::string_view spec);
+    /// The module that import `row` of `file` names; what it takes of a package may be a file as
+    /// well, and is none of these.
+    Called lead(FileId file, std::uint32_t row);
+
+    /// The files of them alone.
+    std::vector<FileId> called(FileId file, std::string_view spec) {
+        return lead(file, spec).modules;
+    }
+
+    std::vector<FileId> named(FileId file, std::uint32_t row) { return lead(file, row).modules; }
+
     /// `file` is the `__init__.py` of a package.
     bool is_package(FileId file);
     /// The file of the package whose `__init__.py` is `file` that is called `name`.

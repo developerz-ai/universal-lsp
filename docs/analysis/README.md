@@ -473,18 +473,28 @@ count as changed.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
-- **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
-  of the workspace, `src/`, and then above the importer's own outermost package:
+- **An absolute import of Python** (`resolve/imports_python.cpp`) starts at the importer's folder, the
+  root of the workspace, `src/`, and then above the importer's own outermost package:
   `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. What none of
   these answers is looked for in each folder above the importer, the nearest first, as when a project
   inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
   of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
   started in `far` gets the package. A folder that is a package itself is no start. A package in
-  another folder is not found (`backend/app` from `jobs/run.py`). The importer's own folder is a
-  start as when the file is run as a script: in a package, `from html import escape` beside an
-  `html.py` is the library's. So is `import store` in an `app/main.py` that has `from app.store
-  import Till` as well (`called_by_folder`): run as a script, it would not find `app`.
+  another folder is not found (`backend/app` from `jobs/run.py`).
+  - **The importer's own folder is a start where the file is run as a script**, or as a test beside
+    no `__init__.py`. Whether it is, the files say, or else the import may lead to either place and
+    what it gives is a guess (`PythonLead`), in the module that has it and for whoever takes it
+    from there. An import that leads nowhere for certain has no edge from file to file.
+  - In a package it is no start for a file that speaks of the package: `from . import a`, `from
+    shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
+    library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
+    nothing of the kind may be a script.
+  - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
+    well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
+    Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`
+    as well a library's (`called_by_folder`): run as a script, it would not find `app`.
+  - `import time` is never a file: Python has a few modules before it looks for any.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the

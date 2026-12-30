@@ -164,6 +164,9 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
     if (in_.self_.imports[row].targets.empty()) {
         return true; // of a module that is not here
     }
+    if (in_.self_.imports[row].perhaps) {
+        return false;
+    }
     if (item.empty()) {
         return spec.find('.') == std::string_view::npos; // `import a.b as c`: what `a` calls `b`
     }

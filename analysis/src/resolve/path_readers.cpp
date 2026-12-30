@@ -95,7 +95,13 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
                 at->second = true;
             }
         }
-        auto now = resolve_statement(ws, record, path, i, nullptr);
+        std::vector<std::string> decide;
+        auto now = resolve_statement(ws, record, path, i, &decide);
+        // It leads where it did, and other files say so from now on: it waits for them as well.
+        moved =
+            moved || std::ranges::any_of(decide, [&](const std::string& stem) {
+                return std::ranges::find(record.import_stems, stem) == record.import_stems.end();
+            });
         detail::watch_import(ws, record.language, spec, now, consulted);
         leads = leads || (python && leads_through(facts, i, those.modules));
         if (now == record.imports[i]) {

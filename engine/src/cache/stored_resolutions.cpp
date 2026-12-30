@@ -196,6 +196,7 @@ FileResolution StoredResolutions::resolution(FileId self) const {
         im.external = (flags & external_flag) != 0;
         im.wildcard = (flags & wildcard_flag) != 0;
         im.declaring_only = (flags & declaring_only_flag) != 0;
+        im.perhaps = (flags & perhaps_flag) != 0;
         im.original = std::string(string_at(in.varint()));
         im.implicit_binding = std::string(string_at(in.varint()));
     }

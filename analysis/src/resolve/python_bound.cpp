@@ -62,34 +62,38 @@ public:
         const bool with_module = extract::runs_with_module(facts, row);
         auto spec = facts.str(facts.imports.spec[row]);
         out_.open.emplace_back(file, row);
-        std::vector<FileId> from;
+        PythonModules::Called from;
         if (const auto cut = spec.rfind('.'); !item.empty()) {
-            from = modules_.named(file, row);
+            from = modules_.lead(file, row);
         } else if (cut == std::string_view::npos) {
-            const auto module = modules_.named(file, row);
-            out_.unseen = out_.unseen || module.empty();
-            add(module);
+            const auto module = modules_.lead(file, row);
+            out_.unseen = out_.unseen || module.outside;
+            add(module.modules);
             return;
         } else { // `import a.b as c` gives what `a` has by `b`
             item = spec.substr(cut + 1);
             spec = spec.substr(0, cut);
-            from = modules_.called(file, spec);
+            from = modules_.lead(file, spec);
         }
         auto has = Binds::no;
-        for (const auto each : from) {
+        for (const auto each : from.modules) {
             has = std::max(has, read(file, each, item, with_module ? begin(facts, row) : kNone));
         }
-        if (has == Binds::surely) {
+        out_.unseen = out_.unseen || (from.outside && !from.modules.empty());
+        if (has == Binds::surely && from.modules.size() == 1) {
             return;
         }
-        std::vector<FileId> beside; // of a folder with no `__init__.py`
-        if (from.empty() || !modules_.is_package(from.front())) {
+        PythonModules::Called beside; // of a folder with no `__init__.py`
+        const auto package = [&](FileId each) { return modules_.is_package(each); };
+        if (from.modules.empty() || !std::ranges::all_of(from.modules, package)) {
             const std::string joint = spec.ends_with('.') ? "" : ".";
-            beside = modules_.called(file, std::string(spec) + joint + std::string(item));
+            beside = modules_.lead(file, std::string(spec) + joint + std::string(item));
         }
-        add(beside);
-        if (has == Binds::no && beside.empty()) {
-            (from.empty() ? out_.unseen : out_.valued) = true;
+        add(beside.modules);
+        if (!beside.modules.empty()) {
+            out_.unseen = out_.unseen || beside.outside;
+        } else if (has == Binds::no) {
+            (from.outside ? out_.unseen : out_.valued) = true;
         }
     }
 
@@ -246,13 +250,13 @@ private:
     Binds star(FileId file, const extract::FileFacts& facts, std::uint32_t row,
                std::string_view name, bool more) {
         out_.open.emplace_back(file, row);
-        const auto from = modules_.named(file, row);
-        if (from.empty()) {
-            out_.unseen = true;
+        const auto from = modules_.lead(file, row);
+        out_.unseen = out_.unseen || from.outside;
+        if (from.modules.empty()) {
             return Binds::maybe;
         }
         auto has = Binds::no;
-        for (const auto each : from) {
+        for (const auto each : from.modules) {
             if (modules_.facts(each) == nullptr) {
                 out_.valued = true;
                 has = std::max(has, Binds::maybe);
@@ -292,7 +296,7 @@ private:
             }
             has = std::max(has, binds);
         }
-        return has;
+        return from.outside || from.modules.size() > 1 ? Binds::maybe : has;
     }
 
     /// What the `__all__` of `file` says of the name, whichever that is: a star below its own list
@@ -362,8 +366,9 @@ private:
         const auto spec = facts.str(facts.imports.spec[row]);
         const auto first = spec.substr(0, spec.find('.'));
         out_.open.emplace_back(file, row);
-        if (const auto package = modules_.called(file, first); !package.empty()) {
-            add(package);
+        if (const auto package = modules_.lead(file, first); !package.modules.empty()) {
+            add(package.modules);
+            out_.unseen = out_.unseen || package.outside;
         } else if (modules_.named(file, row).empty()) {
             out_.unseen = true;
         } else if (folders_.emplace(first).second) {

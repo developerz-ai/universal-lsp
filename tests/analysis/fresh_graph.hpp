@@ -121,7 +121,8 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
             std::ranges::sort(targets);
             line += " | import '" + import.original + "' as '" + import.implicit_binding + "'" +
                     (import.external ? " external" : "") + (import.wildcard ? " wildcard" : "") +
-                    (import.declaring_only ? " declaring_only" : "");
+                    (import.declaring_only ? " declaring_only" : "") +
+                    (import.perhaps ? " perhaps" : "");
             for (const auto& t : targets) {
                 line += " " + t;
             }

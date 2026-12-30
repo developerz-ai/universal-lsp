@@ -787,6 +787,15 @@ Then:
   `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is the class's,
   for certain, though Python before 3.14 reads the annotation as the import's; the annotation itself
   is a guess between the two. Pinned: `PythonNames`, `PythonAnnotations`.
+- **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
+  package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
+  package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:
+  `script/countries.py` of Home Assistant, `from hassfest.serializer import ..`, is started by its path
+  and means the folder beside it. Of 296 such statements in Home Assistant, Django and Spark 9 are
+  guesses for it, each to the right one. A file that puts a folder on `sys.path` itself is not read
+  for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
+  without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
+  with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a

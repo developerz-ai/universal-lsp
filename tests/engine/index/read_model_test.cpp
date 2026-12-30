@@ -409,6 +409,7 @@ TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     im.wildcard = true;
     im.original = "Gear";
     im.declaring_only = true;
+    im.perhaps = true;
     flagged.front().imports.push_back(im);
     EXPECT_EQ(decode_resolutions(cache::encode_resolutions(flagged)), flagged);
     EXPECT_THROW(decode_resolutions("\x01\x00"), cache::CacheRejected);

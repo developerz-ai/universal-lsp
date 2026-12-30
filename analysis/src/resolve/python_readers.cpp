@@ -156,12 +156,34 @@ public:
     /// The files that `from shop import tills` runs none of.
     std::vector<FileId> hidden() { return modules_.hidden(file_); }
 
+    /// Where the imports that both texts have lead otherwise: what else a file says tells whether
+    /// its folder is a root (PythonLead).
+    bool lead_elsewhere(Statements& other) {
+        auto now = other.leads();
+        return std::ranges::any_of(leads(), [&](const auto& each) {
+            const auto its = now.find(each.first);
+            return its != now.end() && its->second != each.second;
+        });
+    }
+
 private:
     /// An import that runs files, and where it begins.
     struct Run {
         std::uint32_t at = 0;
         std::vector<FileId> files;
     };
+
+    /// By module, but for the ones that are named from the file's own folder.
+    std::map<std::string_view, PythonModules::Called> leads() {
+        std::map<std::string_view, PythonModules::Called> out;
+        const auto& spec = facts_.imports.spec;
+        for (std::uint32_t i = 0; i < spec.size(); ++i) {
+            if (const auto its = facts_.str(spec[i]); !its.starts_with('.')) {
+                out.try_emplace(its, modules_.lead(file_, i));
+            }
+        }
+        return out;
+    }
 
     /// Who asks what `Box` of `class Box(lib.Base)` has asks for the `lib` of the place where that
     /// stands, and an import may be moved past it.
@@ -277,6 +299,9 @@ void dependents_of_statements(Workspace& ws, FileId id, const extract::FileFacts
         std::ranges::set_difference(all, old, std::back_inserter(out.second));
         return out;
     };
+    if (was.lead_elsewhere(now)) {
+        readers(imports_of(path));
+    }
     auto ran = was.run();
     if (!gone_and_new(ran, now.run()).first.empty()) {
         readers(runs_of(path));

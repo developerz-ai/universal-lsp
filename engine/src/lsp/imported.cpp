@@ -214,6 +214,7 @@ std::optional<std::vector<std::uint32_t>> imported_files(Service& service, const
         return std::nullopt;
     }
     std::vector<std::string_view> specs;
+    specs.reserve(facts.imports.size());
     for (const auto spec : facts.imports.spec) {
         specs.push_back(facts.str(spec));
     }

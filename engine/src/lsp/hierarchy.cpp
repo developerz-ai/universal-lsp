@@ -160,9 +160,11 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
             continue;
         }
         rpc::MutVal ranges = out.array();
-        for (const auto& span : call.at) {
-            out.push(ranges, range_json(out, *call.text->locator, span.begin, span.end,
-                                        service.encoding()));
+        if (const Places::Text* text = call.text ? &*call.text : nullptr) {
+            for (const auto& span : call.at) {
+                out.push(ranges,
+                         range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+            }
         }
         rpc::MutVal entry = out.object();
         out.set(entry, incoming ? "from" : "to", end);

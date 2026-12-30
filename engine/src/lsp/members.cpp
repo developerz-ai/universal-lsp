@@ -19,7 +19,6 @@ namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::extract::DefKind;
-using analysis::extract::TypeVia;
 using analysis::extract::Visibility;
 namespace modifier = analysis::extract::modifier;
 

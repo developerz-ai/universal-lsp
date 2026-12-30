@@ -3,7 +3,6 @@
 // so (navigation.hpp).
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/node_parts.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/asked.hpp"
@@ -141,7 +140,7 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
     const Context& ctx = ask.ctx;
     std::vector<Symbol> out;
     if (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index)) {
-        if (ask.indexed) {
+        if (ask.indexed && ctx.file) {
             if (const auto p = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index)) {
                 Symbol target{ctx.folder, ctx.snap, kNoRow, nullptr, kNone, true, cursor.name};
                 target.requires_exact_text = true;
@@ -228,7 +227,7 @@ std::vector<Symbol> resolve(Asked& ask, const Cursor& cursor) {
         const auto& spans = facts.params.span;
         if (const auto p = std::ranges::find(spans, local->declaration()); p != spans.end()) {
             symbol.param = static_cast<std::uint32_t>(p - spans.begin());
-            if (ask.indexed) {
+            if (ask.indexed && ctx.file) {
                 symbol.snap = ctx.snap; // calls that name it (`f(x=1)`) are the index's
                 symbol.param_file = *ctx.file;
             }

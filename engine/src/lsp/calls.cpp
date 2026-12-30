@@ -70,11 +70,15 @@ Written written(const indexer::IndexSnapshot& snap, std::uint32_t source, const 
     return out;
 }
 
-/// What `written` says in `text`, that of the file as it was indexed.
-std::vector<Span> spans(const Written& written, const Places::Text& text) {
+/// What `written` says in `text`, that of the file as it was indexed; nothing where it is gone.
+std::vector<Span> spans(const Written& written, const std::optional<Places::Text>& text) {
     std::vector<Span> out;
+    if (!text) {
+        return out;
+    }
+    out.reserve(written.sites.size());
     for (const auto& [site, name] : written.sites) {
-        out.push_back(identifier_in(text.locator->text(), {site.begin, site.end}, name));
+        out.push_back(identifier_in(text->locator->text(), {site.begin, site.end}, name));
     }
     return out;
 }
@@ -136,7 +140,7 @@ public:
                 meant(ask, ref), [&](const Symbol& each) { return same_definition(each, target); });
         };
         for (const auto name : names_in(facts, target.name)) {
-            if (target.row != kNoRow && name == target.name) {
+            if (ask.ctx.file && target.row != kNoRow && name == target.name) {
                 for (const auto& use :
                      live_uses(service_, target, *ask.ctx.file, *ask.view, sites, ask.stop)) {
                     if (!use.open || means_it(use.ref)) {
@@ -172,6 +176,7 @@ public:
                              .module = ask.ctx.file.value_or(kNone)}
                     : ask.symbol(def, true, std::string(ask.facts.str(ask.facts.defs.name[def])));
             std::vector<Span> spans;
+            spans.reserve(those.size());
             for (const auto& [begin, end_at] : those) {
                 spans.push_back({begin, end_at});
             }
@@ -237,7 +242,7 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
     }
     // The edges of calls that write no name of what they call.
     const Row row = def == kNone ? kNoRow : ask.row(def);
-    if (ask.record == nullptr || (def != kNone && row == kNoRow)) {
+    if (ask.record == nullptr || !ask.ctx.file || (def != kNone && row == kNoRow)) {
         return out;
     }
     const auto& snap = *ask.ctx.snap;
@@ -299,7 +304,7 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
         }
         const auto text = places.file(*symbol.folder, snap.files()[file]->path);
         out.push_back({end_of(service, symbol, user, proof == indexer::EdgeProof::proven, stop),
-                       text, text ? spans(its, *text) : std::vector<Span>{}});
+                       text, spans(its, text)});
     }
     // What may run it as well: a call of a method that it overrides.
     const auto overridden =
@@ -389,9 +394,8 @@ std::vector<Call> callees(Service& service, Places& places, const Symbol& symbol
         if (its.names.empty()) {
             continue; // a file
         }
-        out.push_back(
-            {end_of(service, symbol, node, proof == indexer::EdgeProof::proven, stop), text,
-             text ? spans(written(snap, source, its, proof, read), *text) : std::vector<Span>{}});
+        out.push_back({end_of(service, symbol, node, proof == indexer::EdgeProof::proven, stop),
+                       text, spans(written(snap, source, its, proof, read), text)});
     }
     return out;
 }

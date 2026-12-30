@@ -47,16 +47,16 @@ public:
     bool of(Row row, Row base) {
         const auto file = snap_.row_file(row);
         const auto [known, fresh] = files_.try_emplace(file);
+        auto& its = known->second;
         const FileFacts& facts = snap_.files()[file]->extracted->facts();
         for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
             if (facts.refs.context[r] == RefContext::inherit) {
-                known->second.emplace(facts.refs.enclosing[r], facts.written(r));
+                its.emplace(facts.refs.enclosing[r], facts.written(r));
             }
         }
-        return std::ranges::any_of(names_in(facts, snap_.symbols().name(base)),
-                                   [&](std::string_view name) {
-                                       return known->second.contains({snap_.row_def(row), name});
-                                   });
+        return std::ranges::any_of(
+            names_in(facts, snap_.symbols().name(base)),
+            [&](std::string_view name) { return its.contains({snap_.row_def(row), name}); });
     }
 
 private:

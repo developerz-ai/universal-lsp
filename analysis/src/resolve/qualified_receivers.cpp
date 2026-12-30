@@ -6,6 +6,7 @@
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
+#include "provided_as.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 
@@ -89,7 +90,8 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
             }
         }
         prefer_file(owners, file_);
-        if (self_.language == "swift") {
+        if (self_.language == "swift" && owners.size() > 1) {
+            consult(brought_by(ws_.files.path(file_))); // its imports say which, to other files too
             prefer_swift_module(owners);
         }
         if (owners.size() == 1) {

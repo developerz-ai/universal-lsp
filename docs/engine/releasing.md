@@ -125,7 +125,7 @@ next patch version. A tag is immutable and a published release is never
 overwritten: `publish` refuses a release that is no longer a draft, and refuses a
 tag pushed by hand, because no draft exists for it. One public release it accepts: its own,
 with the same `SHA256SUMS`. GitHub can publish and lose the answer; re-run the failed job, and
-npm, Homebrew and `latest` go on.
+npm and the image go on.
 
 Check what a tag would be verified against, from any commit:
 
@@ -248,7 +248,7 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    | npm              | `@developerz.ai/ulsp` and its five platform packages                                      | `release.yml`, by trusted publishing                 |
    | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `release.yml`                                        |
    | Scoop, winget    | the manifests, as release assets                                                          | `release.yml`                                        |
-   | Homebrew         | the formula, once the tap exists                                                          | `release.yml`, else skipped with a notice            |
+   | Homebrew         | the formula, once the tap exists                                                          | the tap itself, within two hours                     |
    | the MCP registry | the release's `server.json`, once npm has the version                                     | `mcp-registry.yml`, from `release.yml`               |
 
 7. **Check what users get**, on a machine that never had it:
@@ -327,15 +327,27 @@ changed: a different entry for it fails.
 Accounts, tokens and settings. None of it blocks a release; each says what is missing until it is
 done.
 
-1. **Homebrew.** Until then macOS users have the install script and npm.
-   - `gh repo create developerz-ai/homebrew-tap --public --add-readme --description "Homebrew formulae"`
-   - A fine-grained token at <https://github.com/settings/personal-access-tokens/new>: resource owner
-     `developerz-ai`, only the repository `homebrew-tap`, permission Contents: read and write.
-   - `gh secret set HOMEBREW_TAP_TOKEN --repo developerz-ai/universal-lsp`, and paste it.
-   - `gh run rerun <the release's run> --job <its homebrew job>` for a release already out. Check
-     with `brew install developerz-ai/tap/ulsp`, then add the row to the tables in `README.md`,
+1. **Homebrew.** Until then macOS users have the install script and npm. The tap is a repository of its own
+   that fetches the formula from our latest release every hour, with the token GitHub gives each of its
+   runs: no key is stored here or there, and none expires. All of it is
+   [`packaging/homebrew/tap/`](../../packaging/homebrew/tap/README.md), tested here
+   (`scripts/release/homebrew-tap.test.ts`):
+
+   ```bash
+   tap="$(mktemp -d)" && cp -r packaging/homebrew/tap/. "$tap" && cd "$tap"
+   git init -b main && git add -A && git commit -m "Follow the releases of ulsp"
+   gh repo create developerz-ai/homebrew-tap --public --source . --push --description "Homebrew formulae"
+   gh workflow run follow.yml
+   ```
+
+   - Check it with `brew install developerz-ai/tap/ulsp`, then add the row to the tables in `README.md`,
      [distribution.md](distribution.md#channels) and `.github/release-notes/ulsp.md`.
-   - Note the token's expiry: it is the one credential here that has one.
+   - **GitHub turns the schedule off after 60 days without a commit there**, so after two months without a
+     release: `gh workflow enable follow.yml --repo developerz-ai/homebrew-tap`, and run it once.
+   - Why not a formula in this repository, which `brew tap developerz-ai/ulsp <our URL>` reads as well: it
+     has the sums of a release, so it changes after each one, and `main` takes no push. Somebody would have
+     to merge a pull request for every version, and every user would clone all our history, 40 MB, to get
+     one file.
 2. **Immutable releases.** Until then an asset of a published release can be replaced by anyone
    with write access. Settings → General → Releases → "Enable release immutability", or
    `gh api -X PUT repos/developerz-ai/universal-lsp/immutable-releases`. It holds for releases
@@ -370,7 +382,6 @@ done.
 | `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                                    | `contents: write`          |
 | `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                                | `id-token` (`npm` only)    |
 | `mcp-registry`        | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                                                                  | `id-token`                 |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                                                        | read                       |
 | `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                             | `packages: write`          |
 | `published`           | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)                                             | read                       |
 
@@ -689,9 +700,6 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
   `bun run scripts/repo-settings.ts --create-npm-environment`. npm's Trusted
   Publisher names it, and the `npm` job is the only job that deploys to it.
 - **The npm bootstrap, once** — [below](#npm-bootstrap).
-- **`HOMEBREW_TAP_TOKEN` (optional)** and the organisation's `homebrew-tap`
-  repository: [the owner's first step](#what-only-the-owner-can-do). Without it the `homebrew`
-  job prints a notice and succeeds.
 - The first push of each GHCR package is private. Make `ulsp` (and `ulsp-ci`, if
   CI is to pull it anonymously) public in the package settings, and confirm the
   repository has write access to both.

@@ -363,6 +363,28 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
         out.kind = found.hidden ? Outcome::Kind::parked : Outcome::Kind::none;
         return out;
     }
+    const auto at = from({.offset = lookup_.at_});
+    const auto doubtful = [&](SymRef t) {
+        return in_conditional(t.file, rec(t.file).surface().defs.range[t.def].bytes.begin, at);
+    };
+    if (context != RefContext::type && context != RefContext::inherit) {
+        // `struct box { } box;`: the variable hides the class of its scope, which is `struct box`.
+        // Its type is what says that it is one: `class API Box;` is read as a variable `Box`, and
+        // `Box(T) -> Box<T>;` as a function, and both mean the class.
+        FlatSet<Sid> values;
+        for (const auto t : found.targets) {
+            const auto& defs = rec(t.file).surface().defs;
+            const auto type = rec(t.file).surface().str(defs.type[t.def]);
+            if (extract::holds_value(defs.kind[t.def]) && !doubtful(t) &&
+                type.substr(0, type.find('*')) == rec(t.file).surface().str(defs.name[t.def])) {
+                values.insert(rec(t.file).def_qname[t.def]);
+            }
+        }
+        std::erase_if(found.targets, [&](SymRef t) {
+            return extract::names_type(rec(t.file).surface().defs.kind[t.def]) &&
+                   values.contains(rec(t.file).def_qname[t.def]);
+        });
+    }
     // Forward declarations of a class whose body is in view add nothing.
     const auto bodied = [&](SymRef t) {
         const auto& facts = rec(t.file).surface();
@@ -390,10 +412,6 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
         found.uncertain = found.uncertain || !written.empty();
     }
     // The one its arguments leave may be the one an `#if` holds.
-    const auto at = from({.offset = lookup_.at_});
-    const auto doubtful = [&](SymRef t) {
-        return in_conditional(t.file, rec(t.file).surface().defs.range[t.def].bytes.begin, at);
-    };
     const bool certain = !found.uncertain && !found.hidden && !found.conditional &&
                          std::ranges::none_of(found.targets, doubtful);
     auto out = Outcome::of(std::move(found.targets), Provenance::resolved);

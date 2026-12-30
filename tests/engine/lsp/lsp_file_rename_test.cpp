@@ -118,6 +118,36 @@ TEST_F(LspFileRename, AnImportThatIsWrittenAlreadyIsSaid) {
         << said;
 }
 
+class LspScriptRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/till.js", "export const till = 1;\n");
+        spit(repo() / "src/till.d.ts", "export const till: number;\n");
+        spit(repo() / "src/desk.js", "import { till } from './till.js';\n");
+        LspFileRename::SetUp();
+    }
+};
+
+// The import leads to the declarations, which the editor leaves where they are.
+TEST_F(LspScriptRename, WithoutItsDeclarations) {
+    const auto alone = will_rename({{"src/till.js", "src/lib/till.js"}});
+    ASSERT_EQ(alone.error(), 0) << alone.message();
+    const auto said = log_.wait(
+        [](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage";
+        },
+        "a message");
+    EXPECT_NE(said.find("1 import cannot be followed to where the file goes: src/desk.js:1"),
+              std::string::npos)
+        << said;
+
+    const auto both =
+        will_rename({{"src/till.js", "src/lib/till.js"}, {"src/till.d.ts", "src/lib/till.d.ts"}});
+    ASSERT_EQ(both.error(), 0) << both.message();
+    EXPECT_NE(dump(both).find(R"("newText":"./lib/till.js")"), std::string::npos) << dump(both);
+}
+
 // An alias that nothing here knows, and what the moved file says of its place.
 TEST_F(LspFileRename, WhatMayBeOfItIsSaid) {
     open(uri("src/config.ts"), "import { log } from '@/log';\n", "typescript");

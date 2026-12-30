@@ -1,12 +1,15 @@
 // What `rename` of a path does to the disk where two paths are one file, where a call was stopped,
 // and to what is no file of code: whatever it answers, each text is there as often as before
 // (FileMoves::move counts).
+#include "engine/core/hash.hpp"
 #include "moved_files.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <format>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -20,7 +23,7 @@ class EngineMcpMoveDisk : public ulsp::test::FileMoves {
 protected:
     void begin(std::map<std::string, std::string> files) {
         files_ = std::move(files);
-        write_all(files_);
+        write_only(files_);
         start();
     }
 
@@ -89,7 +92,7 @@ TEST_F(EngineMcpMoveDisk, AHardLink) {
 }
 
 TEST_F(EngineMcpMoveDisk, WhoMayReadADirectoryStays) {
-    write_all({{"src/open/a.ts", "export const a = 1\n"}, {"src/secret/k.txt", "k"}});
+    write_only({{"src/open/a.ts", "export const a = 1\n"}, {"src/secret/k.txt", "k"}});
     fs::create_directories(repo() / "src/empty/inner");
     fs::permissions(repo() / "src/secret", fs::perms::owner_all);
     fs::permissions(repo() / "src/empty", fs::perms::owner_all | fs::perms::group_all);
@@ -165,6 +168,30 @@ TEST_F(EngineMcpMoveDisk, ACallStoppedWhileTheOldFilesGo) {
     const auto scripts = move("src/a", "lib/b/a", kApply, 1);
     EXPECT_TRUE(scripts.text.starts_with("status: applied\n")) << scripts.text;
     EXPECT_FALSE(there("src/a")) << scripts.text;
+}
+
+// Killed with the old file out of its place. Its directory is named by the two texts, as the writer
+// names it (move_files_test.cpp has the kill itself).
+TEST_F(EngineMcpMoveDisk, ACallStoppedWithAnOldFileOutOfItsPlace) {
+    const std::string text = "export const a = 1\n";
+    const auto tag = [](std::string_view of) {
+        return std::format("{:016x}-", ulsp::core::hash64(of));
+    };
+    const auto aside = "src/.ulsp-tmp-" + tag(text) + tag(text) + "1/a.ts";
+    begin({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}, {aside, text}});
+    const auto r = move("src/a.ts", "lib/a.ts", kApply, 1);
+    EXPECT_TRUE(r.text.starts_with("status: applied\nsummary: src/a.ts → lib/a.ts: a call that was "
+                                   "stopped had moved it"))
+        << r.text;
+    EXPECT_EQ(names("src"), (std::vector<std::string>{"b.ts"})) << r.text;
+
+    // The new file is another one by now: the old one comes back, and nothing else is done.
+    write_all({{"lib/a.ts", "export const a = 2\n"}, {aside, text}});
+    settle_disk();
+    const auto back = move("src/a.ts", "lib/a.ts", kApply);
+    EXPECT_TRUE(back.text.starts_with("status: refused\n")) << back.text;
+    EXPECT_NE(back.text.find("- src/a.ts\n"), std::string::npos) << back.text;
+    EXPECT_EQ(slurp(repo() / "src/a.ts"), text);
 }
 
 // What a call that was killed had staged is no part of the directory, and does not stay.

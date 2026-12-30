@@ -92,11 +92,21 @@ const Doubt kStops[] = {
                {"src/other/till.h", "int other_open(void);\n"},
                {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
      .told = {"- app/main.c:1  #include \"till.h\"\n"}},
+    // The include is right again once the build says the new directory.
+    {.test = "AnIncludeDirectoryThatMovesItself",
+     .from = "inc",
+     .to = "include",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Iinc -c app/main.c"}])"},
+               {"inc/till.h", "int till_open(void);\n"},
+               {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
+     .told = {"- app/main.c:1  #include \"till.h\"\n  it is found in the include directory inc, "
+              "which moves"}},
 };
 
 TEST_P(EngineMcpMoveDoubt, StopsTheMoveAndIsNamed) {
     const auto& c = GetParam();
-    write_all(c.files);
+    write_only(c.files);
     start();
     const auto preview = move(c.from, c.to);
     EXPECT_NE(preview.text.find("so apply is refused"), std::string::npos) << preview.text;
@@ -117,7 +127,7 @@ protected:
     std::string moves(const std::map<std::string, std::string>& files, const std::string& from,
                       const std::string& to, const std::vector<std::string>& told,
                       const std::vector<std::string>& untold = {}) {
-        write_all(files);
+        write_only(files);
         start();
         const auto r = move(from, to, kApply);
         EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
@@ -148,6 +158,16 @@ TEST_F(EngineMcpMoveTold, AWordThatMayBeOfItIsNamed) {
           "tool/debug.js", "tool/lib/debug.js",
           {"imports that nothing here can place, and that may be of it (1):\n"
            "- tool/main.js:1  import debug from 'debug';\n"});
+}
+
+// `rootDirs` lays two directories over another, and is not read here.
+TEST_F(EngineMcpMoveTold, APathThatLeadsNowhereAndHasTheName) {
+    moves({{"tsconfig.json", R"({"compilerOptions":{"rootDirs":["src","made"]}})"},
+           {"made/a/till.ts", kTill},
+           {"src/a/main.ts", "import { till } from \"./till\";\nimport \"./lamp\";\n"}},
+          "made/a/till.ts", "made/a/desk.ts",
+          {"imports that nothing here can place, and that may be of it (1):\n"
+           "- src/a/main.ts:1  import { till } from \"./till\";\n"});
 }
 
 TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesByItsPlace) {
@@ -213,7 +233,7 @@ class EngineMcpMoveNever : public ulsp::test::FileMoves {
 protected:
     void refuses(const std::map<std::string, std::string>& files, const std::string& from,
                  const std::string& to, const std::string& told) {
-        write_all(files);
+        write_only(files);
         start();
         const auto r = move(from, to, kApply);
         EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;

@@ -106,6 +106,13 @@ protected:
         EXPECT_NE(settled.text.find("status: ok"), std::string::npos) << settled.text;
     }
 
+    /// The repository holds `files` and nothing else.
+    void write_only(const std::map<std::string, std::string>& files) {
+        fs::remove_all(repo());
+        fs::create_directories(repo());
+        write_all(files);
+    }
+
     void write_all(const std::map<std::string, std::string>& files) {
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);

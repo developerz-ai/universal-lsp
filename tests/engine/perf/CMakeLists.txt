@@ -13,6 +13,10 @@ ulsp_add_test(engine_micro_kernels_test
     SOURCES micro_kernels_test.cpp counted_alloc.cpp
     LINK    ulsp_micro_kernels)
 
+ulsp_add_test(engine_import_allocations_test
+    SOURCES import_allocations_test.cpp counted_alloc.cpp
+    LINK    ulsp::analysis)
+
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(engine_steps_test
         SOURCES steps_test.cpp explore_steps_test.cpp long_file_steps_test.cpp name_steps_test.cpp

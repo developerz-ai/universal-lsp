@@ -1,6 +1,6 @@
 #include "engine/edit/move_plan.hpp"
 
-#include "edit/move_spelling.hpp"
+#include "edit/move_leads.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
@@ -40,25 +40,23 @@ using analysis::resolve::ImportFiles;
 using analysis::resolve::ImportText;
 using analysis::resolve::ProjectConfig;
 
-/// Where an import leads.
-struct Lead {
-    std::vector<std::string> files; // sorted
-    /// None of them: the path it says all the same, of a file that is not indexed.
-    std::string at;
-
-    friend bool operator==(const Lead&, const Lead&) = default;
-
-    bool none() const { return files.empty() && at.empty(); }
-};
-
-/// An import that needs another text, and where it led.
-struct Stale {
-    std::uint32_t row = 0;
-    Lead was;
-    Lead expected;
-    std::string why;    // set: no text will do
-    bool ahead = false; // it says already where the file goes: no edit, but told
-};
+/// The project's documents, with the include directories of its compile commands where a file of C
+/// may be among what moves: they say nothing to anybody else, and are many megabytes.
+ProjectConfig read_project(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
+                           const MoveRequest& request) {
+    auto project = snap.layout().project(snap.files(), root);
+    const bool c =
+        !request.beside.empty() || std::ranges::any_of(snap.files(), [&](const auto& file) {
+            return !file->is_config() && import_style(file->language()) == ImportStyle::include &&
+                   path_after(request.moves, file->path) != file->path;
+        });
+    for (const auto& file : snap.files()) {
+        if (c && file->is_config() && name_of(file->path) == "compile_commands.json") {
+            static_cast<void>(project.set(file->path, file->config)); // as in moved_project
+        }
+    }
+    return project;
+}
 
 ProjectConfig moved_project(const indexer::IndexSnapshot& snap, ProjectConfig project,
                             const std::vector<PathMove>& moves) {
@@ -83,7 +81,7 @@ public:
     Planner(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
             const MoveRequest& request, const MoveSources& sources)
         : snap_(snap), root_(root), request_(request), moves_(request.moves), sources_(sources),
-          project_(snap.layout().project(snap.files(), root)),
+          project_(read_project(snap, root, request)),
           project_after_(moved_project(snap, project_, moves_)),
           before_(snap.languages(), project_), after_(snap.languages(), project_after_),
           layouts_{snap.languages(),
@@ -96,20 +94,8 @@ public:
                        const auto file = snap_.file_index(path);
                        return file && !snap_.files()[*file]->is_config() ? &sources_.facts(*file)
                                                                          : nullptr;
-                   }} {
-        for (const auto& path : request.beside) {
-            add(path);
-        }
-        for (const auto& file : snap.files()) {
-            add(file->path);
-        }
-        for (const auto& file : snap.files()) {
-            if (!file->is_config() && file->extracted->summary().sets_autoload) {
-                before_.read_autoload(file->path, file->extracted->surface());
-                after_.read_autoload(now(file->path), file->extracted->surface());
-            }
-        }
-    }
+                   }},
+          names_(filled(), root, layouts_, request), leads_(layouts_, root, names_) {}
 
     MovePlan run() {
         const auto& files = snap_.files();
@@ -131,11 +117,14 @@ public:
             if (files[f]->is_config() || style == ImportStyle::none) {
                 continue;
             }
-            const auto stale = stale_in(sources_.facts(f), files[f]->path, style);
+            const auto stale = leads_.stale_in(sources_.facts(f), files[f]->path, style);
             if (!stale.empty() && !edit(f, stale, style)) {
                 out_.drifted = f;
                 break;
             }
+        }
+        if (!out_.drifted && out_.unread == 0) {
+            own_paths();
         }
         if (!out_.drifted && out_.unread == 0 && request_.mentions != 0) {
             find_mentions(snap_, root_, layouts_, request_, sources_.enough_told, out_);
@@ -144,6 +133,23 @@ public:
     }
 
 private:
+    /// The snapshot, once both layouts have its files.
+    const indexer::IndexSnapshot& filled() {
+        for (const auto& path : request_.beside) {
+            add(path);
+        }
+        for (const auto& file : snap_.files()) {
+            add(file->path);
+        }
+        for (const auto& file : snap_.files()) {
+            if (!file->is_config() && file->extracted->summary().sets_autoload) {
+                before_.read_autoload(file->path, file->extracted->surface());
+                after_.read_autoload(now(file->path), file->extracted->surface());
+            }
+        }
+        return snap_;
+    }
+
     void add(const std::string& path) {
         before_.add(path);
         after_.add(now(path));
@@ -151,131 +157,45 @@ private:
 
     std::string now(std::string_view path) const { return path_after(moves_, path); }
 
-    static ImportText text_of(const FileFacts& facts, std::uint32_t row, std::string_view importer,
-                              std::span<const std::string_view> taken) {
-        return {.language = import_language(facts.language),
-                .importer = importer,
-                .spec = facts.str(facts.imports.spec[row]),
-                .taken = taken,
-                .angled = analysis::resolve::is_angled(facts, row),
-                .facts = &facts};
-    }
-
-    /// `./worker` of `./worker?url`: the rest is a bundler's.
-    static std::string_view path_in(std::string_view spec, ImportStyle style) {
-        return style == ImportStyle::script ? spec.substr(0, spec.find('?')) : spec;
-    }
-
-    /// The path that Python's `..app.till` says from `importer`.
-    static std::optional<std::string> python_path(std::string_view importer,
-                                                  std::string_view spec) {
-        std::string up;
-        for (std::size_t i = 1; i < std::min(spec.find_first_not_of('.'), spec.size()); ++i) {
-            up += "../";
-        }
-        std::string rest(spec.substr(std::min(spec.find_first_not_of('.'), spec.size())));
-        std::ranges::replace(rest, '.', '/');
-        return joined(directory_of(importer), up + rest);
-    }
-
-    /// `by_path`: the import is of a place, whether anything is known to be there or not.
-    static Lead lead(const ImportFiles& files, ImportText text, ImportStyle style, bool by_path) {
-        text.spec = path_in(text.spec, style);
-        // A component's script may be TypeScript, where `./till.js` is till.ts.
-        std::string typed;
-        if (style == ImportStyle::script && import_style(text.facts->language) == style &&
-            text.facts->language != "typescript" && text.facts->language != "tsx" &&
-            text.facts->language != "javascript") {
-            typed = std::string(text.importer) + ".ts";
-            text.importer = typed;
-        }
-        Lead out{files.named(text), {}};
-        if (out.files.empty() && by_path) {
-            out.at = (style == ImportStyle::python ? python_path(text.importer, text.spec)
-                                                   : joined(directory_of(text.importer), text.spec))
-                         .value_or("");
-        }
-        return out;
-    }
-
-    /// `./till` is of a place. So is `till` where a file that is not indexed is beside the
-    /// importer.
-    bool by_path(std::string_view importer, std::string_view spec, ImportStyle style) const {
-        if (spec.starts_with('.')) {
-            return true;
-        }
-        if (style != ImportStyle::include && style != ImportStyle::path) {
-            return false;
-        }
-        const auto path = joined(directory_of(importer), spec);
-        std::error_code ignored;
-        return path && !path->empty() &&
-               std::filesystem::exists(root_ / core::path_from_utf8(*path), ignored);
-    }
-
-    Lead expected(const Lead& was) const {
-        Lead out;
-        for (const auto& file : was.files) {
-            out.files.push_back(now(file));
-        }
-        std::ranges::sort(out.files);
-        out.at = was.at.empty() ? "" : now(was.at);
-        return out;
-    }
-
-    /// Whether a compiler reads the text as the resolver does, which forgives more.
-    bool reads(std::string_view spec, std::string_view importer, const Lead& was, const Lead& is,
-               ImportStyle style) const {
-        const bool as_it_was = was.files == is.files && now(importer) == importer;
-        if (as_it_was || was.files.size() != 1 || is.files.size() != 1) {
-            return true;
-        }
-        if (style == ImportStyle::script) {
-            const auto path = path_in(spec, style);
-            return !script_names(path, was.files[0]) || script_names(path, is.files[0]);
-        }
-        return style != ImportStyle::include ||
-               include_way(spec, now(importer), is.files[0], project_after_) <=
-                   include_way(spec, importer, was.files[0], project_);
-    }
-
-    /// PHP's `use` names a class, and a class is found by what is declared (place_refusal).
-    static bool of_a_file(const FileFacts& facts, std::span<const std::string_view> taken) {
-        return facts.language != "php" || taken.empty() ||
-               std::ranges::find(taken, "__DIR__") != taken.end();
-    }
-
-    std::vector<Stale> stale_in(const FileFacts& facts, std::string_view importer,
-                                ImportStyle style) const {
-        std::vector<Stale> out;
-        const auto there = now(importer);
-        for (std::uint32_t row = 0; row < facts.imports.size(); ++row) {
-            const auto taken = analysis::resolve::taken_names(facts, row);
-            const auto text = text_of(facts, row, importer, taken);
-            if (text.spec.empty() || !of_a_file(facts, taken)) {
+    void own_paths() {
+        const auto& files = snap_.files();
+        for (std::uint32_t f = 0; f < files.size(); ++f) {
+            const auto& file = *files[f];
+            if (now(file.path) == file.path) {
                 continue;
             }
-            const bool place = there != importer && by_path(importer, text.spec, style);
-            auto was = lead(before_, text, style, place || text.spec.starts_with('.'));
-            auto due = expected(was);
-            auto then = text;
-            then.importer = there;
-            const auto is = lead(after_, then, style, !due.at.empty());
-            if (is == due && reads(text.spec, importer, was, is, style)) {
-                continue;
+            if (sources_.expired && sources_.expired()) {
+                out_.unread = files.size() - f;
+                return;
             }
-            std::string why;
-            bool ahead = false;
-            if (was.none() || (was.files.empty() && due.at == was.at && there == importer)) {
-                // Written ahead of the move, it names the file by its new path. One word, or an
-                // include in `<>`, may be a library's.
-                ahead = there == importer && !text.angled &&
-                        text.spec.find_first_of("./") != std::string_view::npos;
-                why = "it names no file of the workspace, and would name " + is.files.front();
+            if (file.is_config()) {
+                find_own_paths(layouts_, root_, file.path, file.config, nullptr, out_.own);
+            } else if (const auto text = sources_.text(f)) {
+                find_own_paths(layouts_, root_, file.path, *text, &sources_.facts(f), out_.own);
+            } else {
+                out_.drifted = f;
+                return;
             }
-            out.push_back({row, std::move(was), std::move(due), std::move(why), ahead});
         }
-        return out;
+    }
+
+    /// The include directory that finds an import of C and moves itself: the build says it.
+    std::string moved_include_directory(const StaleImport& import) const {
+        const auto& dirs = project_.include_dirs_for(import.was.importer);
+        const auto dir = std::ranges::find_if(dirs, [&](const std::string& each) {
+            return joined(each, import.was.spec) == import.target;
+        });
+        const bool beside =
+            joined(directory_of(import.was.importer), import.was.spec) == import.target;
+        return dir == dirs.end() || beside || now(*dir) == *dir ? std::string{} : *dir;
+    }
+
+    /// Whether a compiler finds the header by `spelling` as well as it did: where it was by a
+    /// directory it is given, not by a guess of ours.
+    bool is_included(const StaleImport& import, std::string_view spelling) const {
+        const auto was = include_way(import.was.spec, import.was.importer, import.target, project_);
+        return include_way(spelling, import.importer, import.now, project_after_) <=
+               std::max(was, IncludeWay::directory);
     }
 
     /// Where the module of import `row` is written: behind a quote, as the last thing of the
@@ -310,7 +230,7 @@ private:
                         std::string_view importer, ImportStyle style,
                         std::vector<TextEdit>& edits) const {
         const auto taken = analysis::resolve::taken_names(facts, stale.row);
-        const auto was = text_of(facts, stale.row, importer, taken);
+        const auto was = Leads::text_of(facts, stale.row, importer, taken);
         const auto path = path_in(was.spec, style);
         const std::string there = now(importer);
         const bool known = stale.was.files.size() == 1;
@@ -320,6 +240,12 @@ private:
         StaleImport import{was, there, known ? stale.was.files[0] : stale.was.at,
                            known ? stale.expected.files[0] : stale.expected.at};
         import.was.spec = path;
+        if (style == ImportStyle::include && known) {
+            if (const auto dir = moved_include_directory(import); !dir.empty()) {
+                return "it is found in the include directory " + dir +
+                       ", which moves: once the build says the new one, it is right as it is";
+            }
+        }
         std::vector<std::string> spellings;
         if (!known) { // the same name, from where the file is now
             auto rest = relative_to(directory_of(there), import.now);
@@ -335,9 +261,11 @@ private:
             ImportText then = was;
             then.importer = there;
             then.spec = spelling;
-            if (lead(after_, then, style, !known) != stale.expected ||
+            if (!leads_.same(Leads::lead(after_, then, style, !known), stale.expected, then,
+                             style) ||
                 (style == ImportStyle::script && known && script_names(path, import.target) &&
-                 !script_names(spelling, import.now))) {
+                 !script_names(spelling, import.now)) ||
+                (style == ImportStyle::include && known && !is_included(import, spelling))) {
                 continue;
             }
             constexpr std::string_view here = "__DIR__"; // no part of PHP's string
@@ -391,8 +319,9 @@ private:
         std::vector<TextEdit> edits;
         std::map<std::uint32_t, std::vector<Lead>> due; // of the rows that change
         for (const auto& each : stale) {
-            if (each.ahead) {
-                tell(out_.ahead, file, facts, each.row, *text, {});
+            if (each.what != Stale::What::broken) {
+                tell(each.what == Stale::What::ahead ? out_.ahead : out_.may_be, file, facts,
+                     each.row, *text, {});
                 continue;
             }
             auto why = each.why;
@@ -442,12 +371,12 @@ private:
     /// Reads the text with `edits` as the index will, and resolves what it imports: the first row
     /// of the file before that does not lead where it has to.
     std::optional<std::uint32_t> misread(const FileFacts& facts, std::string_view importer,
-                                         std::string_view text, const std::vector<TextEdit>& edits,
+                                         std::string_view before,
+                                         const std::vector<TextEdit>& edits,
                                          const std::map<std::uint32_t, std::vector<Lead>>& due,
                                          const analysis::parse::Language& language,
                                          ImportStyle style) const {
-        const auto after_text = apply_edits(text, edits);
-        const auto then = read_definitions(snap_.languages(), language, after_text);
+        const auto then = read_definitions(snap_.languages(), language, apply_edits(before, edits));
         const auto there = now(importer);
         std::uint32_t at = 0; // in `then`
         for (std::uint32_t row = 0; row < facts.imports.size(); ++row) {
@@ -462,8 +391,9 @@ private:
                 }
                 const auto taken = analysis::resolve::taken_names(then.facts, at);
                 const auto& want = changed->second[i];
-                if (lead(after_, text_of(then.facts, at, there, taken), style, !want.at.empty()) !=
-                    want) {
+                const auto text = Leads::text_of(then.facts, at, there, taken);
+                if (!leads_.same(Leads::lead(after_, text, style, !want.at.empty()), want, text,
+                                 style)) {
                     return row;
                 }
             }
@@ -476,11 +406,13 @@ private:
     const MoveRequest& request_;
     const std::vector<PathMove>& moves_;
     const MoveSources& sources_;
-    const ProjectConfig& project_;
+    ProjectConfig project_;
     ProjectConfig project_after_;
     ImportFiles before_;
     ImportFiles after_;
     Layouts layouts_;
+    MovedNames names_;
+    Leads leads_;
     MovePlan out_;
 };
 

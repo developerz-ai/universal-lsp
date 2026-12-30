@@ -144,7 +144,7 @@ std::string replace_star(std::string_view target, std::string_view with) {
 /// The file that others call `called` of `pkg`, by the most specific name that has one: under
 /// conditions that are all `met`, or under others.
 std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const PackageJson& pkg,
-                                    std::string_view called, const TsConfig& project, bool met,
+                                    std::string_view called, const ImportRules& project, bool met,
                                     bool typed) {
     for (const auto& name : pkg.exports) {
         const auto matched = star_match(name.name, called);
@@ -152,7 +152,7 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
             continue;
         }
         const std::string_view star = *matched;
-        for (const auto& [target, unmet] : choices(name, project)) {
+        for (const auto& [target, unmet] : choices(name, project.conditions)) {
             if ((unmet == 0) != met) {
                 continue;
             }
@@ -168,14 +168,14 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
 /// What the files of `pkg` call `called` (`#internal/clock`): the most specific name alone says,
 /// and it may say another package.
 JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
-                         std::string_view called, const TsConfig& project, bool typed) {
+                         std::string_view called, const ImportRules& project, bool typed) {
     for (const auto& name : pkg.imports) {
         const auto matched = star_match(name.name, called);
         if (!matched) {
             continue;
         }
         const std::string_view star = *matched;
-        for (const auto& [target, unmet] : choices(name, project)) {
+        for (const auto& [target, unmet] : choices(name, project.conditions)) {
             if (target->external) {
                 return {.file = {}, .external = true};
             }
@@ -211,7 +211,7 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     if (config == nullptr) {
         return {.file = {}, .external = true};
     }
-    const auto ts = config->tsconfig_for(importer);
+    const auto ts = config->import_rules_for(importer);
     auto best = ts.paths.end();
     std::string_view captured;
     for (auto it = ts.paths.begin(); it != ts.paths.end(); ++it) {
@@ -232,8 +232,8 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
             }
         }
     }
-    if (ts.has_base_url) {
-        if (const auto base = paths::join(ts.base_url, spec)) {
+    if (ts.base_url) {
+        if (const auto base = paths::join(*ts.base_url, spec)) {
             if (const auto file = js_file(*base)) {
                 return {.file = file};
             }
@@ -269,43 +269,6 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
         return {.file = exported(false)};
     }
     return {.file = {}, .external = true};
-}
-
-std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const Workspace& ws) {
-    const auto& config = ws.config;
-    if (language == "rust") {
-        return {"lib", "main"};
-    }
-    if (language == "go") {
-        const auto dir = ws.go.package_dir(importer, spec);
-        return dir ? std::vector{std::string(paths::basename(*dir))} : std::vector<std::string>{};
-    }
-    std::vector<std::string> out;
-    const bool js = language == "typescript" || language == "tsx" || language == "javascript";
-    // `dist/client.d.ts`: up to the first dot, as its source is spelled.
-    const auto declare = [&](std::string_view target) {
-        const auto base = paths::basename(target);
-        out.emplace_back(base.substr(0, base.find('.')));
-    };
-    const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
-    if (own != nullptr) {
-        for (const auto& name : own->imports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-        return out;
-    }
-    const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
-    if (pkg != nullptr) {
-        out.emplace_back("index");
-        declare(pkg->main);
-        for (const auto& name : pkg->exports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-    }
-    return out;
 }
 
 } // namespace ulsp::analysis::resolve

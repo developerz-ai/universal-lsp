@@ -124,5 +124,16 @@ TEST_F(ImportFilesTest, OfAMovedSourceFollowItsCompileCommand) {
     EXPECT_EQ(project_.include_dirs_for("src/b.cpp"), Paths{"alt"});
 }
 
+TEST(ImportNames, OfPythonsLibraryAndOfTheSystem) {
+    for (const char* module : {"time", "os", "asyncio"}) {
+        EXPECT_TRUE(resolve::of_pythons_library(module)) << module;
+    }
+    for (const char* module : {"till", "", "time.sleep"}) {
+        EXPECT_FALSE(resolve::of_pythons_library(module)) << module;
+    }
+    EXPECT_TRUE(resolve::of_the_system("stdio.h"));
+    EXPECT_FALSE(resolve::of_the_system("till/open.h"));
+}
+
 } // namespace
 } // namespace ulsp::analysis

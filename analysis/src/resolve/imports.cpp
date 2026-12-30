@@ -274,38 +274,4 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
     }
 }
 
-std::vector<std::string> import_stems(std::string_view spec) {
-    std::vector<std::string> out;
-    std::string cur;
-    auto flush = [&] {
-        const auto s = paths::without_extension(cur);
-        if (!s.empty() && std::ranges::find(out, s) == out.end()) {
-            out.emplace_back(s);
-        }
-        cur.clear();
-    };
-    for (const char c : spec) {
-        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ' ||
-            c == '\\') {
-            flush();
-        } else {
-            cur += c;
-        }
-    }
-    flush();
-    if (out.empty()) {
-        out.emplace_back(); // "." / "..": re-resolved whenever any file comes or goes
-    }
-    return out;
-}
-
-std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files) {
-    std::vector<std::string_view> out{paths::stem(path), {}};
-    if (const auto dir = paths::basename(paths::dirname(path)); !dir.empty()) {
-        out.push_back(dir);
-    }
-    std::ranges::copy(swift_modules(path, files), std::back_inserter(out));
-    return out;
-}
-
 } // namespace ulsp::analysis::resolve

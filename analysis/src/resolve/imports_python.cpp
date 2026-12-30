@@ -78,7 +78,8 @@ bool before_any_file(std::string_view module) {
                   module);
 }
 
-/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+} // namespace
+
 bool of_the_library(std::string_view module) {
     return listed(
         " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
@@ -104,6 +105,8 @@ bool of_the_library(std::string_view module) {
         "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ",
         module);
 }
+
+namespace {
 
 bool is_package(const ModuleFileLookup& files, std::string_view dir) {
     return files(std::string(dir) + "/__init__.py").has_value();

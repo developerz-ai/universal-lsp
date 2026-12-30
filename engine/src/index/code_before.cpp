@@ -1,16 +1,17 @@
 #include "index/code_before.hpp"
 
 #include "analysis/extract/code_words.hpp"
-#include "analysis/parse/node_parts.hpp"
-#include "analysis/parse/parent_cache.hpp"
+#include "analysis/extract/prose.hpp"
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 
 namespace ulsp::indexer {
 
 using analysis::extract::is_prose;
 using analysis::extract::name_byte;
+using analysis::extract::Span;
 
 namespace {
 
@@ -18,18 +19,21 @@ bool space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
-bool is_comment(TSNode node) {
-    return analysis::parse::type_of(node).find("comment") != std::string_view::npos;
+/// The one of `spans`, in order, that has byte `at`; null for none.
+template <class Of, class Spans>
+const typename Spans::value_type* around(const Spans& spans, std::size_t at, const Of& span) {
+    const auto next = std::ranges::upper_bound(
+        spans, at, {}, [&](const auto& each) { return std::size_t{span(each).begin}; });
+    return next == spans.begin() || span(*std::prev(next)).end <= at ? nullptr : &*std::prev(next);
 }
 
-/// Whether `code` may end with a comment that needs no line of its own.
+} // namespace
+
 bool closes_a_comment(std::string_view code) {
     constexpr auto kClosing =
         std::to_array<std::string_view>({"*/", "]]", "-}", "*)", "|#", "#>", "-->"});
     return std::ranges::any_of(kClosing, [&](std::string_view end) { return code.ends_with(end); });
 }
-
-} // namespace
 
 std::size_t CodeBefore::end(std::size_t at) const {
     for (;;) {
@@ -48,33 +52,31 @@ std::size_t CodeBefore::end(std::size_t at) const {
 }
 
 std::optional<std::size_t> CodeBefore::comment(std::size_t end) const {
-    if (end == 0 || ts_node_is_null(root_)) {
+    if (end == 0 || tree_ == nullptr) {
         return std::nullopt;
     }
-    const auto last = static_cast<std::uint32_t>(end - 1);
-    TSNode node = ts_node_descendant_for_byte_range(root_, last, last + 1);
-    if (ts_node_is_null(node) || !is_comment(node)) {
-        return std::nullopt;
-    }
-    for (TSNode up = analysis::parse::parent_of(node); !ts_node_is_null(up) && is_comment(up);
-         up = analysis::parse::parent_of(up)) {
-        node = up; // Rust's `doc_comment` in a `line_comment`
-    }
-    return ts_node_start_byte(node);
+    const auto* found =
+        around(read_->no_code(*tree_).comments, end - 1, [](const Span& span) { return span; });
+    return found == nullptr ? std::nullopt : std::optional(std::size_t{found->begin});
 }
 
 bool CodeBefore::in_prose(std::size_t begin, std::size_t at) const {
-    if (ts_node_is_null(root_)) {
+    if (tree_ == nullptr) {
+        return false;
+    }
+    if (around(read_->no_code(*tree_).prose, begin,
+               [](const analysis::extract::Prose& prose) { return prose.span; }) != nullptr) {
+        return true;
+    }
+    // Where the quotes are lost a comment is read as a string too: `# of the net.`
+    const TSNode root = ts_tree_root_node(tree_->tree.get());
+    if (!ts_node_has_error(root) ||
+        text_.substr(begin, at - begin).find('\n') == std::string_view::npos) {
         return false;
     }
     const auto from = static_cast<std::uint32_t>(begin);
-    const TSNode node = ts_node_descendant_for_byte_range(root_, from, from + 1);
-    if (ts_node_is_null(node) || !is_prose(ts_node_type(node))) {
-        return false;
-    }
-    // Where the quotes are lost a comment is read as a string too: `# of the net.`
-    return is_prose(node, quotes_lost_) ||
-           text_.substr(begin, at - begin).find('\n') != std::string_view::npos;
+    const TSNode node = ts_node_descendant_for_byte_range(root, from, from + 1);
+    return !ts_node_is_null(node) && is_prose(ts_node_type(node));
 }
 
 Accessor CodeBefore::accessor(std::size_t at) const {

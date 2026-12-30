@@ -248,6 +248,19 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       expect(other.stderr).toMatch(/the first of the compiler: \S+\n/);
     });
 
+    it("goes by the fit where the compiler cannot say what it takes: Apple's crashes there", async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      const crashes = join(scratch.dir, 'clang');
+      const when =
+        'case "$*" in *-fprofile-use=*) echo "Segmentation fault: 11" >&2; exit 1 ;; esac';
+      await Bun.write(crashes, `#!/bin/sh\n${when}\nexec ${clang} "$@"\n`);
+      chmodSync(crashes, 0o755);
+      const done = await asked(scratch.dir, source(), 'a.c', crashes);
+      expect(done.code).toBe(0);
+      expect(done.stdout).toContain('100% of the functions');
+      expect(done.stderr).toMatch(/does not say what it takes .*exited 1: Segmentation fault: 11/s);
+    });
+
     it('says when it is the options of the build that bring no counts', async () => {
       using scratch = scratchDir('ulsp-profile-fit-');
       const { dir } = scratch;

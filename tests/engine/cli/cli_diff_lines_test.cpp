@@ -136,9 +136,9 @@ TEST_F(CliDiffLines, LinesTheFileDoesNotHaveChangeAllOfItAndAreTold) {
 // It changed again after the diff was taken: neither side is what was indexed.
 TEST_F(CliDiffLines, AFileThatIsNeitherSideOfTheDiffChangesWhole) {
     spit(repo() / "app.py", "import re\n" + kEdited);
-    EXPECT_EQ(changed(kFile + kOne + kTwo), "app.py one two three");
+    EXPECT_EQ(changed(kFile + kTwo), "app.py one two three") << "`three` stands at its numbers";
     fs::remove(repo() / "app.py");
-    EXPECT_EQ(changed(kFile + kOne + kTwo), "app.py one two three") << "gone since";
+    EXPECT_EQ(changed(kFile + kTwo), "app.py one two three") << "gone since";
 }
 
 // `git format-patch` signs with `-- `, `git log -p` goes on with the next commit.

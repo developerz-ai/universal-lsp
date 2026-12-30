@@ -1402,3 +1402,23 @@ Limits that remain:
 - **The parses of `explore` run on one thread**, and they make its slowest answers. That stays so: to have
   other threads parse the next files ahead (`wip/warm-latency`) took a third more processor time for a tenth
   of the time in all first explores of six projects, on four threads against one, and gin was slower.
+
+## Measured: what an editor asks of a large file (2026-12-30)
+
+An editor asks for the code lenses of a file by itself, each time it is shown. In 1.6.0 that took 0.4 s on
+a module of 200 definitions that one test file uses, 7.4 s on one of 400, and had no answer after 55 s
+on one of 800: for each definition the server went through every reference of each file that uses it,
+and for each reference of a constructor through those of its type. The highlights of a name, the
+references in a buffer that is not saved, and the two ends of the call hierarchy each had one such walk
+in them. In a file of 800 functions the highlights of a name that each function has for itself took
+79 ms, and the callers of one that all of them call 2.7 s while the file was not saved (1.3 and 37 ms
+with 100 functions).
+
+The files that a request reads are read once for all of its answer now (`engine/src/index/file_refs.hpp`):
+their references by name and by the symbol they are of. The settled references of a symbol, the lines of
+its users and `ulsp export` ask the same table. Who asks once by a name has the file gone through for that
+name alone, and who asks of thousands of files, as the rename of a hub does, keeps 4 M references at most.
+
+Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as large takes at most 12
+times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is
+told alone, over the fixtures of every language).

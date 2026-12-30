@@ -54,6 +54,7 @@ public:
         service_.folders().when_complete(publisher_->index_completed());
         detail::register_syntax(service_, dispatcher);
         detail::register_semantic_tokens(service_, dispatcher);
+        detail::register_diagnostics(service_, dispatcher, *publisher_);
         detail::register_navigation(service_, dispatcher);
         detail::register_rename(service_, dispatcher);
         detail::register_file_renames(service_, dispatcher);
@@ -72,6 +73,7 @@ public:
         }
         detail::advertise_syntax(out, capabilities);
         detail::advertise_semantic_tokens(out, capabilities);
+        detail::advertise_diagnostics(out, capabilities);
         if (structure) { // no language past syntax: claim nothing that needs names
             detail::advertise_navigation(out, capabilities);
             detail::advertise_rename(out, capabilities);
@@ -96,6 +98,10 @@ public:
         client.markdown = markdown_hover(document);
         client.document_changes =
             flag(capabilities, {"workspace", "workspaceEdit", "documentChanges"});
+        client.pulls_diagnostics = document.is_object() && document.field("diagnostic").is_object();
+        client.refreshes_diagnostics =
+            client.pulls_diagnostics &&
+            flag(capabilities, {"workspace", "diagnostics", "refreshSupport"});
     }
 
     void folders_changed(std::span<const WorkspaceFolder> added,
@@ -114,20 +120,23 @@ public:
         const ViewPtr view = service_.documents().open(uri, language_id, version, text);
         wake(*view);
         interactive(*view, true);
-        publisher_->schedule(view);
+        push(view);
     }
 
     void changed(std::string_view uri, std::int64_t version,
                  std::span<const ByteEdit> edits) override {
         const ViewPtr view = service_.documents().change(uri, version, edits);
         wake(*view);
-        publisher_->schedule(view);
+        push(view);
     }
 
     void saved(std::string_view uri) override {
         const ViewPtr view = service_.documents().save(uri);
         wake(*view);
-        publisher_->schedule(view);
+        push(view);
+        if (service_.client().pulls_diagnostics) {
+            publisher_->look_again();
+        }
     }
 
     void closed(std::string_view uri) override {
@@ -137,6 +146,8 @@ public:
         service_.tokens().forget(std::string(uri));
         if (view) {
             interactive(*view, false);
+        }
+        if (view && !service_.client().pulls_diagnostics) {
             // A closed document's diagnostics are the client's to drop; clear ours.
             rpc::MutDoc out;
             rpc::MutVal params = out.object();
@@ -195,9 +206,38 @@ private:
         }
     }
 
+    /// What `view` has to say is told, unless the client asks for that itself.
+    void push(const ViewPtr& view) {
+        if (!service_.client().pulls_diagnostics) {
+            publisher_->schedule(view);
+        }
+    }
+
+    /// Has a client that was told `before` of the document `uri` ask again when the index says
+    /// something else of it as it is now.
+    std::optional<Told> refresh(const std::string& uri, const Told& before,
+                                const std::stop_token& stop) {
+        const ViewPtr view = service_.documents().find(uri);
+        if (view == nullptr) {
+            return std::nullopt; // closed
+        }
+        detail::FromIndex index{.found = {}, .whole = false};
+        detail::attempt(service_, *view, stop,
+                        [&] { index = detail::from_index(service_, *view, stop); });
+        if (!index.whole || index.found == before) {
+            return before;
+        }
+        publisher_->forget_all(); // it asks for every document it shows
+        service_.server().ask("workspace/diagnostic/refresh");
+        return std::nullopt;
+    }
+
     /// On the publisher's thread, one document at a time.
     std::optional<Told> publish(const detail::DocView& view, const Told* before,
                                 const std::stop_token& stop) {
+        if (service_.client().pulls_diagnostics) {
+            return before == nullptr ? std::nullopt : refresh(view.uri(), *before, stop);
+        }
         {
             const std::scoped_lock lock(sending_);
             closed_meanwhile_.clear();
@@ -206,8 +246,13 @@ private:
             // Closed while it waited, or changed: that version comes in its turn.
             return std::nullopt;
         }
-        FromIndex index;
-        step(view, stop, [&] { index = layers(view, stop); });
+        detail::FromIndex index;
+        detail::attempt(service_, view, stop, [&] {
+            if (service_.options().on_request) {
+                service_.options().on_request("textDocument/publishDiagnostics", stop);
+            }
+            index = detail::from_index(service_, view, stop);
+        });
         std::optional<Told> owed;
         if (!index.whole) {
             owed = index.found;
@@ -216,10 +261,10 @@ private:
             return owed; // told already
         }
         std::vector<detail::IndexDiagnostic> extra = std::move(index.found);
-        step(view, stop, [&] {
+        detail::attempt(service_, view, stop, [&] {
             std::ranges::move(detail::type_diagnostics(view, stop), std::back_inserter(extra));
         });
-        step(view, stop, [&] {
+        detail::attempt(service_, view, stop, [&] {
             rpc::MutDoc out;
             const rpc::MutVal params =
                 detail::diagnostics_params(out, view, service_.encoding(), extra);
@@ -229,44 +274,6 @@ private:
             }
         });
         return owed;
-    }
-
-    /// One step of a publish. A step that fails is logged and costs what it was to find:
-    /// what the others found is published, and so is every document after this one.
-    template <class F>
-    void step(const detail::DocView& view, const std::stop_token& stop, F&& work) const {
-        try {
-            std::forward<F>(work)();
-        } catch (const std::exception& e) {
-            core::Logger* log = service_.options().workspaces->registry().options().host.log;
-            if (log != nullptr && !stop.stop_requested()) {
-                log->log(core::LogLevel::error, "diagnostics of " + view.uri() + ": " + e.what(),
-                         {}, core::where_made(e));
-            }
-        }
-    }
-
-    struct FromIndex {
-        Told found;
-        /// Of a complete index, or there is none to wait for.
-        bool whole = true;
-    };
-
-    FromIndex layers(const detail::DocView& view, const std::stop_token& stop) {
-        if (service_.options().on_request) {
-            service_.options().on_request("textDocument/publishDiagnostics", stop);
-        }
-        if (const auto& path = view.path()) {
-            if (const auto hit = service_.folders().locate(*path)) {
-                const auto snap = hit->folder->snapshot_unasked(stop);
-                if (snap == nullptr) {
-                    return {{}, false};
-                }
-                return {detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative),
-                        snap->status().whole()};
-            }
-        }
-        return {};
     }
 
     detail::Service service_;

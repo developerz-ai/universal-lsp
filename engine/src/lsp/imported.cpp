@@ -2,6 +2,7 @@
 
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "lsp/asked.hpp"
 #include "lsp/imported_python.hpp"
 #include "lsp/module_exports.hpp"
 
@@ -202,11 +203,30 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
     return out;
 }
 
-std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
-                                            const Cursor& cursor, const std::stop_token& stop) {
+std::optional<std::vector<std::uint32_t>> imported_files(Service& service, const Context& ctx,
+                                                         const DocView& view,
+                                                         const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     if (facts.language == "python") {
-        return python_imported(service, view, cursor, stop);
+        return python_files(ctx, facts);
+    }
+    if (!script(facts.language)) {
+        return std::nullopt;
+    }
+    std::vector<std::string_view> specs;
+    specs.reserve(facts.imports.size());
+    for (const auto spec : facts.imports.spec) {
+        specs.push_back(facts.str(spec));
+    }
+    return module_files(service, ctx, specs, stop);
+}
+
+std::optional<std::vector<Symbol>> imported(Service& service, const Context& ctx,
+                                            const DocView& view, const Cursor& cursor,
+                                            const std::stop_token& stop) {
+    const FileFacts& facts = view.facts(stop);
+    if (facts.language == "python") {
+        return python_imported(service, ctx, view, cursor, stop);
     }
     const auto tree = script(facts.language) ? view.tree() : analysis::parse::TreeHandle{};
     if (!tree) {
@@ -217,7 +237,6 @@ std::optional<std::vector<Symbol>> imported(Service& service, const DocView& vie
     const auto holder = holder_of(name);
     const bool member = !ts_node_is_null(holder);
     const auto bound = member ? holder : name;
-    const Context ctx = context_of(service, view, stop);
     if (!binds(bound) || !ctx.snap || !ctx.folder) {
         return std::nullopt; // the name of a member, a key: no import binds those
     }
@@ -259,21 +278,20 @@ bool in_import(const FileFacts& facts, const Cursor& cursor) {
     });
 }
 
-std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
-                                     const std::stop_token& stop) {
+std::vector<Symbol> resolve_imported(Asked& ask, const Cursor& cursor) {
     std::vector<Symbol> out;
-    const bool importing = in_import(view->facts(stop), cursor);
+    const bool importing = ask.view->declared(ask.stop).imports(cursor.begin);
     if (!importing) {
-        out = resolve_past_locals(service, view, cursor, stop);
+        out = resolve_past_locals(ask, cursor);
         if (std::ranges::any_of(out, &Symbol::certain)) {
             return out;
         }
     }
-    if (auto taken = imported(service, *view, cursor, stop)) {
+    if (auto taken = imported(ask.service, ask.ctx, *ask.view, cursor, ask.stop)) {
         out = std::move(*taken);
         std::erase_if(out, [](const Symbol& s) { return s.module != kNone; });
     } else if (importing) {
-        out = resolve_past_locals(service, view, cursor, stop);
+        out = resolve_past_locals(ask, cursor);
     }
     return out;
 }

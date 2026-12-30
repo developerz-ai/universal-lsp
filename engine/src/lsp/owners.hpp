@@ -1,6 +1,7 @@
 // Which type, module or package a name means in a file, and what it declares:
 // read from the file's own definitions, then from the edges the index proved out
-// of that file. A name that could mean two things means none.
+// of that file; of a buffer from the import that takes the name there, where the
+// indexed text had another. A name that could mean two things means none.
 #ifndef ULSP_ENGINE_SRC_LSP_OWNERS_HPP
 #define ULSP_ENGINE_SRC_LSP_OWNERS_HPP
 
@@ -36,8 +37,8 @@ struct Declared {
 
 class Owners {
 public:
-    /// Names are looked up as `view`, an edited copy of an open document, has them.
-    Owners(Service& service, ViewPtr view, std::stop_token stop);
+    /// Names are looked up as `view` has them, a document of `ctx` or an edited copy of it.
+    Owners(Service& service, ViewPtr view, Context ctx, std::stop_token stop);
 
     const Source& here() const noexcept { return here_; }
 
@@ -56,6 +57,12 @@ public:
     /// The bases `owner` names that are proven.
     std::vector<Declared> bases(const Declared& owner);
 
+    /// The one type that reference `ref` of `from`, behind `extends`, names.
+    std::optional<Declared> base(const Source& from, std::uint32_t ref);
+
+    /// `found` as an answer has it.
+    Symbol symbol(const Declared& found);
+
     /// What the module or package that an import of `from` binds to `name` exports.
     std::vector<Declared> exported(std::string_view name, const Source& from);
 
@@ -69,6 +76,9 @@ private:
     using Wanted = bool (*)(analysis::extract::DefKind);
 
     std::optional<Declared> lookup(std::string_view path, const Source& from, Wanted wanted);
+    /// What the import statement `import` of the buffer `from` binds to `name`.
+    std::vector<Symbol> taken(const Source& from, std::uint32_t import, std::string_view name);
+    std::optional<Declared> declared(const Symbol& symbol);
     Source source(std::uint32_t file);
     std::optional<Declared> declared(Row row);
     const analysis::extract::ExtractionRules* rules(const Source& in) const;

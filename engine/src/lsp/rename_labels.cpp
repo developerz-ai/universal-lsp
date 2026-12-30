@@ -2,7 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/definitions_around.hpp"
-#include "index/file_tables.hpp"
+#include "lsp/locals.hpp"
 #include "lsp/rename_callers.hpp"
 
 #include <algorithm>
@@ -216,17 +216,18 @@ Names names_here(const FileFacts& facts, const Names& called) {
 }
 
 /// The name at `at` is a variable of the file, not what a definition or an import calls so.
-bool holds_a_value(const FileFacts& facts, indexer::FileTables& tables, const LocalNames& names,
+bool holds_a_value(const FileFacts& facts, const DeclaredNames& declared, const LocalNames& names,
                    std::uint32_t at) {
     const auto* use = names.at(at);
     if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable) {
         return false;
     }
-    const auto declared = static_cast<std::uint32_t>(names.variables()[use->variable].position);
+    const auto position = names.variables()[use->variable].position;
     const auto& defs = facts.defs;
-    return !tables.statement(declared, declared + 1) &&
-           std::ranges::none_of(tables.named_at(declared), [&](std::uint32_t d) {
-               return analysis::extract::callable(defs.kind[d]) || names_type(defs.kind[d]);
+    return !declared.imports(position) &&
+           std::ranges::none_of(declared.at(position), [&](const auto& def) {
+               return analysis::extract::callable(defs.kind[def.second]) ||
+                      names_type(defs.kind[def.second]);
            });
 }
 
@@ -289,11 +290,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
         return is_own(targets.front()) ? Meaning::own : Meaning::another;
     };
-    std::map<const DocView*, indexer::FileTables> tables;
     SpelledBefore spelled_before;
-    const auto tables_of = [&](const ViewPtr& view) -> indexer::FileTables& {
-        return tables.try_emplace(view.get(), view->facts(stop), view->text()).first->second;
-    };
     const auto meaning = [&](const ViewPtr& view, const LocalNames& names, const Names& called,
                              const Call& call, std::uint32_t label) {
         const std::string_view text = view->text();
@@ -323,7 +320,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
             // lambda have labels of their own, or none.
             (call.name && !table_token(facts.language).empty() &&
-             holds_a_value(view->facts(stop), tables_of(view), names, call.name->begin)) ||
+             holds_a_value(view->facts(stop), view->declared(stop), names, call.name->begin)) ||
             // `self.form_class(size=1)`
             (call.name && holds && call.name->begin > 0 && text[call.name->begin - 1] == '.' &&
              (*holds)(word)) ||

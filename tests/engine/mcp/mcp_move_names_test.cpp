@@ -168,4 +168,17 @@ TEST_F(EngineMcpMoveRead, AFileWhoseLineIsTooLongForTheIndex) {
                r.text);
 }
 
+// One that nobody reads is no file without imports: its name is there, and a person looks.
+TEST_F(EngineMcpMoveRead, AFileThatIsNoText) {
+    const std::string data("import { till } from \"./till.js\";\n\0", 35);
+    write_only({{"src/till.js", kTill}, {"src/blob.js", data}, {"src/other.js", {"\0", 1}}});
+    start();
+    const auto r = move("src/till.js", "src/desk.js", R"(,"keep":["src/blob.js"],"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(r.text.find("not read, and may import it (1):\n- src/blob.js  binary\n"),
+              std::string::npos)
+        << r.text;
+    expect_all({{"src/blob.js", data}, {"src/desk.js", kTill}}, r.text);
+}
+
 } // namespace

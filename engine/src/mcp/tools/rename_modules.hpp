@@ -24,18 +24,18 @@ using FoundSites = std::map<std::pair<std::uint32_t, std::uint32_t>, RenameSite>
 
 /// Puts them into `found` when `node` is a module: they say what stands there, whatever an edge or
 /// the text has said of the place. But for the lines that `keep` has, those that no edit of the
-/// name says go to `otherwise`, and those where the new name is something else already to `taken`.
+/// name says go to `otherwise`, and those where the new name is something else already to `hidden`.
 /// False when the text of a file with one is null.
 bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
                    const TextOf& text, FoundSites& found, std::vector<indexer::NameUse>& otherwise,
-                   std::vector<indexer::NameUse>& taken);
+                   std::vector<indexer::NameUse>& hidden);
 
 /// Where the new name is something else, and what to do then; "" for none.
-std::string taken_lines(const indexer::IndexSnapshot& snap,
-                        const std::vector<indexer::NameUse>& taken, std::string_view new_name);
+std::string hidden_lines(const indexer::IndexSnapshot& snap,
+                         const std::vector<indexer::NameUse>& hidden, std::string_view new_name);
 
 /// Why `count` of them stop a rename, for its summary.
-std::string taken_reason(std::size_t count, std::string_view new_name);
+std::string hidden_reason(std::size_t count, std::string_view new_name);
 
 /// That `new_name` takes the module `row` out of what its name says it is in; "" where it does not.
 std::string whole_name_line(const indexer::IndexSnapshot& snap, analysis::index::Row row,

@@ -78,14 +78,14 @@ public:
         const bool unread = !uses_.complete || uses_.more || pending != 0;
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
-        const bool blocked = !accessors_.empty() || !otherwise_.empty() || !taken_.empty() ||
+        const bool blocked = !accessors_.empty() || !otherwise_.empty() || !hidden_.empty() ||
                              unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         std::string notes = renamed_with_it(snap_, family_, proven_family_) +
                             outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         notes += accessor_lines(snap_, accessors_, p_.new_name);
         notes += otherwise_lines(snap_, otherwise_, p_.new_name) +
-                 taken_lines(snap_, taken_, p_.new_name) +
+                 hidden_lines(snap_, hidden_, p_.new_name) +
                  whole_name_line(snap_, row_, p_.new_name);
         notes += own_file_line(snap_, row_);
         if (!p_.allow_heuristic) {
@@ -94,7 +94,7 @@ public:
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
                                                    "this symbol\n";
         }
-        notes += not_read(pending);
+        notes += not_read_lines(uses_, pending);
         for (const auto other : snap_.exact(p_.new_name)) {
             if (snap_.symbols().name(other) == p_.new_name &&
                 snap_.row_file(other) == snap_.row_file(row_) &&
@@ -253,7 +253,7 @@ private:
         }
         if (!spell_modules(
                 env_, p_, node_, [&](std::uint32_t file) { return text_of(file, f); }, found,
-                otherwise_, taken_)) {
+                otherwise_, hidden_)) {
             return false;
         }
         for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
@@ -318,7 +318,7 @@ private:
             if (!wanted) {
                 continue;
             }
-            if (!s.as.empty()) {
+            if (!s.now.empty()) { // not the new name
                 out[s.file].push_back(name_edit(snap_.files()[s.file]->path, texts_.at(s.file),
                                                 s.begin, s.as, s.now));
                 continue;
@@ -346,8 +346,8 @@ private:
         if (!otherwise_.empty()) {
             return otherwise_reason(otherwise_.size());
         }
-        if (!taken_.empty()) {
-            return taken_reason(taken_.size(), p_.new_name);
+        if (!hidden_.empty()) {
+            return hidden_reason(hidden_.size(), p_.new_name);
         }
         std::string out;
         if (!p_.allow_heuristic) {
@@ -372,25 +372,6 @@ private:
                          "allow_heuristic:true renames the rest with the proven ones\n";
     }
 
-    /// What was not looked at, and how to go on: allow_heuristic does not pass it.
-    std::string not_read(std::size_t pending) const {
-        std::string out;
-        if (pending != 0) {
-            out += std::to_string(pending) + " files are not indexed yet and may use the name\n" +
-                   "fix: settle, then ask again\n";
-        }
-        if (uses_.more) {
-            out += "the search for other uses stopped early: there may be more\n"
-                   "fix: with keep or allow_heuristic it goes to the end\n";
-        }
-        if (!uses_.complete) {
-            out +=
-                "the search for other uses stopped early: " + core::counted(uses_.unread, "file") +
-                " not read to the end\nfix: ask again: the search goes on where it stopped\n";
-        }
-        return out;
-    }
-
     /// This call as a preview, naming the symbol by handle.
     render::Call again() const {
         return env_.call.without("apply").with("handle",
@@ -403,16 +384,17 @@ private:
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
-        if (accessors_.empty() && otherwise_.empty() && taken_.empty()) { // `keep` alone passes
+        if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes
             const bool guess =
                 p_.allow_heuristic || !open.empty() || !family_.outside.empty(); // else ask again
             detail::offer(f, guess ? again().with("allow_heuristic", "true") : again());
         }
         const auto unproven = p_.allow_heuristic ? OpenSites{} : open;
-        const auto listed = unproven.size() + accessors_.size() + otherwise_.size() + taken_.size();
+        const auto listed =
+            unproven.size() + accessors_.size() + otherwise_.size() + hidden_.size();
         if (listed != 0 && listed <= few) {
             const auto places =
-                places_to_keep(snap_, unproven, {&accessors_, &otherwise_, &taken_});
+                places_to_keep(snap_, unproven, {&accessors_, &otherwise_, &hidden_});
             detail::offer(f, again().with("keep", p_.keep.json(places)));
         }
     }
@@ -433,7 +415,7 @@ private:
     std::vector<Site> elsewhere_; // that are another's, whoever took them for ours
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
-    std::vector<indexer::NameUse> taken_;     // where the new name is something else
+    std::vector<indexer::NameUse> hidden_;    // where the new name is something else
     RenamedKeys keys_;
     std::ptrdiff_t proven_ = 0;
 };

@@ -15,7 +15,7 @@ using Kind = RenameSite::Kind;
 
 bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
                    const TextOf& text, FoundSites& found, std::vector<indexer::NameUse>& otherwise,
-                   std::vector<indexer::NameUse>& taken) {
+                   std::vector<indexer::NameUse>& hidden) {
     if (env.deadline.passed()) {
         return true; // the search has not finished then, and nothing is written
     }
@@ -38,7 +38,7 @@ bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t
         }
         found.erase(place);
         if (!params.keep.covers(env.snap->files()[use.file]->path, use.line + 1)) {
-            (each.how == How::taken ? taken : unwritten).push_back(std::move(use));
+            (each.how == How::taken ? hidden : unwritten).push_back(std::move(use));
         }
     }
     std::erase_if(otherwise, [&](const indexer::NameUse& use) {
@@ -48,18 +48,18 @@ bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t
     return true;
 }
 
-std::string taken_lines(const indexer::IndexSnapshot& snap,
-                        const std::vector<indexer::NameUse>& taken, std::string_view new_name) {
+std::string hidden_lines(const indexer::IndexSnapshot& snap,
+                         const std::vector<indexer::NameUse>& hidden, std::string_view new_name) {
     constexpr std::size_t listed = 60;
-    return taken.empty() ? std::string()
-                         : "`" + std::string(new_name) +
-                               "` is something else there too, and one of them hides the other (" +
-                               std::to_string(taken.size()) + "):\n" +
-                               render::use_lines(snap, taken, listed) +
-                               "fix: choose another name, or rename those first\n";
+    return hidden.empty() ? std::string()
+                          : "`" + std::string(new_name) +
+                                "` is something else there too, and one of them hides the other (" +
+                                std::to_string(hidden.size()) + "):\n" +
+                                render::use_lines(snap, hidden, listed) +
+                                "fix: choose another name, or rename those first\n";
 }
 
-std::string taken_reason(std::size_t count, std::string_view new_name) {
+std::string hidden_reason(std::size_t count, std::string_view new_name) {
     return "`" + std::string(new_name) + "` is something else at " + std::to_string(count) +
            (count == 1 ? " place" : " places");
 }

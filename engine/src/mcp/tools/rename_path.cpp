@@ -99,15 +99,13 @@ public:
     }
 
 private:
-    bool directory() const { return !snap_.file_index(move_.from).has_value(); }
-
     fs::path on_disk(std::string_view path) const { return env_.root / core::path_from_utf8(path); }
 
     /// Every file that goes: the one, or all that the directory holds.
     bool carry(render::Frame& f) {
-        if (!directory()) {
-            files_.push_back({move_.from, *snap_.file_index(move_.from)});
-            if (snap_.files()[files_[0].file]->is_config()) {
+        if (const auto one = snap_.file_index(move_.from)) {
+            files_.push_back({move_.from, *one});
+            if (snap_.files()[*one]->is_config()) {
                 f = refused(move_.from + " says something of every file below where it stands",
                             "move the directory it is of, or edit it");
                 return false;
@@ -234,6 +232,7 @@ private:
         }
         if (!open.empty() && open.size() <= few) {
             std::vector<std::string> places;
+            places.reserve(open.size());
             for (const auto* each : open) {
                 places.push_back(place(*each));
             }
@@ -350,7 +349,19 @@ private:
     render::Frame unfinished(const edit::MoveOutcome& done, const std::vector<std::string>& paths,
                              std::size_t moves) const {
         render::Frame f;
-        if (!done.moved) {
+        if (const auto& failed = done.failed) {
+            f.status = "error";
+            f.summary = request_.target + ": the new " + (moves == 1 ? "file is" : "files are") +
+                        " there, and " + std::to_string(done.written) + " of " +
+                        core::counted(paths.size(), "file") +
+                        " that import it written, then: " + failed->problem;
+            f.body = "cause: " + failed->problem + "\nfix: " + failed->fix +
+                     "\nretry: settle, then the same call goes on from here; until then the old "
+                     "path is there too, and every import finds one of them\n";
+            for (std::size_t i = 0; i < paths.size(); ++i) {
+                f.body += (i < done.written ? "written: " : "not written: ") + paths[i] + "\n";
+            }
+        } else {
             const bool drifted =
                 std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);
             f.status = drifted ? "refused" : "error";
@@ -359,18 +370,6 @@ private:
                 f.body += "cause: " + each.problem + "\nfix: " + each.fix + "\n";
             }
             f.body += "retry: after the fix, same call\n";
-        } else {
-            f.status = "error";
-            f.summary = request_.target + ": the new " + (moves == 1 ? "file is" : "files are") +
-                        " there, and " + std::to_string(done.written) + " of " +
-                        core::counted(paths.size(), "file") +
-                        " that import it written, then: " + done.failed->problem;
-            f.body = "cause: " + done.failed->problem + "\nfix: " + done.failed->fix +
-                     "\nretry: settle, then the same call goes on from here; until then the old "
-                     "path is there too, and every import finds one of them\n";
-            for (std::size_t i = 0; i < paths.size(); ++i) {
-                f.body += (i < done.written ? "written: " : "not written: ") + paths[i] + "\n";
-            }
         }
         f.next.push_back({"settle", {}});
         return f;

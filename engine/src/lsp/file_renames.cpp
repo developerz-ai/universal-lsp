@@ -125,9 +125,10 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
                             "ask again");
     }
     for (const auto& file : plan.files) {
-        const auto at = text(file.file);
-        for (const auto& edit : at ? file.edits : std::vector<edit::TextEdit>{}) {
-            edits.push_back({*at, {edit.begin, edit.end}, edit.text});
+        if (const auto at = text(file.file)) {
+            for (const auto& edit : file.edits) {
+                edits.push_back({*at, {edit.begin, edit.end}, edit.text});
+            }
         }
     }
     if (!plan.open.empty()) {

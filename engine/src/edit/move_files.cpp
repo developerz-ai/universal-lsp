@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <random>
 #include <ranges>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::edit {
 namespace {
@@ -97,12 +99,12 @@ private:
 };
 
 /// Removes `path` if it holds `text`. It is taken aside first and read there, so that a save made
-/// meanwhile is seen, and goes back. False: it stays.
-bool take_away(const fs::path& path, std::string_view text) {
+/// meanwhile is seen, and goes back. Where the file is that stays; nullopt: it is gone.
+std::optional<fs::path> take_away(const fs::path& path, std::string_view text) {
     std::random_device random;
     const auto aside = path.parent_path() / (".ulsp-tmp-" + std::to_string(random()));
     if (const auto refused = core::move_file(path, aside)) {
-        return refused == std::errc::no_such_file_or_directory;
+        return refused == std::errc::no_such_file_or_directory ? std::nullopt : std::optional(path);
     }
     bool ours = false;
     try {
@@ -112,12 +114,10 @@ bool take_away(const fs::path& path, std::string_view text) {
     }
     std::error_code ec;
     if (ours && fs::remove(aside, ec)) {
-        return true;
+        return std::nullopt;
     }
-    if (!is_there(path)) {
-        static_cast<void>(core::move_file(aside, path)); // else its text stays beside it
-    }
-    return false;
+    const bool back = !is_there(path) && !core::move_file(aside, path);
+    return back ? path : aside;
 }
 
 class Moving {
@@ -150,17 +150,19 @@ public:
         directories_.keep();
         out_.moved = true;
         out_.written = written.written;
-        if (written.failed) {
-            written.failed->file += moves_.size();
-            out_.failed = std::move(written.failed);
+        if (auto& failed = written.failed) {
+            failed->file += moves_.size();
+            out_.failed = std::move(failed);
             return std::move(out_);
         }
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
-            const bool gone = cased_[i] ? !core::move_file(move.from, move.to)
-                                        : take_away(move.from, move.before);
-            if (!gone) {
-                out_.left.push_back(move.from);
+            if (cased_[i]) {
+                if (core::move_file(move.from, move.to)) {
+                    out_.left.push_back(move.from);
+                }
+            } else if (auto stays = take_away(move.from, move.before)) {
+                out_.left.push_back(std::move(*stays));
             }
         }
         for (const auto& path : emptied) {
@@ -239,7 +241,7 @@ private:
     void take_back() {
         staged_.clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
-            if (placed_[i] && !take_away(moves_[i].to, moves_[i].after)) {
+            if (placed_[i] && take_away(moves_[i].to, moves_[i].after)) {
                 directories_.keep();
             }
         }

@@ -174,19 +174,19 @@ private:
                 return std::string(up + 1, '.') + dotted(rest);
             }
         }
-        auto root = relative() ? searched(layouts_.after, importer_after_) : std::optional(root_);
-        const auto is_below = [&] {
+        const auto is_below = [&](const std::optional<std::string>& root) {
             return root && (root->empty() || path.starts_with(*root + "/"));
         };
-        if (relative() && !is_below()) {
-            root = searched(layouts_.before, importer_);
+        auto found = relative() ? searched(layouts_.after, importer_after_) : std::optional(root_);
+        if (relative() && !is_below(found)) {
+            found = searched(layouts_.before, importer_);
         }
-        if (!is_below()) {
+        if (!is_below(found)) {
             out_.why = "`" + std::string(path) +
-                       "` is not below a directory that this file is "
-                       "known to import from";
+                       "` is not below a directory that this file is known to import from";
             return {};
         }
+        const auto root = found.value_or("");
         if (path.empty()) {
             out_.why = "it is in no package there, and is imported by itself";
             return {};
@@ -196,7 +196,7 @@ private:
             out_.why = "it was found beside the file it is in, which stands elsewhere now";
             return {};
         }
-        return dotted(path.substr(root->empty() ? 0 : root->size() + 1));
+        return dotted(path.substr(root.empty() ? 0 : root.size() + 1));
     }
 
     std::string now(std::string_view path) const { return path_after(layouts_.moves, path); }

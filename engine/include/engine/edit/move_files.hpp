@@ -41,7 +41,8 @@ struct MoveOutcome {
     /// The edit that failed after others were written (ReplaceOutcome::failed). The old files are
     /// still there, for who was not written needs them.
     std::optional<ReplaceOutcome::Problem> failed;
-    /// Old files that stay: somebody saved them since, or they cannot be removed.
+    /// Old files that stay: somebody saved them since, or they cannot be removed. Beside its old
+    /// path is one that a newer file came in the place of.
     std::vector<std::filesystem::path> left;
 };
 

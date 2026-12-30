@@ -264,7 +264,13 @@ private:
                 continue;
             }
             std::string why;
-            if (was.none()) {
+            if (was.none() || (was.files.empty() && due.at == was.at && there == importer)) {
+                // Written ahead of the move, it names the file by its new path. One word, or an
+                // include in `<>`, may be a library's.
+                if (there == importer && !text.angled &&
+                    text.spec.find_first_of("./") != std::string_view::npos) {
+                    continue;
+                }
                 why = "it names no file of the workspace, and would name " + is.files.front();
             }
             out.push_back({row, std::move(was), std::move(due), std::move(why)});

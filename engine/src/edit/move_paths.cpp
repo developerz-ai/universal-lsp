@@ -65,7 +65,7 @@ void add(std::vector<std::string>& out, std::string spec) {
 
 /// With `./` where `like` had it. PHP looks for `till.php` in other places than for `./till.php`,
 /// so there what went up a directory gets it too.
-std::string dotted_like(std::string_view like, std::string path, std::string_view language) {
+std::string dotted_like(std::string_view like, const std::string& path, std::string_view language) {
     const bool dotted = like.starts_with("./") || (language == "php" && like.starts_with('.'));
     return dotted && !path.starts_with("../") ? "./" + path : path;
 }
@@ -229,7 +229,7 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
                     said.erase(at, 1);
                 }
                 if (relative) {
-                    said = dotted_like(spec, std::move(said), import.was.language);
+                    said = dotted_like(spec, said, import.was.language);
                 }
                 said.insert(0, from_top ? "/" : "");
                 const bool as_before = old_path && *old_path + suffix == import.target;

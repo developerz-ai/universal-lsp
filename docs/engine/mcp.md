@@ -674,7 +674,7 @@ rename to src/desk/till.ts
   beside it. A name without a `/` that is a directory's and a symbol's is the symbol's.
 - **The style stays**: quotes, an extension or none, relative or an alias. Where no alias leads to the
   new place a path does. An import that still leads there (`./till` for `till.ts` that became
-  `till/index.ts`) is left alone.
+  `till/index.ts`) is left alone, and so is one that says the new path already.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
   `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
@@ -694,13 +694,13 @@ Refused, with the reason and nothing written:
   says nothing here), files that are not indexed yet, and one that changed since it was;
 - a file at the new path, a path outside the workspace, a directory on the way that is a link;
 - a file whose place says what it declares: Java, Kotlin, Scala, a Go file that leaves its package or
-  its builds, Rust, a class that composer.json's PSR-4 rules or Zeitwerk load by its path. The answer
-  says what else has to change.
+  its builds, Rust, C#, Swift, Elixir, Erlang, Haskell, Elm, Clojure, OCaml, and a class that
+  composer.json's PSR-4 rules or Zeitwerk load by its path. The answer says what else has to change.
 
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
 anything is written. On the disk the new file comes first, then who imports it, and the old one goes
-last: a call that is stopped half way leaves both, every import finds one of them, and the same call goes on from
-there. `git` sees the rename by the content; nothing is staged.
+last: a call that is stopped half way leaves both, every import finds one of them, and the same call
+goes on from there. `git` sees the rename by the content; nothing is staged.
 
 Not seen: that git ignores the new place, where the index does not look; and that a script finds a
 module only because both stand in the workspace's root.

@@ -67,6 +67,25 @@ TEST(TypesC, ATypedefNamesItsType) {
         << "a typedef of a function pointer is not read";
 }
 
+TEST(TypesC, AStructWithoutATagIsATypeToo) {
+    EXPECT_EQ(in_function("typedef struct { struct store *in; } pair;\n  pair p;\n"
+                          "  void *x = p.in;",
+                          "p.in"),
+              "pair");
+    EXPECT_EQ(in_function("typedef struct { struct store *in; } pair;\n  pair p;\n"
+                          "  void *x = p.in;",
+                          "in;\n  return"),
+              "store");
+    EXPECT_EQ(in_function("typedef struct { struct store *in; } *ref;\n  ref p;\n"
+                          "  void *x = p->in->hits;",
+                          "in->"),
+              "store");
+    EXPECT_EQ(in_function("struct { union { struct store *in; int n; }; } p;\n"
+                          "  void *x = p.in->hits;",
+                          "in->"),
+              "store");
+}
+
 TEST(TypesC, AFunctionGivesWhatItsDeclarationSays) {
     EXPECT_EQ(in_function("void *x = store_open(\"p\")->next;", "next;"), "store");
     const std::string text = kStore + "static struct store *top(struct store *s) { return s; }\n"

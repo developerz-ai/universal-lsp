@@ -158,8 +158,8 @@ std::optional<std::vector<SymRef>> BaseOrder::linear(std::string_view name, RefC
 
 Outcome or_behind(Workspace& ws, Outcome o, std::string_view name) {
     auto members = std::exchange(ws.behind, {});
-    if (members.empty() || (o.kind != Outcome::Kind::none && o.kind != Outcome::Kind::over_cap)) {
-        return o;
+    if (members.empty() || o.found() || o.kind == Outcome::Kind::external) {
+        return o; // `parked` too says no more than that nothing was found
     }
     const auto called = ws.strings.find(name);
     std::erase_if(members, [&](SymRef m) { // of a step on the way there

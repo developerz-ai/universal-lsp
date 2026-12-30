@@ -163,8 +163,9 @@ bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
             return true;
         }
     }
+    // A global table, which only the files of Lua share.
     const auto name = in_.ws_.strings.str(table);
-    return !keeps_table(there, table) && !modules.empty() &&
+    return in_.self_.language == "lua" && !keeps_table(there, table) && !modules.empty() &&
            std::ranges::all_of(modules, [&](FileId module) {
                const auto& m = in_.rec(module);
                return returned_table(m.surface()) == name && !keeps_table(m, table);

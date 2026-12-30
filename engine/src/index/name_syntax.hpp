@@ -47,6 +47,10 @@ bool holds_module(std::string_view text, std::string_view name);
 /// Swift's and Ruby's labels are nodes of their own, and Python's are references.
 std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
 
+/// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
+/// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
+std::string_view last_token(std::string_view code, bool hash);
+
 /// The calls whose labels are the fields of an object they are given, or ask for:
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
 bool sets_fields(std::string_view called);

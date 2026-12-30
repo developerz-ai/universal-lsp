@@ -66,6 +66,35 @@ std::optional<NamePlace> in_a_word_list(TSNode node, std::string_view text, std:
 
 } // namespace
 
+std::string_view last_token(std::string_view code, bool hash) {
+    std::string_view last;
+    const auto behind = [&](std::size_t found, std::size_t length) {
+        return found == std::string_view::npos ? code.size() : found + length;
+    };
+    for (std::size_t at = 0; at < code.size();) {
+        const auto rest = code.substr(at);
+        const char c = rest.front();
+        if (kBlank.find(c) != std::string_view::npos || c == '\\') { // a line that goes on
+            ++at;
+        } else if (hash ? c == '#' : rest.starts_with("//")) {
+            at = behind(code.find('\n', at), 1);
+        } else if (!hash && rest.starts_with("/*")) {
+            at = behind(code.find("*/", at + 2), 2);
+        } else {
+            auto end = at + 1;
+            if (c == '"' || c == '\'') { // `{ "a // b" as open }`
+                end = behind(code.find(c, end), 1);
+            }
+            while (name_byte(c) && end < code.size() && name_byte(code[end])) {
+                ++end;
+            }
+            last = code.substr(at, end - at);
+            at = end;
+        }
+    }
+    return last;
+}
+
 bool sets_fields(std::string_view called) {
     constexpr std::array<std::string_view, 15> names{
         "replace",          "_replace", "copy",   "evolve", "assoc", "filter",

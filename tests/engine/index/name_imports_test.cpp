@@ -149,6 +149,15 @@ TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEnd) {
     EXPECT_EQ(sites("kit.py:Till"), (Lines{"use.py:1", "use.py:8"}));
 }
 
+// `open` is there what the file calls `low`.
+TEST_F(NameImports, ACommentBeforeAnAliasIsNoneOfTheStatement) {
+    load({{"a.py", "def open():\n    pass\n\n\ndef low():\n    pass\n"},
+          {"use.py", "from a import (\n    open as start,\n    low as  # it opens\n    open,\n)\n\n"
+                     "start()\nopen()\n"}});
+    EXPECT_FALSE(sites("a.py:open").contains("use.py:4"));
+    EXPECT_FALSE(taken("a.py:open").contains("use.py:4"));
+}
+
 // Which of the two runs the file does not say, and what a function of it imports it has not.
 TEST_F(NameImports, OfTwoImportsOfOneNameNeitherIsProven) {
     load({{"bank/__init__.py", "try:\n    from .fast import run\nexcept ImportError:\n"

@@ -12,6 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <optional>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -281,6 +284,25 @@ TEST(EngineDaemonUnits, PackageNamesComeFromTheRootManifest) {
     EXPECT_EQ(session::package_name(dir.path() / "js"), "@s/pkg");
     test::write_file(dir.path() / "bad" / "package.json", "{not json");
     EXPECT_EQ(session::package_name(dir.path() / "bad"), std::nullopt);
+}
+
+// The name is shown to whoever asks for federated uses: a repository whose package.json is a link
+// would show that of any other JSON file its user can read.
+TEST(EngineDaemonUnits, PackageNamesAreNotReadThroughALink) {
+    const test::TempDir outside;
+    test::write_file(outside.path() / "package.json", "{\"name\": \"not-yours\"}");
+    test::write_file(outside.path() / "go.mod", "module not.yours/a\n");
+    const test::TempDir dir;
+    std::error_code ec;
+    for (const char* name : {"package.json", "go.mod"}) {
+        std::filesystem::create_symlink(outside.path() / name, dir.path() / name, ec);
+    }
+    if (ec) {
+        GTEST_SKIP() << "this system makes no link for this user: " << ec.message();
+    }
+    EXPECT_EQ(session::package_name(dir.path()), std::nullopt);
+    test::write_file(dir.path() / "Cargo.toml", "[package]\nname = \"mine\"\n");
+    EXPECT_EQ(session::package_name(dir.path()), "mine") << "the next manifest still counts";
 }
 
 TEST(EngineDaemonUnits, ImportsMatchAPackageOrAPathUnderIt) {

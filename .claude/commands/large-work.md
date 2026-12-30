@@ -23,8 +23,7 @@ Goal: $ARGUMENTS
 6. **Merge each when it is proven**: read the diff, not only the report. Unproven stays out, or goes back with what is
    missing.
 7. `heavy bin/check --changed` in the integration worktree. Push once, open the one pull request.
-8. `bin/pr wait <N>`, fix all it names, push once. Then `gh workflow run ci.yml --ref <integration>`:
-   gcc and all of Windows, which else `main` alone runs. Green, `bin/pr merge <N> --wait`.
+8. `bin/pr wait <N>`, fix all it names, push once. [Then all of CI](../../docs/standards/large-work.md), `bin/pr merge <N> --wait`.
 9. `bin/dev doctor --fix`, close what the pull request settled. Where the work asks for a release: `/release`.
 
 **Done** is merged with `main`'s CI green, and released and verified where a release was asked for; else the report

@@ -104,6 +104,11 @@ describe('the deep run', () => {
     const linked = [...new Bun.Glob('tests/**/CMakeLists.txt').scanSync({ cwd: REPO_ROOT })];
     const texts = await Promise.all(linked.map((f) => Bun.file(`${REPO_ROOT}/${f}`).text()));
     expect(texts.flatMap(fuzzTargetsIn).sort()).toEqual(fuzzTargets());
+    // Of one part of the tree, by the name of its directory.
+    expect(fuzzTargets('graph-lite')).toEqual(['fuzz_load', 'fuzz_ops', 'fuzz_roundtrip']);
+    const parts = ['analysis', 'engine', 'graph-lite'].flatMap((part) => fuzzTargets(part));
+    expect(parts.sort()).toEqual(fuzzTargets());
+    expect(fuzzTargets('fuzz_ops')).toEqual(['fuzz_ops']);
     const presets = (await Bun.file(`${REPO_ROOT}/CMakePresets.json`).json()) as {
       configurePresets: Array<{ name: string; cacheVariables?: Record<string, string> }>;
     };

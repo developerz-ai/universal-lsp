@@ -200,7 +200,7 @@ describe('release + image workflows', () => {
   it('what a release ships comes from no cache', () => {
     // An entry is what some earlier run of main left there, and the tag's own run cannot tell what
     // that was. A compiler cache would save minutes too, and is left out for the same reason. The
-    // macOS suite ships nothing; `plan` and `rehearsed` run on a pull request alone.
+    // macOS suite and graph-lite's checks ship nothing; `plan` and `rehearsed` are a pull request's.
     const cached = RELEASE.flatMap((file) =>
       jobsOf(file).flatMap(([id, job]) =>
         job.steps
@@ -215,6 +215,7 @@ describe('release + image workflows', () => {
     );
     expect([...new Set(cached)]).toEqual([
       'release.yml:macos',
+      'release.yml:graph-lite-deep',
       'release-build.yml:plan',
       'release-build.yml:rehearsed',
     ]);

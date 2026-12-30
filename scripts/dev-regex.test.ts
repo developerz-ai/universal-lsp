@@ -1,5 +1,6 @@
 import { expect, it, setDefaultTimeout } from 'bun:test';
 
+import { REPO_ROOT } from './lib/git.ts';
 import { runStubbed } from './lib/stub-checkout.ts';
 
 setDefaultTimeout(60_000);
@@ -40,4 +41,15 @@ it('scripts/ctest.ts refuses it in each of its selections', async () => {
     expect(refused).toMatchObject({ code: 2, calls: [] });
     expect(refused.stderr).toContain(`${flag}: ctest reads '\\d' in`);
   }
+});
+
+it('bin/dev fuzz refuses a name that is no target before it configures', async () => {
+  const files: Record<string, string> = {};
+  for (const part of ['analysis', 'engine/fuzz', 'graph-lite/fuzz']) {
+    const path = `tests/${part}/CMakeLists.txt`;
+    files[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
+  }
+  const refused = await runStubbed(['bin/dev', 'fuzz', 'fuzz_lod'], files);
+  expect(refused).toMatchObject({ code: 2, calls: [] });
+  expect(refused.stderr).toContain("no fuzz target 'fuzz_lod': fuzz_download, ");
 });

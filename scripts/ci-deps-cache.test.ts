@@ -86,9 +86,13 @@ describe('CI dependency cache', () => {
   it('every job that configures restores the dependency cache first, by exact key', async () => {
     const workflow = Bun.YAML.parse(ci) as Workflow;
     expect(dependencyCacheProblems(workflow.env, workflow.jobs)).toEqual([]);
-    // release.yml: its macOS suite. What it ships downloads (release-parity.test.ts).
-    const tagged = Bun.YAML.parse(release) as Workflow;
-    expect(dependencyCacheProblems(tagged.env, { macos: tagged.jobs.macos as Job })).toEqual([]);
+    // release.yml: its two jobs that ship nothing. What it ships downloads (release-parity.test.ts).
+    const { env: tagEnv, jobs: tagJobs } = Bun.YAML.parse(release) as Workflow;
+    const free = Object.entries(tagJobs).filter(([id]) =>
+      ['macos', 'graph-lite-deep'].includes(id),
+    );
+    expect(free).toHaveLength(2);
+    expect(dependencyCacheProblems(tagEnv, Object.fromEntries(free))).toEqual([]);
     // Every other workflow's Linux jobs: 63 downloads each, and one GitHub 504 among
     // them failed a Micro run.
     for (const file of ['deep.yml', 'micro.yml', 'perf.yml', 'rust-truth.yml']) {

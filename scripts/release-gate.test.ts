@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 
+import { WINDOWS_SOURCE } from './lib/affected.ts';
+import { commandsOf } from './lib/cmake-read.ts';
+import { unreadable } from './lib/ctest-regex.ts';
+import { FUZZ_SECONDS } from './lib/deep.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { holds } from './lib/workflow-if.ts';
 import { DEEP_CHECK, RUST_TRUTH_CHECK } from './release/ci-passed.ts';
@@ -52,7 +56,10 @@ describe('release.yml', () => {
     // The builds run beside `verify`, so this one condition is what holds a release back: every
     // result each job can have, against the one set that may pass. A job that ran out of time is
     // `cancelled`, and one whose own `needs` failed is `skipped`.
-    const asked = { v: ['verify', 'build', 'macos'], 'graph-lite-v': ['verify', 'graph-lite'] };
+    const asked = {
+      v: ['verify', 'build', 'macos'],
+      'graph-lite-v': ['verify', 'graph-lite', 'graph-lite-deep'],
+    };
     const jobs = needsOf(release.sign);
     expect(jobs.toSorted()).toEqual([...new Set(Object.values(asked).flat())].sort());
     const outcomes = outcomesOf(jobs);
@@ -94,6 +101,37 @@ describe('release.yml', () => {
     expect(release.verify?.['timeout-minutes']).toBeGreaterThan(all);
   });
 
+  it('a graph-lite tag waits for its fuzzers, and for the thread check of each suite with threads', async () => {
+    const { steps = [], if: when, permissions } = release['graph-lite-deep'] ?? {};
+    expect(when).toBe(release['graph-lite']?.if as string);
+    expect(permissions).toBeUndefined();
+    const ran = steps.flatMap((step) => (step.run?.startsWith('bin/dev') ? [step.run] : []));
+    expect(ran).toEqual([
+      expect.stringMatching(/^bin\/dev tsan '[^']+'$/),
+      `bin/dev fuzz graph-lite ${FUZZ_SECONDS}`,
+    ]);
+    const regex = /'([^']+)'/.exec(ran[0] ?? '')?.[1] ?? '';
+    expect(unreadable(regex)).toBeUndefined();
+    // By what they do, and not by their label: two that start threads never had it.
+    const dir = 'tests/graph-lite';
+    const commands = commandsOf(await Bun.file(`${REPO_ROOT}/${dir}/CMakeLists.txt`).text());
+    const suites = commands.flatMap(({ name, args }) =>
+      name === 'ulsp_add_test' ? [args.flat()] : [],
+    );
+    expect(suites.length).toBeGreaterThan(20);
+    const threads: string[] = [];
+    for (const [suite = '', ...words] of suites) {
+      const sources = words.filter((word) => /^\w+\.cpp$/.test(word));
+      const texts = await Promise.all(
+        sources.map((source) => Bun.file(`${REPO_ROOT}/${dir}/${source}`).text()),
+      );
+      if (!WINDOWS_SOURCE.test(suite) && /\bstd::j?thread\b/.test(texts.join('\n')))
+        threads.push(suite);
+    }
+    const checked = suites.filter(([suite]) => new RegExp(regex).test(`${suite}.Some.Test`));
+    expect(checked.map(([suite]) => suite)).toEqual(threads);
+  });
+
   it('what writes, signs or publishes comes after `sign`, and only when that is green', () => {
     const writes = Object.entries(release)
       .filter(
@@ -121,7 +159,7 @@ describe('release.yml', () => {
     expect(needsOf(release.tag)).toEqual([]);
     const free = Object.keys(release).filter((id) => id !== 'tag' && !before(id).has('tag'));
     expect(free).toEqual([]);
-    for (const id of ['verify', 'build', 'macos', 'graph-lite'])
+    for (const id of ['verify', 'build', 'macos', 'graph-lite', 'graph-lite-deep'])
       expect({ id, needs: release[id]?.needs }).toEqual({ id, needs: 'tag' });
     expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
     expect(guard?.run).toContain(`"refs/tags/\${TAG}" != "$REF"`);

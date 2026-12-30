@@ -4,6 +4,7 @@
 #define ULSP_ENGINE_SRC_INDEX_ALIASES_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "index/single_refs.hpp"
 
 #include <cstdint>
 #include <map>
@@ -11,6 +12,7 @@
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -28,6 +30,13 @@ public:
     bool at(analysis::index::Row target, std::uint32_t file,
             const analysis::extract::FileFacts& facts, std::uint32_t ref);
 
+    /// What at() goes by is a name, which a scope may use two symbols of: `second()` of `import {
+    /// open as second } from './b'` beside `first()`, the `open` of './a'. Which of them this one
+    /// is, by the file that its import names: subject or another, open where that says it of both
+    /// or of none. RefMeaning::of_edge where `source`, the node of the scope, uses `target` alone.
+    RefMeaning which(analysis::index::Row target, std::uint32_t source, std::uint32_t file,
+                     const analysis::extract::FileFacts& facts, std::uint32_t ref);
+
     /// What reference `ref` of `file` may be called where it is declared, by the imports it is
     /// taken through, its own name too. That it reaches a symbol from there an edge says; this
     /// says by which name.
@@ -38,6 +47,7 @@ public:
     void forget() {
         imports_.clear();
         names_.clear();
+        beside_.clear();
     }
 
 private:
@@ -51,10 +61,13 @@ private:
 
     const Imports& imports_of(std::uint32_t file);
     const Names& names(std::uint32_t file, std::string_view name, int hops);
+    /// The files of what `source` uses beside `target` that is called the same.
+    const std::vector<std::uint32_t>& beside(analysis::index::Row target, std::uint32_t source);
 
     const IndexSnapshot& snap_;
     std::unordered_map<std::uint32_t, Imports> imports_;
     std::map<std::tuple<std::uint32_t, int, std::string_view>, Names> names_;
+    std::map<std::pair<analysis::index::Row, std::uint32_t>, std::vector<std::uint32_t>> beside_;
 };
 
 } // namespace ulsp::indexer

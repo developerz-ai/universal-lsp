@@ -472,6 +472,10 @@
       (member_expression property: (property_identifier) @route.handler)
     ])) @route.part)
 
+; `new shop.Till()`, as `new Till()` (tags.scm).
+(new_expression constructor: (member_expression
+  property: [(property_identifier) (private_property_identifier)] @name)) @reference.class
+
 ; Property reads: `order.total`, `this.#total`, `order?.total`, and writes:
 ; `order.total = 1`. A call of the name is the more specific reference.
 (member_expression property: [(property_identifier) (private_property_identifier)] @name) @reference.read

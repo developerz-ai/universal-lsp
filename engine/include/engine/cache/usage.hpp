@@ -32,6 +32,10 @@ inline constexpr const char* last_used_file = "last-used";
 /// The stamp is touched at most this often.
 inline constexpr std::chrono::hours stamp_interval{1};
 
+/// Whether `interval` went by since `last`. It did too when `last` is as far ahead: the clock was
+/// set back since, and says nothing of it until it comes there again.
+bool long_ago(WallTime last, WallTime now, std::chrono::seconds interval) noexcept;
+
 /// Which directory a root path names: inode and (where the platform keeps it) birth time, so
 /// a recycled inode number still reads as new. The device is told, and compared by no one but
 /// versions before 1.4.

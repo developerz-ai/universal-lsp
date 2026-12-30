@@ -1,25 +1,25 @@
 // The operating system refusing a checkpoint write: the previous index stays
 // in place, and nothing the failed attempt opened stays open.
-#include "../core/temp_dir.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/core/error.hpp"
+#include "index_fixture.hpp"
 
 #include <gtest/gtest.h>
 #include <sys/resource.h>
 
+#include <algorithm>
 #include <csignal>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
-
-namespace fs = std::filesystem;
 
 /// No file may grow past `bytes` while it lives, as on a disk that is full.
 class FullDisk {
@@ -89,6 +89,60 @@ TEST(EngineCacheFailure, AFullDiskLeavesNoPartOfAStamp) {
     stamp.note_written({});
     EXPECT_EQ(stamp.problem(), "");
     EXPECT_TRUE(cache::read_usage(dir.path()).usage.has_value());
+}
+
+using CheckpointOnAFullDisk = IndexFixture;
+
+// The disk is full at one byte or another of one file or another: each limit fails the first file
+// that is longer, at that byte. Whatever it was, the next process answers from the index before,
+// and the next checkpoint finds nothing in its way.
+TEST_F(CheckpointOnAFullDisk, LeavesTheIndexBeforeWhereverItFills) {
+    std::string before;
+    {
+        auto index = open();
+        before = symbols(*index->settle().snapshot);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    const auto listed = [this] {
+        std::vector<std::string> names;
+        for (const auto& entry : fs::directory_iterator(cache())) {
+            names.push_back(entry.path().filename().string());
+        }
+        std::ranges::sort(names);
+        return names;
+    };
+    const auto files = listed();
+    int failed = 0;
+    rlim_t limit = 0;
+    for (;; limit = limit * 3 / 2 + 1) {
+        SCOPED_TRACE("no file over " + std::to_string(limit) + " bytes");
+        spit(repo() / "go/more.go", "package main\n\nfunc more() {}\n");
+        auto index = open();
+        index->settle();
+        auto full = std::make_unique<const FullDisk>(limit);
+        try {
+            index->checkpoint();
+            break;
+        } catch (const core::IoError& e) {
+            ++failed;
+            EXPECT_NE(e.problem().find(cache().string()), std::string::npos) << e.problem();
+        }
+        index.reset(); // it tries once more, as every process that ends does
+        full.reset();
+        EXPECT_EQ(listed(), files);
+        fs::remove(repo() / "go/more.go");
+        auto next = open();
+        next->load_answers();
+        EXPECT_EQ(next->load_report().source, indexer::LoadReport::Source::own);
+        EXPECT_EQ(next->load_report().discarded, "");
+        EXPECT_EQ(symbols(*next->snapshot()), before);
+    }
+    EXPECT_GE(failed, 15);
+    EXPECT_GT(limit, 2000) << "past every file of the checkpoint, the last one too";
+    auto last = open();
+    last->load_answers();
+    EXPECT_EQ(last->load_report().discarded, "");
+    EXPECT_EQ(indexer::resolve_symbol(*last->snapshot(), "more").size(), 1U);
 }
 
 } // namespace

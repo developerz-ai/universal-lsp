@@ -2,6 +2,7 @@
 
 #include "daemon/cache_sweeper.hpp"
 #include "daemon/control_response.hpp"
+#include "daemon/descriptor_limit.hpp"
 #include "daemon/event_loop.hpp"
 #include "daemon/sessions.hpp"
 #include "daemon/spawn.hpp"
@@ -427,6 +428,7 @@ private:
             add("mapped_rss", f->mapped_rss);
             add("context_switches", f->context_switches);
         }
+        add("memory_budget", registry().options().memory_budget);
         add("interactive_threads", sessions_.workers());
         add("sessions", sessions_.count());
         add("lsp_clients", sessions_.count(ClientKind::lsp));
@@ -483,6 +485,7 @@ int serve_daemon(DaemonConfig config, std::optional<core::FileLock> instance, co
         throw core::IoError("daemon", "cannot ignore SIGPIPE / SIGHUP", "report the platform");
     }
 #endif
+    raise_descriptor_limit();
     Server server(std::move(config), std::move(instance), log, clock);
     return server.run();
 }

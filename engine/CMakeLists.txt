@@ -597,6 +597,7 @@ endif()
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
     src/daemon/cache_sweeper.cpp
+    src/daemon/descriptor_limit.cpp
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp

@@ -106,6 +106,9 @@ UlixFile UlixFile::open(const fs::path& path) {
         throw CacheRejected("cache::UlixFile::open", mapped.error().problem());
     }
     UlixFile file(std::move(mapped).value());
+    if (!file.file_.readable()) {
+        reject(path, "a part of it cannot be read back from the disk");
+    }
     const std::string_view bytes = file.file_.view();
     if (bytes.size() < header_size) {
         reject(path, "shorter than the header (" + std::to_string(bytes.size()) + " bytes)");

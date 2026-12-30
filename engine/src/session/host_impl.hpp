@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
 #define ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
 
+#include "engine/core/start_thread.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_host.hpp"
@@ -85,7 +86,7 @@ auto WorkspaceHost::post(F fn)
                 thread_.join(); // the previous one exited by itself
             }
             try {
-                thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+                thread_ = core::start_thread([this](const std::stop_token& stop) { run(stop); });
             } catch (...) {
                 queue_.pop_back(); // no thread: the next request starts one
                 throw;

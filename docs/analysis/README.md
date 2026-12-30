@@ -1031,7 +1031,8 @@ count as changed.
   reads one thing more of a definition elsewhere adds it there**, or its answer
   stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
-  that reach it as an entry point (`entry_stems`: `lib.rs`, a package's `main`).
+  whose resolution looked for it without a word of it in the spec (`entry_stems`: `lib.rs`,
+  and of TypeScript every file that a tsconfig or a package.json says for that one import).
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer

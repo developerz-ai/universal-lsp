@@ -157,6 +157,22 @@ TEST_F(CacheSweepTest, TheRateLimitedSweepRunsAtMostOncePerInterval) {
     EXPECT_FALSE(fs::exists(second));
 }
 
+TEST_F(CacheSweepTest, AClockThatWasAheadPutsNoSweepOffForAsLong) {
+    auto ahead = policy();
+    ahead.now = now_ + 24h * 365;
+    cache::ensure_private_dir(base());
+    ASSERT_TRUE(cache::sweep_if_due(base(), ahead).has_value());
+    const fs::path stale = make_cache("stale", now_ - week - 1h);
+    const fs::path stamped = make_cache("stamped", ahead.now);
+    ASSERT_TRUE(cache::sweep_if_due(base(), policy()).has_value());
+    EXPECT_FALSE(fs::exists(stale));
+    EXPECT_TRUE(fs::exists(stamped)) << "how old it is nobody knows";
+    auto later = policy();
+    later.now = now_ + week + 1h;
+    ASSERT_TRUE(cache::sweep_if_due(base(), later).has_value());
+    EXPECT_FALSE(fs::exists(stamped)) << "but it was not used since the clock is right";
+}
+
 TEST_F(CacheSweepTest, ASweepGateHeldElsewhereIsNotDue) {
     cache::ensure_private_dir(base());
     const auto held = cache::SweepGate::claim(base(), now_);

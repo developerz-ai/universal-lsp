@@ -170,6 +170,18 @@ foreach(suite daemon_process daemon_trouble runner_process session_survival)
     target_include_directories(engine_${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     add_dependencies(engine_${suite}_test ulsp)
 endforeach()
+# Read in the daemon's /proc.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_descriptor_limit_test
+        SOURCES descriptor_limit_test.cpp
+        LINK    ulsp::daemon vendor::asio
+        LABELS  integration
+        ISOLATED "it lowers its own limit on open files, which the daemon starts with")
+    target_compile_definitions(engine_descriptor_limit_test PRIVATE
+        ULSP_BINARY="$<TARGET_FILE:ulsp>")
+    target_include_directories(engine_descriptor_limit_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+    add_dependencies(engine_descriptor_limit_test ulsp)
+endif()
 # `ulsp daemon status|stats|stop --json` against docs/engine/cli-json.md.
 target_sources(engine_daemon_process_test PRIVATE ../contract/json_page.cpp)
 target_compile_definitions(engine_daemon_process_test PRIVATE

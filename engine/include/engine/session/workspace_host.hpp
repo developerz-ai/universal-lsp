@@ -374,6 +374,9 @@ private:
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
+    /// Ends the threads that both pools no longer need. Each tick, so none has to come at the
+    /// right moment.
+    void rest_pools();
     /// Has the threads of both pools, and this one, give back the heap that replaced
     /// versions held, once enough were. Between requests, after `publish_status` let the
     /// version before go.

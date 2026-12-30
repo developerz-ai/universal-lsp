@@ -361,14 +361,17 @@ private:
         if (c.kind == ConstraintKind::agree || c.kind == ConstraintKind::narrow) {
             for (const auto value :
                  std::span<const TermId>(solver_.call_args_).subspan(c.first, c.count)) {
-                worth.add(of(value));
+                const auto left = left_.find(value);
+                const auto read = left == left_.end() ? value : left->second;
+                worth.add(of(read));
                 worth.doubtful =
                     worth.doubtful || (style_ == Style::python && c.kind == ConstraintKind::agree &&
-                                       outgrown(c, value));
+                                       outgrown(c, read));
             }
-            if (style_ == Style::python && c.kind == ConstraintKind::narrow &&
-                static_cast<Narrow>(c.member) == Narrow::present) { // the left of an `or`
-                worth.doubtful = worth.doubtful || outgrown(c, c.a);
+            if (style_ == Style::python && c.kind == ConstraintKind::narrow && !worth.doubtful &&
+                static_cast<Narrow>(c.member) == Narrow::present && outgrown(c, c.a)) {
+                left_.insert_or_assign(c.b, c.a);
+                worth.doubtful = true;
             }
         } else if (c.kind == ConstraintKind::call) {
             worth.add(given(c));
@@ -383,6 +386,9 @@ private:
     /// Members that no other file can write (in_reach).
     std::vector<OpenMember> closed_;
     std::vector<OpenMember> by_name_;
+    /// Python: the left of an `or`, less than what it was read of came to be -> that. The two agree
+    /// all the same where the right is of its class: `self.api or Api()`.
+    FlatMap<TermId, TermId> left_;
     /// A variable was marked after it had been read.
     bool late_ = false;
 };

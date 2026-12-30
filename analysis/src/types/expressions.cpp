@@ -180,7 +180,7 @@ TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
         return constant(n);
     }
     auto* b = lookup(text(n));
-    if (b == nullptr) {
+    if (b == nullptr || of_star(scopes_, *b, ts_node_start_byte(n))) {
         if (rules_.self_calls && std::ranges::find(rules_.implicit_parameters, text(n)) ==
                                      rules_.implicit_parameters.end()) {
             return self_call(n, {});

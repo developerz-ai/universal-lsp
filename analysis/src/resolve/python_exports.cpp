@@ -6,6 +6,7 @@
 #include "records.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -38,8 +39,9 @@ public:
         const auto sid = consult(name);
         auto out = python_name(ws_, file, sid).all;
         ws_.candidates_examined.step();
-        // One that comes below a definition has a line for the name (bound_lines), whoever asks for
-        // it; an import comes and goes, and thousands use the `json` of their own.
+        // What is there by the last that binds it for sure: nothing above that is read, and it is
+        // no news (bound_lines). One that comes below a definition has a line for the name, whoever
+        // asks for it; an import comes and goes, and thousands use the `json` of their own.
         const auto star = [](const TopBinding& b) { return b.by == TopBinding::By::star; };
         const auto last = std::ranges::find_if(
             out.rbegin(), out.rend(), [&](const TopBinding& b) { return b.sure && !star(b); });
@@ -47,7 +49,8 @@ public:
         if (!sure || std::any_of(out.rbegin(), last, star)) {
             asks_order(file, ws_.strings.intern("*"));
         }
-        if (!sure || is_package(file) || std::ranges::any_of(out, [](const TopBinding& b) {
+        if (!sure || is_package(file) ||
+            std::any_of(out.rbegin(), std::next(last), [](const TopBinding& b) {
                 return b.by == TopBinding::By::import || b.by == TopBinding::By::package ||
                        b.by == TopBinding::By::value;
             })) {

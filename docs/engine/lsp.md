@@ -150,7 +150,7 @@ one that no other client uses is unloaded after the grace period.
 | L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                                                                                                                                                                                             |
 | L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                                                                                                                                                                                    |
 | L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version                                                                                                                                                                      |
-| L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file, then same-name definitions anywhere (uncertain)                                                                                                              |
+| L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file that the text there can mean, then same-name definitions anywhere (uncertain)                                                                                 |
 | L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                                                                                                                                                                                      |
 | L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                                                                                                                                                                                   |
 | L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
@@ -236,7 +236,8 @@ keywords, no guesses.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
-a site whose text is no longer the old name, or a use of the name no edge explains
+a site whose text is no longer the old name, a place asked at that means another of the name (one
+of the two in `lib.open() + open()`), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`). The MCP `rename` tool shares both

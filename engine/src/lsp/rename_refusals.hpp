@@ -36,6 +36,11 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses);
 void refuse_accessors(const Symbol& symbol, const indexer::NameFamily& family,
                       const indexer::NameUses& uses);
 
+/// When the reference at `cursor` of document `uri` is none of `sites`: an edge is of a whole
+/// function, and in `lib.open() + open()` one of the two is another's.
+void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
+                    const std::vector<Site>& sites);
+
 } // namespace ulsp::lsp::detail
 
 #endif // ULSP_ENGINE_SRC_LSP_RENAME_REFUSALS_HPP

@@ -260,6 +260,43 @@ Unsaved::Unsaved(const FileFacts& indexed, const FileFacts& buffer, std::string_
     });
 }
 
+/// Of `found`, rows of the index, what the reference at `cursor` may mean by its text. `alone`:
+/// what the text leaves open is proven too. Where it leaves out all, whatever else has the name is
+/// a guess.
+void hold(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
+          const std::stop_token& stop, bool alone, std::vector<Symbol>& found) {
+    std::vector<Symbol> kept;
+    std::set<Row> others;
+    if (!found.empty()) {
+        const std::array place{indexer::SitePlace{*ctx.file, cursor.begin, false}};
+        std::vector<indexer::SymbolPlaces> asked;
+        for (const Symbol& each : found) {
+            asked.push_back({ctx.snap->row_node(each.row), place});
+        }
+        const auto meanings =
+            indexer::site_meanings(*ctx.snap, asked, name_scan(service, found.front(), 0, stop));
+        for (std::size_t i = 0; i < found.size(); ++i) {
+            if (meanings[i].front() == indexer::SiteMeaning::other) {
+                others.insert(found[i].row);
+                continue;
+            }
+            found[i].certain = alone || meanings[i].front() == indexer::SiteMeaning::subject;
+            kept.push_back(std::move(found[i]));
+        }
+    }
+    if (kept.empty()) {
+        // A common name can have thousands of same-family rows: stop at the cap
+        // instead of resolving every one of them.
+        for_same_name_rows(*ctx.snap, cursor.name, view.facts(stop).language, [&](Row row) {
+            if (!others.contains(row)) {
+                kept.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+            }
+            return kept.size() < kMaxGuesses;
+        });
+    }
+    found = std::move(kept);
+}
+
 } // namespace
 
 std::vector<LiveUse> live_uses(Service& service, const Symbol& symbol, std::uint32_t file,
@@ -306,32 +343,17 @@ void hold_to_text(Service& service, const Context& ctx, const DocView& view, con
             Told::nothing) {
         return;
     }
-    const std::array place{indexer::SitePlace{*ctx.file, cursor.begin, false}};
-    std::vector<indexer::SymbolPlaces> asked;
-    for (const Symbol& each : found) {
-        asked.push_back({ctx.snap->row_node(each.row), place});
+    hold(service, ctx, view, cursor, stop, false, found);
+}
+
+void hold_in_sight(Service& service, const Context& ctx, const DocView& view, const Cursor& cursor,
+                   const std::stop_token& stop, std::vector<Symbol>& found) {
+    const bool indexed = std::ranges::find(found, kNoRow, &Symbol::row) == found.end();
+    if (!ctx.snap || (!found.empty() && (cursor.kind != Cursor::Kind::reference || !indexed))) {
+        return; // nothing says more of it
     }
-    const auto meanings =
-        indexer::site_meanings(*ctx.snap, asked, name_scan(service, found.front(), 0, stop));
-    std::vector<Symbol> kept;
-    std::set<Row> others;
-    for (std::size_t i = 0; i < found.size(); ++i) {
-        if (meanings[i].front() == indexer::SiteMeaning::other) {
-            others.insert(found[i].row);
-            continue;
-        }
-        found[i].certain = meanings[i].front() == indexer::SiteMeaning::subject;
-        kept.push_back(std::move(found[i]));
-    }
-    if (kept.empty()) { // it was one of them, and is something else of the name by now
-        for_same_name_rows(*ctx.snap, cursor.name, view.facts(stop).language, [&](Row row) {
-            if (!others.contains(row)) {
-                kept.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            }
-            return kept.size() < kMaxGuesses;
-        });
-    }
-    found = std::move(kept);
+    const bool alone = !found.empty() && view.facts(stop).refs.receiver[cursor.index].length == 0;
+    hold(service, ctx, view, cursor, stop, alone, found);
 }
 
 } // namespace ulsp::lsp::detail

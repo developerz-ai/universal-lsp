@@ -203,26 +203,27 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
     // Each has a folder in that of the one around it, called as the module or as its `#[path]`
     // says. Of the outermost alone a `#[path]` starts where the file lies, whatever that is called.
     const bool beside = is_root(file) || paths::basename(path) == "mod.rs" || moved(modules.back());
-    std::optional<std::string> place(beside ? paths::dirname(path)
-                                            : paths::without_extension(path));
-    for (; place && !modules.empty(); modules.pop_back()) {
+    std::string place(beside ? paths::dirname(path) : paths::without_extension(path));
+    std::set<RustItem> out;
+    for (; !modules.empty(); modules.pop_back()) {
         const auto module = modules.back();
         const auto name = moved(module) ? facts.receiver_of(module) : facts.str(defs.name[module]);
-        place = defs.kind[module] != DefKind::module || name.empty() // which is not told
-                    ? std::nullopt
-                    : paths::join(*place, name);
+        auto below = paths::join(place, name);
+        if (defs.kind[module] != DefKind::module || name.empty() || !below) {
+            return out; // which is not told, or out of the workspace
+        }
+        place = *std::move(below);
     }
-    std::set<RustItem> out;
     const auto add = [&](const std::string& its) {
         if (const auto found = files_.file(its)) {
             out.emplace(*found, kNone);
         }
     };
-    if (place && moved(def)) {
-        add(*place);
-    } else if (place) {
-        add(*place + ".rs");
-        add(*place + "/mod.rs");
+    if (moved(def)) {
+        add(place);
+    } else {
+        add(place + ".rs");
+        add(place + "/mod.rs");
     }
     return out;
 }

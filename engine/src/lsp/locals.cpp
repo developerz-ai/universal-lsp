@@ -62,9 +62,8 @@ DeclaredNames::DeclaredNames(const FileFacts& facts, const LocalNames* names) : 
     }
 }
 
-std::uint32_t DeclaredNames::at(std::uint32_t position) const {
-    const auto first = std::ranges::lower_bound(at_, std::pair(position, 0U));
-    return first != at_.end() && first->first == position ? first->second : kNone;
+std::span<const DeclaredNames::Placed> DeclaredNames::at(std::uint32_t position) const {
+    return std::ranges::equal_range(at_, position, {}, &Placed::first);
 }
 
 std::span<const std::uint32_t> DeclaredNames::called(std::string_view name) const {
@@ -107,7 +106,8 @@ std::optional<Local> local_at(const ViewPtr& view, const FileFacts& facts, std::
     if (declared.imports(local.position) || declared.hide(local, use->position)) {
         return std::nullopt; // of an import the index knows where the name comes from
     }
-    const auto def = declared.at(local.position);
+    const auto defs = declared.at(local.position);
+    const auto def = defs.empty() ? kNone : defs.front().second;
     const bool shared = def != kNone && (local.file_scope || of_a_type(facts, def));
     return Local{view, names, use->variable, {use->position, use->end()}, def, shared};
 }

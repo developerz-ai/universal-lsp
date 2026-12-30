@@ -34,6 +34,12 @@ public:
     const Names& of(std::uint32_t file, const analysis::extract::FileFacts& facts,
                     std::uint32_t ref);
 
+    /// Lets go of all that was read, and of what of() gave.
+    void forget() {
+        imports_.clear();
+        names_.clear();
+    }
+
 private:
     /// What the imports of a file bind.
     struct Imports {

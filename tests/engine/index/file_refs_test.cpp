@@ -6,9 +6,14 @@
 #include "index/file_refs.hpp"
 #include "index_fixture.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <set>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::test {
@@ -37,8 +42,9 @@ protected:
     }
 
     /// How many places all symbols of the workspace are used at, each asked for both ways.
-    static std::size_t places(const indexer::SnapshotPtr& snap) {
-        indexer::FileRefs read(*snap);
+    static std::size_t places(const indexer::SnapshotPtr& snap,
+                              std::size_t most = indexer::FileRefs::most_kept) {
+        indexer::FileRefs read(*snap, most);
         std::size_t out = 0;
         const auto& graph = snap->graph();
         for (std::uint32_t row = 0; row < snap->symbols().size(); ++row) {
@@ -112,7 +118,9 @@ TEST_F(FileRefsTest, WhatIsUsedByAnotherNameIsFoundTogetherToo) {
          "package jvm;\nclass User {\n  String getName() { return \"\"; }\n"
          "  int of(Cart cart) { return cart.getSize(); }\n}\n");
     const auto snap = indexed();
-    EXPECT_GT(places(snap), 0U);
+    const auto all = places(snap);
+    EXPECT_GT(all, 0U);
+    EXPECT_EQ(places(snap, 0), all); // what is forgotten before each question is read again
     indexer::FileRefs read(*snap);
     const auto alias = [&](const char* spec) {
         const auto rows = indexer::resolve_symbol(*snap, spec);
@@ -125,6 +133,65 @@ TEST_F(FileRefsTest, WhatIsUsedByAnotherNameIsFoundTogetherToo) {
     EXPECT_EQ(alias("open_till"), 2U);
     EXPECT_EQ(alias("User.getName"), 1U);
     EXPECT_EQ(alias("Cart.size"), 1U);
+}
+
+// The first time a file is gone through for the one name, and from the second on it is looked up.
+TEST_F(FileRefsTest, TheFirstAnswerIsThatOfTheTable) {
+    fs::remove_all(repo());
+    spit(repo() / "till.rb", "class Till\n  def total=(sum)\n    @sum = sum\n  end\n\n"
+                             "  def reset(other)\n    self.total = 1\n    other.total\n"
+                             "    total = 2\n  end\n\n  def low\n    self.total = 3\n  end\nend\n");
+    spit(repo() / "till.py", "from shop import total\n\n\ndef reset():\n    pay(total=1)\n"
+                             "    total()\n\n\ndef low():\n    total()\n");
+    const auto snap = indexed();
+    const auto lines = [&](const char* path, std::string_view name) {
+        const auto file = snap->file_index(path).value();
+        const auto& facts = snap->files()[file]->extracted->facts();
+        std::uint32_t scope = 0;
+        while (facts.str(facts.defs.name.at(scope)) != "reset") {
+            ++scope;
+        }
+        indexer::FileRefs read(*snap);
+        const auto first = read.of_name(file, std::span(&scope, 1), name);
+        EXPECT_EQ(read.kept(), 0U) << "who asks once needs no table";
+        EXPECT_EQ(read.of_name(file, std::span(&scope, 1), name), first) << path << " " << name;
+        EXPECT_GT(read.kept(), 0U);
+        std::set<std::uint32_t> out;
+        for (const auto ref : first) {
+            out.insert(facts.refs.range[ref].start_line + 1);
+        }
+        return out;
+    };
+    using Lines = std::set<std::uint32_t>;
+    EXPECT_EQ(lines("till.rb", "total="), Lines({7})); // `total = 2` gives it to a variable
+    EXPECT_EQ(lines("till.rb", "total"), Lines({7, 8, 9}));
+    EXPECT_EQ(lines("till.py", "total"), Lines({1, 6})); // `total=1` names a parameter
+}
+
+// A name that every file uses: all of them are asked about, and not all of them are kept.
+TEST_F(FileRefsTest, OfManyFilesItKeepsSomeOnly) {
+    fs::remove_all(repo());
+    spit(repo() / "a.py", "def shut():\n    return 1\n");
+    for (int i = 0; i < 30; ++i) {
+        spit(repo() / ("use" + std::to_string(i) + ".py"),
+             "from a import shut\n\n\ndef go():\n    shut()\n    shut()\n");
+    }
+    const auto snap = indexed();
+    const auto hub = snap->row_node(indexer::resolve_symbol(*snap, "a.py:shut").at(0));
+    const auto alone = said(indexer::reference_sites(*snap, hub));
+    std::size_t largest = 0;
+    for (const auto& file : snap->files()) {
+        largest = std::max(largest, file->extracted->facts().refs.size());
+    }
+    const std::size_t most = 4 * largest;
+    indexer::FileRefs few(*snap, most);
+    indexer::FileRefs all(*snap);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(said(indexer::reference_sites(*snap, hub, {}, &few)), alone);
+        EXPECT_LE(few.kept(), most + largest);
+        EXPECT_EQ(said(indexer::reference_sites(*snap, hub, {}, &all)), alone);
+    }
+    EXPECT_GT(all.kept(), most + largest);
 }
 
 } // namespace

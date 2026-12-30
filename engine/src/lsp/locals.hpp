@@ -59,8 +59,10 @@ struct DeclaredNames {
     DeclaredNames(const analysis::extract::FileFacts& facts,
                   const analysis::parse::LocalNames* names);
 
-    /// The definition whose name begins at `position`, or kNone.
-    std::uint32_t at(std::uint32_t position) const;
+    using Placed = std::pair<std::uint32_t, std::uint32_t>; // where the name begins, and the row
+
+    /// The definitions whose name begins at `position`, ascending.
+    std::span<const Placed> at(std::uint32_t position) const;
 
     /// Those called `name`, in the order of the text.
     std::span<const std::uint32_t> called(std::string_view name) const;
@@ -74,7 +76,7 @@ struct DeclaredNames {
 
 private:
     const analysis::parse::LocalNames* names_;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> at_; // by where the name begins
+    std::vector<Placed> at_;
     std::unordered_map<std::string_view, std::vector<std::uint32_t>> called_;
     /// By where they begin; each ends where the last of those up to it does.
     std::vector<analysis::extract::Span> imports_;

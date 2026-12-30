@@ -41,11 +41,16 @@ std::string method_of(const indexer::IndexSnapshot& snap, const indexer::NameFam
 
 } // namespace
 
-std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
-    return family.nodes.size() < 2
-               ? std::string()
-               : list("renamed with it, one overrides the other", family.nodes.size() - 1,
-                      [&](std::size_t i) { return node_line(snap, family.nodes[i + 1]); });
+std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
+                            std::size_t proven) {
+    const auto lines = [&](std::string_view title, std::size_t from, std::size_t to) {
+        return from >= to ? std::string() : list(title, to - from, [&](std::size_t i) {
+            return node_line(snap, family.nodes[from + i]);
+        });
+    };
+    return lines("renamed with it, one overrides the other", 1, proven) +
+           lines("renamed with it and with all their uses, though not proven to be the same",
+                 proven, family.nodes.size());
 }
 
 std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,

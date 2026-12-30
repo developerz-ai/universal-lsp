@@ -358,12 +358,14 @@ add_library(ulsp_index
     src/index/file_record.cpp
     src/index/file_judge.cpp
     src/index/file_refs.cpp
+    src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
     src/index/asked_arity.cpp
+    src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/graph_packing.cpp
@@ -384,12 +386,17 @@ add_library(ulsp_index
     src/index/name_pages.cpp
     src/index/handed_out.cpp
     src/index/module_objects.cpp
+    src/index/module_values.cpp
     src/index/name_family.cpp
+    src/index/name_kin.cpp
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp
     src/index/name_runs.cpp
     src/index/name_bindings.cpp
+    src/index/name_clauses.cpp
+    src/index/name_definition.cpp
+    src/index/name_members.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_proven.cpp
@@ -501,6 +508,7 @@ add_library(ulsp_index
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
+    src/mcp/tools/bounded_lists.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
@@ -522,6 +530,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
+    src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp

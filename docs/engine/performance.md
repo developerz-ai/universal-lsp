@@ -1415,8 +1415,9 @@ in them. In a file of 800 functions the highlights of a name that each function 
 with 100 functions).
 
 The files that a request reads are read once for all of its answer now (`engine/src/index/file_refs.hpp`):
-their references by name and by the symbol they are of. Who asks for one symbol pays for the names
-of that one.
+their references by name and by the symbol they are of. The settled references of a symbol, the lines of
+its users and `ulsp export` ask the same table. Who asks once by a name has the file gone through for that
+name alone, and who asks of thousands of files, as the rename of a hub does, keeps 4 M references at most.
 
 Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as large takes at most 12
 times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is

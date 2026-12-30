@@ -196,23 +196,29 @@ Keys hand_out(Service& service, Places& places, const FilesByUri& files, const S
     const auto handed = indexer::handed_out(snap, snap.row_node(symbol.row), written, false,
                                             name_scan(service, symbol, 0, stop));
     // What the edges and the search say of those places is answered by it.
-    const auto settle = [&](const indexer::NameUse& use) {
-        std::erase_if(sites, [&, of = uri(use.file)](const Site& site) {
-            return site.text.uri == of && site.span.begin == use.begin;
+    std::set<std::pair<std::string, std::uint32_t>> settled;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> in_files;
+    for (const auto* told : {&handed.follows, &handed.stays}) {
+        for (const auto& use : *told) {
+            settled.emplace(uri(use.file), use.begin);
+            in_files.emplace(use.file, use.begin);
+        }
+    }
+    if (!settled.empty()) {
+        std::erase_if(sites, [&](const Site& site) {
+            return settled.contains({site.text.uri, site.span.begin});
         });
         std::erase_if(uses.unexplained, [&](const indexer::NameUse& open) {
-            return open.file == use.file && open.begin == use.begin;
+            return in_files.contains({open.file, open.begin});
         });
-    };
+    }
     for (const auto& use : handed.follows) {
-        settle(use);
         if (const auto text = places.file(*symbol.folder, snap.files()[use.file]->path)) {
             sites.push_back({*text, {use.begin, use.end}, true, false, true});
             keys.along.emplace(uri(use.file), use.begin);
         }
     }
     for (const auto& use : handed.stays) {
-        settle(use);
         keys.stay.emplace(uri(use.file), use.begin);
     }
     unique_sites(sites);

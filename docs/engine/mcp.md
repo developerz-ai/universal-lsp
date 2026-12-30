@@ -527,11 +527,12 @@ of who has it from there. A default export has no name, so `export { default as 
 **Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
 method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the
 name `Till` is proven to mean that one in this file, and it has nothing else called `undock`; where
-the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from a
-method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the other. Whatever found a place,
-one that is proven to mean a definition which stays is not written, `allow_heuristic` or not: the
-answer lists it under `left as they are, proven to mean another symbol of the name`
-(`engine/src/index/proven_elsewhere.hpp`).
+the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from
+a method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the
+other. PHP's constant `kind` and property `$kind` of one class are two as well: `self::kind` reads
+the one, `$this->kind` the other. Whatever found a place, one that is proven to mean a definition
+which stays is not written, `allow_heuristic` or not: the answer lists it under `left as they are,
+proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.hpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
@@ -544,12 +545,30 @@ does not prove the uses of its importers: they are listed, and `apply` is refuse
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
-answer lists as `renamed with it`. So is an attribute that Python's `self.x = 1` makes in a class and
-in its base: the object has one. A base that is not indexed and may declare the method stops the
+answer lists as `renamed with it`. So is what an object has one of whichever of its classes gives it
+(`engine/src/index/name_kin.hpp`): an attribute, constant or class in the body of a Python class and of
+one built on it, or that `self.x = 1` makes there; a PHP property or constant that is not private; the
+method of an enum that the body of a Java or Kotlin constant gives anew. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
+
+A place that is not written, not listed as a question and not proven to be another's is still
+named, under `left as they are, for what the name is read of there is taken to be something else`:
+the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
+whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
+`if (door is Till) door.open()` with a `door: Named`, where so many types have an `open` that no edge
+guesses at it. Where one does, the line is a question. And it is `api.open` for a function `open`
+whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
+value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
+Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
+(`engine/src/index/base_names.hpp`): their methods of the name are listed.
+
+The diffs have the room that this leaves in an answer (24,000 characters): whole ones first, then 30
+files by name and number of edits, then a number. Of one longer than all of it the first lines are
+shown. Of lists too long for one answer each keeps its number, and has fewer lines
+(`engine/src/mcp/tools/bounded_lists.hpp`).
 
 With a candidate
 reference, an unexplained use, another definition that may be the symbol's, files still
@@ -559,7 +578,8 @@ them and decides:
 
 - `keep: ["app/a.py:3", "docs/"]` leaves those as they are: a `path:line`, or a file or a
   directory for every use in it.
-- `allow_heuristic: true` renames every one that is not kept.
+- `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
+  what overrides it and with every use of it, which the answer lists apart.
 
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how

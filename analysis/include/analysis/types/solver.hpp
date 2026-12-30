@@ -386,7 +386,7 @@ private:
     /// `from` is the class, or one above it that this file has.
     bool descends(Sym klass, Sym from, int depth);
     /// Not told yet: it, or what a promise is of. None in Python: more may be told.
-    bool open(TermId result) const;
+    bool open(TermId result);
     /// `object` is of a class that has a base, whose `self` it is too.
     bool below(TermId object);
     /// `[this.me()]`, read of an object below: a part of `result` is not known yet, and may be

@@ -2,6 +2,7 @@
 // read makes a type unknown, never a crash. That a node with thousands of
 // children is read once per child, and nesting costs no more than the walk, is
 // counted in work_test.cpp.
+#include "../small_stack.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "support.hpp"
 
@@ -146,6 +147,21 @@ TEST(TypesLimits, ARowWhoseListsAreEmptyIsNoCrash) {
             r.operators = {"return"};
         },
         "def f(x)\n  x\nend\n"));
+}
+
+// A list in a list in a list, by a name each: no node is deep, and what the function gives is.
+TEST(TypesLimits, AListAsDeepAsItsFileIsLongIsNoCrash) {
+    std::string text = "class Row {}\nfunction f() {\n  const a0 = [new Row()];\n";
+    constexpr int kLists = 5'000;
+    for (int i = 1; i < kLists; ++i) {
+        text += "  const a" + std::to_string(i) + " = [a" + std::to_string(i - 1) + "];\n";
+    }
+    text += "  return a" + std::to_string(kLists - 1) + ";\n}\nconst got = f();\nconst n = 1;\n";
+    test::on_a_stack_of(std::size_t{512} * 1024U, [&] {
+        const auto in = test::infer_text("typescript", text);
+        EXPECT_FALSE(in.types->exhausted());
+        EXPECT_EQ(test::type_at(in, text, "n ="), "number");
+    });
 }
 
 } // namespace

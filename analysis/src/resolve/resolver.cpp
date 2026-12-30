@@ -180,6 +180,7 @@ void Resolver::remove(std::string_view path) {
     came_or_went_.emplace_back(path); // before it goes: `path` may be the file set's own
     ws.files.remove(*id);
     ws.labelled.erase(*id);
+    ws.names.reads.drop(*id);
     ws.cargo.files_changed();
     all_dirty_ = all_dirty_ || is_swift_manifest(came_or_went_.back());
     read_autoload_settings(*id, nullptr);
@@ -302,6 +303,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
     const auto path = ws.files.path(file);
     rec.imports.clear();
     std::vector<std::string> stems;
+    const TableReads::For noted(ws.names.reads, file);
     try {
         const parse::TimeLimit time(limit);
         for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {

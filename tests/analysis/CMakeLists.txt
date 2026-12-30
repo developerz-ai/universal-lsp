@@ -257,7 +257,7 @@ ulsp_add_test(analysis_def_extents_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
-    SOURCES packed_edges_test.cpp short_list_test.cpp
+    SOURCES packed_edges_test.cpp short_list_test.cpp table_reads_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 

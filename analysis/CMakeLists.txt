@@ -277,6 +277,7 @@ add_library(ulsp_analysis
     src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
+    src/resolve/table_reads.cpp
     src/resolve/translation_unit.cpp
     src/resolve/typed_receivers.cpp
     src/resolve/type_names.cpp

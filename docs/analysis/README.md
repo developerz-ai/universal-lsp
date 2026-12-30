@@ -722,7 +722,9 @@ count as changed.
   instance's method. Of a call that the next one is made on, `u.kit(1).read()`, no count is kept: its
   type is the one that all methods it may mean give, or none (`Signatures::given`, which TypeScript
   asks too, where the arguments first leave out some); of a class in the same file the types engine
-  hands the question on (`Solver::read_several`, `Binding::several` for a bare `kit()`). What a framework hands over by its name, a factory or a fixture, is no
+  hands the question on (`Solver::read_several`, `Binding::several` for a bare `kit()`). Such a hint
+  is a name, `kit()`, and is given only where the reader sees the function by it that was called
+  (`types/hidden_functions.hpp`). What a framework hands over by its name, a factory or a fixture, is no
   overload: two of a name say nothing.
 - **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
   the languages that have another. Scala asks the classes in their linear order: the last trait

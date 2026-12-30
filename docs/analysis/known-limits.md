@@ -629,8 +629,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   own are asked too (Java, C#, Kotlin, Swift), but not one of a base that is not in the index, nor,
   in the file of the class, one of a base in another file: its own is taken there. So is a class's
   only method in Kotlin, `kit(Int)`, where a call `kit()` of the file goes on to a function outside
-  the class, of another type: the types engine looks no further. Pinned: `OverloadsGive`,
-  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`.
+  the class, of another type: the types engine looks no further. What `fun held() = kit(1)` hands on
+  is told to other files, and in its own where the reader sees the same functions `kit`:
+  `u.held().read()` in another class of that file is a guess. Pinned: `OverloadsGive`,
+  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`, `WhoseFunction`,
+  `resolve_hidden_functions_test.cpp`.
 - **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
   here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
   class again, a `partial` class of C# and a Swift extension are parts of one, and those stay

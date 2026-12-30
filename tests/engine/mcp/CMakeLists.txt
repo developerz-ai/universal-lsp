@@ -47,6 +47,7 @@ set(_suites
     passed_over
     presumed
     qualified_rename
+    quoted_rename
     rails_rename
     rank_lower
     reopened

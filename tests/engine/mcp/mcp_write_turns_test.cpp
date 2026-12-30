@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
 #include <string>
@@ -111,6 +112,22 @@ TEST_F(EngineMcpWriteTurns, AnEditAndARename) {
     }
     EXPECT_EQ(slurp(repo() / "desk/safe.py"),
               "def store(x):\n    return x + 2\n\n\ndef twice(x):\n    return store(store(x))\n");
+}
+
+class EngineMcpWriteTurnInVain : public ulsp::test::McpFixture {};
+
+// It has written nothing, and says so: the caller asks again.
+TEST_F(EngineMcpWriteTurnInVain, SaysThatOthersWrite) {
+    start(true, std::chrono::milliseconds{50});
+    const auto store = slurp(repo() / "pkg/store.py");
+    const auto turn = session_->workspace("").writers().try_take();
+    ASSERT_TRUE(turn);
+    const auto r =
+        call("rename", R"({"handle":"open_store","new_name":"make_store","apply":true})");
+    EXPECT_TRUE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("other calls are writing to the workspace"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("retry_after: "), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
 }
 
 } // namespace

@@ -36,8 +36,9 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   resolved among the files as they will be. One import that leads elsewhere takes the edit of that
   file back and is told. So nothing has to be undone after a write.
 - **New files first, old files last** (`engine/edit/move_files.hpp`). Between, both are there and
-  every import finds one of them. A process that dies half way leaves a workspace that works, and
-  the same call goes on, for a new file that holds the planned text counts as done. No journal.
+  every import finds one of them. A file that cannot be written takes those before it back, and the
+  new files go. A process that dies half way leaves a workspace that works, and the same call goes on,
+  for a new file that holds the planned text counts as done. No journal.
 - **An old file goes in one place, by a proof that is made without it** (`take_away` in
   `engine/src/edit/move_entries.cpp`). It is taken into a `.ulsp-tmp-*` directory first. With it out of
   its place the new file is read: reached by directories alone, another file than the old one (device

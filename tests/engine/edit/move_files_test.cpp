@@ -213,6 +213,8 @@ TEST_F(EngineMoveFiles, WhereThatCannotBeBothAreThereAndTheSameCallGoesOn) {
     EXPECT_TRUE(stopped.moved);
     ASSERT_TRUE(stopped.failed);
     EXPECT_EQ(stopped.written, 1U);
+    ASSERT_EQ(stopped.stuck.size(), 1U);
+    EXPECT_EQ(stopped.stuck[0].file, 1U);                // after the one move
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n"); // b.ts needs it
     EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
     EXPECT_EQ(slurp(at("b.ts")), "import './util'\n");

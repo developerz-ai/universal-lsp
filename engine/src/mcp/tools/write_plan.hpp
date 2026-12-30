@@ -11,7 +11,9 @@
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
 
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -57,6 +59,9 @@ struct WriteRequest {
     render::Call again;
     /// Under the diff, in the preview and after the write alike.
     std::string notes;
+    /// The file that is written last, an index into the snapshot's files: with its old text the
+    /// same call finds what is left to do, should this one be killed half way.
+    std::optional<std::uint32_t> last{};
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault;
 };

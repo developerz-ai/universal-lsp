@@ -50,8 +50,7 @@ public:
         }
         auto written = replace_files(edits_, fault_);
         for (auto& problem : written.blocked) {
-            problem.file += moves_.size();
-            out_.blocked.push_back(std::move(problem));
+            out_.blocked.push_back(of_ours(std::move(problem)));
         }
         if (!out_.blocked.empty()) {
             take_back();
@@ -61,8 +60,10 @@ public:
         out_.moved = true;
         out_.written = written.written;
         if (auto& failed = written.failed) {
-            failed->file += moves_.size();
-            out_.failed = std::move(failed);
+            out_.failed = of_ours(std::move(*failed));
+            for (auto& each : written.left) {
+                out_.stuck.push_back(of_ours(std::move(each)));
+            }
             return std::move(out_);
         }
         for (std::size_t i = 0; i < moves_.size(); ++i) {
@@ -88,6 +89,14 @@ private:
         } catch (const core::Error& e) {
             out_.blocked.push_back({i, e.problem(), e.fix()});
         }
+    }
+
+    /// `problem` of one of `edits_`, as an outcome counts files.
+    ReplaceOutcome::Problem of_ours(ReplaceOutcome::Problem problem) const {
+        const auto given = edits_.size() - own_.size();
+        problem.file =
+            problem.file < given ? problem.file + moves_.size() : own_[problem.file - given];
+        return problem;
     }
 
     /// What the same call had staged when it was killed. Only what is written again now: an old
@@ -133,6 +142,7 @@ private:
             cased_[i] = true; // one entry, which is renamed at the end
             if (move.before != move.text()) {
                 edits_.push_back({move.from, move.before, move.text()});
+                own_.push_back(i);
             }
             return;
         case Target::Is::done:
@@ -202,6 +212,7 @@ private:
     const fs::path& root_;
     std::span<const FileMove> moves_;
     std::vector<Replacement> edits_;
+    std::vector<std::size_t> own_; // the last of them are these moves'
     const ReplaceFault& fault_;
     MoveOutcome out_;
     detail::MovedDirectories directories_; // gone after what was staged in them

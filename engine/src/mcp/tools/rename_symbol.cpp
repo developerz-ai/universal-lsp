@@ -122,6 +122,8 @@ public:
         request.apply = p_.apply;
         request.again = again();
         request.notes = std::move(notes);
+        request.last = snap_.row_file(row_);
+        request.fault = p_.fault;
         for (auto& [file, edits] : edits_of(open)) {
             request.files.push_back({file, texts_.at(file), std::move(edits)});
         }

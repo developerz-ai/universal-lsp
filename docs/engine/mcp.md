@@ -222,9 +222,16 @@ answer. Token estimate:
 Source is re-read from disk on every answer and checked against the indexed content
 hash. A file that drifted is served whole (when it fits) or not at all, never sliced
 at stale line numbers. The write tools refuse a drifted file outright, and write
-nothing when any file of the edit cannot be replaced. A replacement that still fails
-midway is an error listing every file as `written:` or `not written:`; nothing is
-rolled back.
+nothing when any file of the edit cannot be replaced. One that turns out so half way (the disk
+filled, somebody saved the file) takes the others back with it: the very files that were there, never
+over a save that came since, and the answer says `nothing was written` with the cause. Where one cannot
+go back either, the answer is an error that lists it under `written, and not put back`, and the same
+call goes on from there: a rename writes the file with the definition last, so that the old name is
+found until all is done. That holds for a process that is killed half way too.
+
+Of the calls that write one workspace, of all sessions of the daemon, one runs at a time
+(`WorkspaceHost::writers`): the next one looks at the disk after it, and plans on what it left. A call
+that is not at its turn before its time is up has written nothing and says to ask again.
 
 ## Tools
 
@@ -763,8 +770,9 @@ Refused, with the reason and nothing written:
 
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
 anything is written. On the disk the new file comes first, then who imports it, and the old one goes
-last: a call that is stopped half way leaves both, every import finds one of them, and the same call
-goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
+last. When a file cannot be written, those before it go back and the new files go. A call that is killed
+half way, or one of whose files cannot go back, leaves both, every import finds one of them, and the
+same call goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
 the new one is read once more, and has to be another file with the planned text; else the old one goes
 back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
 the same call finishes the file or puts it back, and clears what was staged and is written again. One

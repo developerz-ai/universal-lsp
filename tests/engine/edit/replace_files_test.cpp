@@ -94,6 +94,9 @@ TEST(EngineReplaceFiles, WhatCannotGoBackIsCounted) {
     ASSERT_TRUE(out.failed);
     EXPECT_EQ(out.failed->file, 2U);
     EXPECT_EQ(out.written, 1U);
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].file, 0U);
+    EXPECT_FALSE(out.left[0].drifted);
     EXPECT_EQ(slurp(files[0].path), "new");
     EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_EQ(slurp(files[2].path), "old");
@@ -120,6 +123,9 @@ TEST(EngineReplaceFiles, ASaveOfAWrittenFileStaysWhenTheOthersGoBack) {
         EXPECT_EQ(slurp(files[1].path), "old");
         EXPECT_EQ(slurp(files[2].path), "old");
         EXPECT_TRUE(out.failed);
+        ASSERT_EQ(out.left.size(), 1U);
+        EXPECT_EQ(out.left[0].file, 0U);
+        EXPECT_TRUE(out.left[0].drifted);
         EXPECT_EQ(entries(dir), 3);
     }
 }

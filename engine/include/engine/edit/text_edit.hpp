@@ -63,26 +63,30 @@ struct ReplaceOutcome {
         bool drifted = false;
     };
 
-    /// Every file that cannot be replaced, found before the first write: when
-    /// there is one, nothing was written.
+    /// Every file that cannot be replaced (`drifted`: someone else has saved it
+    /// since, and that save is in place). When there is one, nothing is written:
+    /// what was, before the one that stopped it, has gone back.
     std::vector<Problem> blocked;
-    /// The first `written` files hold their new text.
+    /// How many files hold their new text: all of them, or none, or `left`.
     std::size_t written = 0;
-    /// The replacement that failed all the same, or whose file was saved by
-    /// someone else since (`drifted`: that save is in place, and when it is the
-    /// first file's it is `blocked` instead). Nothing after it was tried, and
-    /// nothing before it is rolled back.
+    /// What stopped it, when not everything could go back. Nothing after it was tried.
     std::optional<Problem> failed;
+    /// The files that hold their new text then, and why; `drifted`: someone has
+    /// saved that text since, with changes of his own.
+    std::vector<Problem> left;
 };
 
 /// Test seam: called with each file's path after its last check, right before
-/// its replacement, and again before each time a newer save is put back; an
-/// IoError it throws is that step failing. Empty in production.
+/// its replacement, and again before each time that it, or a newer save, is put
+/// back; an IoError it throws is that step failing. Empty in production.
 using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 
 /// Stages and checks every file (content, access rules, writability), then
 /// replaces them in order, each atomically and only over the text `before`: a
-/// save made meanwhile stays (staged_write.hpp says what cannot be seen).
+/// save made meanwhile stays (staged_write.hpp says what cannot be seen). One that
+/// cannot be replaced takes the others back with it. A process that is killed half
+/// way takes nothing back: a file whose old text says what is still to be done
+/// belongs last.
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {});
 
 } // namespace ulsp::edit

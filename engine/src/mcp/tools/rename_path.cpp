@@ -252,7 +252,7 @@ private:
             const auto done = edit::move_files(env_.root, moves, replacements, carried_.directories,
                                                request_.fault);
             if (!done.moved || done.failed) {
-                f = unfinished(done, paths, moves.size());
+                f = unfinished(done, paths, moves);
                 audit(env_, request_,
                       f.status + " written=" + std::to_string(done.written) + "/" +
                           std::to_string(paths.size()));
@@ -307,21 +307,25 @@ private:
 
     /// An apply that did not get to its end, with what was and what was not done.
     render::Frame unfinished(const edit::MoveOutcome& done, const std::vector<std::string>& paths,
-                             std::size_t moves) const {
+                             const std::vector<edit::FileMove>& moves) const {
         render::Frame f;
         if (const auto& failed = done.failed) {
             f.status = "error";
-            f.summary = request_.target + ": the new " + (moves == 1 ? "file is" : "files are") +
-                        " there, and " + std::to_string(done.written) + " of " +
-                        core::counted(paths.size(), "file") +
-                        " that import it written, then: " + failed->problem;
+            f.summary = request_.target + ": stopped half way, and " +
+                        core::counted(done.stuck.size(), "file") +
+                        " could not be put back: " + failed->problem;
             f.body = "cause: " + failed->problem + "\nfix: " + failed->fix +
-                     "\nretry: settle, then the same call goes on from here; until then the old "
-                     "path is there too, and every import finds one of them\n";
-            f.body += "not written (" + std::to_string(paths.size() - done.written) + "):\n" +
-                      first_of(paths.size() - done.written, [&](std::size_t i) {
-                          return "- " + paths[done.written + i] + "\n";
-                      });
+                     "\nretry: after the fix, settle, then the same call goes on from here; until "
+                     "then the old path and the new one are there, and every import finds one of "
+                     "them\nwritten, and not put back (" +
+                     std::to_string(done.stuck.size()) + "), every other file is as it was:\n" +
+                     first_of(done.stuck.size(), [&](std::size_t i) {
+                         const auto& each = done.stuck[i];
+                         return "- " +
+                                (each.file < moves.size() ? below_root(env_, moves[each.file].from)
+                                                          : paths[each.file - moves.size()]) +
+                                "  " + each.problem + "\n";
+                     });
         } else {
             const bool drifted =
                 std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);

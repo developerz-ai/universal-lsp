@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace ulsp::edit {
 namespace {
@@ -188,13 +190,52 @@ void atomic_write(const fs::path& path, std::string_view text) {
     detail::StagedWrite(path, text).publish();
 }
 
+namespace {
+
+using Staged = std::vector<std::unique_ptr<detail::StagedWrite>>;
+
+/// Whether the file reads as `text`; one that cannot be read does not.
+bool holds(const fs::path& path, std::string_view text) {
+    try {
+        return workspace::read_text_if_exists(path) == text;
+    } catch (const core::Error&) {
+        return false;
+    }
+}
+
+/// Undoes every replacement before `stopped`, the last one first. What cannot go back is
+/// returned, by file.
+std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> files,
+                                               const Staged& staged,
+                                               const ReplaceOutcome::Problem& stopped,
+                                               const ReplaceFault& fault) {
+    std::vector<ReplaceOutcome::Problem> left;
+    if (!stopped.drifted && holds(files[stopped.file].path, files[stopped.file].after)) {
+        left.push_back(stopped); // in place, and what it took the place of could not go back
+    }
+    for (std::size_t i = stopped.file; i-- > 0;) {
+        try {
+            if (!staged[i]->take_back(files[i].before, files[i].after, fault)) {
+                left.push_back({i, files[i].path.string() + " was saved since it was written",
+                                "read what is in it now", true});
+            }
+        } catch (const core::Error& e) {
+            left.push_back({i, e.problem(), e.fix()});
+        }
+    }
+    std::ranges::reverse(left);
+    return left;
+}
+
+} // namespace
+
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
     ReplaceOutcome out;
     const auto drift = [&](std::size_t i) -> ReplaceOutcome::Problem {
         return {i, files[i].path.string() + " changed on disk since it was read",
                 "run the same edit again", true};
     };
-    std::vector<std::unique_ptr<detail::StagedWrite>> staged(files.size()); // null: blocked
+    Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
         try {
@@ -219,21 +260,27 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     if (!out.blocked.empty()) {
         return out;
     }
-    for (; out.written < files.size(); ++out.written) {
-        const auto& file = files[out.written];
+    std::optional<ReplaceOutcome::Problem> stopped;
+    for (std::size_t i = 0; i < files.size() && !stopped; ++i) {
         try {
-            if (!staged[out.written]->publish_over(file.before, file.after, fault)) {
-                if (out.written == 0) {
-                    out.blocked.push_back(drift(0)); // nothing was written: refused whole
-                } else {
-                    out.failed = drift(out.written);
-                }
-                break;
+            if (staged[i]->publish_over(files[i].before, files[i].after, fault)) {
+                ++out.written;
+            } else {
+                stopped = drift(i);
             }
         } catch (const core::Error& e) {
-            out.failed = {out.written, e.problem(), e.fix()};
-            break;
+            stopped = {i, e.problem(), e.fix()};
         }
+    }
+    if (!stopped) {
+        return out;
+    }
+    out.left = take_back(files, staged, *stopped, fault);
+    out.written = out.left.size();
+    if (out.left.empty()) {
+        out.blocked.push_back(std::move(*stopped));
+    } else {
+        out.failed = std::move(stopped);
     }
     return out;
 }

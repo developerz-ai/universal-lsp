@@ -4,6 +4,8 @@
 // that are not proven: mcp_write_guard_test.cpp. Plus the pure edit layer (apply,
 // unified diff, error count).
 #include "engine/edit/text_edit.hpp"
+#include "engine/index/queries.hpp"
+#include "mcp/tools/rename_symbol.hpp"
 #include "mcp/tools/write_plan.hpp"
 #include "mcp_fixture.hpp"
 
@@ -22,6 +24,14 @@ std::string body_of(const std::string& text) {
     const auto start = text.find("\n\n");
     const auto end = text.rfind("\nnext: ");
     return text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+/// What a tool is given, for a call into one with a fault in it.
+ulsp::mcp::ToolEnv env_of(ulsp::session::Session& session, const std::filesystem::path& root) {
+    static const ulsp::core::SystemClock clock;
+    auto& host = session.workspace("");
+    return {host.latest(), root,  ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
+            nullptr,       &host, {}};
 }
 
 class EngineMcpWrite : public ulsp::test::McpFixture {
@@ -45,12 +55,7 @@ protected:
     }
 
     ulsp::render::Frame commit(const ulsp::mcp::detail::WriteRequest& request) {
-        auto& host = session_->workspace("");
-        const ulsp::core::SystemClock clock;
-        const ulsp::mcp::ToolEnv env{
-            host.latest(), repo(), ulsp::mcp::Deadline(clock, std::chrono::minutes{1}),
-            nullptr,       &host,  {}};
-        return ulsp::mcp::detail::commit(env, request);
+        return ulsp::mcp::detail::commit(env_of(*session_, repo()), request);
     }
 };
 
@@ -157,6 +162,52 @@ TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
     EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
 }
 #endif
+
+class EngineMcpStoppedRename : public ulsp::test::McpFixture {};
+
+// One user cannot go back: it has the new name, and the definition, which is written last, the old
+// one. So the same call finds the symbol, and does the rest.
+TEST_F(EngineMcpStoppedRename, NamesWhatIsWrittenAndTheSameCallDoesTheRest) {
+    ulsp::test::spit(repo() / "desk/a.py", "def load(x):\n    return x\n");
+    const std::string use = "from desk.a import load\n\nload(1)\n";
+    const std::string used = "from desk.a import fetch\n\nfetch(1)\n";
+    ulsp::test::spit(repo() / "desk/b.py", use);
+    ulsp::test::spit(repo() / "desk/c.py", use);
+    start();
+    ulsp::mcp::detail::RenameParams params;
+    params.new_name = "fetch";
+    params.apply = true;
+    bool stopped = false;
+    params.fault = [&](const std::filesystem::path& path) {
+        const auto name = path.filename();
+        stopped = stopped || name == "a.py";
+        if (name == "a.py" || (stopped && name == "b.py")) {
+            throw ulsp::core::IoError("test", "cannot replace " + name.string(), "injected");
+        }
+    };
+    const auto env = env_of(*session_, repo());
+    const auto rows = ulsp::indexer::resolve_symbol(*env.snap, "desk/a.py:load");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto frame = ulsp::mcp::detail::rename_symbol(env, params, rows.front());
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_NE(frame.summary.find("stopped half way, and 1 of 3 files could not be put back: "
+                                 "cannot replace a.py"),
+              std::string::npos)
+        << frame.summary;
+    EXPECT_NE(frame.body.find("written, and not put back (1), every other file is as it was:\n"
+                              "- desk/b.py  cannot replace b.py\n"),
+              std::string::npos)
+        << frame.body;
+    EXPECT_EQ(slurp(repo() / "desk/b.py"), used);
+    EXPECT_EQ(slurp(repo() / "desk/c.py"), use);
+
+    const auto rest =
+        call("rename", R"({"handle":"desk/a.py:load","new_name":"fetch","apply":true})");
+    EXPECT_TRUE(rest.text.starts_with("status: applied\n")) << rest.text;
+    EXPECT_EQ(slurp(repo() / "desk/a.py"), "def fetch(x):\n    return x\n");
+    EXPECT_EQ(slurp(repo() / "desk/b.py"), used);
+    EXPECT_EQ(slurp(repo() / "desk/c.py"), used);
+}
 
 /// Its files are there before the index is built.
 class EngineMcpCppWrite : public ulsp::test::McpFixture {};

@@ -18,6 +18,8 @@ struct RenameParams {
     bool apply = false;
     bool allow_heuristic = false;
     Keep keep{{}};
+    /// Test seam (edit::ReplaceFault).
+    edit::ReplaceFault fault{};
 };
 
 /// The most uses of a name that a rename looks for which no edge explains, unless whoever asks says

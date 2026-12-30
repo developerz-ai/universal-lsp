@@ -1,6 +1,7 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -76,7 +77,7 @@ constexpr std::size_t max_repeated = 4000;
 constexpr std::size_t around = 3000;
 
 /// The frame of an apply that did not write every file: refused (a file
-/// drifted) or error, with exactly what was and was not written.
+/// drifted) or error, and which files have the new text all the same.
 render::Frame unfinished(const WriteRequest& request, const std::vector<std::string>& paths,
                          const edit::ReplaceOutcome& outcome) {
     render::Frame f;
@@ -85,20 +86,24 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
                          !outcome.failed;
     const auto& first = outcome.failed ? *outcome.failed : outcome.blocked.front();
     f.status = drifted ? "refused" : "error";
-    f.summary = request.target + ": " +
-                (outcome.failed ? "wrote " + std::to_string(outcome.written) + " of " +
-                                      std::to_string(paths.size()) + " files, then "
-                                : std::string("nothing was written: ")) +
-                first.problem;
+    f.summary =
+        request.target + ": " +
+        (outcome.failed ? "stopped half way, and " + std::to_string(outcome.written) + " of " +
+                              core::counted(paths.size(), "file") + " could not be put back: "
+                        : std::string("nothing was written: ")) +
+        first.problem;
     for (const auto& b : outcome.blocked) {
         f.body += "cause: " + b.problem + "\nfix: " + b.fix + "\n";
     }
     if (outcome.failed) {
         f.body += "cause: " + first.problem + "\nfix: " + first.fix +
-                  "\nretry: settle, then plan the edit again\n";
-        for (std::size_t i = 0; i < paths.size(); ++i) {
-            f.body += (i < outcome.written ? "written: " : "not written: ") + paths[i] + "\n";
-        }
+                  "\nretry: after the fix, settle, then the same call goes on from here\n"
+                  "written, and not put back (" +
+                  std::to_string(outcome.left.size()) + "), every other file is as it was:\n" +
+                  first_of(outcome.left.size(), [&](std::size_t i) {
+                      const auto& each = outcome.left[i];
+                      return "- " + paths[each.file] + "  " + each.problem + "\n";
+                  });
     } else {
         f.body += "retry: after the fix, same call\n";
     }
@@ -291,6 +296,16 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                              (request.files.size() == 1 ? " file" : " files");
     const bool news = is_news(env, request, std::move(writes));
     if (request.apply && !news) {
+        if (request.last) {
+            const auto at = std::ranges::find(request.files, *request.last, &FilePlan::file) -
+                            request.files.begin();
+            const auto to_end = [&](auto& list) {
+                std::rotate(list.begin() + at, list.begin() + std::min(at + 1, std::ssize(list)),
+                            list.end());
+            };
+            to_end(files);
+            to_end(paths);
+        }
         const auto outcome = edit::replace_files(files, request.fault);
         if (outcome.written != files.size()) {
             f = unfinished(request, paths, outcome);

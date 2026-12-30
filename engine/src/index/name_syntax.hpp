@@ -10,6 +10,7 @@
 #include "analysis/extract/prose.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
+#include "analysis/parse/quoted_types.hpp"
 #include "engine/index/read_places.hpp"
 #include "index/file_tables.hpp"
 #include "index/module_objects.hpp"
@@ -171,7 +172,7 @@ private:
 
     NamePlace read(const Tree& tree, std::uint32_t begin, std::uint32_t end);
     /// What `name` is in a string that the language reads it from: `println!("{LIMIT}")`,
-    /// `__all__ = ["run"]`. Nothing for any other.
+    /// `__all__ = ["run"]`, `till: "run | None"`. Nothing for any other.
     std::optional<NamePlace> read_by_a_string(const Tree& tree, TSNode node, std::uint32_t begin,
                                               std::string_view name);
     bool beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const;
@@ -195,7 +196,8 @@ private:
     analysis::extract::ProseMap prose_;
     std::optional<bool> lists_names_; // Python's `__all__`, once asked
     std::shared_ptr<SyntaxAnswers> answers_;
-    std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
+    std::shared_ptr<const SyntaxText> text_read_;        // null until something is not known
+    std::optional<analysis::parse::QuotedTypes> quoted_; // Python's, once asked for one
     std::map<const Tree*, syntax::ModuleVariables> modules_;
     FileTables tables_;
     /// Whether a scope of a tree has `global run`, by the name.

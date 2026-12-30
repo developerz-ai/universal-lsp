@@ -2,7 +2,6 @@
 
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
-#include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "text_scan.hpp"
 
@@ -17,19 +16,10 @@ namespace {
 
 using Text = std::string_view;
 
-using parse::field;
+using parse::QuotedTypes;
 using parse::type_of;
 
 constexpr Text kQuotes = "\"'";
-
-/// What an annotation is made of around the types in it: `Callable[[Till], None]`, `Till | None`.
-bool of_a_type(Text kind) {
-    constexpr std::array<Text, 11> kinds{
-        "type",       "generic_type",    "type_parameter", "union_type", "constrained_type",
-        "splat_type", "binary_operator", "subscript",      "list",       "parenthesized_expression",
-        "tuple"};
-    return std::ranges::find(kinds, kind) != kinds.end();
-}
 
 /// What has no annotation in it, wherever it stands: only statements have any.
 bool of_values(Text kind) {
@@ -37,25 +27,6 @@ bool of_values(Text kind) {
                                         "call",   "argument_list", "string", "concatenated_string",
                                         "comment"};
     return std::ranges::find(kinds, kind) != kinds.end();
-}
-
-/// Where the types end that `applied` has for arguments, `list[Till]` or `typing.List[Till]`: its
-/// own end, but before the values of `Literal["asc"]` and `Annotated[Till, "text"]`.
-std::uint32_t types_until(TSNode applied, Text source) {
-    auto name = parse::node_text(ts_node_named_child(applied, 0), source);
-    name = name.substr(name.rfind('.') + 1); // the whole of it where there is no dot
-    if (name == "Literal") {
-        return ts_node_start_byte(applied);
-    }
-    const auto first = type_of(applied) == "subscript"
-                           ? field(applied, "subscript")
-                           : ts_node_named_child(ts_node_named_child(applied, 1), 0);
-    return name == "Annotated" && !ts_node_is_null(first) ? ts_node_end_byte(first)
-                                                          : ts_node_end_byte(applied);
-}
-
-bool applied(Text kind) {
-    return kind == "generic_type" || kind == "subscript";
 }
 
 /// Whether a string may begin at the quote `at` that is a type: behind `till:`, `->`, `[`, `,`, `|`
@@ -103,13 +74,12 @@ std::span<const TSNode> PythonQuoted::read(TSNode root) {
             if (begin > at) {
                 break;
             }
-            if (typed && kind == "string" && begin == at) {
+            const bool inside = typed || kind == "type";
+            if (inside && kind == "string" && begin == at) {
                 add(node);
             }
-            typed = kind == "type" || (typed && of_a_type(kind));
-            const bool value =
-                typed ? applied(kind) && at >= types_until(node, text) : of_values(kind);
-            if (value) {
+            typed = inside && at < QuotedTypes::types_until(node, text);
+            if (!typed && (inside || of_values(kind))) {
                 after = ts_node_end_byte(node);
                 break;
             }
@@ -137,18 +107,12 @@ void PythonQuoted::add(TSNode string) {
         while (!nodes.empty()) {
             const auto node = nodes.back();
             nodes.pop_back();
-            const auto end =
-                applied(type_of(node)) ? types_until(node, source_) : ts_node_end_byte(node);
+            const auto end = QuotedTypes::types_until(node, source_);
             for (const TSNode child : parse::named_children(node)) {
-                const auto kind = type_of(child);
                 if (ts_node_start_byte(child) >= end) {
                     break;
                 }
-                if (kind == "string") {
-                    strings.push_back(child);
-                } else if (of_a_type(kind)) {
-                    nodes.push_back(child);
-                }
+                (type_of(child) == "string" ? strings : nodes).push_back(child);
             }
         }
     }

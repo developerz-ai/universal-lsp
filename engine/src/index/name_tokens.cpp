@@ -15,6 +15,7 @@ using analysis::extract::word_list;
 using analysis::extract::WordList;
 using analysis::parse::node_text;
 using analysis::parse::parent_of;
+using analysis::parse::QuotedTypes;
 using analysis::parse::type_of;
 
 namespace {
@@ -72,6 +73,27 @@ std::optional<NamePlace> in_a_word_list(TSNode node, std::string_view text, std:
                                                  : NamePlace::Kind::quoted,
                      {},
                      false};
+}
+
+/// `run` of a type that Python has in quotes, `x: "kit.run | None"`: what it is without them, and
+/// no variable of a function, for the text is read in the module.
+std::optional<NamePlace> in_a_quoted_type(QuotedTypes& quoted, TSNode node, std::string_view text,
+                                          std::uint32_t begin, std::string_view name) {
+    const auto end = begin + static_cast<std::uint32_t>(name.size());
+    while (!ts_node_is_null(node) && type_of(node) == "string_content") { // one may be in another
+        const TSNode string = parent_of(node);
+        const TSNode type = QuotedTypes::expected(string, text) ? quoted.in(string) : TSNode{};
+        node = ts_node_is_null(type) ? type : ts_node_descendant_for_byte_range(type, begin, end);
+    }
+    if (ts_node_is_null(node) || type_of(node) != "identifier" ||
+        ts_node_start_byte(node) != begin || ts_node_end_byte(node) != end) {
+        return std::nullopt;
+    }
+    const TSNode path = parent_of(node); // `kit.run`
+    const TSNode of = type_of(path) == "attribute" ? ts_node_named_child(path, 0) : node;
+    const bool member = !ts_node_eq(of, node);
+    return NamePlace{member ? NamePlace::Kind::member : NamePlace::Kind::plain,
+                     member ? node_text(of, text) : std::string_view{}, false};
 }
 
 } // namespace
@@ -151,8 +173,14 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
 
 std::optional<NamePlace> NameSyntax::read_by_a_string(const Tree& tree, TSNode node,
                                                       std::uint32_t begin, std::string_view name) {
-    if (tree.language->id() == "python" && listed_in_all(node, text_)) {
-        return NamePlace{NamePlace::Kind::plain, {}, false};
+    if (tree.language->id() == "python") {
+        if (listed_in_all(node, text_)) {
+            return NamePlace{NamePlace::Kind::plain, {}, false};
+        }
+        if (!quoted_) {
+            quoted_.emplace(text_);
+        }
+        return in_a_quoted_type(*quoted_, node, text_, begin, name);
     }
     if (const auto listed = in_a_word_list(node, text_, begin, name)) {
         return listed;

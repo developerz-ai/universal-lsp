@@ -25,6 +25,15 @@ public:
     /// that is no type: a sentence, one with an escape or a prefix, two that are written as one.
     TSNode in(TSNode string);
 
+    /// Whether a type is expected where `string`, a node of `source`'s tree or of one that in() has
+    /// made, stands: in an annotation, and not where that has a value (types_until).
+    static bool expected(TSNode string, std::string_view source);
+
+    /// Up to where `node` of an annotation, or of a type in quotes, may have types in it: its end
+    /// for `list[Till]`, `[Till, int]` and `Till | None`, that of the first argument for
+    /// `Annotated[Till, "text"]`, its begin for what has none, as `Literal["asc"]`.
+    static std::uint32_t types_until(TSNode node, std::string_view source);
+
     /// Whether `assignment`, with a type, is one that in() read that type in: the text has none.
     static bool made(TSNode assignment, std::string_view source);
 

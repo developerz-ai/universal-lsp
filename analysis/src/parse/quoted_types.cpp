@@ -1,6 +1,7 @@
 #include "analysis/parse/quoted_types.hpp"
 
 #include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -54,7 +55,48 @@ TSNode annotation_in(TSNode root) {
     return bound ? TSNode{} : type;
 }
 
+/// What an annotation is made of around the types in it: `Callable[[Till], None]`, `Till | None`.
+bool of_a_type(std::string_view kind) {
+    constexpr std::array<std::string_view, 11> kinds{
+        "type",       "generic_type",    "type_parameter", "union_type", "constrained_type",
+        "splat_type", "binary_operator", "subscript",      "list",       "parenthesized_expression",
+        "tuple"};
+    return std::ranges::find(kinds, kind) != kinds.end();
+}
+
 } // namespace
+
+std::uint32_t QuotedTypes::types_until(TSNode node, std::string_view source) {
+    const auto kind = type_of(node);
+    if (!of_a_type(kind)) {
+        return ts_node_start_byte(node);
+    }
+    if (kind != "generic_type" && kind != "subscript") {
+        return ts_node_end_byte(node);
+    }
+    auto name = node_text(ts_node_named_child(node, 0), source); // `list`, `typing.List`
+    name = name.substr(name.rfind('.') + 1);                     // the whole where there is no dot
+    if (name == "Literal") {
+        return ts_node_start_byte(node);
+    }
+    const auto first = kind == "subscript" ? field(node, "subscript")
+                                           : ts_node_named_child(ts_node_named_child(node, 1), 0);
+    return name == "Annotated" && !ts_node_is_null(first) ? ts_node_end_byte(first)
+                                                          : ts_node_end_byte(node);
+}
+
+bool QuotedTypes::expected(TSNode string, std::string_view source) {
+    const auto at = ts_node_start_byte(string);
+    bool typed = false;
+    for (auto around = parent_of(string); !ts_node_is_null(around) && of_a_type(type_of(around));
+         around = parent_of(around)) {
+        if (at >= types_until(around, source)) {
+            return false;
+        }
+        typed = typed || type_of(around) == "type";
+    }
+    return typed;
+}
 
 bool QuotedTypes::made(TSNode assignment, std::string_view source) {
     const auto name = node_text(field(assignment, "left"), source);
@@ -100,7 +142,8 @@ TSNode QuotedTypes::in(TSNode string) {
                        .included_ranges = ranges},
                       std::stop_token{});
     if (!tree) {
-        return {}; // parse::TimeLimit, which whoever asked looks at
+        trees_.erase(at); // parse::TimeLimit, which whoever asked looks at
+        return {};
     }
     const auto type = annotation_in(ts_tree_root_node(tree.value().get()));
     if (!ts_node_is_null(type)) {

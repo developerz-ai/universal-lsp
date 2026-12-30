@@ -20,6 +20,7 @@
 #include <set>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -158,10 +159,11 @@ public:
                           : spells(on_, scope) && !another_name(def)) {
             return true;
         }
-        if (!types_) {
+        if (!asked_) {
             types_ = types_called_on(ask_, cursor_);
+            asked_ = true;
         }
-        return std::ranges::any_of(*types_, [&](const Declared& type) {
+        return std::ranges::any_of(types_, [&](const Declared& type) {
             return type.in.facts == &facts_ && type.qualified() == scope;
         });
     }
@@ -192,7 +194,8 @@ private:
     const FileFacts& facts_;
     const Cursor& cursor_;
     std::string_view on_;
-    std::optional<std::vector<Declared>> types_;
+    std::vector<Declared> types_; // once `asked_`
+    bool asked_ = false;
 };
 
 /// Whether `def` is a member that the bare name at `cursor` cannot mean.

@@ -5,8 +5,10 @@
  *
  * A line is `wrong` where the rename writes the name and the index says that it is only of others
  * there; `silent` where the index has the symbol by its name and the rename neither writes the line
- * nor lists it as open; `needless` where it is listed as open and is the symbol's. A rename that
- * lists anything is refused until somebody has read those lines, so that needless ones cost most.
+ * nor lists it as open; `needless` where it is listed as open and is the symbol's. The symbol's is
+ * what has to keep one name with it, too: a method that it overrides, and what overrides that. A
+ * rename that lists anything is refused until somebody has read those lines, so that needless ones
+ * cost most.
  *
  * What the index does not know, a use through `any`, is no line here. With `--against` the same
  * symbols are asked of an older build, and those that only one of the two can apply are listed.
@@ -38,7 +40,7 @@ export interface Subject {
   /** Of its definition, from 1. */
   line: number;
   symbol: string;
-  /** `path:line` where the index has it by its name, and what is one with it. */
+  /** `path:line` where the index has it, or one of its family, by its name. */
   own: Set<string>;
 }
 
@@ -78,7 +80,12 @@ export function linesOf(idx: ScipIndex, source: ReadonlyMap<string, string>): Li
 }
 
 /** What is defined once in the index, under a name that its file defines once. */
-export function subjects(idx: ScipIndex, source: ReadonlyMap<string, string>, lines: Lines) {
+export function subjects(
+  idx: ScipIndex,
+  source: ReadonlyMap<string, string>,
+  lines: Lines,
+  family: (symbol: string) => string,
+) {
   const defined = new Map<string, { name: string; path: string; line: number }[]>();
   for (const { path, occurrences } of idx.documents) {
     const text = (source.get(path) ?? '').split('\n');
@@ -92,10 +99,11 @@ export function subjects(idx: ScipIndex, source: ReadonlyMap<string, string>, li
   for (const { name, path } of [...defined.values()].flat())
     names.set(`${path}#${name}`, (names.get(`${path}#${name}`) ?? 0) + 1);
   const at = new Map<string, Set<string>>();
+  const one = (symbol: string, name: string) => `${family(symbol)}#${name}`;
   for (const [key, all] of lines)
     for (const [name, symbols] of all)
       for (const symbol of symbols)
-        at.set(`${symbol}#${name}`, (at.get(`${symbol}#${name}`) ?? new Set()).add(key));
+        at.set(one(symbol, name), (at.get(one(symbol, name)) ?? new Set()).add(key));
   const out: Subject[] = [];
   for (const [symbol, sites] of defined) {
     const [site] = sites;
@@ -103,7 +111,7 @@ export function subjects(idx: ScipIndex, source: ReadonlyMap<string, string>, li
       continue;
     if (!['function', 'term', 'type'].includes(symbolKind(symbol))) continue;
     if (!/^[A-Za-z_]\w+$/.test(site.name) || /^(?:constructor|__\w+__)$/.test(site.name)) continue;
-    out.push({ ...site, symbol, own: at.get(`${symbol}#${site.name}`) ?? new Set() });
+    out.push({ ...site, symbol, own: at.get(one(symbol, site.name)) ?? new Set() });
   }
   return out;
 }
@@ -119,6 +127,18 @@ export interface Preview {
   summary: string;
 }
 
+/**
+ * How the lists of an answer begin whose lines somebody has to read first. The others tell what is
+ * left as it is, and why: a string, what is proven to mean another. A line there was not renamed.
+ */
+export const OPEN = [
+  'unexplained uses of the name',
+  'candidate uses',
+  "other definitions that may be this symbol's",
+  'named there in another spelling',
+  'used from another language as an accessor',
+];
+
 /** The answer of the `rename` tool: a unified diff, and the lines it does not know enough of. */
 export function parsePreview(text: string): Preview {
   const out: Preview = {
@@ -128,6 +148,7 @@ export function parsePreview(text: string): Preview {
   let path = '';
   let line = 0;
   let left = 0; // lines of the old text that the hunk still has
+  let asks = false; // whether the list that is read is one of OPEN
   for (const each of text.split('\n')) {
     const hunk = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@/.exec(each);
     if (hunk) {
@@ -138,8 +159,10 @@ export function parsePreview(text: string): Preview {
       line++;
       left--;
     } else if (left === 0 && each.startsWith('--- a/')) path = each.slice('--- a/'.length);
-    else if (left === 0) {
-      const open = /^- (\S.*?:\d+)(?: {2}|$)/.exec(each);
+    else if (left === 0 && !each.startsWith('- '))
+      asks = OPEN.some((title) => each.startsWith(title));
+    else if (left === 0 && asks) {
+      const open = /^- (\S.*?:\d+) {2}/.exec(each);
       if (open) out.open.add(open[1] as string);
       out.cut ||= /^- \+\d+ more$/.test(each);
     }
@@ -157,16 +180,22 @@ export interface Judged {
 
 /**
  * What keeps one name: a class and its constructor, which `new Till()` is said to be, and whatever
- * overrides or implements the same, by however many steps. What `export { till } from './till'` hands
- * on has a symbol of its own in the index, at the same place as the one it is of.
+ * overrides or implements the same, by however many steps. Not a class and the one it extends, which
+ * may have its name, nor two methods of one that nothing here defines, a library's: neither has to
+ * change with the other. Nor what is `local 1` in the index: another file has one, too. What
+ * `export { till } from './till'` hands on has a symbol of its own there, at the same place as the one
+ * it is of.
  */
 export function families(
   idx: ScipIndex,
   source: ReadonlyMap<string, string> = new Map(),
 ): (symbol: string) => string {
   const up = new Map<string, string>();
+  const named = (symbol: string) => symbol.replace(/`<constructor>`\(\)\.$/, '');
+  const member = (symbol: string) =>
+    ['function', 'term'].includes(symbolKind(named(symbol))) && !symbol.startsWith('local ');
   const top = (symbol: string): string => {
-    const its = symbol.replace(/`<constructor>`\(\)\.$/, '');
+    const its = named(symbol);
     let at = its;
     for (let next = up.get(at); next !== undefined; next = up.get(at)) at = next;
     if (at !== its) up.set(its, at);
@@ -175,8 +204,13 @@ export function families(
   const join = (a: string, b: string) => {
     if (top(a) !== top(b)) up.set(top(a), top(b));
   };
+  const defined = new Set(
+    idx.documents.flatMap(({ occurrences }) =>
+      occurrences.filter(({ roles }) => roles & DEFINITION).map(({ symbol }) => symbol),
+    ),
+  );
   for (const [symbol, others] of idx.implementations ?? [])
-    for (const other of others) join(symbol, other);
+    for (const other of others) if (defined.has(other) && member(symbol)) join(symbol, other);
   for (const { path, occurrences } of idx.documents) {
     const text = source.get(path);
     if (text === undefined || path.endsWith('.py')) continue;
@@ -185,7 +219,7 @@ export function families(
     const first = new Map<number, string>(); // by the place where the name ends
     for (const { line, end, symbol } of occurrences) {
       const ends = (starts[line] ?? Number.NaN) + (end ?? Number.NaN);
-      if (!exported.has(ends)) continue;
+      if (!exported.has(ends) || symbol.startsWith('local ')) continue;
       join(first.get(ends) ?? symbol, symbol);
       first.set(ends, symbol);
     }
@@ -193,25 +227,13 @@ export function families(
   return top;
 }
 
-export function judge(
-  subject: Subject,
-  preview: Preview,
-  lines: Lines,
-  family: (symbol: string) => string,
-): Judged {
-  const its = (key: string) => {
-    const symbols = [...(lines.get(key)?.get(subject.name) ?? [])];
-    if (symbols.length === 0) return undefined; // the index has nothing of the name there
-    return symbols.some((s) => family(s) === family(subject.symbol));
-  };
+export function judge({ name, own }: Subject, preview: Preview, lines: Lines): Judged {
   const known = (key: string) => preview.written.has(key) || preview.open.has(key);
   return {
-    wrong: [...preview.written].filter((key) => its(key) === false),
-    silent:
-      preview.cut || preview.written.size === 0
-        ? []
-        : [...subject.own].filter((key) => !known(key)),
-    needless: [...preview.open].filter((key) => subject.own.has(key)),
+    // Where the index has nothing of the name it says nothing against the line.
+    wrong: [...preview.written].filter((key) => lines.get(key)?.has(name) && !own.has(key)),
+    silent: preview.cut || preview.written.size === 0 ? [] : [...own].filter((key) => !known(key)),
+    needless: [...preview.open].filter((key) => own.has(key)),
   };
 }
 
@@ -267,8 +289,7 @@ export async function renamesMain(argv: string[]): Promise<number> {
     ['ulsp'],
   );
   const lines = linesOf(index, text);
-  const family = families(index, text);
-  const all = subjects(index, text, lines);
+  const all = subjects(index, text, lines, families(index, text));
   const order = (s: Subject) => fnv1a(`${seed} ${s.symbol}`);
   const drawn = all.sort((a, b) => order(a) - order(b)).slice(0, n);
   step(`${name}: ${all.length} symbols, ${drawn.length} drawn`);
@@ -277,7 +298,7 @@ export async function renamesMain(argv: string[]): Promise<number> {
   const answers: Asked[] = [];
   for (const [i, bin] of builds.entries()) {
     const said = await ask(bin, join(root, 'ulsp'), join(scratch.cacheHome, `${i}`), drawn);
-    answers.push(said.map((a) => ({ ...a, judged: judge(a.subject, a.preview, lines, family) })));
+    answers.push(said.map((a) => ({ ...a, judged: judge(a.subject, a.preview, lines) })));
   }
   const some = (asked: Asked, kind: keyof Judged) =>
     `${asked.filter(({ judged }) => judged[kind].length > 0).length} (${asked.reduce((sum, a) => sum + a.judged[kind].length, 0)} lines)`;

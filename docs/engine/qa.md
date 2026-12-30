@@ -253,9 +253,11 @@ right answer is nothing. Same `--seed`, same questions.
 functions, methods, types and members that the SCIP index defines once, and applies none. It is the run
 before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes wrongly compiles often enough.
 
-- **A wrong line** is one that it writes, where the index has the name of others alone. What overrides or
-  implements the same is one family, and so are a class and its constructor.
-- **A line it says nothing of** is the symbol's by the index, and neither written nor listed as open.
+- **The symbol's** are the lines where the index has it, or one of its family: what overrides or implements the
+  same method, and a class with its constructor. A base that is a library's makes no family.
+- **A wrong line** is one that it writes, where the index has the name of others alone.
+- **A line it says nothing of** is the symbol's by the index, and neither written nor listed as open. What the
+  answer tells it leaves as it is, a string or a use of another, counts as not told.
 - **Open without need** is listed and the symbol's all the same. One such line and the rename is refused until
   somebody has read it, so this number is what a stricter rule costs.
 - **Not judged**: a line where the index has nothing of the name, the key of an object (`{ kind: 1 }`: the

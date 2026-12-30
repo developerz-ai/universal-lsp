@@ -15,6 +15,7 @@
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
 #include "index/short_names.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -91,16 +92,20 @@ std::vector<std::string> names_elsewhere(const IndexSnapshot& snap, Row row, Nam
     return out;
 }
 
-/// Whether an edge out of the definition around reference `ref`, or out of the file, says what
-/// it means: this symbol, another of the name, or one it is an accessor of.
-bool explained(const IndexSnapshot& snap, const analysis::extract::FileFacts& facts,
-               std::uint32_t scope, std::uint32_t ref) {
+/// Whether an edge out of the definition around reference `ref` of file `file`, or out of the
+/// file, says what it means: this symbol, another of the name, or one it is an accessor of.
+bool explained(const IndexSnapshot& snap, std::uint32_t file,
+               const analysis::extract::FileFacts& facts, std::uint32_t scope, std::uint32_t ref) {
     const auto name = facts.str(facts.refs.name[ref]);
+    const auto alone = proven_ref(snap, file, ref);
+    // `[Audit]` above a method that makes an `AuditAttribute`: the edge is of that one alone.
+    const bool open = !alone.empty() && !snap.graph().dense(alone.front().node);
     return std::ranges::any_of(snap.graph().out(scope), [&](const QueryEdge& e) {
         const auto to = snap.graph().ref(e.node).row;
         return to != kNoIndex && is_dependency(e.kind) &&
                ((certain(e) && snap.symbols().name(to) == name) ||
-                by_accessor(snap, facts, ref, to) || by_short_name(snap, facts, ref, to));
+                by_accessor(snap, facts, ref, to) ||
+                (!open && by_short_name(snap, facts, ref, to)));
     });
 }
 
@@ -312,7 +317,7 @@ private:
             const auto named = by_name_.find(name);
             const auto scope = nodes.find(facts.refs.enclosing[i]);
             if (named == by_name_.end() || facts.refs.keyword_owner(i) != nullptr ||
-                scope == nodes.end() || explained(snap_, facts, scope->second, i)) {
+                scope == nodes.end() || explained(snap_, file, facts, scope->second, i)) {
                 continue;
             }
             const auto range = facts.refs.range[i];

@@ -116,8 +116,14 @@ std::string lines(int n, const Line& line) {
     return out;
 }
 
-// `dock` has a thousand callers, all in the file that the editor shows.
-TEST_F(LspSteps, TheCallersOfAFunction) {
+// `dock` has a thousand callers, all in the file that the editor shows, as it was indexed or with a
+// line on top that is not saved.
+class LspCallSteps : public LspSteps, public testing::WithParamInterface<bool> {
+protected:
+    static const char* line() { return GetParam() ? "// said" : ""; }
+};
+
+TEST_P(LspCallSteps, TheCallersOfAFunction) {
     load(100, [&](const std::string& in, int n) {
         put(in + "port.ts", "export function dock() { return 1; }\n" + lines(n, [](const auto& i) {
                                 return "export function moor" + i + "() { return dock(); }";
@@ -125,15 +131,16 @@ TEST_F(LspSteps, TheCallersOfAFunction) {
     });
     const auto cost = [&](int n) {
         const auto path = directory(n) + "port.ts";
-        show(path);
-        const auto [reply, taken] = measured("callHierarchy/incomingCalls", item(path, 0, 17));
+        show(path, line());
+        const auto [reply, taken] =
+            measured("callHierarchy/incomingCalls", item(path, GetParam() ? 1 : 0, 17));
         EXPECT_EQ(reply.result().elements().size(), static_cast<std::size_t>(n));
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
 }
 
-TEST_F(LspSteps, WhatAFunctionCalls) {
+TEST_P(LspCallSteps, WhatAFunctionCalls) {
     load(100, [&](const std::string& in, int n) {
         put(in + "port.ts",
             "export function all() {\n" +
@@ -142,13 +149,18 @@ TEST_F(LspSteps, WhatAFunctionCalls) {
     });
     const auto cost = [&](int n) {
         const auto path = directory(n) + "port.ts";
-        show(path);
-        const auto [reply, taken] = measured("callHierarchy/outgoingCalls", item(path, 0, 17));
+        show(path, line());
+        const auto [reply, taken] =
+            measured("callHierarchy/outgoingCalls", item(path, GetParam() ? 1 : 0, 17));
         EXPECT_EQ(reply.result().elements().size(), static_cast<std::size_t>(n));
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
 }
+
+INSTANTIATE_TEST_SUITE_P(Text, LspCallSteps, testing::Bool(), [](const auto& run) {
+    return std::string(run.param ? "NotSaved" : "AsIndexed");
+});
 
 // A file of tests takes all that a module has, and uses each of them outside of any function. With
 // 200 of them the answer took 7 s, with 400 a minute: they are few here, for a cube is counted.

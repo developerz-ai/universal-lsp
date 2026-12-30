@@ -302,5 +302,23 @@ TEST_F(NameNoProof, AMacroMayCallAMemberItIsGivenBare) {
                c("a variable", "int f(int cash) { return FIELD(1, cash); }")});
 }
 
+// `private val limit` in the head of a Kotlin class is a parameter as well, which every file may
+// name.
+TEST_F(NameNoProof, AParameterIsAsOpenAsItsConstructor) {
+    const auto use = [](const std::string& what, const std::string& code) {
+        return Case{
+            what,
+            {{"till.kt", "package shop\n\ndata class Till(private val limit: Int, val n: Int) {\n"
+                         "  private val spare = 1\n}\n"},
+             {"mall.kt", "package mall\n\nimport shop.Till\n\n" + code + "\n"}},
+            "Till.limit",
+            "mall.kt:5"};
+    };
+    all_told({use("a constructor", "fun open() = Till(limit = 5, n = 6)"),
+              use("a copy", "fun open(till: Till) = till.copy(limit = 5)")});
+    none_told({use("a function's", "fun open() = pay(limit = 5)"),
+               use("a private member", "fun open(till: Till) = till.limit")});
+}
+
 } // namespace
 } // namespace ulsp::test

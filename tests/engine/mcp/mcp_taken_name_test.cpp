@@ -1,10 +1,15 @@
 // A rename to a name that something else has where it is written: `fetch(fetch)` calls the
 // parameter from then on, and the program says so when it runs, if at all.
+#include "engine/core/clock.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -157,6 +162,57 @@ TEST_F(EngineMcpTakenByAMember, IsNotTold) {
         call("rename", R"({"handle":"Till.load","new_name":"fetch","apply":true})").text;
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
     EXPECT_EQ(done.find("is something else there too"), std::string::npos) << done;
+}
+
+/// A clock that every look at moves on by `step` milliseconds.
+class SteppingClock final : public core::Clock {
+public:
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        return std::chrono::steady_clock::time_point{std::chrono::milliseconds{at_ += step}};
+    }
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override { return {}; }
+
+    std::atomic<std::int64_t> step{1};
+
+private:
+    mutable std::atomic<std::int64_t> at_{0};
+};
+
+class EngineMcpTakenLate : public McpFixture {
+protected:
+    const std::unique_ptr<SteppingClock> stepping_ = std::make_unique<SteppingClock>();
+};
+
+// The search comes first, and what it leaves of the time may not do for this one. A rename takes no
+// longer for it, and an answer that did not look says so.
+TEST_F(EngineMcpTakenLate, IsToldOfTheFilesThatWereNotRead) {
+    std::string use = "from a import load\n\n\ndef go(fetch):\n";
+    for (int i = 0; i < 300; ++i) { // a look at the clock for each
+        use += "    load(fetch)\n";
+    }
+    spit(repo() / "a.py", kPython);
+    spit(repo() / "main.py", use);
+    tool_clock_ = stepping_.get();
+    start(true, std::chrono::minutes{10});
+    const std::string own = "\n- main.py:4  def go(fetch):\n";
+    const std::string ask = R"({"handle":"a.py:load","new_name":"fetch"})";
+    EXPECT_NE(call("rename", ask).text.find(own), std::string::npos);
+    int late = 0;
+    for (std::int64_t step = 100;; step += step / 10) {
+        stepping_->step = step;
+        const auto answer = call("rename", ask).text;
+        stepping_->step = 1;
+        if (!answer.starts_with("status: preview\n") ||
+            answer.find("apply is refused") != std::string::npos) {
+            break; // the search itself was cut, and says that
+        }
+        const bool unread = answer.find("of its own, in time or since it changed (1 file):\n"
+                                        "- main.py\n") != std::string::npos;
+        late += unread ? 1 : 0;
+        ASSERT_TRUE(unread || answer.find(own) != std::string::npos) << step << '\n' << answer;
+    }
+    EXPECT_GT(late, 0) << "no step left the search its time and took it from this";
 }
 
 } // namespace

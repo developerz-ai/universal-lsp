@@ -9,6 +9,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -62,6 +63,41 @@ const test::Project kOfTheDefault{
 const test::Project kOfTheModule{
     {"u.js", "const Till = require('./hub');\nfunction go() { Till.open(); }\n"}};
 
+/// Behind `kit.ts` a barrel names './case': a file, or a folder where there is none.
+const std::string kCase = "export * from './case';\n";
+const std::string kAnother = "import './zz';\n"; // one statement more
+const std::string kNoOpen = "export const z = 1;\n";
+const std::string kRepo = "import { Repo } from './case';\nexport class Store { repo: Repo; }\n";
+const test::Project kStarOfAFolder{
+    {"u.ts", "import { open } from './kit';\nfunction go() { open(); }\n"},
+    {"kit.ts", "export * from './lib/mid';\n"},
+    {"lib/mid.ts", kCase},
+    {"lib/case/index.ts", kShown}};
+const test::Project kNamespaceOfAFolder{
+    {"u.ts", "import { ns } from './kit';\nfunction go() { ns.open(); }\n"},
+    {"kit.ts", "export * as ns from './lib/case';\n"},
+    {"lib/case/index.ts", kShown}};
+const test::Project kTypeOfAFolder{
+    {"u.ts", "import { Store } from './kit';\nfunction go(s: Store) { s.repo.open(); }\n"},
+    {"kit.ts", "export * from './lib/mid';\n"},
+    {"lib/mid.ts", kRepo},
+    {"lib/case/index.ts", "export class Repo { open() {} }\n"}};
+
+/// `lib/case.ts`, with no `open`, comes and is what './case' names from then on; and the other way
+/// round. `saved`: the file that names it, as the same save writes it.
+Save hides_the_folder(std::string name, test::Project project, const test::Project& saved = {}) {
+    std::vector<std::pair<std::string, std::string>> written{{"lib/case.ts", kNoOpen}};
+    written.insert(written.end(), saved.begin(), saved.end());
+    return {std::move(name), std::move(project), std::move(written)};
+}
+
+Save shows_the_folder(std::string name, test::Project project, const test::Project& saved = {}) {
+    project.insert({"lib/case.ts", kNoOpen});
+    std::vector<std::pair<std::string, std::string>> written{{"lib/case.ts", ""}};
+    written.insert(written.end(), saved.begin(), saved.end());
+    return {std::move(name), std::move(project), std::move(written)};
+}
+
 const std::vector<Save> kSaves{
     of_the_hub("ItMakesItsDefault", kTill + "export default Till;\n",
                kTill + "export default new Till();\n", kOfTheDefault),
@@ -108,6 +144,34 @@ const std::vector<Save> kSaves{
       {"hub.ts", kStar + "export interface Till {}\n"},
       {"u.ts", "import { Till } from './hub';\nfunction go(t: Till) {}\n"}},
      {{"hub.ts", kStar + "interface Till {}\n"}}},
+    hides_the_folder("AFileHidesTheFolderOfAStar", kStarOfAFolder),
+    shows_the_folder("AFileHidesTheFolderOfAStarNoMore", kStarOfAFolder),
+    hides_the_folder("AFileHidesTheFolderOfAStarThatIsSaved", kStarOfAFolder,
+                     {{"lib/mid.ts", kAnother + kCase}}),
+    shows_the_folder("AFileHidesTheFolderOfAStarThatIsSavedNoMore", kStarOfAFolder,
+                     {{"lib/mid.ts", kAnother + kCase}}),
+    hides_the_folder("AFileHidesTheFolderOfANamespaceThatIsSaved", kNamespaceOfAFolder,
+                     {{"kit.ts", kAnother + "export * as ns from './lib/case';\n"}}),
+    shows_the_folder("AFileHidesTheFolderOfANamespaceThatIsSavedNoMore", kNamespaceOfAFolder,
+                     {{"kit.ts", kAnother + "export * as ns from './lib/case';\n"}}),
+    hides_the_folder("AFileHidesTheFolderOfATypeThatIsSaved", kTypeOfAFolder,
+                     {{"lib/mid.ts", kAnother + kRepo}}),
+    shows_the_folder("AFileHidesTheFolderOfATypeThatIsSavedNoMore", kTypeOfAFolder,
+                     {{"lib/mid.ts", kAnother + kRepo}}),
+    // A star that names no file is told of by the names that one shows, once it does.
+    {"AStarNamesABarrelThatComesAsItIsSaved",
+     {{"u.ts", kStarOfAFolder.at("u.ts")},
+      {"kit.ts", "export * from './lib/mid';\n"},
+      {"lib/mid.ts", kCase},
+      {"lib/low.ts", kShown}},
+     {{"lib/case.ts", "export * from './low';\n"}, {"lib/mid.ts", kAnother + kCase}}},
+    {"AFileThatExportsNothingGoes",
+     {{"u.ts", kStarOfAFolder.at("u.ts")},
+      {"kit.ts", "export * from './lib/mid';\n"},
+      {"lib/mid.ts", kCase},
+      {"lib/case.ts", "const x = 1;\n"}},
+     {{"lib/case.ts", ""}},
+     Save::Changes::nothing},
     of_rust("PubGoes", "pub fn open() {}\n", "fn open() {}\n"),
     of_rust("PubComes", "fn open() {}\n", "pub fn open() {}\n"),
     of_a_crate("PubIsOfTheCrateAlone", "pub fn open() {}\n", "pub(crate) fn open() {}\n"),

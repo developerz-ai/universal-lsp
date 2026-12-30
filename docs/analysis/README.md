@@ -657,15 +657,18 @@ count as changed.
   that declares as many, and one of C# that writes none means none whose parameters do not name
   each type (`T Get<T>(int n)`). Types are not compared: `open(String)` that a base has beside the class's
   own `open(int)` takes the call as well (in Scala one that is written there and that its own does not
-  say `override` of), and so may one in another part of a C# `partial class`, or
-  a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
+  say `override` of), and so may one in another part of a C# `partial class` (each says so, and has
+  the same name and type parameters, `detail::parts_of_one`; where no method beside the call takes it,
+  that part's does), or a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
   `till::open` is too. An override leaves nothing beside it, nor does a name in C++ that hides what
   no `using` shows. Where the types of two methods are spelled in two ways, `Int` and `T` or
   `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
   a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
   instance's method. Of a call that the next one is made on, `u.kit(1).read()`, no count is kept: its
   type is the one that all methods it may mean give, or none (`FunctionTypes::given`); of a class
-  in the same file the types engine hands the question on (`Solver::read_slot`).
+  in the same file the types engine hands the question on (`Solver::read_slot`, `Binding::several`
+  for a bare `kit()`). What a framework hands over by its name, a factory or a fixture, is no
+  overload: two of a name say nothing.
 - **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
   the languages that have another. Scala asks the classes in their linear order: the last trait
   first, each class behind all that are built on it, one that writes the member (no
@@ -675,7 +678,9 @@ count as changed.
   has it. A base that is not in the index hides what those behind it have, and
   the call is a guess at that; not where the language makes the class write its own when two have
   one: an interface of Java, a protocol of a Swift struct or behind the first name of a class, any
-  base of Scala.
+  base of Scala. A Swift base in another file is most likely the class of its name where no manifest
+  says the module (`detail::swift_likely_bases`): that is a doubt of the class's own method where it
+  has one that takes the call too, and no edge to it.
 - **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
   `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
   call writes before its arguments says which it means, a block behind the call included. The rules

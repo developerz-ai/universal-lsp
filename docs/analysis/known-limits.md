@@ -620,12 +620,22 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `kit()` and `kit(int)` give two types, though the count of the call would tell them apart. Those
   that a class inherits beside its own are asked too (Java, C#, Kotlin, Swift), but not one of a
   base that is not in the index, nor, in the file of the class, one of a base in another file: its
-  own is taken there. Pinned: `OverloadsGive`, `OverloadsOfABase`,
-  `resolve_overloads_give_test.cpp`.
+  own is taken there. So is a class's only method in Kotlin, `kit(Int)`, where a call `kit()` of the
+  file goes on to a function outside the class, of another type: the types engine looks no further.
+  Pinned: `OverloadsGive`, `OverloadsOfABase`, `resolve_overloads_give_test.cpp`.
 - **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
   here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
   class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
-  certain. Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`.
+  certain. Parts of C# have the same type parameters: `Till<T>` is no part of `Till`, and one that has
+  a primary constructor as well, `partial class Till<T>(int n)`, is taken for none of the others.
+  Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`, `TypeCounts`.
+- **Swift outside of a package.** Where no `Package.swift` says which files are one module, as in a
+  project of Xcode, a class named in another file is most likely the one of that name and no more: an
+  `extends` edge is a guess. What such a base has beside a method of the class makes a call of both
+  a guess too, but a method that only it has is not found by the bare name: `open(file:)` in a class
+  that has an `open(url:)` leads to that as a guess, and in one that has none nowhere. Nor is it
+  told what one of several overloads in another file gives. Pinned: `SwiftLabels`,
+  `OverloadsOfABase`.
 - **Dart: the class that a mixin is `on`** is no base of it: `shut()` in `mixin Mix on Till` is a guess
   at the `shut` of `Till`, or nothing where many are called so.
 - **Kotlin: a base that is not in the index hides what the others have.** Which of the names behind
@@ -634,8 +644,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
-  type is told it is of that alone. Pinned: `CppValueNames`,
-  `resolve_cpp_value_names_test.cpp`.
+  type is told it is of that alone, and C's `node *node` is of the type of its name: a variable of
+  the function that no other type is bound to. Pinned: `CppValueNames`,
+  `resolve_cpp_value_names_test.cpp`, `CReceivers`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
   call of that. Go, Java and Scala ask first (`Collector::hide_untyped_locals`); Kotlin's facts say

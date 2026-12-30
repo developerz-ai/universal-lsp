@@ -2,10 +2,10 @@
 // which of them it is: the type that all of them give, those a class inherits too, or none.
 #include "edge_cases.hpp"
 
+#include <array>
 #include <map>
 #include <ostream>
 #include <string>
-#include <tuple>
 
 namespace {
 
@@ -141,14 +141,14 @@ void PrintTo(const Spoken& in, std::ostream* out) {
     *out << in.name;
 }
 
-void PrintTo(const Asked& asked, std::ostream* out) {
-    *out << asked.from << (asked.one_file ? " in its file" : " in another");
-}
+constexpr std::array kAsked{Asked{"bare", true},     Asked{"held", true},   Asked{"chained", true},
+                            Asked{"shared", true},   Asked{"bare", false},  Asked{"held", false},
+                            Asked{"chained", false}, Asked{"shared", false}};
 
-class OverloadsGive : public ::testing::TestWithParam<std::tuple<Spoken, Asked>> {
+class OverloadsGive : public ::testing::TestWithParam<Spoken> {
 protected:
-    static std::string edge(const std::string& second, const std::string& to) {
-        const auto& [in, asked] = GetParam();
+    static std::string edge(const Asked& asked, const std::string& second, const std::string& to) {
+        const Spoken& in = GetParam();
         const std::string ext = in.ext;
         const bool cpp = ext == ".cpp";
         const auto use = in.made + with(in.use, second);
@@ -170,32 +170,28 @@ protected:
 };
 
 TEST_P(OverloadsGive, TheTypeOfAllOfThem) {
-    EXPECT_EQ(edge("Kit", "Kit"), "certain");
-    EXPECT_NE(edge("Kit", "Kot"), "certain");
+    for (const Asked& asked : kAsked) {
+        SCOPED_TRACE(std::string(asked.from) + (asked.one_file ? " in its file" : " in another"));
+        EXPECT_EQ(edge(asked, "Kit", "Kit"), "certain");
+        EXPECT_NE(edge(asked, "Kit", "Kot"), "certain");
+    }
 }
 
 TEST_P(OverloadsGive, NothingWhereTheyDiffer) {
-    EXPECT_NE(edge("Kot", "Kit"), "certain");
-    EXPECT_NE(edge("Kot", "Kot"), "certain");
+    for (const Asked& asked : kAsked) {
+        SCOPED_TRACE(std::string(asked.from) + (asked.one_file ? " in its file" : " in another"));
+        EXPECT_NE(edge(asked, "Kot", "Kit"), "certain");
+        EXPECT_NE(edge(asked, "Kot", "Kot"), "certain");
+    }
 }
 
-std::string name_of(const ::testing::TestParamInfo<std::tuple<Spoken, Asked>>& each) {
-    const auto& [in, asked] = each.param;
-    const std::string name = in.name;
-    return (name == "C#"    ? "CSharp"
-            : name == "C++" ? "Cpp"
-                            : name) +
-           "_" + asked.from + (asked.one_file ? "_InItsFile" : "_InAnother");
+std::string name_of(const ::testing::TestParamInfo<Spoken>& each) {
+    const std::string name = each.param.name;
+    return name == "C#" ? "CSharp" : name == "C++" ? "Cpp" : name;
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    InEach, OverloadsGive,
-    ::testing::Combine(::testing::Values(kJava, kCSharp, kKotlin, kSwift, kCpp),
-                       ::testing::Values(Asked{"bare", true}, Asked{"held", true},
-                                         Asked{"chained", true}, Asked{"shared", true},
-                                         Asked{"bare", false}, Asked{"held", false},
-                                         Asked{"chained", false}, Asked{"shared", false})),
-    name_of);
+INSTANTIATE_TEST_SUITE_P(InEach, OverloadsGive,
+                         ::testing::Values(kJava, kCSharp, kKotlin, kSwift, kCpp), name_of);
 
 /// `Low` is built on `Use`, of another file, and `go` asks a `Low` for its kit. The files are in
 /// `dir`.

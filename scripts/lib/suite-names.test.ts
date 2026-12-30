@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'bun:test';
+
+import { fixture } from './fixture.ts';
+import { REPO_ROOT } from './git.ts';
+import { sourceTree } from './source-tree.ts';
+import { noSuite, suiteNames } from './suite-names.ts';
+
+describe('the names that tests begin with', () => {
+  it('are those of the CMake files, as far as their text says them', async () => {
+    const { root } = await fixture({
+      'CMakeLists.txt': 'add_subdirectory(tests)\n',
+      'tests/CMakeLists.txt': [
+        'function(ulsp_add_test name)',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  gtest_discover_tests(${name} DISCOVERY_TIMEOUT 30)',
+        'endfunction()',
+        'foreach(suite tools write)',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  ulsp_add_test(engine_mcp_${suite}_test SOURCES a_test.cpp)',
+        'endforeach()',
+        'function(replay name)',
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        '  add_test(NAME engine_replay.${name} COMMAND replay)',
+        'endfunction()',
+        'add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)',
+      ].join('\n'),
+      'tests/late/CMakeLists.txt': 'ulsp_add_test(late_test SOURCES b_test.cpp)\n',
+    });
+    const names = suiteNames(sourceTree(root));
+    expect(names).toEqual([
+      { name: 'engine_mcp_tools_test', goesOn: 'tests' },
+      { name: 'engine_mcp_write_test', goesOn: 'tests' },
+      { name: 'engine_replay.', goesOn: 'unknown' },
+      { name: 'engine_cli_smoke.version', goesOn: 'no' },
+    ]);
+    const refused = [
+      '^engine_mpc',
+      '^(engine_mcp|engine_lsp)',
+      '^engine_mcp_tools\\.',
+      '^engine_mcp_tools_tests\\.',
+      '^engine_cli_smoke\\.utf8',
+      '^late_test',
+    ];
+    const found = [
+      '^engine_mcp',
+      '^(engine_mcp_tools_test|engine_cli_smoke)\\.',
+      '^engine_mcp_tools_test\\.Tools\\.Lists$',
+      '^engine_replay\\.no_file$',
+      '^engine_cli_smoke\\.version$',
+      // It may stand anywhere, or begin with anything: the sources are asked, once there is a tree.
+      'engine_mpc',
+      '^.*mpc',
+    ];
+    expect(refused.filter((regex) => noSuite(regex, names) === undefined)).toEqual([]);
+    expect(found.filter((regex) => noSuite(regex, names) !== undefined)).toEqual([]);
+    expect(noSuite('^(engine_mcp|engine_lsp)', names)).toStartWith(
+      "no suite in tests/ begins with 'engine_lsp', which '^(engine_mcp|engine_lsp)' asks for.",
+    );
+  });
+
+  it('are those of this repository: each suite with a cost is one that ran', async () => {
+    const names = suiteNames(sourceTree(REPO_ROOT));
+    const costs = (await Bun.file(`${REPO_ROOT}/scripts/lib/suite-costs.json`).json()) as Record<
+      string,
+      Record<string, number>
+    >;
+    const ran = Object.keys(costs.dev ?? {});
+    expect(ran.length).toBeGreaterThan(200);
+    // The costs keep a suite that was deleted until somebody measures them again.
+    const gone = ran.filter((suite) => noSuite(`^${suite}`, names) !== undefined);
+    expect(gone.length).toBeLessThan(ran.length / 20);
+  });
+});

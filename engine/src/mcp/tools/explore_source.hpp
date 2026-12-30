@@ -17,9 +17,6 @@
 
 namespace ulsp::mcp::detail {
 
-/// Containers (a namespace, a module) span whole files: never their source.
-bool container(const analysis::index::SymbolTable& t, indexer::Row row);
-
 /// A symbol that some of the rows of a ranking are.
 struct RankedOne {
     indexer::Row row = 0;             // the best of them
@@ -34,9 +31,11 @@ std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
 /// Characters a run of lines costs when rendered `<n>\t<text>\n`.
 std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::uint32_t last);
 
-/// A definition's lines: all of a short one; the head and the last line of a
-/// long one (the gap marker says the middle was left out).
-std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, indexer::Row row);
+/// A definition's lines: all of a short one. Of a long one the head and the last line, or, where
+/// what the query asks for stands further down (RankedSymbol::lines), a shorter head and the lines
+/// around that. A gap marker says what was left out.
+std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t,
+                                       const indexer::RankedSymbol& symbol);
 
 struct FileGroup {
     std::uint32_t file = 0;

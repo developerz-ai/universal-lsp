@@ -37,34 +37,38 @@ RustFound RustPaths::Query::item(const RustSpace& in, std::string_view name, Rus
     }
     trace_->names.insert(sid);
     const auto [slot, first] = open_.try_emplace(key);
+    auto& open = slot->second;
     if (!first) {
-        if (const auto& answer = slot->second.answer) {
-            trace_->add(answer->trace);
-            return answer->found;
+        cut_ = cut_ || open.cut || !open.answer;
+        if (open.answer) {
+            trace_->add(open.answer->trace);
+            return open.answer->found;
         }
-        cut_ = true;
-        return slot->second.declared;
+        return open.declared;
     }
     if (depth_ == max_depth) {
-        cut_ = true;
-        slot->second.answer = Answer{};
+        cut_ = open.cut = true;
+        open.answer = Answer{};
         return {};
     }
     Answer answer;
     answer.trace.names.insert(sid);
     auto* const around = std::exchange(trace_, &answer.trace);
+    const bool cut = std::exchange(cut_, false);
     ++depth_;
-    answer.found = look(in, name, need, from, asker, slot->second);
+    answer.found = look(in, name, need, from, asker, open);
     --depth_;
+    open.cut = cut_;
+    cut_ = cut_ || cut;
     trace_ = around;
     trace_->add(answer.trace);
-    slot->second.answer = answer;
+    open.answer = answer;
     return answer.found;
 }
 
 void RustPaths::Query::keep() {
     for (auto& [key, open] : open_) {
-        if (!cut_ && open.answer) {
+        if (!open.cut && open.answer) {
             paths_.answers_.emplace(key, std::move(*open.answer));
         }
     }

@@ -1,6 +1,7 @@
 // What the other files of the workspace can ask of a file's definitions (Entry): a change of it
 // has them resolved again.
 #include "records.hpp"
+#include "rust_shown.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -112,13 +113,13 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
                 std::hash<std::string_view>{}(r.surface().parameters_of(d));
         }
     }
-    const auto& given = *r.surface().given;
-    for (std::uint32_t d = 0; given.size() != 0 && d < defs.size(); ++d) {
+    if (r.surface().given->size() != 0) {
         // Which macros say whether it is there.
-        for (auto call = given.around(defs.name_range[d].bytes.begin); call != kNone;
-             call = given.outer[call]) {
-            takes[d] =
-                takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        const RustGivenTo given(r.surface(), RustMacrosAbove(r.surface()));
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (const auto to = given.at(defs.name_range[d].bytes.begin); to != 0) {
+                takes[d] = takes[d] * 31U + to;
+            }
         }
     }
     std::optional<KotlinTypeSources> sources;

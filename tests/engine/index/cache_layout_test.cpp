@@ -175,7 +175,7 @@ cache::CheckpointState sample_state() {
     cache::CheckpointState state;
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
     state.languages = {{"cpp", 13}};
-    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, 0, "cpp"}};
+    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, "cpp"}};
     state.resolutions = encoder.finish();
     state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);

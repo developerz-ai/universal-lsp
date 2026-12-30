@@ -3,6 +3,7 @@
 #include "analysis/extract/code_words.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
+#include "engine/index/written_refs.hpp"
 #include "index/single_refs.hpp"
 
 #include <algorithm>
@@ -147,15 +148,6 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
     return out;
 }
 
-/// Whether reference `i` is written `name`: `total` in `till.total = 1` is of Ruby's `total=`.
-static bool spells(const analysis::extract::FileFacts& facts, std::uint32_t i,
-                   std::string_view name) {
-    const auto written = facts.written(i);
-    return written == name ||
-           (facts.refs.context[i] == RefContext::write && facts.refs.receiver[i].length != 0 &&
-            name.size() == written.size() + 1 && name.ends_with('=') && name.starts_with(written));
-}
-
 void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> sources,
                       std::string_view name, bool certain, std::vector<ReferenceSite>& out) {
     std::map<std::uint32_t, std::map<std::uint32_t, std::uint32_t>> files; // of each its scopes
@@ -169,11 +161,7 @@ void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> 
             continue;
         }
         const auto& facts = record->extracted->facts();
-        for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
-            // A keyword label names a parameter, never a symbol of its own name.
-            if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
-                continue;
-            }
+        for (const auto i : WrittenRefs(snap).of(file, name)) {
             const bool import = facts.refs.context[i] == RefContext::import;
             const auto scope = scopes.find(facts.refs.enclosing[i]);
             if (!import && scope == scopes.end()) {
@@ -199,7 +187,8 @@ bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
 
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
-                                         EdgeProof edge, std::span<const std::uint32_t> together) {
+                                         EdgeProof edge, std::span<const std::uint32_t> together,
+                                         WrittenRefs* written) {
     std::vector<ReferenceSite> out;
     const NodeRef& from = snap.graph().ref(user);
     const auto& record = snap.files()[from.file];
@@ -215,12 +204,9 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
         return its(node) || std::ranges::find(together, node) != together.end();
     });
     const auto& facts = record->extracted->facts();
-    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+    WrittenRefs own(snap);
+    for (const auto i : (written == nullptr ? own : *written).of(from.file, name, scope)) {
         const bool import = facts.refs.context[i] == RefContext::import;
-        if ((!import && facts.refs.enclosing[i] != scope) || !spells(facts, i, name) ||
-            facts.refs.keyword_owner(i) != nullptr) {
-            continue;
-        }
         const auto means = import ? RefMeaning::open : single.of(from.file, i);
         if (means == RefMeaning::another) {
             continue;
@@ -238,7 +224,8 @@ std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_
 }
 
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const std::uint32_t> together) {
+                                           std::span<const std::uint32_t> together,
+                                           WrittenRefs* written) {
     const NodeRef& subject = snap.graph().ref(node);
     if (subject.row == kNoIndex) {
         return {}; // a file is imported, not referenced by name
@@ -269,6 +256,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         source = {e.node, source.certain || certain(e)};
     }
     const SingleRefs single(snap, node, ours);
+    WrittenRefs own(snap);
     std::vector<ReferenceSite> sites;
     for (const auto& [file, scopes] : files) {
         if (snap.files()[file]->is_config()) {
@@ -284,11 +272,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         };
         std::vector<std::uint32_t> imports;
         bool another = false; // one of them uses another of the name as well
-        for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
-            // A keyword label names a parameter, never a symbol of its own name.
-            if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
-                continue;
-            }
+        for (const auto i : (written == nullptr ? own : *written).of(file, name)) {
             if (facts.refs.context[i] == RefContext::import) {
                 imports.push_back(i);
                 continue;

@@ -9,6 +9,7 @@
 #include "python_exports.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
+#include "rust_shown.hpp"
 #include "shared_packages.hpp"
 
 #include <algorithm>
@@ -76,63 +77,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
     std::vector<std::string> out;
     const auto& im = facts.imports;
     if (facts.language == "rust") {
-        // A module inside this one sees what a private `use` shows too.
-        for (const auto& use : RustUses(strings, facts).all) {
-            if (use.in_block) {
-                continue;
-            }
-            std::string line(use.reexport ? "pub" : use.restriction);
-            line += use.given ? "given" : use.conditional ? "#[cfg]" : "";
-            line += use.of_crate ? "extern" : "";
-            for (const auto& part : use.path) {
-                line += part + "::";
-            }
-            out.push_back(line + '\x1f' + use.bound + '\x1f' + use.space);
-        }
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            if ((facts.defs.modifiers[d] & extract::modifier::relocated) != 0) {
-                out.push_back("path " + std::string(facts.str(facts.defs.qualified_name[d])) +
-                              '\x1f' + std::string(facts.receiver_of(d)));
-            }
-        }
-        // A macro called among the items may write any of them (RustPaths::Query::writes_items).
-        for (std::size_t i = 0; i < facts.macro_blocks.size(); ++i) {
-            if (const auto at = facts.macro_blocks[i]; at.empty()) {
-                const auto in = extract::definition_at(facts, at.begin);
-                out.push_back("items " + std::string(facts.str(facts.macro_names[i])) + '\x1f' +
-                              std::string(in == extract::kNone
-                                              ? std::string_view{}
-                                              : facts.str(facts.defs.qualified_name[in])));
-            }
-        }
-        // A macro is seen below it: which of the file's modules that is, and of its calls that
-        // are given items.
-        const auto shows = [&](std::uint32_t d) { // a macro, or those of a file
-            return facts.defs.kind[d] == extract::DefKind::macro ||
-                   (facts.defs.kind[d] == extract::DefKind::module &&
-                    (facts.defs.modifiers[d] & extract::modifier::exported) != 0);
-        };
-        const auto rows = std::views::iota(0U, static_cast<std::uint32_t>(facts.defs.size()));
-        if (std::ranges::any_of(rows, shows)) {
-            const auto& given = *facts.given;
-            std::uint32_t call = 0;
-            for (const auto d : rows) {
-                for (; call < given.size() &&
-                       given.text[call].begin <= facts.defs.range[d].bytes.begin;
-                     ++call) {
-                    out.push_back("given " + std::string(facts.str(given.macro[call])));
-                }
-                if (shows(d) || facts.defs.kind[d] == extract::DefKind::module) {
-                    // `#[macro_use]` and `#[cfg]` on it say what is in scope below.
-                    namespace m = extract::modifier;
-                    const auto how =
-                        facts.defs.modifiers[d] & (m::exported | m::conditional | m::given);
-                    out.push_back("macro " + std::to_string(how) + ' ' +
-                                  std::string(facts.str(facts.defs.name[d])));
-                }
-            }
-        }
-        return out;
+        return rust_shown(strings, facts);
     }
     auto lines = reexport_lines(facts);
     for (std::uint32_t i = 0; i < im.size(); ++i) {

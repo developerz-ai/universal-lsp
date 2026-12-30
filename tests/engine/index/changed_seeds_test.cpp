@@ -1,5 +1,4 @@
-// Which lines a diff changes, in every shape git writes one, and which
-// definitions those lines are.
+// Which definitions the changed lines of a file are.
 #include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
@@ -13,69 +12,6 @@
 
 namespace ulsp::test {
 namespace {
-
-using indexer::LineRanges;
-using indexer::parse_unified_diff;
-
-TEST(UnifiedDiff, NamesTheChangedLinesNotTheHunk) {
-    EXPECT_EQ(parse_unified_diff("diff --git a/x.py b/x.py\nindex 1..2 100644\n"
-                                 "--- a/x.py\n+++ b/x.py\n@@ -4,7 +4,8 @@ def f():\n"
-                                 " a\n b\n c\n-old\n+new\n+more\n d\n e\n f\n"
-                                 "@@ -30,3 +31,2 @@\n x\n-gone\n y\n"),
-              (LineRanges{{"x.py", {{7, 8}, {31, 32}}}}));
-}
-
-TEST(UnifiedDiff, AHunkHeaderWithoutItsLinesIsAllItCovers) {
-    EXPECT_EQ(parse_unified_diff("--- a/x.py\n+++ b/x.py\n@@ -1,2 +3,4 @@\n"),
-              (LineRanges{{"x.py", {{3, 6}}}}));
-}
-
-TEST(UnifiedDiff, AChangedLineMayReadLikeAHeader) {
-    EXPECT_EQ(parse_unified_diff("--- a/q.sql\n+++ b/q.sql\n@@ -1,3 +1,3 @@\n a\n--- old note\n"
-                                 "+-- new note\n b\n"),
-              (LineRanges{{"q.sql", {{2, 2}}}}));
-}
-
-TEST(UnifiedDiff, AFileWithNoHunksChangedWhole) {
-    const std::vector<std::pair<std::uint32_t, std::uint32_t>> whole{{0, 0}};
-    EXPECT_EQ(parse_unified_diff("diff --git a/logo.png b/logo.png\nindex 1..2 100644\n"
-                                 "Binary files a/logo.png and b/logo.png differ\n"
-                                 "diff --git a/run.sh b/run.sh\nold mode 100644\n"
-                                 "new mode 100755\n"
-                                 "diff --git a/old.py b/new.py\nsimilarity index 100%\n"
-                                 "rename from old.py\nrename to new.py\n"
-                                 "diff --git a/dead.py b/dead.py\ndeleted file mode 100644\n"
-                                 "--- a/dead.py\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x = 1\n"),
-              (LineRanges{
-                  {"dead.py", whole}, {"logo.png", whole}, {"new.py", whole}, {"run.sh", whole}}));
-}
-
-TEST(UnifiedDiff, ReadsEveryPrefixAndQuotingGitWrites) {
-    const auto paths = [](std::string_view diff) {
-        std::vector<std::string> out;
-        for (const auto& entry : parse_unified_diff(diff)) {
-            out.push_back(entry.first);
-        }
-        return out;
-    };
-    using Paths = std::vector<std::string>;
-    EXPECT_EQ(paths("--- i/src/a.py\n+++ w/src/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"src/a.py"});
-    EXPECT_EQ(paths("--- src/a.py\n+++ src/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"src/a.py"});
-    EXPECT_EQ(paths("--- a/a.py\n+++ a/a.py\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"a/a.py"})
-        << "noprefix, in a directory named a";
-    EXPECT_EQ(paths("--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+b\n"), Paths{"new.py"});
-    EXPECT_EQ(paths("--- \"a/na\\303\\257ve \\\"x\\\".py\"\n+++ \"b/na\\303\\257ve \\\"x\\\".py\"\n"
-                    "@@ -1 +1 @@\n-a\n+b\n"),
-              Paths{"na\303\257ve \"x\".py"});
-    EXPECT_EQ(paths("--- a/x y.py\t\n+++ b/x y.py\t\n@@ -1 +1 @@\n-a\n+b\n"), Paths{"x y.py"});
-    EXPECT_EQ(paths("--- a/x.py\r\n+++ b/x.py\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n"), Paths{"x.py"});
-}
-
-TEST(UnifiedDiff, WhatIsNoDiffHoldsNoFile) {
-    EXPECT_TRUE(parse_unified_diff("").empty());
-    EXPECT_TRUE(parse_unified_diff("src/a.py\nsrc/b.py\n").empty());
-    EXPECT_TRUE(parse_unified_diff("fatal: bad revision 'main..HEAD'\n").empty());
-}
 
 class ChangedSeeds : public IndexFixture {
 protected:

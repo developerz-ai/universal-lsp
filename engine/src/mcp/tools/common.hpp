@@ -41,6 +41,12 @@ Argument apply_argument();
 /// `kind name (path:line) #handle`; a file node is `file path`.
 std::string node_line(const indexer::IndexSnapshot& snap, std::uint32_t node);
 
+/// A list longer than this is told by file: a hub's names each path dozens of times.
+inline constexpr std::size_t by_file_from = 20;
+
+/// node_line() under the path of its file: `kind name :line #handle`, or `file`.
+std::string node_in_file(const indexer::IndexSnapshot& snap, std::uint32_t node);
+
 /// `path:line`, or the path alone for a file node.
 std::string location(const indexer::IndexSnapshot& snap, std::uint32_t node);
 

@@ -4,8 +4,8 @@
 #include "index/proven_elsewhere.hpp"
 #include "lsp/rename_refusals.hpp"
 
-#include <ranges>
 #include <set>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 
@@ -41,6 +41,12 @@ IndexedPlaces indexed_places(const FilesByUri& files, const Symbol& symbol,
     return out;
 }
 
+/// Drops those of `sites` that `left` says, all at once: ten thousand may go.
+static void leave(std::vector<Site>& sites, const std::vector<bool>& left) {
+    std::size_t at = 0;
+    std::erase_if(sites, [&](const Site&) { return left[at++]; });
+}
+
 void settle_sites(Service& service, const FilesByUri& files, const std::vector<Symbol>& symbols,
                   const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
                   const std::stop_token& stop) {
@@ -65,18 +71,19 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
             places.push_back({.file = file, .begin = begin, .end = end, .certain = certain});
         }
         const auto renamed = indexer::by_another_name(snap, asked[s].node, places, scan);
-        for (std::size_t k = indexed[s].site.size(); k-- > 0;) {
-            const auto at = sites[s].begin() + static_cast<std::ptrdiff_t>(indexed[s].site[k]);
-            if (at->declaration ||
-                (s == 0 && own_use(own, at->text.uri, at->span.begin) != nullptr)) {
+        std::vector<bool> left(sites[s].size(), false);
+        for (std::size_t k = 0; k < indexed[s].site.size(); ++k) {
+            Site& at = sites[s][indexed[s].site[k]];
+            if (at.declaration || (s == 0 && own_use(own, at.text.uri, at.span.begin) != nullptr)) {
                 continue;
             }
             if (meanings[s][k] == indexer::SiteMeaning::other || renamed[k]) {
-                sites[s].erase(at);
+                left[indexed[s].site[k]] = true;
             } else if (meanings[s][k] != indexer::SiteMeaning::listed) {
-                at->certain = meanings[s][k] == indexer::SiteMeaning::subject;
+                at.certain = meanings[s][k] == indexer::SiteMeaning::subject;
             }
         }
+        leave(sites[s], left);
     }
 }
 
@@ -95,13 +102,12 @@ void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,
             changed.insert(file);
         }
     }
-    auto elsewhere = indexer::proven_elsewhere(*symbol.snap, symbol.name, places, changed);
-    for (const auto k : std::views::reverse(elsewhere)) {
-        const auto at = sites.begin() + static_cast<std::ptrdiff_t>(site[k]);
-        if (!at->declaration && own_use(own, at->text.uri, at->span.begin) == nullptr) {
-            sites.erase(at);
-        }
+    std::vector<bool> left(sites.size(), false);
+    for (const auto k : indexer::proven_elsewhere(*symbol.snap, symbol.name, places, changed)) {
+        const Site& at = sites[site[k]];
+        left[site[k]] = !at.declaration && own_use(own, at.text.uri, at.span.begin) == nullptr;
     }
+    leave(sites, left);
 }
 
 } // namespace ulsp::lsp::detail

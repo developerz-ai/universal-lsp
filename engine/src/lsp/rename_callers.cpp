@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
+#include <set>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -90,17 +92,22 @@ bool calls_a_value(std::string_view language, std::string_view code, bool constr
 /// the facts: what the label's call names is no function, class or import of the file.
 bool labels_a_value(const FileFacts& facts, std::string_view parameter, Holders& holds) {
     const auto& refs = facts.refs;
+    std::optional<std::set<std::string_view>> named; // read for the first call that asks
     const auto known = [&](std::string_view name) {
-        const auto& defs = facts.defs;
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if ((analysis::extract::callable(defs.kind[d]) ||
-                 analysis::extract::names_type(defs.kind[d])) &&
-                facts.str(defs.name[d]) == name) {
-                return true;
+        if (!named) {
+            named.emplace();
+            const auto& defs = facts.defs;
+            for (std::uint32_t d = 0; d < defs.size(); ++d) {
+                if (analysis::extract::callable(defs.kind[d]) ||
+                    analysis::extract::names_type(defs.kind[d])) {
+                    named->insert(facts.str(defs.name[d]));
+                }
+            }
+            for (const auto& bound : facts.imports.bound_names) {
+                named->insert(facts.str(bound));
             }
         }
-        return std::ranges::any_of(facts.imports.bound_names,
-                                   [&](const auto& bound) { return facts.str(bound) == name; });
+        return named->contains(name);
     };
     for (std::size_t k = 0; k < refs.keyword_labels.size(); ++k) {
         if (facts.str(refs.name[refs.keyword_labels[k]]) != parameter) {

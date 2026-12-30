@@ -16,7 +16,7 @@ namespace {
 /// Whether #match? holds of `text`.
 bool matches(const Predicate& p, std::string_view text) {
     if (p.regex) {
-        return std::regex_search(text.begin(), text.end(), *p.regex);
+        return std::regex_search(text.begin(), text.end(), p.regex->of(text));
     }
     if (!p.any_case) {
         return p.literals.contains(text);

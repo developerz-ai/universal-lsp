@@ -57,6 +57,11 @@ ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
     LINK    ulsp::analysis)
 
+# What a scanner keeps from one token to the next stays in the room it is given.
+ulsp_add_test(analysis_scanner_state_test
+    SOURCES scanner_state_test.cpp
+    LINK    ulsp::analysis)
+
 # The Python scanner's comment-run patch: upstream's trees, linear lookahead.
 ulsp_add_test(analysis_python_comment_run_test
     SOURCES python_comment_run_test.cpp
@@ -133,7 +138,7 @@ ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
     SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
             resolve_python_saves_test.cpp resolve_python_circles_test.cpp
-            resolve_exports_saves_test.cpp
+            resolve_exports_saves_test.cpp shown_saves_test.cpp asked_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -162,6 +167,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
+            import_files_test.cpp
             resolve_quoted_programs_test.cpp resolve_lua_modules_test.cpp
             resolve_type_counts_test.cpp resolve_cpp_value_names_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
@@ -258,7 +264,7 @@ ulsp_add_test(analysis_def_extents_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
-    SOURCES packed_edges_test.cpp short_list_test.cpp
+    SOURCES packed_edges_test.cpp short_list_test.cpp table_reads_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
@@ -359,7 +365,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
-            resolve_deep_bases_test.cpp
+            resolve_deep_bases_test.cpp text_regex_test.cpp nested_text_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;

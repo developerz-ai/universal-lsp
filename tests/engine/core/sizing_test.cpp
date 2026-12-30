@@ -1,8 +1,10 @@
+#include "engine/core/cgroup.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "temp_dir.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -52,17 +54,22 @@ TEST(EnginePoolSizing, GarbageCgroupIsAConfigError) {
     EXPECT_THROW((void)parse_cgroup_cpu_max("lots 100000"), ConfigError);
 }
 
-/// A fake cgroup v2 hierarchy: `cpu.max` per level, root first.
+/// A fake cgroup v2 hierarchy: `cpu.max`, or another file, per level.
 class CgroupTree {
 public:
-    void set(const std::string& relative, const std::string& cpu_max) const {
+    void set(const std::string& relative, const std::string& value,
+             const char* file = "cpu.max") const {
         const auto dir = dir_.path() / relative;
         std::filesystem::create_directories(dir);
-        std::ofstream(dir / "cpu.max") << cpu_max << '\n';
+        std::ofstream(dir / file) << value << '\n';
     }
 
     std::optional<unsigned> limit_for(std::string_view proc_self_cgroup) const {
         return ulsp::core::cgroup_cpu_limit(dir_.path(), proc_self_cgroup);
+    }
+
+    std::optional<std::uint64_t> memory_for(std::string_view proc_self_cgroup) const {
+        return ulsp::core::cgroup_memory_limit(dir_.path(), proc_self_cgroup);
     }
 
 private:
@@ -105,6 +112,34 @@ TEST(EnginePoolSizing, OnlyAWholeDotDotComponentLeavesTheRoot) {
     tree.set("build..test", "100000 100000");
     EXPECT_EQ(tree.limit_for("0::/build..test\n"), 1U);
     EXPECT_EQ(tree.limit_for("0::/build..test/..\n"), std::nullopt);
+}
+
+TEST(EngineCgroup, TheTightestMemoryLimitOnTheWayUpHolds) {
+    const CgroupTree tree;
+    tree.set("a", "4294967296", "memory.max");
+    tree.set("a", "max", "memory.high");
+    tree.set("a/b", "max", "memory.max");
+    EXPECT_EQ(tree.memory_for("0::/a/b/c\n"), std::uint64_t{4} << 30);
+    tree.set("a/b", "1073741824", "memory.high"); // held back there, killed at 4 GiB
+    EXPECT_EQ(tree.memory_for("0::/a/b/c\n"), std::uint64_t{1} << 30);
+    EXPECT_EQ(tree.memory_for("0::/a\n"), std::uint64_t{4} << 30);
+}
+
+// A container sees its own cgroup as the root of the tree.
+TEST(EngineCgroup, TheMemoryLimitOfAContainerStandsAtTheRoot) {
+    const CgroupTree tree;
+    tree.set("", "536870912", "memory.max");
+    EXPECT_EQ(tree.memory_for("0::/\n"), std::uint64_t{512} << 20);
+}
+
+TEST(EngineCgroup, NoMemoryLimitIsNoneAndGarbageIsAConfigError) {
+    const CgroupTree tree;
+    EXPECT_EQ(tree.memory_for("0::/\n"), std::nullopt);
+    EXPECT_EQ(tree.memory_for(""), std::nullopt);
+    tree.set("a", "max", "memory.max");
+    EXPECT_EQ(tree.memory_for("0::/a\n"), std::nullopt);
+    tree.set("a", "1g", "memory.max");
+    EXPECT_THROW((void)tree.memory_for("0::/a\n"), ConfigError);
 }
 
 TEST(EnginePoolSizing, LiveDefaultIsPositive) {

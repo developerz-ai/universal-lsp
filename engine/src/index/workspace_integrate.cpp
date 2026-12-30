@@ -200,7 +200,6 @@ void WorkspaceIndex::add_request(Batch& batch, const std::string& path, core::Fi
     batch.requests.push_back({.path = path,
                               .content = table.hash(file),
                               .size = table.stat(file).size,
-                              .node_only = (table.flags(file) & workspace::file_node_only) != 0,
                               .language = std::string(table.language(file)),
                               .stop = ticket.stop,
                               .edit = held != nullptr,

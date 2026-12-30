@@ -10,8 +10,8 @@ allowed-tools: Bash, Read, Grep
 Everything here in detail, and what to do when a step fails: [`docs/engine/releasing.md`](../../docs/engine/releasing.md).
 Nobody bumps a version, pushes a tag or edits the release PR: a wrong line in it is a PR title to fix.
 
-1. **On `main`, before the PR is merged**, side by side: `heavy bin/check --deep` (hours),
-   `gh workflow run rust-truth.yml --ref main`, `gh workflow run release-build.yml --ref main`.
+1. **On `main`, before the PR is merged**, side by side, `gh workflow run <it> --ref main`: `deep.yml` (an hour; the
+   release waits for a green one), `rust-truth.yml`, `release-build.yml`.
 2. **After a change to extraction or resolving**: `bin/qa big --against <the last release's binary>`. Read each
    `lost.txt` and the `init` column; the published binary is built otherwise, so confirm a slower one with both built
    alike. Compare the certain edges of a large project by name and file: every suite was green on a change that made

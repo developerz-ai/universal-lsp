@@ -18,6 +18,7 @@
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/rename_sites.hpp"
+#include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -195,23 +196,29 @@ Keys hand_out(Service& service, Places& places, const FilesByUri& files, const S
     const auto handed = indexer::handed_out(snap, snap.row_node(symbol.row), written, false,
                                             name_scan(service, symbol, 0, stop));
     // What the edges and the search say of those places is answered by it.
-    const auto settle = [&](const indexer::NameUse& use) {
-        std::erase_if(sites, [&, of = uri(use.file)](const Site& site) {
-            return site.text.uri == of && site.span.begin == use.begin;
+    std::set<std::pair<std::string, std::uint32_t>> settled;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> in_files;
+    for (const auto* told : {&handed.follows, &handed.stays}) {
+        for (const auto& use : *told) {
+            settled.emplace(uri(use.file), use.begin);
+            in_files.emplace(use.file, use.begin);
+        }
+    }
+    if (!settled.empty()) {
+        std::erase_if(sites, [&](const Site& site) {
+            return settled.contains({site.text.uri, site.span.begin});
         });
         std::erase_if(uses.unexplained, [&](const indexer::NameUse& open) {
-            return open.file == use.file && open.begin == use.begin;
+            return in_files.contains({open.file, open.begin});
         });
-    };
+    }
     for (const auto& use : handed.follows) {
-        settle(use);
         if (const auto text = places.file(*symbol.folder, snap.files()[use.file]->path)) {
             sites.push_back({*text, {use.begin, use.end}, true, false, true});
             keys.along.emplace(uri(use.file), use.begin);
         }
     }
     for (const auto& use : handed.stays) {
-        settle(use);
         keys.stay.emplace(uri(use.file), use.begin);
     }
     unique_sites(sites);
@@ -340,55 +347,6 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                "save the file inside a workspace folder and retry after ulsp/settle");
     }
     return {*cursor, std::move(first)};
-}
-
-/// A `WorkspaceEdit`. Each document's edits are of one text of it: `documentChanges` says
-/// which, so that a client that has another by now applies none of them.
-rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits) {
-    struct File {
-        std::optional<std::int64_t> version;
-        rpc::MutVal edits;
-    };
-
-    std::map<std::string, File> files;
-    for (const Edit& edit : edits) {
-        const auto [at, first] = files.try_emplace(edit.text.uri, File{edit.text.version, nullptr});
-        if (first) {
-            at->second.edits = out.array();
-        } else if (at->second.version != edit.text.version) {
-            throw rpc::RpcError(rpc::ErrorCode::content_modified, std::string(seam),
-                                edit.text.uri + " was edited while the rename was worked out; "
-                                                "nothing was changed",
-                                "ask again");
-        }
-        rpc::MutVal item = out.object();
-        out.set(item, "range",
-                range_json(out, *edit.text.locator, edit.span.begin, edit.span.end,
-                           service.encoding()));
-        out.set(item, "newText", out.string(edit.replacement));
-        out.push(at->second.edits, item);
-    }
-    rpc::MutVal result = out.object();
-    if (!service.client().document_changes) {
-        rpc::MutVal changes = out.object();
-        for (const auto& [uri, file] : files) {
-            out.set(changes, uri, file.edits);
-        }
-        out.set(result, "changes", changes);
-        return result;
-    }
-    rpc::MutVal changes = out.array();
-    for (const auto& [uri, file] : files) {
-        rpc::MutVal document = out.object();
-        out.set(document, "uri", out.string(uri));
-        out.set(document, "version", file.version ? out.integer(*file.version) : out.null());
-        rpc::MutVal change = out.object();
-        out.set(change, "textDocument", document);
-        out.set(change, "edits", file.edits);
-        out.push(changes, change);
-    }
-    out.set(result, "documentChanges", changes);
-    return result;
 }
 
 rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {

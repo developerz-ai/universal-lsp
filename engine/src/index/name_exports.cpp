@@ -147,6 +147,18 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
     return std::nullopt;
 }
 
+bool NameSyntax::may_hand_out(std::uint32_t begin, std::uint32_t end) {
+    // From the root of the tree to a place takes as long as there are comments in the way.
+    if (const auto place = told(begin, end); place && place->kind == NamePlace::Kind::text) {
+        return false;
+    }
+    // `open(1)`, `= open`: a key stands behind a brace, a comma, an accessor or a word (`async`).
+    const auto last = text_.substr(0, begin).find_last_not_of(" \t\r\n");
+    const bool lua = speech(language_.id()) == speech("lua"); // `{ a = 1; open = 2 }`
+    return last != std::string_view::npos && (lua || text_[last] != ';') &&
+           std::string_view("()=+-|&?<>!~^%").find(text_[last]) == std::string_view::npos;
+}
+
 std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t end) {
     const Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
@@ -250,16 +262,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
 }
 
 bool FileNames::has_its_own(const NameSubject& subject) const {
-    const auto& defs = facts_->defs;
-    for (std::uint32_t d = 0; d < defs.size() && !subject.in_file(file_); ++d) {
-        const auto kind = defs.kind[d];
-        if (defs.parent[d] == kNone && facts_->str(defs.name[d]) == subject.name &&
-            (analysis::extract::callable(kind) || analysis::extract::holds_value(kind) ||
-             kind == DefKind::class_)) {
-            return true;
-        }
-    }
-    return false;
+    return !subject.in_file(file_) && tables().has_at_top(subject.name);
 }
 
 std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject) {
@@ -268,7 +271,9 @@ std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject
          at = text_.find(subject.name, at + 1)) {
         const auto begin = static_cast<std::uint32_t>(at);
         const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
-        auto place = whole_word(text_, begin, end) ? syntax().hand_out(begin, end) : std::nullopt;
+        auto place = whole_word(text_, begin, end) && syntax().may_hand_out(begin, end)
+                         ? syntax().hand_out(begin, end)
+                         : std::nullopt;
         if (!place) {
             continue;
         }

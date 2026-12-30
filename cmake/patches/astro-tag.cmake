@@ -20,4 +20,3 @@ _ulsp_replace_astro_tag("        if (memcmp(" "        if (self->custom_tag_name
 
 set(_scanner_dir "${CMAKE_BINARY_DIR}/generated/astro_scanner")
 file(CONFIGURE OUTPUT "${_scanner_dir}/tag.h" CONTENT "${_tag_header}" @ONLY)
-configure_file("${src_dir}/scanner.c" "${_scanner_dir}/scanner.c" COPYONLY)

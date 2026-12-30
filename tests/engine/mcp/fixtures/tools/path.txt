@@ -3,10 +3,10 @@ summary: 3 hops from restart to defaults
 index: epoch 1 · pending 0 files
 
    function restart (src/log.ts:7) #8707a4
-     7	export function restart(): void {
+     8	  main();
  → function main (src/main.ts:4) #3fd5ab  [calls]
-     4	export function main(): void {
+     5	  const config = parseConfig("ulsp.toml");
  → function parseConfig (src/config.ts:2) #ca17fc  [calls]
-     2	export function parseConfig(path: string): Config {
+     3	  return { path, verbose: defaults().verbose };
  → function defaults (src/config.ts:6) #4db975  [calls]
      6	export function defaults(): Config {

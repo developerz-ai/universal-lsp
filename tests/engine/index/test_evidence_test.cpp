@@ -303,6 +303,21 @@ TEST_F(TestEvidence, ATestThatMakesWhatRunsItIsPossible) {
     EXPECT_EQ(possible(each.front()), Lines{"tests/test_logger.py instance"});
 }
 
+// Why a test may run the change is the same for every one of them, and was half of the list.
+TEST_F(TestEvidence, WhyATestIsPossibleIsSaidOnce) {
+    auto files = middleware();
+    files.emplace_back("tests/test_more.py",
+                       "from web.logger import Logger\nfrom tests.server import get\n\n\n"
+                       "def test_more():\n    assert get(Logger(None))\n");
+    load(files);
+    const auto tests = of({"Cover.close"});
+    EXPECT_EQ(possible(tests),
+              (Lines{"tests/test_logger.py instance", "tests/test_more.py instance"}));
+    EXPECT_EQ(render::test_lines(*snap_, tests, "- ", 20, ""),
+              "- possible: tests/test_logger.py (makes an instance of a class that leads there)\n"
+              "- possible: tests/test_more.py (as above)\n");
+}
+
 // Who calls a method that alone has its name the edges say: what makes an instance adds nothing.
 TEST_F(TestEvidence, AnInstanceIsNoClueToAMethodWhoseCallsAreAllKnown) {
     auto files = middleware();

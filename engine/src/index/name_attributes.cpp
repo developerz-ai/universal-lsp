@@ -62,7 +62,7 @@ std::optional<NameVerdict> FileNames::attribute_by_facts(const NameSubject& subj
         }
     }
     if ((there.others != 0 && (there.single || there.others >= ways.size())) ||
-        excludes(proven_type(subject, ref), subject)) {
+        by_type(proven_type(subject, ref), subject) != ByType::open) {
         return NameVerdict::explained;
     }
     return NameVerdict::open;

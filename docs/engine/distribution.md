@@ -71,7 +71,7 @@ manage software; the channel decides how you update.
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
   the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it as
-  `ulsp.rb`; `brew install developerz-ai/tap/ulsp` works from the release after the tap exists
+  `ulsp.rb`; `brew install developerz-ai/tap/ulsp` works once the tap exists, which fetches it from there
   ([releasing.md](releasing.md#what-only-the-owner-can-do)). A binary found in a Homebrew
   prefix is left to `brew upgrade`.
 

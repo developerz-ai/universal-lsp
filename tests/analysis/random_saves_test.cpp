@@ -3,9 +3,11 @@
 // same seeds give the same edits, so a failure here repeats; the message names
 // the edit and the first answers that differ. Each run is made twice, on a graph extracted
 // and settled in place, and on one restored from what a cache kept (restored.hpp): the
-// state every daemon and every CLI init begins in.
+// state every daemon and every CLI init begins in. Before a release each test takes many more
+// seeds, and any one is run again by its number (random_seeds.hpp).
 #include "joined_projects.hpp"
 #include "random_saves.hpp"
+#include "random_seeds.hpp"
 
 #include <gtest/gtest.h>
 
@@ -31,19 +33,22 @@ using SeedStart = std::tuple<std::uint32_t, std::string>;
 class RandomSaves : public testing::TestWithParam<NameSeedStart> {};
 
 TEST_P(RandomSaves, LeaveWhatAFreshGraphSays) {
-    const auto& [language, seed, start] = GetParam();
+    const auto& [language, own, start] = GetParam();
     const auto project = test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / language / "resolve");
-    test::RandomSaves saves(project, seed, start_of(start));
-    ASSERT_TRUE(saves.any()) << language << " has no source file";
-    int resolved_nothing = 0;
-    for (int edit = 0; edit < 60; ++edit) {
-        const auto wrong = saves.step();
-        ASSERT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
-        resolved_nothing += saves.only_shifted() && saves.files_resolved() == 0 ? 1 : 0;
+    for (const auto seed : test::seeds_of_run({own}, {.number = own - 1U, .all = 4U}, 60U)) {
+        test::RandomSaves saves(project, seed, start_of(start));
+        ASSERT_TRUE(saves.any()) << language << " has no source file";
+        int resolved_nothing = 0;
+        std::string wrong;
+        for (int edit = 0; edit < 60 && wrong.empty(); ++edit) {
+            wrong = saves.step();
+            EXPECT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
+            resolved_nothing += saves.only_shifted() && saves.files_resolved() == 0 ? 1 : 0;
+        }
+        // A shifted file resolves nothing, or the test no longer covers that path.
+        // An edit that changed no text, or an import, does not show it.
+        EXPECT_TRUE(resolved_nothing > 0 || !wrong.empty()) << "seed " << seed;
     }
-    // A shifted file resolves nothing, or the test no longer covers that path.
-    // An edit that changed no text, or an import, does not show it.
-    EXPECT_GT(resolved_nothing, 0);
 }
 
 // A `.h` goes from C to C++ and back as its text does, its names and the
@@ -376,15 +381,18 @@ const std::map<std::string, const test::Project*> kProjects{
     {"type_places", &test::kTypePlaces}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
-/// which keeps a test under the per-test budget.
+/// which keeps a test under the per-test budget. Six tests a project, which share the wide ranges.
 class RandomSavesOfProjects : public testing::TestWithParam<NameSeedStart> {};
 
 TEST_P(RandomSavesOfProjects, LeaveWhatAFreshGraphSays) {
     const auto& [name, first, start] = GetParam();
-    for (std::uint32_t seed = first; seed < first + 2; ++seed) {
+    const test::Share share{.number = first / 2U, .all = 6U};
+    for (const auto seed : test::seeds_of_run({first, first + 1U}, share, 300U)) {
         test::RandomSaves saves(*kProjects.at(name), seed, start_of(start));
-        for (int edit = 0; edit < 60; ++edit) {
-            ASSERT_EQ(saves.step(), "") << "seed " << seed << ", edit " << edit;
+        std::string wrong;
+        for (int edit = 0; edit < 60 && wrong.empty(); ++edit) {
+            wrong = saves.step();
+            EXPECT_EQ(wrong, "") << "seed " << seed << ", edit " << edit;
         }
     }
 }
@@ -397,7 +405,8 @@ INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
                          name_seed_start);
 
 INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("crates"), testing::Values(1U, 3U),
+                         testing::Combine(testing::Values("crates"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
@@ -432,7 +441,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
-                                          testing::Values(1U, 3U, 5U, 7U),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
@@ -441,15 +450,18 @@ INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
 class RandomBatches : public testing::TestWithParam<NameSeedStart> {};
 
 TEST_P(RandomBatches, LeaveWhatAFreshGraphSays) {
-    const auto& [name, seed, start] = GetParam();
+    const auto& [name, own, start] = GetParam();
     const auto known = kProjects.find(name);
-    test::RandomSaves saves(
-        known != kProjects.end()
-            ? *known->second
-            : test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / name / "resolve"),
-        seed, start_of(start));
-    for (int batch = 0; batch < 12; ++batch) {
-        ASSERT_EQ(saves.step(15), "") << "seed " << seed << ", batch " << batch;
+    const auto project = known != kProjects.end()
+                             ? *known->second
+                             : test::read_tree(fs::path(ULSP_ANALYSIS_FIXTURES) / name / "resolve");
+    for (const auto seed : test::seeds_of_run({own}, {.number = own - 1U, .all = 3U}, 60U)) {
+        test::RandomSaves saves(project, seed, start_of(start));
+        std::string wrong;
+        for (int batch = 0; batch < 12 && wrong.empty(); ++batch) {
+            wrong = saves.step(15);
+            EXPECT_EQ(wrong, "") << "seed " << seed << ", batch " << batch;
+        }
     }
 }
 

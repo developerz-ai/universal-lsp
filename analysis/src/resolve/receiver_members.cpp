@@ -221,6 +221,9 @@ static void keep_accessors(Workspace& ws, std::vector<SymRef>& found, bool writt
 
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
                                            bool static_only) {
+    // Whoever asks: a name that a type leads to (`App['scene']`, the `then` of what is awaited, a
+    // `constructor`) is written in no reference of the file.
+    const auto name_sid = consult(name);
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
@@ -229,7 +232,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         (static_only && o.language == "csharp") || quoted) {
         const bool elsewhere = !quoted && shares_packages(rec(ws_.speaker), o);
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
-        for (const auto row : o.named_beside(owner.def, consult(name))) {
+        for (const auto row : o.named_beside(owner.def, name_sid)) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row], reading_) &&
                 !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
@@ -391,8 +394,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         return members;
     };
     const std::size_t declared = found.size();
-    const bool java_static = static_only && o.language == "java";
-    const bool java_overloads = java_static && context == RefContext::call;
+    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
     // A C# record parameter handed to its base is the base's member when one has it.
     const bool handed = !found.empty() && std::ranges::all_of(found, [&](SymRef member) {
         return (rec(member.file).surface().defs.modifiers[member.def] &

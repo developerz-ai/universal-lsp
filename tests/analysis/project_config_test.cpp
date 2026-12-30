@@ -24,11 +24,9 @@ using Tried = std::vector<std::pair<std::string, std::ptrdiff_t>>;
 
 /// The files of `name` in the order in which a project that names `conditions` tries them, each
 /// with the number of its conditions that it does not name.
-Tried tried(const PackageName& name, std::vector<std::string> conditions = {}) {
-    TsConfig project;
-    project.conditions = std::move(conditions);
+Tried tried(const PackageName& name, const std::vector<std::string>& conditions = {}) {
     Tried out;
-    for (const auto& [file, unmet] : choices(name, project)) {
+    for (const auto& [file, unmet] : choices(name, conditions)) {
         out.emplace_back(file->path, unmet);
     }
     return out;
@@ -63,7 +61,8 @@ TEST(ProjectConfig, TheConditionsOfAProjectAreSorted) { // `choices` looks each 
     ProjectConfig config("/ws");
     ASSERT_TRUE(config.set(
         "tsconfig.json", R"({"compilerOptions": {"customConditions": ["dev", "browser", "a"]}})"));
-    EXPECT_EQ(config.tsconfig_for("src/a.ts").conditions,
+    const auto conditions = config.import_rules_for("src/a.ts").conditions;
+    EXPECT_EQ(std::vector(conditions.begin(), conditions.end()),
               (std::vector<std::string>{"a", "browser", "dev"}));
 }
 

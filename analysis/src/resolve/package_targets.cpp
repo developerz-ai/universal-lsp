@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -106,8 +107,8 @@ private:
 /// One search through the values of a name, for all sets at once.
 class Search {
 public:
-    Search(const PackageName& name, const TsConfig& project)
-        : values_(name.values), project_(project) {}
+    Search(const PackageName& name, std::span<const std::string> conditions)
+        : values_(name.values), conditions_(conditions) {}
 
     std::vector<Choice> run() && {
         if (!values_.empty()) {
@@ -225,7 +226,7 @@ private:
     /// The value at `i`, under a condition of the project's own.
     Result under_own(std::size_t i, Way way) {
         const std::string_view condition = values_[i].condition;
-        if (!std::ranges::binary_search(project_.conditions, condition)) {
+        if (!std::ranges::binary_search(conditions_, condition)) {
             way.here = 0;
             ++way.unmet;
         }
@@ -255,7 +256,7 @@ private:
     }
 
     const std::vector<PackageValue>& values_;
-    const TsConfig& project_;
+    std::span<const std::string> conditions_; // that the project names, sorted
     std::vector<std::string_view> own_; // the project's own conditions around what is gone through
     std::string rank_;                  // and the others, by their place in kConditions
     std::vector<Ranked> best_;
@@ -267,8 +268,8 @@ std::vector<PackageValue> package_values(yyjson_val* v) {
     return Reader().read(v);
 }
 
-std::vector<Choice> choices(const PackageName& name, const TsConfig& project) {
-    return Search(name, project).run();
+std::vector<Choice> choices(const PackageName& name, std::span<const std::string> conditions) {
+    return Search(name, conditions).run();
 }
 
 } // namespace ulsp::analysis::resolve

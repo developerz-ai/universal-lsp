@@ -49,6 +49,15 @@ ulsp_add_test(engine_pool_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+# Counted in /proc, under a limit on this process.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_thread_limit_test
+        SOURCES thread_limit_test.cpp
+        LINK    ulsp::engine
+        LABELS  concurrency
+        ISOLATED "they count the threads of the process and set a limit on them")
+endif()
+
 ulsp_add_test(engine_helpers_test
     SOURCES helpers_test.cpp
     LINK    ulsp::engine

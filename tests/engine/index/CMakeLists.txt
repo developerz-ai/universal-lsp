@@ -79,6 +79,8 @@ if(NOT WIN32)
         SOURCES cache_failure_test.cpp
         LINK    ulsp::index
         ISOLATED "one sets a limit and the handler of a signal")
+    target_compile_definitions(engine_cache_failure_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
     # A process killed at every step of one.
     ulsp_add_test(engine_killed_checkpoint_test
@@ -87,6 +89,17 @@ if(NOT WIN32)
         ISOLATED "it forks, which a process with other tests' threads must not")
     target_compile_definitions(engine_killed_checkpoint_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+endif()
+
+# A cache on a disk that does not give a part of it back (docs/engine/cache.md).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_unreadable_cache_test
+        SOURCES unreadable_cache_test.cpp
+        LINK    ulsp::index
+        LABELS  concurrency)
+    target_compile_definitions(engine_unreadable_cache_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+    target_include_directories(engine_unreadable_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 endif()
 
 ulsp_add_test(engine_pack_store_test

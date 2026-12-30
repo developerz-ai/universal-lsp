@@ -583,15 +583,16 @@ Exit 1: one that should go was left.
 
 ## `daemon stats`
 
-| Field                                                                                                     | Type     | Meaning                                    |
-| --------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------ |
-| `running`                                                                                                 | boolean  | false is exit 1, and only `socket` follows |
-| `socket`                                                                                                  | string   | where it listens                           |
-| `pid`, `interactive_threads`, `sessions`, `lsp_clients`, `mcp_clients`, `workspaces`, `workspaces_loaded` | integer  | -                                          |
-| `threads`, `anon_rss`, `mapped_rss`, `context_switches`                                                   | integer? | Linux only                                 |
-| `at_rest`                                                                                                 | boolean  | nothing is loaded and nobody is connected  |
-| `idle_exit_ms`                                                                                            | integer  | at rest for this long it exits; 0: never   |
-| `socket_activated`                                                                                        | boolean  | systemd or launchd holds its socket        |
+| Field                                                                                                     | Type     | Meaning                                                                    |
+| --------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------- |
+| `running`                                                                                                 | boolean  | false is exit 1, and only `socket` follows                                 |
+| `socket`                                                                                                  | string   | where it listens                                                           |
+| `pid`, `interactive_threads`, `sessions`, `lsp_clients`, `mcp_clients`, `workspaces`, `workspaces_loaded` | integer  | -                                                                          |
+| `memory_budget`                                                                                           | integer  | in bytes: loaded workspaces over it are unloaded, the longest unused first |
+| `threads`, `anon_rss`, `mapped_rss`, `context_switches`                                                   | integer? | Linux only                                                                 |
+| `at_rest`                                                                                                 | boolean  | nothing is loaded and nobody is connected                                  |
+| `idle_exit_ms`                                                                                            | integer  | at rest for this long it exits; 0: never                                   |
+| `socket_activated`                                                                                        | boolean  | systemd or launchd holds its socket                                        |
 
 ## `daemon stop`
 

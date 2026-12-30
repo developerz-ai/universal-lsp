@@ -6,6 +6,7 @@
 #include "../core/temp_dir.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
@@ -75,6 +76,33 @@ TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescripto
         cycle(round);
         EXPECT_EQ(open_descriptors(), settled) << "round " << round << " kept a descriptor";
     }
+}
+#endif
+
+#if defined(__linux__)
+// It had two for each core and one more for as long as it was loaded, and a daemon holds a
+// workspace for each worktree somebody works in.
+TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
+    const auto threads = [] {
+        return std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator());
+    };
+    const test::TempDir scratch;
+    const core::SystemClock wall;
+    session::RegistryOptions o;
+    o.host.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.host.clock = &wall;
+    o.host.cache_env.xdg_cache_home = (scratch.path() / "cache").string();
+    o.host.threads = 8;
+    session::WorkspaceRegistry registry(o);
+    const fs::path repo = scratch.path() / "repo";
+    test::make_chain_repo(repo, "alpha", 40);
+    const core::BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first one
+    const auto before = threads();
+    const session::Lease lease = registry.acquire(repo);
+    ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+    EXPECT_TRUE(test::wait_until([&] { return threads() <= before + 3; }, 60s))
+        << threads() - before << ": its own, and one of each pool";
+    EXPECT_EQ(lease.host().state(), session::HostState::warm);
 }
 #endif
 

@@ -265,9 +265,13 @@ void write_usage(const fs::path& cache_dir, const fs::path& root, const RootIden
     }
 }
 
+bool long_ago(WallTime last, WallTime now, std::chrono::seconds interval) noexcept {
+    return now - last >= interval || last - now >= interval;
+}
+
 void touch_usage(const fs::path& cache_dir, WallTime now) {
     const fs::path path = cache_dir / last_used_file;
-    if (const auto last = modified_time(path); last && now - *last >= stamp_interval) {
+    if (const auto last = modified_time(path); last && long_ago(*last, now, stamp_interval)) {
         set_modified_time(path, now);
     }
 }
@@ -305,7 +309,7 @@ UsageStamp::UsageStamp(fs::path cache_dir, fs::path root, WallTime now)
 }
 
 void UsageStamp::note_use(WallTime now) {
-    if (!replaced_.empty() || now - last_ < stamp_interval) {
+    if (!replaced_.empty() || !long_ago(last_, now, stamp_interval)) {
         return;
     }
     if (!there()) {

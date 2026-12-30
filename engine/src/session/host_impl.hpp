@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
 #define ULSP_ENGINE_SRC_SESSION_HOST_IMPL_HPP
 
+#include "engine/core/start_thread.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_host.hpp"
@@ -41,6 +42,8 @@ struct WorkspaceHost::Loaded {
     /// `index->replaced()` when the pools' threads last gave their heaps back. nullopt:
     /// they hold what an index closed since left there.
     std::optional<std::uint64_t> returned = 0;
+    /// They did once the index was whole: what indexed it is not needed for a save.
+    bool returned_whole = false;
     /// What `memory_bytes` was estimated of.
     std::size_t estimated_symbols = 0;
     bool estimated_live = false;
@@ -85,7 +88,7 @@ auto WorkspaceHost::post(F fn)
                 thread_.join(); // the previous one exited by itself
             }
             try {
-                thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+                thread_ = core::start_thread([this](const std::stop_token& stop) { run(stop); });
             } catch (...) {
                 queue_.pop_back(); // no thread: the next request starts one
                 throw;

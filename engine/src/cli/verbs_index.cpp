@@ -9,7 +9,9 @@
 #include "engine/render/left_out.hpp"
 #include "engine/version.h"
 
+#include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <ranges>
 #include <string>
 #include <system_error>
@@ -46,14 +48,25 @@ std::string left_out_section(const indexer::IndexStatus& status) {
 
 /// What was read in part or not at all, a file whose references took too long among it: the graph
 /// lacks what is in there, and nobody would look for that in a log.
-std::string problem_lines(const std::vector<indexer::ApplyStats::Problem>& problems) {
+std::string problem_lines(const std::vector<std::string>& problems) {
     constexpr std::size_t shown = 5;
     std::string out;
     for (const auto& problem : problems | std::views::take(shown)) {
-        out += "note: " + problem.what + "\n";
+        out += "note: " + problem + "\n";
     }
     if (problems.size() > shown) {
         out += "note: +" + std::to_string(problems.size() - shown) + " more, with --json\n";
+    }
+    return out;
+}
+
+/// The directories and files that the walk could not read, each with why.
+std::vector<std::string> not_read(const indexer::WorkspaceIndex& index) {
+    std::vector<std::string> out;
+    if (const auto* ws = index.workspace()) {
+        for (const auto& [path, why] : ws->status().problems) {
+            out.push_back((path.empty() ? "." : path) + ": " + why);
+        }
     }
     return out;
 }
@@ -99,11 +112,19 @@ Answer update(Session& s, Mode mode) {
     d.set(s.data(), "elapsed_ms", d.integer(ms));
     d.set(s.data(), "complete", d.boolean(complete));
     d.set(s.data(), "marker", d.boolean(marker));
-    const auto problems = d.array();
-    for (const auto& problem : report.apply.problems) {
-        d.push(problems, d.string(problem.what));
+    std::vector<std::string> problems;
+    std::ranges::transform(report.apply.problems, std::back_inserter(problems),
+                           &indexer::ApplyStats::Problem::what);
+    const auto of_this_run = static_cast<std::ptrdiff_t>(problems.size());
+    std::ranges::move(not_read(index), std::back_inserter(problems));
+    const auto listed = d.array();
+    for (const std::string& problem : problems) {
+        d.push(listed, d.string(problem));
     }
-    d.set(s.data(), "problems", problems);
+    d.set(s.data(), "problems", listed);
+    if (!counts) { // a sync may run after each save: what stays as it is, it says in --json
+        problems.erase(problems.begin() + of_this_run, problems.end());
+    }
     d.set(s.data(), "resolved_anew", d.string(report.apply.resolved_anew));
 
     Answer a;
@@ -131,9 +152,9 @@ Answer update(Session& s, Mode mode) {
         a.summary += "; incomplete: some files were superseded mid-index";
         a.next.emplace_back("ulsp sync " + core::shell_word(s.root().string()));
     }
-    if (counts || !report.apply.problems.empty()) {
+    if (counts || !problems.empty()) {
         a.text = a.summary + "\n" + (counts ? left_out_section(snap.status()) : std::string()) +
-                 problem_lines(report.apply.problems);
+                 problem_lines(problems);
         a.lists_left_out = counts;
     }
     return a;

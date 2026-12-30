@@ -9,10 +9,10 @@
 namespace ulsp::edit::detail {
 namespace {
 
+using analysis::resolve::ImportRules;
 using analysis::resolve::PackageJson;
 using analysis::resolve::PackageValue;
 using analysis::resolve::ProjectConfig;
-using analysis::resolve::TsConfig;
 
 /// Of the files a module path may name without its extension, or by that of what is built from it.
 /// The longest first.
@@ -121,9 +121,9 @@ void add_relative(std::string_view importer, const std::vector<std::string>& sai
 }
 
 /// By `paths` of the tsconfig: the name `spec` was said by first, then the closest.
-void add_aliases(const TsConfig& project, std::string_view spec,
+void add_aliases(const ImportRules& project, std::string_view spec,
                  const std::vector<std::string>& said, std::vector<std::string>& out) {
-    auto names = project.paths;
+    std::vector<analysis::resolve::PathMapping> names(project.paths.begin(), project.paths.end());
     std::ranges::stable_sort(names, [&](const auto& a, const auto& b) {
         const auto rank = [&](const auto& name) {
             return std::pair(!starred(name.first, spec), name.first.size());
@@ -222,17 +222,18 @@ std::vector<std::string> script_spellings(const StaleImport& import, const Layou
         return out;
     }
     const auto& config = layouts.project_after;
-    const auto project = config.tsconfig_for(import.importer);
+    const auto project = config.import_rules_for(import.importer);
     if (spec.starts_with('#')) {
         if (const auto* own = config.package_around(import.importer)) {
             add_named(own->imports, *own, {}, import.now, out);
         }
     }
     add_aliases(project, spec, said, out);
-    if (project.has_base_url) {
-        const auto below = project.base_url.empty() ? 0 : project.base_url.size() + 1;
+    if (project.base_url) {
+        const std::string base(*project.base_url);
+        const auto below = base.empty() ? 0 : base.size() + 1;
         for (const auto& body : said) {
-            if (below == 0 || body.starts_with(project.base_url + "/")) {
+            if (below == 0 || body.starts_with(base + "/")) {
                 add(out, body.substr(below));
             }
         }

@@ -115,17 +115,13 @@ std::optional<std::string> taken(const Value& value, unsigned met) {
     return std::nullopt;
 }
 
-TsConfig naming_dev_and_browser() {
-    TsConfig project;
-    project.conditions = {"browser", "dev"};
-    return project;
-}
+const std::vector<std::string> kProject{"browser", "dev"};
 
 /// What such a project tries first for a package with these `exports`.
 Choice first_of(ProjectConfig& config, const std::string& exports) {
     const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
     EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
-    return choices(config.package_named("p")->exports.at(0), naming_dev_and_browser()).front();
+    return choices(config.package_named("p")->exports.at(0), kProject).front();
 }
 
 TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
@@ -156,15 +152,14 @@ TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
 }
 
 /// The files that a project which names `conditions` tries for a package with these `exports`.
-std::vector<std::string> tried(const std::string& exports, std::vector<std::string> conditions) {
-    TsConfig project;
-    project.conditions = std::move(conditions);
+std::vector<std::string> tried(const std::string& exports,
+                               const std::vector<std::string>& conditions) {
     ProjectConfig config("");
     const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
     EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
     std::vector<std::string> out;
     for (const auto& name : config.package_named("p")->exports) { // none where there is no file
-        for (const auto& [file, unmet] : choices(name, project)) {
+        for (const auto& [file, unmet] : choices(name, conditions)) {
             out.push_back(file->path);
         }
     }
@@ -313,8 +308,7 @@ TEST(PackageTargets, ManyNullsHideNoneThatIsMet) {
         ASSERT_TRUE(config.set("package.json", json).has_value());
         const auto& names = config.package_named("p")->exports;
         const auto name = std::ranges::find(names, ".", &PackageName::name);
-        const auto first =
-            name == names.end() ? "" : choices(*name, naming_dev_and_browser()).front().file->path;
+        const auto first = name == names.end() ? "" : choices(*name, kProject).front().file->path;
         EXPECT_EQ(first, expected) << exports.substr(0, 60);
     }
 }

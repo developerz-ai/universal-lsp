@@ -26,12 +26,15 @@ public:
     std::optional<std::uint32_t> at(std::string_view path) override;
 
     /// What the bare name of an annotation, reference `ref` of the file that asks, is where that
-    /// stands, if the module has another by it in the end. Python up to 3.13 reads an annotation
-    /// where it stands; from 3.14 on, below `from __future__ import annotations`, in quotes and in
-    /// a stub it is read once the module is there. Which of them runs a file no file says. Nothing
-    /// for any other reference, and where both find the same. `text`: that of the file.
-    std::optional<analysis::resolve::PythonBound> read_early(std::string_view text,
-                                                             std::uint32_t ref);
+    /// stands, if one Python looks it up there and another once the module is read
+    /// (extract::Annotation), and the module has another by it in the end. Nothing for any other
+    /// reference.
+    std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
+    /// By which place of the file that asks the code at `at` finds its names bound, as
+    /// extract::runs_at() has it, but by all of the module for an annotation. `ref`: the reference
+    /// there, if it is one.
+    std::uint32_t read_at(std::optional<std::uint32_t> ref, std::uint32_t at,
+                          std::uint32_t enclosing);
 
 private:
     const IndexSnapshot& snap_;

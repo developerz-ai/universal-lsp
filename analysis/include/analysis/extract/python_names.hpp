@@ -79,6 +79,16 @@ bool gives_a_value(std::string_view label) noexcept;
 inline constexpr std::uint8_t kReadThere = 1U << 5U;
 inline constexpr std::uint8_t kReadLate = 1U << 6U;
 
+/// Which Python looks reference `ref` of the file at `path` up where it stands, and which once the
+/// module is there. No Python runs a stub, and who reads one has all of it.
+enum class Annotation : std::uint8_t {
+    none,   // it is in no annotation, or in quotes
+    either, // the first up to 3.13, the second from 3.14 on
+    late,   // the second, in each
+};
+
+Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_view path);
+
 /// A variable: each value it is given is its own (TopBinding::By::value).
 bool keeps_its_values(DefKind kind) noexcept;
 /// By FileFacts::literals row `value`, which gives_a_value(); `def`: the variable of that name that

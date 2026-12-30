@@ -199,6 +199,17 @@ bool bound_by_others_too(const FileFacts& facts, std::string_view name) {
            (definitions != 0 && variables != 0);
 }
 
+Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_view path) {
+    const auto& refs = facts.refs;
+    const bool named =
+        refs.context[ref] == RefContext::type || refs.context[ref] == RefContext::read;
+    if (!named || (refs.mixin[ref] & (kReadThere | kReadLate)) == 0) {
+        return Annotation::none;
+    }
+    const bool late = (refs.mixin[ref] & kReadLate) != 0 || path.ends_with(".pyi");
+    return late ? Annotation::late : Annotation::either;
+}
+
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
     for (auto def = enclosing; def != kNone; def = facts.defs.parent[def]) {
         // A class's body runs where it stands, and so do the defaults of a function.

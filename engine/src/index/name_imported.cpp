@@ -90,10 +90,8 @@ std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_
         std::ranges::any_of(rows, of_a_function)) {
         return false;
     }
-    const auto ref = reference(subject.name, begin); // an annotation: see bound_elsewhere()
-    const bool type = ref && facts_->refs.context[*ref] == RefContext::type;
-    const auto has = python_bound(*modules, std::span(&file_, 1), subject.name,
-                                  type ? kNone : runs_at(*facts_, begin, enclosing(begin)));
+    const auto at = modules->read_at(reference(subject.name, begin), begin, enclosing(begin));
+    const auto has = python_bound(*modules, std::span(&file_, 1), subject.name, at);
     return std::ranges::any_of(has.defs,
                                [&](const auto& def) { return subject.in_file(def.file); });
 }

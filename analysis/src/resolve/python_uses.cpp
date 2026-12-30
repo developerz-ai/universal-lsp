@@ -65,11 +65,11 @@ Outcome PythonUses::value(std::uint32_t ref) {
 
 Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     const auto& refs = in_.facts_.refs;
-    const bool type = refs.context[ref] == RefContext::type;
-    if ((!type && refs.context[ref] != RefContext::read) || refs.receiver[ref].length != 0 ||
-        (refs.mixin[ref] & (extract::kReadThere | extract::kReadLate)) == 0) {
+    const auto read = extract::annotation(in_.facts_, ref, in_.ws_.files.path(in_.file_));
+    if (read == extract::Annotation::none || refs.receiver[ref].length != 0) {
         return o;
     }
+    const bool type = refs.context[ref] == RefContext::type;
     const auto name = in_.ws_.strings.intern(in_.facts_.str(refs.name[ref]));
     const auto& its = python_name(in_.ws_, in_.file_, name);
     const auto& defs = in_.self_.surface().defs;
@@ -93,7 +93,7 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     if (!other.found()) {
         other.kind = Outcome::Kind::external;
     }
-    if (nothing || (refs.mixin[ref] & extract::kReadLate) != 0) {
+    if (nothing || read == extract::Annotation::late) {
         return type ? o : other;
     }
     other.targets.insert(other.targets.end(), o.targets.begin(), o.targets.end());

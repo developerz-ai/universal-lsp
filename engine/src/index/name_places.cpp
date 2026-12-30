@@ -214,6 +214,24 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         return std::ranges::any_of(
             subject.files, [&](std::uint32_t f) { return directory(f) == directory(file_); });
     };
+    // Kotlin, Java, Scala: what a file says of itself, wherever it is.
+    const auto same_package = [&] {
+        const std::string_view here = facts_->package;
+        return std::ranges::any_of(subject.files, [&](std::uint32_t file) {
+            const std::string_view there = snap_.files()[file]->extracted->surface().package;
+            // `package shop` and `package desk` below it are written as one, and a `package object`
+            // may stand in no package.
+            const bool around = here.starts_with(there) &&
+                                (there.empty() || here.substr(there.size()).starts_with('.'));
+            return here == there || (spoken.id() == "scala" && around);
+        });
+    };
+    // `Item` in a class that is built on the one that has it.
+    const auto inherited = [&] {
+        return subject.nested && std::ranges::any_of(types, [&](std::string_view type) {
+                   return related(type, subject);
+               });
+    };
     const auto wildcard = [&] {
         const auto& imports = facts_->imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
@@ -245,7 +263,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         return global && !has_its_own(subject) ? NameVerdict::open : NameVerdict::explained;
     }
     case UnseenNames::package:
-        return wildcard() || same_directory() ? NameVerdict::open : NameVerdict::explained;
+        return wildcard() || same_package() || inherited() ? NameVerdict::open
+                                                           : NameVerdict::explained;
     default:
         return NameVerdict::open;
     }

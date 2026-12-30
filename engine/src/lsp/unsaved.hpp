@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -82,6 +83,15 @@ std::vector<LiveUse> live_uses(Asked& ask, const Symbol& symbol,
 /// reference at the cursor is in no string.
 std::optional<std::vector<Symbol>> type_in_a_string(Asked& ask, const Cursor& cursor);
 
+/// Which definitions of the index the name at `cursor` can be, by its text: none where more than a
+/// few have it, or where the text is the one that was indexed.
+std::vector<Symbol> proven_by_text(const Asked& ask, const Cursor& cursor);
+
+/// Adds the definitions of the index that have the name at `cursor`, all but the rows `but` and up
+/// to kMaxGuesses: guesses, for which nothing else speaks.
+void add_namesakes(Asked& ask, const Cursor& cursor, const std::set<Row>& but,
+                   std::vector<Symbol>& out);
+
 /// Of `found`, what the edges say that the reference at `cursor` means: they are of all that
 /// `source`, the node around it, writes, so of several each keeps the places that it is of. Where
 /// the document is not the text that was indexed, a reference that is not as it was means what its
@@ -92,7 +102,8 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
 
 /// The same of a name that no edge explains, where `found` are the definitions of the document that
 /// it sees. One that the text leaves open is proven by its place only for a name that stands alone:
-/// `open()` is the one around it, `door.open()` any.
+/// `open()` is the one around it, `door.open()` any. Where the index has not all of them,
+/// in_sight.hpp says it.
 void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found);
 
 } // namespace ulsp::lsp::detail

@@ -220,7 +220,8 @@ _(2026-12)_
 threads had 128 KiB up to 1.5.2 (`/proc/<pid>/maps` of a daemon); those of glibc, which the tests run
 on, have 8 MiB. Found when a list in a list, 1,000 deep, ended `init` of a build before 1.6.
 **Fix:** `-z stack-size` in `cmake/ReleaseStatic.cmake`, checked by `scripts/release/package.ts`. A walk
-that goes as deep as its input is long still has to be a loop.
+that goes as deep as its input is long still has to be a loop. `std::regex` is one before GCC 16: ask a
+file's text through `parse::TextRegex`. A `g++` of 16 on your machine does not show it, CI's 13 does.
 _(2026-12)_
 
 ---

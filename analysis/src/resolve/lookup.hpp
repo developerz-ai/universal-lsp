@@ -320,8 +320,7 @@ private:
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
     // module_names.cpp
-    /// A file of this language sees of another only what it imports.
-    bool sees_by_import() const;
+    bool sees_by_import() const; // a file of this language sees of another only what it imports
     /// `target`, found by its qualified name alone, is another file's in such a language.
     bool unimported(SymRef target) const;
     bool same_package(SymRef target) const; // where files have one that no name says
@@ -441,6 +440,7 @@ private:
     }
 
     Sid consult(std::string_view text);
+    std::optional<Sid> bound_here(std::string_view text) const; // as an import may bind it
 
     /// A read or write of `text` in a function with a parameter of that name: no reference.
     bool parameter_bound(std::string_view text, extract::RefContext context,

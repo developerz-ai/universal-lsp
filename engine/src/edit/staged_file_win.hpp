@@ -24,6 +24,53 @@
 
 namespace ulsp::edit::detail {
 
+/// Moves a file to where nothing may be; Windows says that something is by one of two errors.
+inline std::error_code move_new(const fs::path& from, const fs::path& to) {
+    return core::when_free([&]() -> std::error_code {
+        if (::MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_WRITE_THROUGH) != 0) {
+            return {};
+        }
+        return {static_cast<int>(::GetLastError()), std::system_category()};
+    });
+}
+
+/// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
+/// there, and what a crash leaves is known by its name.
+class AsideFile {
+public:
+    explicit AsideFile(const fs::path& path)
+        : from_(path), dir_(fs::absolute(path).parent_path(), ".ulsp-tmp-"),
+          held_(dir_.path() / path.filename()) {}
+
+    const fs::path& path() const noexcept { return held_; }
+
+    std::error_code take() {
+        const auto refused = core::move_file(from_, held_);
+        dir_.keep_contents(!refused); // its end is not to take a file along that nobody has read
+        return refused;
+    }
+
+    /// Whether it is gone for good.
+    bool remove() {
+        std::error_code refused;
+        const bool gone = fs::remove(held_, refused);
+        dir_.keep_contents(!gone);
+        return gone;
+    }
+
+    /// Back to its place, unless something else is there: then it stays here.
+    bool put_back() {
+        const bool back = !move_new(held_, from_);
+        dir_.keep_contents(!back);
+        return back;
+    }
+
+private:
+    fs::path from_;
+    core::PrivateDir dir_;
+    fs::path held_;
+};
+
 /// In an owner-only directory beside the target, which has room for two names:
 /// the file held here, and the free one that a swap moves the target's file to.
 /// `original` is the file whose access rules it takes, none for a new one.
@@ -72,6 +119,17 @@ public:
         }
         cannot("replace", target_, static_cast<int>(error),
                kept_ ? "its text is in " + held_.string() + ": move it back" : replace_fix);
+    }
+
+    /// Puts the file in place where nothing is; false: something is there.
+    bool place() {
+        if (const auto refused = move_new(held_, target_)) {
+            if (refused.value() == ERROR_ALREADY_EXISTS || refused.value() == ERROR_FILE_EXISTS) {
+                return false;
+            }
+            cannot("create", target_, refused.value(), space_fix);
+        }
+        return true;
     }
 
     void rename_over() {

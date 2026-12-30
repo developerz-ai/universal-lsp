@@ -265,6 +265,10 @@ void MutDoc::set(MutVal object, std::string_view key, MutVal value) {
     }
 }
 
+MutVal MutDoc::field(MutVal object, std::string_view key) {
+    return yyjson_mut_obj_getn(object, key.data(), key.size());
+}
+
 void MutDoc::push(MutVal array, MutVal value) {
     if (!yyjson_mut_arr_append(array, value)) {
         throw core::InvariantError("rpc::MutDoc::push", "cannot append to a non-array",

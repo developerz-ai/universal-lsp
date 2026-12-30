@@ -3,8 +3,12 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_FAMILY_HPP
 
 #include "engine/index/name_family.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/mcp/tool_env.hpp"
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace ulsp::mcp::detail {
 
@@ -18,6 +22,10 @@ std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::Nam
 
 /// Why such a base stops a rename, for its summary; "" for none.
 std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family);
+
+/// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is
+/// written in. One that only may be is too: the rename lists it.
+bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit);
 
 } // namespace ulsp::mcp::detail
 

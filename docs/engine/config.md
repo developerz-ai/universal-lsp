@@ -245,7 +245,7 @@ Read when a process starts: a running daemon keeps what it started with (`ulsp d
 | `ULSP_CACHE_TTL`        | duration | 7d                                   | delete a workspace cache unused for this long; 0: never by age              |
 | `ULSP_DAEMON_IDLE_EXIT` | duration | 30m                                  | a daemon with no session and nothing loaded exits after this long; 0: never |
 | `ULSP_MAX_THREADS`      | count    | the cores, or the cgroup's CPU limit | at most this many worker threads                                            |
-| `ULSP_MEMORY_BUDGET`    | size     | a quarter of the RAM, at most 4G     | loaded workspaces over this unload, the longest unused first                |
+| `ULSP_MEMORY_BUDGET`    | size     | 1/4 RAM or 1/2 cgroup limit, max 4G  | loaded workspaces over this unload, the longest unused first                |
 | `ULSP_NO_UPDATE_CHECK`  | switch   | unset                                | never look for a newer release: no automatic update, no notice              |
 | `ULSP_WORKSPACE_GRACE`  | duration | 10m                                  | a workspace no session is attached to stays loaded this long                |
 | `ULSP_WORKSPACE_IDLE`   | duration | 1h                                   | a workspace no request used for this long unloads, sessions attached or not |

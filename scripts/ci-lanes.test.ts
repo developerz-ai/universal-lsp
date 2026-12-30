@@ -119,6 +119,7 @@ describe('the lanes of a CI run', () => {
           );
     }
     expect(starting).toEqual({
+      'deep.yml': ['cmake --preset "$PRESET" -DULSP_DEBUG_INFO=OFF'],
       // The macOS suite, by the script that ci.yml's cell runs: its flags are the same ones.
       'release.yml': [],
       'remote.yml': [

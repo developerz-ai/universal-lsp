@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -85,6 +86,9 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
     walk.push_scope({});
     walk.scopes_.back().type_params = std::move(free);
     walk.solver_.enter_class(klass);
+    for (const auto method : several_signatures(members, walk.source_)) {
+        walk.solver_.klass(klass).several.insert(walk.store_.intern(method));
+    }
     for (const auto m : members) {
         walk.class_member(m, klass, type, depth + 1);
         if (type_of(m) == "construct_signature") { // no member, and what a hover shows of it
@@ -126,6 +130,13 @@ TermId UnnamedTypes::member_of(TSNode n, int depth) {
     return out;
 }
 
+/// What a call of `function`, which the resolver knows, gives whatever it passes.
+static TermId made_by_any(TypeStore& store, std::string_view function) {
+    const auto made = store.external(store.intern(function));
+    store.passed().gives_any(made);
+    return made;
+}
+
 TermId UnnamedTypes::worked_out(std::string_view name, TSNode arguments, int depth) {
     auto& walk = *walk_;
     const bool instance = name == "InstanceType";
@@ -150,7 +161,7 @@ TermId UnnamedTypes::worked_out(std::string_view name, TSNode arguments, int dep
         return t.kind == TermKind::statics ? walk.store_.nominal(t.name) : walk.store_.unknown();
     }
     // What calling it gives, which its own file says; a variable of the name is no such function.
-    return bound == nullptr || bound->function() ? walk.store_.external(walk.store_.intern(value))
+    return bound == nullptr || bound->function() ? made_by_any(walk.store_, value)
                                                  : walk.store_.unknown();
 }
 

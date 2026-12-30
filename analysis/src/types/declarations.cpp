@@ -2,6 +2,7 @@
 // members.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -440,6 +441,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);
+    for (const auto method :
+         script() ? several_signatures(members, source_) : std::vector<std::string_view>{}) {
+        solver_.klass(sym).several.insert(store_.intern(method));
+    }
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
     }

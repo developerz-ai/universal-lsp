@@ -12,6 +12,7 @@
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
+#include "signatures.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -199,9 +200,9 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
         // What a provider gives is what it called: `return Store()`.
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
-        const auto callee = there.callee_of(type.substr(0, type.size() - 2), target.def);
-        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
-        return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
+        const auto [name, passed] = extract::called(type);
+        const auto callee = there.callee_of(name, target.def);
+        return walks_ < kMaxWalks ? Signatures(there).given(callee, passed) : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
@@ -275,8 +276,9 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     // `find()`: what the method returns; `store`: the field's type; `start(1)`: what it takes.
     const bool called = member.ends_with("()");
-    const auto [taker, parameter] = extract::taken(member);
-    const auto name = called ? member.substr(0, member.size() - 2) : taker.empty() ? member : taker;
+    const auto [taker, parameter, given] = extract::taken(member);
+    const auto [plain, passed] = extract::called(member);
+    const auto name = taker.empty() ? plain : taker;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
     there.walks_ = walks_;
@@ -336,7 +338,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
             return rec(t.file).is_static(t.def) == in.itself ||
                    !extract::is_member(rec(t.file).surface(), t.def);
         });
-        return meant ? FunctionTypes(there).taken(o.targets, parameter, &in) : std::nullopt;
+        const auto targets = Signatures(there).meant(o.targets, given);
+        return meant ? FunctionTypes(there).taken(targets, parameter, &in) : std::nullopt;
+    }
+    if (called && o.closed) {
+        return Signatures(*this).given(o, passed, &in);
     }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).

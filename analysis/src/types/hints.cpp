@@ -65,15 +65,15 @@ std::string_view FileTypes::built_in(TermId type) const {
 std::string FileTypes::argument_path(TermId type) const {
     auto path = foreign_path(type);
     if (path.empty() && !external_callee(type).empty()) {
-        path = std::string(external_callee(type)) + "()";
+        path = with_passed(present(type), std::string(external_callee(type)) + "()");
     }
     std::ranges::replace(path, ' ', ',');
     return path;
 }
 
 std::string FileTypes::hint(TermId type, std::string_view within, int depth) const {
-    auto out = nominal_name(type);
     const auto t = present(type);
+    auto out = with_passed(t, nominal_name(type)); // `on(1)`, what `on` takes, has no other name
     const auto args = store_.args(t);
     constexpr int kDeepest = 4;
     if (exhausted() || rules_.wrappers.empty() || store_.term(t).kind != TermKind::nominal ||
@@ -159,21 +159,21 @@ std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_n
     if (exhausted() || store_.term(type).kind != TermKind::foreign) {
         return {};
     }
-    std::vector<std::string_view> steps;
+    std::vector<std::string> steps;
     for (; store_.term(type).kind == TermKind::foreign;
          type = store_.shallow_const(store_.args(type)[0])) {
         auto step = store_.name(store_.term(type).name);
         if (rules_.properties_apart && step.starts_with(kPropertyMark)) {
             step.remove_prefix(kPropertyMark.size());
         }
-        steps.push_back(step);
+        steps.push_back(with_passed(type, step));
     }
     if (steps.front() == kClassItself && !itself) {
         return {}; // a class, not an instance: its name says it already
     }
     std::string out;
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
-        out = std::string(store_.name(base.name)) + "()";
+        out = with_passed(type, std::string(store_.name(base.name)) + "()");
     } else if (base.kind == TermKind::nominal) {
         out = base_name.empty() ? hint(type) : std::move(base_name);
         if (out.empty()) {
@@ -196,7 +196,8 @@ std::string_view FileTypes::external_callee(TermId type) const {
         return {};
     }
     const auto& t = store_.term(present(type));
-    return t.kind == TermKind::external ? store_.name(t.name) : std::string_view{};
+    return t.kind == TermKind::external ? extract::called(store_.name(t.name)).name
+                                        : std::string_view{};
 }
 
 } // namespace ulsp::analysis::types

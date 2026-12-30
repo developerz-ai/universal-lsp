@@ -119,6 +119,55 @@ private:
     std::optional<Places> places_; // of a language whose classes scope types
 };
 
+/// `make()`, with what is passed: what `callee`, a function that another file has, gives.
+std::string called(const FileTypes& types, TermId type, std::string_view callee) {
+    return types.with_passed(types.foreign_base(type), std::string(callee) + "()");
+}
+
+/// The functions and the variables that a definition of the file has for itself. A call of `open`
+/// that nothing in the file is behind leads to another file's; what it gave is read in a function
+/// with an `open` of its own as well, and there the resolver would find that one.
+class Hidden {
+public:
+    explicit Hidden(const extract::FileFacts& facts)
+        : parent_(facts.defs.parent), text_(facts.strings) {
+        const auto& defs = facts.defs;
+        const auto own = [&](extract::StrRef name, std::uint32_t scope) {
+            if (scope != extract::kNone && !extract::owns_members(defs.kind[scope])) {
+                own_.emplace_back(std::string_view(text_).substr(name.offset, name.length), scope);
+            }
+        };
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            own(defs.name[d], defs.parent[d]);
+        }
+        for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
+            own(facts.bindings.name[b], facts.bindings.scope[b]);
+        }
+        std::ranges::sort(own_);
+    }
+
+    Hidden(const Hidden&) = delete; // its names are views of its own text
+    Hidden& operator=(const Hidden&) = delete;
+    Hidden(Hidden&&) = delete;
+    Hidden& operator=(Hidden&&) = delete;
+    ~Hidden() = default;
+
+    /// Whether `name` is something else to who reads it in `definition`.
+    bool in(std::uint32_t definition, std::string_view name) const {
+        for (; definition != extract::kNone; definition = parent_[definition]) {
+            if (std::ranges::binary_search(own_, std::pair(name, definition))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    const std::vector<std::uint32_t>& parent_;
+    const std::string text_; // the hints are appended to that of the facts
+    std::vector<std::pair<std::string_view, std::uint32_t>> own_;
+};
+
 /// The type a hint says a value of `type` has: its name, or a path that leads there. `at` is in
 /// definition `in`.
 std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId type, std::uint32_t at,
@@ -130,7 +179,7 @@ std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId typ
         return local;
     }
     if (const auto callee = types.external_callee(type); !callee.empty()) {
-        return std::string(callee) + "()";
+        return called(types, type, callee);
     }
     auto path = types.foreign_path(type, true);
     return path.empty() ? path : locals.seen_from(at, in, std::move(path));
@@ -215,6 +264,21 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const bool spelled = on != "window" && extract::name_itself(path) == on;
         return spelled ? std::string{} : path;
     };
+    std::optional<Hidden> hidden;
+    // Whether the function that a value of `type` comes from is another one in definition `in`.
+    const auto hides = [&](std::uint32_t in, TermId type) {
+        const auto base = types.foreign_base(type);
+        const std::string function(types.external_callee(base));
+        const auto taken = types.nominal_name(base); // `on(1)`, what it takes
+        const auto callee = function.empty() ? extract::taken(taken).callee : function;
+        if (!script || in == extract::kNone || callee.empty()) {
+            return false;
+        }
+        if (!hidden) {
+            hidden.emplace(facts);
+        }
+        return hidden->in(in, callee);
+    };
     const bool python = types.rules().style == Style::python;
     // How often the module gives a name a value that is no definition's.
     StringMap<std::size_t> given;
@@ -243,7 +307,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             refs.receiver_via[r] = extract::TypeVia::type;
             continue;
         }
-        if (it == receivers.end() || types.null_answers(it->second->type)) {
+        if (it == receivers.end() || types.null_answers(it->second->type) ||
+            hides(refs.enclosing[r], it->second->type)) {
             continue;
         }
         const auto at = refs.range[r].bytes.begin;
@@ -266,7 +331,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         } else if (const auto own = types.built_in(type); !own.empty()) {
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
-            say(std::string(callee), extract::TypeVia::call_result);
+            const auto call = called(types, type, callee);
+            say(call.substr(0, call.size() - 2), extract::TypeVia::call_result);
         } else if (auto path = on_name(r, type); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         } else if (python) {
@@ -308,7 +374,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type) ||
             facts.str(d.type[i]).starts_with(extract::kTellsType) ||
-            (script && types.self_or_other(it->second->origin))) {
+            (script && types.self_or_other(it->second->origin)) || hides(i, it->second->type)) {
             continue; // what is called on it may be nil's, or of a class below
         }
         // A constant is made once, by the class whose body writes it, as an enum's member is.
@@ -343,7 +409,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                                        std::ranges::binary_search(providers, i))) {
             // `store = Store()` with an imported class, `store = make()` with an imported function;
             // `return Store()` of what nobody calls.
-            d.type[i] = add(held(*it->second, std::string(callee) + "()"));
+            d.type[i] = add(held(*it->second, called(types, type, callee)));
         } else if (const auto of = types.self_of(types.foreign_base(type));
                    (python || script) && !of.empty() && of == around) {
             // `this.me()`, where a base in another file has `me`: of whom this one is read of.

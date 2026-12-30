@@ -353,9 +353,9 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
 - **TypeScript: a callback's parameter that only the call decides.** `c` of
   `app.get("/", (c) => c.req.header("x"))` is what `get` says it calls the function with. Of several
-  signatures each has a say, for which of them a call means depends on the types of all it is given:
-  where two of those that have the place say two things, or one says nothing that a name says, `c`
-  has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
+  signatures each that the call may mean has a say
+  ([which](#typescript-several-signatures)), here by what is written alone: where two of them say
+  two things, or one says nothing that a name says, `c` has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
   that of a function given behind a spread argument, one whose type is a member's in the list itself
   (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
@@ -766,13 +766,16 @@ Then:
 - **TypeScript, JavaScript: a function expression called as what holds it.** A rename of `open` in
   `const open = function open() { open(); }` writes the call in it, and not the name behind
   `function`, which that call means; nothing is asked. Rename that name by hand.
-- **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
-  signatures, `min` is a guess, also where both give one type. The hint says `string()`, not how
-  many arguments the call passes, which is what chooses between them. In one file those are told
-  apart by their number; two that take as many are not, so `found` of `const found = await
-  detect(at, on)` has no type where one gives a `Found` and the other a promise of it. That needs
-  every signature kept with the types of its parameters, and the arguments compared with them.
-  1.5.2 took the first, right or wrong. Pinned: `KeptTypes`.
+- <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
+  gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
+  signature that takes a text, and by the number of arguments. An argument is told by how it is
+  written, or as a `string`, a `number`, a `boolean`, a list or a function by its type. A guess stays:
+  one of a named type (`find(row)` beside `find(at: Desk)`), or one that may be null, where another
+  signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
+  call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
+  and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signatures of two interfaces of one name, of which no order is known. The call itself is a
+  candidate of each signature. Pinned: `SeveralSignatures`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps

@@ -407,17 +407,17 @@ struct FileFacts {
         return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
     }
 
-    /// The types of a method's parameters, in brackets.
+    /// The types of a method's parameters, in brackets, without what they accept (kAccepts).
     std::string_view parameters_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? said : std::string_view{};
+        return said.starts_with('(') ? said.substr(0, said.find(kAccepts)) : std::string_view{};
     }
 
     /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
     /// named_by_arity() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? std::string_view{} : said;
+        return said.starts_with('(') || said.starts_with(kAccepts) ? std::string_view{} : said;
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.

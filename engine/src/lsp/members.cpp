@@ -111,7 +111,7 @@ public:
         case TypeVia::type:
             return value(type, owners_.here(), enclosing);
         case TypeVia::call_result:
-            return result(owners_.function(type, owners_.here()));
+            return result(owners_.function(analysis::extract::called(type).name, owners_.here()));
         case TypeVia::member_path:
             return along(type);
         case TypeVia::none:
@@ -238,7 +238,7 @@ private:
                     step.remove_prefix(1);
                 }
                 const bool instance = step.ends_with("()~.");
-                const auto name = step.substr(0, step.find_first_of("(~"));
+                const auto name = step.substr(0, step.find_first_of("(;~"));
                 const auto found = member(*at, name);
                 // `new()~.`: an instance of the class, unless it has its own `new`.
                 at = found ? result(found, at->types.front()) : instance ? of(*at) : Receiver{};
@@ -261,7 +261,7 @@ private:
             return value(step.substr(0, step.size() - 2), owners_.here(), enclosing);
         }
         if (step.ends_with("()")) {
-            return result(owners_.function(step.substr(0, step.size() - 2), owners_.here()));
+            return result(owners_.function(analysis::extract::called(step).name, owners_.here()));
         }
         std::vector<std::uint32_t> rows;
         for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {

@@ -46,6 +46,11 @@ struct Binding {
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
     bool hoisted = false;
+    /// TypeScript: a function of the file's with signatures that give different types. Which one a
+    /// call means the resolver says.
+    bool several = false;
+    /// The type its first signature says it gives, as it is written; empty: none.
+    std::string_view gives{};
     /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
     /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
     /// it says nothing of it.

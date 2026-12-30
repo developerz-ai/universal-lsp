@@ -10,6 +10,7 @@
 #include "java_parameters.hpp"
 #include "rust_attributes.hpp"
 #include "script_blocks.hpp"
+#include "typescript_accepts.hpp"
 #include "typescript_signatures.hpp"
 
 #include <algorithm>
@@ -284,6 +285,9 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = rust(method, source);
     } else if (language == "typescript" || language == "tsx") {
         out = typescript_parameters(method, source, at);
+        const auto accepts = typescript_accepts(method, source);
+        out = out.size() > kLongestList ? std::string{} : out;
+        return accepts && accepts->size() <= kLongestList ? out + kAccepts + *accepts : out;
     }
     return out.size() > kLongestList ? std::string{} : out;
 }

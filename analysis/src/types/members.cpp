@@ -157,8 +157,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             read_elsewhere(whole, c, index);
             return true;
         }
-        if (found == kNoId && !local) {
-            // A type from another file: its member is the resolver's to find.
+        if (found == kNoId && !local) { // a type from another file: the resolver finds it
             read_elsewhere(obj, c, index);
             return true;
         }
@@ -174,6 +173,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             } else {
                 read_missing(store_.nominal(klass), c, index);
             }
+            return true;
+        }
+        if (classes_[owner].several.contains(c.member)) {
+            read_elsewhere(whole, c, index);
             return true;
         }
         if ((!extensions_.empty() || !local_extensions_.empty()) && seen_extension(c) != kNoId) {
@@ -209,7 +212,8 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         searched_class(klass, c.member);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {
-                unify(c.b, s->second, index);
+                const bool several = info->several.contains(c.member);
+                unify(c.b, several ? foreign(foreign_class(klass), c.member) : s->second, index);
                 return true;
             }
         }
@@ -334,7 +338,7 @@ bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index
     // `x.run = (at) => ..`, with a `run(at: Place)` in this file: a path would be another type
     // beside the one that the assignment gives `at`. What has no type here, `(row: Row) => void`
     // or one of two, and all of `...rows: Row[]` the resolver reads as they are written.
-    const auto [method, place] = extract::taken(store_.name(c.member));
+    const auto [method, place, _] = extract::taken(store_.name(c.member));
     const auto name = method.empty() ? kNoId : store_.intern(std::string(method));
     bool local = false;
     Sym owner = kNoId;

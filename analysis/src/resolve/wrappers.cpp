@@ -140,7 +140,11 @@ std::optional<std::optional<TypeIn>> Wrappers::gives(const types::WrapperRule& r
         return type;
     }
     const bool syntax = step.starts_with(kSyntaxStep);
-    const auto plain = syntax ? step.substr(1) : step;
+    std::string bare; // `at;=0()` without what is passed
+    if (const auto call = extract::called(step); step.ends_with("()") && !call.name.empty()) {
+        bare = std::string(call.name) + "()";
+    }
+    const auto plain = syntax ? step.substr(1) : bare.empty() ? step : std::string_view(bare);
     const auto passed = syntax && plain.starts_with(extract::kPassedTo) ? plain.substr(1) : "";
     const auto name = !passed.empty()         ? extract::passed_to(passed).method
                       : plain.ends_with("()") ? plain.substr(0, plain.size() - 2)

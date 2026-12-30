@@ -147,7 +147,7 @@ TermId Solver::zonk_at(TermId t, int depth) {
         if (term.kind == TermKind::nominal) {
             out = store_.nominal(term.name, args);
         } else if (term.kind == TermKind::foreign) {
-            out = store_.foreign(term.name, args.front());
+            out = store_.with_args(t, args);
         } else if (term.kind == TermKind::function) {
             const auto result = args.back();
             args.pop_back();

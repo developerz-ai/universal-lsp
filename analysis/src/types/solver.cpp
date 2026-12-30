@@ -116,6 +116,7 @@ void Solver::bind(VarId root, TermId t, std::uint32_t reason) {
     auto& v = store_.var(root);
     v.binding = t;
     v.reason = reason;
+    store_.passed().comes(root, t, reason);
     changed(root);
 }
 
@@ -207,6 +208,7 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             if (bound == store_.unknown()) {
                 absorb(r, other, reason); // poisoned: still met, still decomposed
             } else if (bound != kNoId) {
+                store_.passed().comes(r, other, reason);
                 pairs_.push_back({.a = flat_binding(r), .b = other, .owner = r});
             } else if (other != store_.unknown() && doubts_.type_parameters.contains(r)) {
                 poison(r, reason); // `T` and a `Row`: two shapes, as in any conflict

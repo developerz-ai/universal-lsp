@@ -92,6 +92,7 @@ add_library(ulsp_analysis
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
+    src/extract/typescript_accepts.cpp
     src/extract/typescript_signatures.cpp
     src/extract/parameter_list.cpp
     src/extract/vocabulary.cpp
@@ -174,6 +175,7 @@ add_library(ulsp_analysis
     src/resolve/accessors.cpp
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
+    src/resolve/signatures.cpp
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
     src/resolve/in_place.cpp
@@ -296,7 +298,9 @@ add_library(ulsp_analysis
     src/types/aliases.cpp
     src/types/annotate.cpp
     src/types/annotations.cpp
+    src/types/arguments.cpp
     src/types/bindings.cpp
+    src/types/called_types.cpp
     src/types/calls.cpp
     src/types/conditions.cpp
     src/types/conflicts.cpp
@@ -326,6 +330,7 @@ add_library(ulsp_analysis
     src/types/provided.cpp
     src/types/parts.cpp
     src/types/places.cpp
+    src/types/passed.cpp
     src/types/patterns.cpp
     src/types/rebinds.cpp
     src/types/receiver_methods.cpp

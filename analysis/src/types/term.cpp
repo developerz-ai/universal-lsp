@@ -207,7 +207,9 @@ TermId TypeStore::with_args(TermId id, std::span<const TermId> args) {
     }
     const auto old = labels(id); // of a record alone
     const std::vector<Sym> names(old.begin(), old.end());
-    return cons(t.kind, t.name, args, names);
+    const auto made = cons(t.kind, t.name, args, names);
+    passed_.also(made, id);
+    return made;
 }
 
 TermId TypeStore::fresh_var(std::uint32_t level) {

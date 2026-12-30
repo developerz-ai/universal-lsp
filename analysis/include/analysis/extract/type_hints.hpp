@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -27,11 +28,43 @@ enum class TypeVia : std::uint8_t {
     member_path,
 };
 
+/// Behind the name in a step that calls: what the calls of it here pass, for the resolver to choose
+/// between the signatures of a TypeScript function. `pick;'a';n()` is what `pick('a', 1 + 2)`
+/// gives, `pick;'a'|n()` what one with a string and one with a number do, `on;'data';c1(1)` what
+/// `on` takes second in such a call, `pick()` that of a call without arguments. Each is `'row'` or
+/// `=12`, written out, or a mark: `s` a string, `n` a number, `b` a boolean, `t` true, `f` false,
+/// `u` null or undefined, `a` a list, `o` an object, `c` a function, `c1` one that says no type of
+/// its one parameter, `O` an object of a class, `x` anything; `S`, `N`, `B`, `A` and `C` are what a
+/// value's type says, not its text.
+inline constexpr char kPasses = ';';
+/// After kPasses: `make(...all)`, `make<Row>()`.
+inline constexpr std::string_view kNotTold = "?";
+/// Between two such calls.
+inline constexpr char kOrPasses = '|';
+/// Behind the list in Defs::parameters: what each parameter of one of several signatures accepts,
+/// by the same marks (extract/typescript_accepts.hpp).
+inline constexpr char kAccepts = '#';
+
+struct Called {
+    std::string_view name;
+    std::optional<std::string_view> passed; // nullopt: not told
+};
+
+/// Of `pick;'a'()`, and of `pick;'a'` alone.
+constexpr Called called(std::string_view step) noexcept {
+    step.remove_suffix(step.ends_with("()") ? 2 : 0);
+    const auto cut = std::min(step.find(kPasses), step.size());
+    const auto passed = step.substr(std::min(cut + 1, step.size()));
+    return {.name = step.substr(0, cut),
+            .passed = passed == kNotTold ? std::nullopt : std::optional(passed)};
+}
+
 /// In a path, what parameter 1 of `boot` takes: `boot(1)`, `Hub start(1)`. As a Defs::receiver it
 /// may be the first step: TypeScript's `boot(name, { tick() {} })`.
 struct Taken {
     std::string_view callee; // empty: the step is no parameter
     std::uint32_t parameter = 0;
+    std::optional<std::string_view> passed{}; // Called::passed of the call
 };
 
 constexpr Taken taken(std::string_view step) noexcept {
@@ -46,7 +79,41 @@ constexpr Taken taken(std::string_view step) noexcept {
         }
         at = at * 10 + static_cast<std::uint32_t>(c - '0');
     }
-    return {.callee = step.substr(0, open), .parameter = at};
+    const auto [name, passed] = called(step.substr(0, open));
+    return {.callee = name,
+            .parameter = at,
+            .passed = name.size() == open ? std::nullopt : passed}; // an argument there is
+}
+
+/// `'row'` for a text in any quotes, for an argument as for a type. One that a step cannot hold,
+/// with a blank or a comma in it, is told by a number of its own (FNV-1a). Empty for one with a
+/// `\\`.
+inline std::string passed_text(std::string_view quoted) {
+    const auto text = quoted.size() < 2 ? std::string_view{} : quoted.substr(1, quoted.size() - 2);
+    if (quoted.size() < 2 || text.find('\\') != std::string_view::npos) {
+        return {};
+    }
+    constexpr std::size_t kLongest = 40;
+    const auto plain = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+               c == '_' || c == '-';
+    };
+    if (text.size() <= kLongest && std::ranges::all_of(text, plain)) {
+        return "'" + std::string(text) + "'";
+    }
+    std::uint64_t hash = 0xcbf29ce484222325U;
+    for (const char c : text) {
+        hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3U;
+    }
+    return "'#" + std::to_string(hash) + "'";
+}
+
+/// `=12` for a number of digits alone; empty for any other.
+inline std::string passed_number(std::string_view digits) {
+    constexpr std::size_t kLongest = 18;
+    const bool plain = !digits.empty() && digits.size() <= kLongest &&
+                       std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; });
+    return plain ? "=" + std::string(digits) : std::string{};
 }
 
 /// The step of a member path that is the class itself, not an instance.
@@ -265,6 +332,8 @@ inline constexpr std::string_view kNoFunction = "-";
 inline constexpr std::string_view kRestOf = "...";
 /// In the place of the list, `(:Handler<=>)`: called as a value of that type is.
 inline constexpr std::string_view kCalledAs = "(:";
+/// What is kCalledAs a kNoFunction: a shape, and the function behind its own signatures.
+inline constexpr std::string_view kNothingCalls = "(:-)";
 
 /// The step `'(0)`: what the function, which the type is, is called with first.
 constexpr bool calls_with(std::string_view step) noexcept {

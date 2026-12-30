@@ -367,13 +367,17 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             }
             unify(c.b, instance(term.name, {}), index);
         } else if (foreign_type && builtins_.names_values) { // `const own = make; own()`
-            unify(c.b, store_.external(store_.term(store_.args(callee)[0]).name), index);
+            const auto made = store_.external(store_.term(store_.args(callee)[0]).name);
+            store_.passed().gives(made, index);
+            unify(c.b, made, index);
         } else if (foreign_type) {
             unify(c.b, made_elsewhere(store_.term(store_.args(callee)[0]).name, callee), index);
         } else if (term.kind == TermKind::foreign && !store_.name(term.name).ends_with(")")) {
             // `repo.find()`, Repo from another file: what `find` returns.
             const auto called = std::string(store_.name(term.name)) + "()";
-            unify(c.b, store_.foreign(store_.intern(called), store_.args(callee)[0]), index);
+            const auto made = store_.foreign(store_.intern(called), store_.args(callee)[0]);
+            store_.passed().gives(made, index);
+            unify(c.b, made, index);
         } else if (term.kind == TermKind::function) {
             const auto made = signatures_.find(index);
             const bool again = made != signatures_.end(); // its arguments flow already

@@ -84,7 +84,6 @@ bool behind_signatures(TSNode definition, std::string_view source) {
 }
 
 /// Of what no call reaches: kCalledAs a kNoFunction.
-constexpr std::string_view kNothingCalls = "(:-)";
 
 bool one_name(TSNode type) {
     constexpr std::array names{std::string_view{"type_identifier"},

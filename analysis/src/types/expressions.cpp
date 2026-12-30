@@ -1,5 +1,6 @@
 // Expressions: each node's type, by its rule's role.
 #include "analysis/parse/children.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -412,13 +413,23 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         std::string_view(ts_node_type(arg_nodes.front())) == "variadic_placeholder") {
         return store_.unknown(); // PHP `$repo->find(...)`: the method itself, as a Closure
     }
-    if (const auto* b = bare ? lookup(text(callee)) : nullptr; b != nullptr && b->overloaded) {
+    const auto* bound = bare ? lookup(text(callee)) : nullptr;
+    const bool several = bound != nullptr && bound->several; // `args` may move what it stands in
+    // What a function of another file gives, or one with several signatures: the resolver holds
+    // each against what is passed.
+    const auto as_resolved = [&] {
+        const auto given = store_.external(store_.intern(text(callee)));
+        return script()
+                   ? called_as(solver_, given, passed_arguments(n, source_, args), why(n, "call"))
+                   : given;
+    };
+    if (bound != nullptr && bound->overloaded) {
         for (const auto a : arg_nodes) {
             (void)expr(a, depth + 1);
         }
         return store_.unknown();
     }
-    if (bare && lookup(text(callee)) == nullptr) {
+    if (bare && bound == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).
         const bool runs_on_given =
@@ -426,14 +437,14 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end();
         for (const auto a : arg_nodes) {
             if (!runs_on_given) {
-                (void)expr(a, depth + 1);
+                args.push_back(expr(a, depth + 1));
                 continue;
             }
             // `with(till) { open() }`: no row reads Kotlin's value_argument, which holds the till.
             const auto held = rule(a) == nullptr ? named(a) : std::vector<TSNode>{};
             site(callee, SiteKind::receiver, expr(held.size() == 1 ? held.front() : a, depth + 1));
         }
-        return own_members() ? store_.external(store_.intern(text(callee))) : store_.unknown();
+        return own_members() ? as_resolved() : store_.unknown();
     }
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
@@ -462,38 +473,19 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
             return held;
         }
     }
+    if (several) {
+        return as_resolved();
+    }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
+    if (auto passed = script() ? passed_arguments(n, source_, args) : std::nullopt) {
+        store_.passed().passes(made, std::move(*passed));
+    }
     if (const auto whose = rules_.style == Style::python || script() ? object : on;
         whose != kNoId) {
         solver_.called_on(made, whose);
     }
     return through == kNoId ? out : read_through(n, r, through, out);
-}
-
-bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {
-    const auto cut = r.arguments.find('/');
-    const auto holder = part(n, std::string_view(r.arguments).substr(0, cut));
-    const auto arguments = field(n, r.arguments);
-    bool any = false;
-    const auto walk = [&] {
-        for (const auto c : named(holder)) {
-            if (!ts_node_eq(c, arguments)) {
-                visit(c, depth + 1);
-                any = true;
-            }
-        }
-    };
-    if (std::ranges::find(rules_.rebinds_self, callee) != rules_.rebinds_self.end()) {
-        on_other_self(walk);
-    } else if (rules_.library_block(callee)) {
-        self_.push_back(store_.unknown()); // `this`; a bare name stays the class's
-        walk();
-        self_.pop_back();
-    } else {
-        walk();
-    }
-    return any;
 }
 
 } // namespace ulsp::analysis::types::detail

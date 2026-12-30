@@ -161,6 +161,9 @@ public:
     /// calls of its own (Ruby's `nil.to_s`; a gem may add any): no one class
     /// has the member sent to it.
     bool null_answers(TermId type) const;
+    /// `step`, the call `find()` or its parameter `on(1)`, that leads to `type`, with what such
+    /// calls here pass: `find;'a'()` (extract::kPasses). TypeScript; any other step as it is.
+    std::string with_passed(TermId type, std::string_view step) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type

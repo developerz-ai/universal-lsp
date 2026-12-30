@@ -1,5 +1,6 @@
 #include "analysis/types/infer.hpp"
 
+#include "called_types.hpp"
 #include "engine/core/error.hpp"
 #include "generator.hpp"
 
@@ -31,6 +32,9 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     b.closed_classes = rules.closed_classes;
     b.wrappers = !rules.wrappers.empty();
     b.names_values = rules.style == Style::typescript;
+    if (b.names_values) {
+        store.passed().keep();
+    }
     if (!rules.constructor.empty()) {
         b.constructor = store.intern(rules.constructor);
     }
@@ -110,12 +114,16 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
             out->diagnostics_.clear(); // the check itself ran out: nothing is trusted
         }
     }
+    detail::CalledTypes called(out->store_, out->solver_, rules.array_type);
+    const auto solved = [&](TermId origin) {
+        return out->exhausted() ? out->store_.unknown() : out->solver_.zonk(called.of(origin));
+    };
     for (auto& s : out->sites_) {
-        s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
+        s.type = solved(s.origin);
     }
     out->implemented_ = std::move(generator.implemented());
     for (auto& each : out->implemented_) {
-        each.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(each.type);
+        each.type = solved(each.type);
     }
     auto key = [](const Site& s) {
         return std::tuple{s.span.begin, ~s.span.end, s.kind, s.type, s.origin};

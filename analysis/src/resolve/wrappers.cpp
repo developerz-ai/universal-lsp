@@ -5,6 +5,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -88,7 +89,10 @@ std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
         Lookup there(ws, in.file, lookup_.rec(in.file).surface(), lookup_.consulted_,
                      lookup_.stems_);
         there.at_ = in.at;
-        const auto named = there.types_named(in.type, in.enclosing);
+        auto named = there.types_named(in.type, in.enclosing);
+        if (there.self_.unseen_names == extract::UnseenNames::es_module) {
+            named = meant_as(ws, std::move(named), extract::RefContext::type);
+        }
         if (!named.found()) {
             return rule == nullptr ? std::nullopt : std::optional(Opened{.rule = rule, .in = in});
         }

@@ -358,8 +358,8 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
 std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
     const auto& facts = r.surface();
     const auto& defs = facts.defs;
-    if (r.unseen_names != extract::UnseenNames::es_module ||
-        defs.kind[def] != extract::DefKind::interface) {
+    if (r.unseen_names != extract::UnseenNames::es_module || !extract::names_type(defs.kind[def]) ||
+        extract::names_value(defs.kind[def])) {
         return std::nullopt;
     }
     const auto rows = r.by_name.find(r.def_name[def]);

@@ -79,7 +79,8 @@ bool of_a_namesake(const FileRecord& record, std::uint32_t owner, std::uint32_t 
     }
     const auto beside = [&](std::uint32_t type, std::uint32_t value) {
         const auto kind = facts.defs.kind[value];
-        return facts.defs.kind[type] == DefKind::interface &&
+        const auto of_type = facts.defs.kind[type];
+        return extract::names_type(of_type) && !extract::names_value(of_type) &&
                (kind == DefKind::constant || kind == DefKind::variable);
     };
     return !facts.block_of(owner).empty() || !facts.block_of(of).empty() || beside(owner, of) ||

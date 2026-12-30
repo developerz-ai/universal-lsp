@@ -11,6 +11,7 @@
 #include "python_exports.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -111,6 +112,38 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
         return self_.imports[row].external && !declared_here(row);
     });
+}
+
+Outcome Lookup::same_module(Sid name, RefContext context) {
+    // A package is a directory in Go, and in the JVM languages where none is declared:
+    // its files share one namespace without importing each other.
+    if (!self_.directory_package) {
+        return {};
+    }
+    if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
+        return jvm_package(name, context, std::span(&self_.package, 1), false);
+    }
+    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
+    std::vector<SymRef> found;
+    for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
+        const auto& r = rec(f);
+        if (f == file_ || !r.live || r.family != self_.family ||
+            (jvm && r.package != self_.package)) {
+            continue;
+        }
+        if (const auto rows = r.exports.find(name); !rows.empty()) {
+            for (const auto d : rows) {
+                ++ws_.candidates_examined;
+                const auto& defs = r.surface().defs;
+                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
+                    seen_bare(self_, r, d) &&
+                    !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
+                    found.push_back({f, d});
+                }
+            }
+        }
+    }
+    return Outcome::of(std::move(found), Provenance::resolved);
 }
 
 Tri Lookup::behind_import(std::string_view path, std::uint32_t enclosing) const {

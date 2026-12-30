@@ -774,6 +774,11 @@ count as changed.
   in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
   which another file may call by a guess. An interface and an alias hide no value: `Api.load()` and
   `new Api()` beside a function's `interface Api {}` are of the imported class.
+- **One name of TypeScript may be a type, a value and a namespace** (`meant_as`, `base_of` in
+  `resolve/outcome.cpp`): of `interface Kit` and `const Kit` a call, a read and a `new` mean the
+  constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
+  `namespace Iterable` of functions is the library's. A class `extends` a value
+  (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting

@@ -169,9 +169,16 @@ bool accepts(extract::RefContext context, extract::DefKind kind,
 /// (extract::names_value). Not told of a base, which is a type behind `implements`.
 bool of_value(extract::RefContext context) noexcept;
 
-/// `o`, what a name may be, for a use of it as a value: `const Kit` and not the `interface Kit`
-/// beside it.
+/// ECMAScript: `o`, what a name may be, for a use of it as a value: `const Kit` and not the
+/// `interface Kit` beside it. An interface alone stays.
 Outcome values_of(Workspace& ws, Outcome o);
+
+/// The same for a use as `context`. A type and a base are no namespace: parked where it is none
+/// else, as `Iterable<Row>` is the library's beside a `namespace Iterable` of functions.
+Outcome meant_as(Workspace& ws, Outcome o, extract::RefContext context);
+/// The same for the base of a type. `value`: a class `extends` it, and of a class and an interface
+/// that is the class; an interface alone says what the constant beside it makes.
+Outcome base_of(Workspace& ws, Outcome o, bool value);
 
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of

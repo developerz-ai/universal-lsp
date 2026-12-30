@@ -86,17 +86,6 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
 
-/// How a class has a base: as its superclass (and any other language's base), or in Ruby a
-/// module by one of the calls that add one; a PHP trait is `included`. The last two are its
-/// singleton class's: `extend M`, and `prepend M` in `class << self`, which is asked before the
-/// class's own methods.
-enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
-inline constexpr std::uint8_t kMixinListed = 1U << 7U;
-
-constexpr bool of_singleton_class(Mixin mixin) noexcept {
-    return mixin == Mixin::extended || mixin == Mixin::extended_first;
-}
-
 struct Refs {
     std::vector<RefContext> context;
     std::vector<StrRef> name;
@@ -134,10 +123,16 @@ struct Refs {
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
     /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
-    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate.
+    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate. Of a base of
+    /// ECMAScript what base_is_value() does.
     std::vector<std::uint8_t> mixin;
 
-    Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
+    Mixin mixed(std::uint32_t row) const {
+        return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue));
+    }
+
+    /// Of a base of TypeScript or JavaScript: `B` of `class A extends B`, no type but a value.
+    bool base_is_value(std::uint32_t row) const { return (mixin[row] & kBaseValue) != 0; }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }

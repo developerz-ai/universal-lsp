@@ -459,7 +459,8 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (item.empty() && context == extract::RefContext::call &&
             out.kind == Outcome::Kind::none && holds_functions(self_.language)) {
             // Go's `var New = errors.New`: the module's variable is what is called.
-            if (auto value = in_exports(imp.targets, name, extract::RefContext::read);
+            if (auto value =
+                    values_of(ws_, in_exports(imp.targets, name, extract::RefContext::read));
                 value.certain() && value.targets.front().def != extract::kNone &&
                 may_hold_function(rec(value.targets.front().file)
                                       .surface()

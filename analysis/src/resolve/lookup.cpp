@@ -10,7 +10,6 @@
 #include "inherited_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "overloads.hpp"
-#include "paths.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
@@ -18,7 +17,6 @@
 #include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
-#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -114,6 +112,17 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    if (self_.unseen_names == extract::UnseenNames::es_module) {
+        // `export { Kit }` at the top of a file hands on the interface as well as the constant.
+        const auto context = facts_.refs.context[ref];
+        const bool all = context == RefContext::read && call.from == extract::kNone &&
+                         facts_.refs.receiver[ref].length == 0;
+        if (context == RefContext::inherit) {
+            o = base_of(ws_, std::move(o), facts_.refs.base_is_value(ref));
+        } else if (!all) {
+            o = meant_as(ws_, std::move(o), context);
+        }
+    }
     add_miscounted(o, miscounted_);
     quoted.hide(ref, o);
     const Overloads overloads(*this);
@@ -166,7 +175,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
 
 Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto& refs = facts_.refs;
-    const auto context = refs.context[ref];
+    const bool made = refs.context[ref] == RefContext::inherit && refs.base_is_value(ref) &&
+                      refs.receiver[ref].length == 0;
+    // `class A extends B`, beside an `interface B`: as `new B()` means it.
+    const auto context = made ? RefContext::instantiate : refs.context[ref];
     if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
         return {}; // a keyword label binds through keyword_argument only
     }
@@ -346,8 +358,12 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return PythonUses(*this).as_bound(chain(text, context, enclosing), text, context,
                                           enclosing);
     }
-    return c_family(self_.language) ? cpp_bare(text, context, enclosing, extract::kNone)
-                                    : chain(text, context, enclosing);
+    if (c_family(self_.language)) {
+        return cpp_bare(text, context, enclosing, extract::kNone);
+    }
+    auto o = chain(text, context, enclosing);
+    const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+    return script && context == RefContext::call ? meant_as(ws_, std::move(o), context) : o;
 }
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
@@ -374,8 +390,8 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     };
     auto own = local(name, context, enclosing);
     // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
-    const bool type_alone = self_.unseen_names == extract::UnseenNames::es_module &&
-                            of_value(context) && own.found() &&
+    const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+    const bool type_alone = script && of_value(context) && own.found() &&
                             std::ranges::none_of(own.targets, [&](SymRef t) {
                                 return extract::names_value(facts_.defs.kind[t.def]);
                             });
@@ -391,6 +407,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.
     const bool may_hold = context == RefContext::call && holds_functions(self_.language);
+    const auto held = [&](Outcome o) { return script ? values_of(ws_, std::move(o)) : o; };
     const auto variable = [&](const Outcome& o) {
         if (!o.certain()) {
             return false;
@@ -399,7 +416,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             rec(o.targets.front().file).surface().defs.kind[o.targets.front().def]);
     };
     if (may_hold) {
-        if (auto o = local(name, RefContext::read, enclosing); variable(o)) {
+        if (auto o = held(local(name, RefContext::read, enclosing)); variable(o)) {
             return o;
         }
     }
@@ -434,8 +451,8 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     }
     if (auto o = imported(name, text, context, enclosing); ends(o)) {
         if (may_hold && !o.found()) {
-            auto held = imported(name, text, RefContext::read, enclosing);
-            return variable(held) ? held : o;
+            auto value = held(imported(name, text, RefContext::read, enclosing));
+            return variable(value) ? value : o;
         }
         return o;
     }
@@ -462,38 +479,6 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     return global(name, context, false, false, enclosing);
-}
-
-Outcome Lookup::same_module(Sid name, RefContext context) {
-    // A package is a directory in Go, and in the JVM languages where none is declared:
-    // its files share one namespace without importing each other.
-    if (!self_.directory_package) {
-        return {};
-    }
-    if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
-        return jvm_package(name, context, std::span(&self_.package, 1), false);
-    }
-    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
-    std::vector<SymRef> found;
-    for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
-        const auto& r = rec(f);
-        if (f == file_ || !r.live || r.family != self_.family ||
-            (jvm && r.package != self_.package)) {
-            continue;
-        }
-        if (const auto rows = r.exports.find(name); !rows.empty()) {
-            for (const auto d : rows) {
-                ++ws_.candidates_examined;
-                const auto& defs = r.surface().defs;
-                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
-                    seen_bare(self_, r, d) &&
-                    !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
-                    found.push_back({f, d});
-                }
-            }
-        }
-    }
-    return Outcome::of(std::move(found), Provenance::resolved);
 }
 
 } // namespace ulsp::analysis::resolve

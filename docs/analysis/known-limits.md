@@ -266,17 +266,12 @@ brackets are those of three folders of VS Code, unless another project is named.
   `self.x` and a global `var` on `window` are not followed. Of all that a script may say is there,
   `declare const window: Desk` alone is a definition here: every `window` is that one then, and a guess.
   Pinned: `GlobalTypes`, `ProjectConfig`.
-- **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
-  with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
-- **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
-  imported class `Till`, `class Desk extends Till` is built on the interface, as with `implements`.
-  After `const till = new Till()` there, `till.open()` is a guess. Pinned: `BlockItems`.
 - **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
   `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
   again (234).
-- **An interface and a constant of one name.** With `interface Money extends Coin` beside
-  `const Money = make({ min() { } })`, `min` of a value of the type `Money` is the constant's, where the
-  checker names `Coin.min` (24 more in zod than in 1.4.0).
+- **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
+  own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
+  guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
 
 ## Bases
 

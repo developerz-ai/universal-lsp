@@ -153,6 +153,15 @@ std::uint8_t php_mixin(TSNode name) {
                                                                                    : Mixin::none);
 }
 
+std::uint8_t script_base(TSNode name) {
+    auto around = parse::parent_of(name);
+    if (is(around, "member_expression")) { // `extends api.Base`
+        around = parse::parent_of(around);
+    }
+    return is(around, "extends_clause") || is(around, "class_heritage") ? kBaseValue
+                                                                        : std::uint8_t{0};
+}
+
 Span signature_span(TSNode def, TSNode name, std::string_view source) {
     const auto begin = ts_node_start_byte(def);
     auto end = ts_node_end_byte(def);

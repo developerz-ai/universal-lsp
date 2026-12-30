@@ -101,6 +101,12 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
             return o.provenance == provenance && base && base->def != extract::kNone ? base
                                                                                      : std::nullopt;
         }
+        if (self_.unseen_names == extract::UnseenNames::es_module) {
+            const auto context =
+                ref.value ? extract::RefContext::instantiate : extract::RefContext::type;
+            const auto o = base_of(ws_, by_name(name, context, enclosing), ref.value);
+            return o.provenance == provenance ? o.definition() : std::nullopt;
+        }
         // A base is named from the scope around the class: in C++, looked up inside it, finding
         // the base would need the base; in the others what a class inherits is not seen in its
         // own head.
@@ -150,6 +156,9 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return std::nullopt;
     }
     auto base = imported_member(receiver, name, extract::RefContext::type, scope);
+    if (self_.unseen_names == extract::UnseenNames::es_module) {
+        base = base_of(ws_, std::move(base), ref.value);
+    }
     if (self_.language == "python") {
         base = PythonUses(*this).member(std::move(base), qualifier, name,
                                         extract::RefContext::inherit, scope);

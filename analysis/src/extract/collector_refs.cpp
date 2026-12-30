@@ -386,6 +386,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
             : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
+            : script && r.context == RefContext::inherit              ? script_base(r.name)
             : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}

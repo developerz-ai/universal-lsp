@@ -123,8 +123,8 @@ kernel, one path on every platform), `shim.cpp` (finding a daemon). Because two 
 | crash            | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)).                                                                                                            |
 
 `ulsp daemon status` prints every workspace, and whether this `ulsp` keeps itself up to date;
-`ulsp daemon stats` the footprint (threads, anon/mapped RSS, context switches, loaded
-workspaces, `at_rest`); `ulsp daemon stop` drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
+`ulsp daemon stats` the footprint (threads, anon/mapped RSS, context switches, the memory budget,
+loaded workspaces, `at_rest`); `ulsp daemon stop` drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
 milliseconds.
 
 ### How it stops
@@ -206,7 +206,9 @@ file again, and the first that fits comes after one that says how many are missi
   `ULSP_WORKSPACE_GRACE` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
   `min(25 % RAM, half of the cgroup's memory limit, 4 GiB)`), the least recently used —
   idle ones first — checkpoints and drops its heap; its next request reloads warm from the
-  cache. `status` reports anonymous and mapped RSS apart.
+  cache. `status` reports anonymous and mapped RSS apart, and both it and `stats` what the
+  budget came to. A limit of cgroup v1 counts as none: set the variable there, and
+  `ULSP_MAX_THREADS` for its CPU limit.
 
 ### Idle offload
 

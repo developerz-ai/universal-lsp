@@ -428,6 +428,7 @@ private:
             add("mapped_rss", f->mapped_rss);
             add("context_switches", f->context_switches);
         }
+        add("memory_budget", registry().options().memory_budget);
         add("interactive_threads", sessions_.workers());
         add("sessions", sessions_.count());
         add("lsp_clients", sessions_.count(ClientKind::lsp));

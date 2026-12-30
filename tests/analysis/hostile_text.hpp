@@ -27,11 +27,6 @@
 
 namespace ulsp::analysis::test {
 
-// Parse whatever the text looks like: the default policy would turn most of
-// these inputs away as minified before the extractor saw them.
-inline constexpr extract::SkipPolicy kParseAnything{
-    .max_bytes = std::numeric_limits<std::size_t>::max(), .read_minified = true};
-
 /// Requests stop when the budget runs out, unless destroyed first.
 class Deadline {
 public:

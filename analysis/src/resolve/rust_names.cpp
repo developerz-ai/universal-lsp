@@ -160,6 +160,19 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
         return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
     });
+    // `use crate::a; use a::f;`: used() starts at the module, and the block has another `a`.
+    const auto starts_in_a_block = [&](const RustUse& use) {
+        bool any = false;
+        if (const auto first = ws_.strings.find(use.path.front())) {
+            uses.named.around(
+                *first, facts_.imports.range[use.row].bytes.begin, [&](const auto& entry) {
+                    const auto& other = uses.all[entry.row];
+                    any = other.in_block && other.space == here.inner && other.row != use.row;
+                    return !any;
+                });
+        }
+        return any;
+    };
     RustTrace trace;
     bool doubt = false;
     // What a `use` an `#[cfg]` may leave out answered: the next answer out is one too.
@@ -203,7 +216,9 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
             const auto one = level.glob ? ws_.rust.through(file_, use, text, need, trace)
                                         : ws_.rust.used(here, use, need, trace);
             missed = missed || one.refs.empty();
-            conditional = conditional || use.conditional; // a crate not indexed too
+            found.doubt = found.doubt || (!use.path.empty() && starts_in_a_block(use));
+            // A crate not indexed too, and what a glob finds under an `#[cfg]` of its own.
+            conditional = conditional || use.conditional || (level.glob && one.absent);
             found.add(one);
         }
         if (level.glob && found.refs.empty()) {

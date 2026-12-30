@@ -64,6 +64,12 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
     RustFound out;
     // Whether a manifest has the crate, and the root file it leads to.
     const auto declared = [&](std::string_view crate_name) {
+        if (crate_name == "self") { // `extern crate self as name;`
+            for (const auto root : roots) {
+                out.refs.push_back({root, kNone});
+            }
+            return true;
+        }
         const auto crate = ws_.cargo.named(ws_.files.path(from.file), roots, crate_name);
         RustFound found{
             .refs = {}, .external = crate.known && crate.roots.empty(), .doubt = crate.doubt};

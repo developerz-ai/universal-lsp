@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <ostream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -80,6 +81,14 @@ TEST_P(RustTaken, IsWhatTheResolverSaysOfAUse) {
 
 const std::string kUser = "src/user.rs";
 const std::string kT = "src/a.rs:T";
+
+/// The first `use` of `files`, beside a crate `kit` that the manifest names, with a `T`.
+Asked with_a_kit(std::string what, Sources files, std::string expected) {
+    files.insert({{"Cargo.toml", kEdition2021 + "[dependencies]\nkit = { path = \"kit\" }\n"},
+                  {"kit/Cargo.toml", "[package]\nname = \"kit\"\nversion = \"0.1.0\"\n"},
+                  {"kit/src/lib.rs", "pub struct T;\n"}});
+    return {std::move(what), std::move(files), kUser, 0, std::move(expected)};
+}
 
 INSTANTIATE_TEST_SUITE_P(
     OfAPath, RustTaken,
@@ -223,14 +232,7 @@ INSTANTIATE_TEST_SUITE_P(
               kUser,
               0,
               " untold"},
-        Asked{"a crate of the workspace",
-              {{"Cargo.toml", kEdition2021 + "[dependencies]\nkit = { path = \"kit\" }\n"},
-               {"kit/Cargo.toml", "[package]\nname = \"kit\"\nversion = \"0.1.0\"\n"},
-               {"kit/src/lib.rs", "pub struct T;\n"},
-               {kUser, "use kit::T;\n"}},
-              kUser,
-              0,
-              "kit/src/lib.rs:T"},
+        with_a_kit("a crate of the workspace", {{kUser, "use kit::T;\n"}}, "kit/src/lib.rs:T"),
         Asked{"a crate beside a glob of another",
               {{"tests/it.rs", "use far::*;\nuse k::a::T;\n"}},
               "tests/it.rs",
@@ -247,6 +249,121 @@ INSTANTIATE_TEST_SUITE_P(
               kUser,
               0,
               kT}));
+
+/// The `T` of src/hub.rs, to a file that takes it.
+Asked of_the_hub(std::string what, std::string hub, std::string expected, Sources beside = {}) {
+    beside.insert({{"src/hub.rs", std::move(hub)}, {kUser, "use crate::hub::T;\n"}});
+    return {std::move(what), std::move(beside), kUser, 0, std::move(expected)};
+}
+
+// What an `#[cfg]` leaves out of a build hides nothing there: a rename wrote the one name, and
+// passed over the other.
+INSTANTIATE_TEST_SUITE_P(
+    UnderACfg, RustTaken,
+    testing::Values(
+        of_the_hub("a `use`, and what a glob has",
+                   "pub use crate::a::*;\n#[cfg(unix)]\npub use crate::a::low::T;\n",
+                   "src/a.rs:T src/a.rs:low::T"),
+        of_the_hub("an item, and what a glob has",
+                   "pub use crate::a::*;\n#[cfg(unix)]\npub struct T;\n",
+                   "src/a.rs:T src/hub.rs:T"),
+        of_the_hub("a `use`, and what the glob of a crate may have",
+                   "pub use std::a::*;\n#[cfg(unix)]\npub use crate::a::T;\n",
+                   "src/a.rs:T outside"),
+        of_the_hub("a `use`, and what a macro may write",
+                   "include!(\"gen.rs\");\n#[cfg(unix)]\npub use crate::a::T;\n",
+                   "src/a.rs:T untold"),
+        of_the_hub("a glob, and what that of a crate may have",
+                   "#[cfg(unix)]\npub use crate::a::*;\npub use std::a::*;\n",
+                   "src/a.rs:T outside"),
+        of_the_hub("an item that a glob has, and what that of a crate may have",
+                   "pub use crate::a::*;\npub use std::a::*;\n", "src/a.rs:T outside",
+                   {{"src/a.rs", "#[cfg(unix)]\npub struct T;\n"}}),
+        Asked{"a module on the way, and what a glob has",
+              {{"src/hub.rs", "pub use crate::a::*;\n#[cfg(unix)]\npub mod low {\n"
+                              "    pub struct T;\n}\n"},
+               {kUser, "use crate::hub::low::T;\n"}},
+              kUser,
+              0,
+              "src/a.rs:low::T src/hub.rs:low::T"},
+        with_a_kit("a module, and the crate of its name",
+                   {{kUser, "#[cfg(unix)]\nmod kit {\n    pub struct T;\n}\nuse kit::T;\n"}},
+                   "kit/src/lib.rs:T src/user.rs:kit::T"),
+        Asked{"a macro of the root, and one that is exported",
+              {{"src/lib.rs", "mod a;\nmod hub;\nmod user;\n#[cfg(unix)]\n"
+                              "pub(crate) use hub::T;\n"},
+               {"src/a.rs", "#[macro_export]\nmacro_rules! T {\n    () => {};\n}\n"},
+               {"src/hub.rs", "macro_rules! T {\n    () => {};\n}\npub(crate) use T;\n"},
+               {kUser, "use crate::T;\n"}},
+              kUser,
+              0,
+              "src/a.rs:T src/hub.rs:T"},
+        Asked{"a `use` of the function, and the module's own",
+              {{kUser, "mod a {\n    pub struct T;\n}\nfn one() {\n    #[cfg(unix)]\n"
+                       "    use crate::a;\n    use a::T;\n}\n"}},
+              kUser,
+              1,
+              "src/a.rs:T src/user.rs:a::T"}));
+
+// A macro that is given an item may put an `#[cfg]` on it.
+const std::string kGiven = "on! {\n    pub struct T;\n}\npub use std::a::*;\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    GivenToAMacro, RustTaken,
+    testing::Values(
+        Asked{"that writes it for some builds",
+              {{"src/a.rs",
+                "macro_rules! on {\n    ($($i:item)*) => { $(#[cfg(unix)] $i)* };\n}\n" + kGiven},
+               {kUser, "use crate::a::T;\n"}},
+              kUser,
+              0,
+              "src/a.rs:T outside"},
+        Asked{"that writes it as it is",
+              {{"src/a.rs", "macro_rules! on {\n    ($($i:item)*) => { $($i)* };\n}\n" + kGiven},
+               {kUser, "use crate::a::T;\n"}},
+              kUser,
+              0,
+              kT}));
+
+// `extern crate kit as dep;` at the root names `dep` in every module, and in a module there alone.
+INSTANTIATE_TEST_SUITE_P(
+    OfAnExternCrate, RustTaken,
+    testing::Values(with_a_kit("by the name that the root gives it",
+                               {{"src/lib.rs", "extern crate kit as dep;\npub mod user;\n"},
+                                {kUser, "use dep::T;\n"}},
+                               "kit/src/lib.rs:T"),
+                    with_a_kit("by the name that a module gives it",
+                               {{"src/lib.rs",
+                                 "pub mod user;\nmod low {\n    extern crate kit as dep;\n}\n"},
+                                {kUser, "use dep::T;\n"}},
+                               " untold"),
+                    Asked{"that is this one",
+                          {{"src/lib.rs", "extern crate self as me;\npub mod a;\npub mod user;\n"},
+                           {kUser, "use me::a::T;\n"}},
+                          kUser,
+                          0,
+                          kT}));
+
+// `#[path]` on a module in `mod a { }` starts at the folder of `a`, whatever file that is in.
+const std::string kChosen = "pub mod a {\n    #[path = \"chosen.rs\"]\n    pub mod b;\n}\n";
+
+INSTANTIATE_TEST_SUITE_P(OfAPathInAModule, RustTaken,
+                         testing::Values(Asked{"of the root",
+                                               {{"src/lib.rs", kChosen + "pub mod user;\n"},
+                                                {"src/a/chosen.rs", "pub struct T;\n"},
+                                                {"src/chosen.rs", "pub struct T;\n"},
+                                                {kUser, "use crate::a::b::T;\n"}},
+                                               kUser,
+                                               0,
+                                               "src/a/chosen.rs:T"},
+                                         Asked{"of a file that is no mod.rs",
+                                               {{"src/hub.rs", kChosen},
+                                                {"src/hub/a/chosen.rs", "pub struct T;\n"},
+                                                {"src/a/chosen.rs", "pub struct T;\n"},
+                                                {kUser, "use crate::hub::a::b::T;\n"}},
+                                               kUser,
+                                               0,
+                                               "src/hub/a/chosen.rs:T"}));
 
 INSTANTIATE_TEST_SUITE_P(
     NotHere, RustTaken,

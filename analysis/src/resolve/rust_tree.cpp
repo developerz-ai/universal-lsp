@@ -191,28 +191,39 @@ const std::set<RustItem>& RustTree::parents_of(FileId file) {
 
 std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
     const FileFacts& facts = *files_.facts(file);
+    const auto& defs = facts.defs;
     const auto path = files_.path(file);
-    const auto here = paths::dirname(path);
+    const auto moved = [&](std::uint32_t module) {
+        return (defs.modifiers[module] & extract::modifier::relocated) != 0;
+    };
+    std::vector<std::uint32_t> modules{def}; // and those around it
+    for (auto up = defs.parent[def]; up != kNone; up = defs.parent[up]) {
+        modules.push_back(up);
+    }
+    // Each has a folder in that of the one around it, called as the module or as its `#[path]`
+    // says. Of the outermost alone a `#[path]` starts where the file lies, whatever that is called.
+    const bool beside = is_root(file) || paths::basename(path) == "mod.rs" || moved(modules.back());
+    std::optional<std::string> place(beside ? paths::dirname(path)
+                                            : paths::without_extension(path));
+    for (; place && !modules.empty(); modules.pop_back()) {
+        const auto module = modules.back();
+        const auto name = moved(module) ? facts.receiver_of(module) : facts.str(defs.name[module]);
+        place = defs.kind[module] != DefKind::module || name.empty() // which is not told
+                    ? std::nullopt
+                    : paths::join(*place, name);
+    }
     std::set<RustItem> out;
-    const auto add = [&](std::string_view dir, std::string_view relative) {
-        if (const auto found = at(dir, relative)) {
+    const auto add = [&](const std::string& its) {
+        if (const auto found = files_.file(its)) {
             out.emplace(*found, kNone);
         }
     };
-    if ((facts.defs.modifiers[def] & extract::modifier::relocated) != 0) {
-        if (facts.defs.parent[def] == kNone) { // else it is beside the folder of its module
-            add(here, facts.receiver_of(def));
-        }
-        return out;
+    if (place && moved(def)) {
+        add(*place);
+    } else if (place) {
+        add(*place + ".rs");
+        add(*place + "/mod.rs");
     }
-    std::string below(facts.str(facts.defs.qualified_name[def])); // `a::till`
-    for (auto cut = below.find("::"); cut != std::string::npos; cut = below.find("::")) {
-        below.replace(cut, 2, "/");
-    }
-    const auto dir =
-        is_root(file) || paths::basename(path) == "mod.rs" ? here : paths::without_extension(path);
-    add(dir, below + ".rs");
-    add(dir, below + "/mod.rs");
     return out;
 }
 
@@ -258,10 +269,41 @@ std::span<const RustTree::Use> RustTree::Uses::of(std::string_view name) const {
     return {first, last};
 }
 
+bool RustTree::handed_on(const FileFacts& facts, std::uint32_t at) {
+    const auto& given = *facts.given;
+    for (auto call = given.around(at); call != kNone; call = given.outer[call]) {
+        const auto path = facts.str(given.macro[call]);
+        const auto cut = path.rfind("::");
+        const auto crate = cut == std::string_view::npos ? std::string_view{} : path.substr(0, cut);
+        const auto name = cut == std::string_view::npos ? path : path.substr(cut + 2);
+        const auto macros = files_.macros(name); // as every one of its name in the project does
+        if (macros.empty() ? !extract::rust_hands_on_macro(crate, name)
+                           : !std::ranges::all_of(macros, [&](const SymRef& macro) {
+                                 return files_.facts(macro.file)->called_with(macro.def) ==
+                                        extract::kRustHandsOn;
+                             })) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool RustTree::always(const FileFacts& facts, std::uint32_t def) {
+    const auto how = facts.defs.modifiers[def];
+    return (how & extract::modifier::conditional) == 0 &&
+           ((how & extract::modifier::given) == 0 ||
+            handed_on(facts, facts.defs.range[def].bytes.begin));
+}
+
 RustTree::Uses RustTree::read(const FileFacts& facts, std::span<const std::uint32_t> rows) {
     Uses out;
     for (const auto row : rows) {
+        const auto how = facts.imports.conditional[row];
+        const bool conditional =
+            how != 0 && (how != extract::Imports::kGiven ||
+                         !handed_on(facts, facts.imports.range[row].bytes.begin));
         for (auto& use : read_rust_import(facts, row)) {
+            use.conditional = conditional;
             (use.glob ? out.globs : out.named).emplace_back(std::move(use), row);
         }
     }
@@ -333,19 +375,21 @@ std::vector<std::uint32_t> RustTree::blocks_around(RustItem in, std::uint32_t at
     return out;
 }
 
-bool RustTree::names_a_crate(FileId root, std::string_view name) {
+std::span<const RustTree::Use> RustTree::crates_called(FileId root, std::string_view name) {
     const auto [known, fresh] = crates_.try_emplace(root);
     const auto* const facts = fresh ? files_.facts(root) : nullptr;
     if (facts != nullptr) {
+        const auto& modules = modules_of(root);
         std::vector<std::uint32_t> rows;
-        for (std::uint32_t i = 0; i < facts->imports.size(); ++i) {
-            if (facts->imports.project_wide[i] != 0) {
+        for (std::uint32_t i = 0; i < modules.size(); ++i) {
+            if (facts->imports.project_wide[i] != 0 && modules[i] == kNone &&
+                !in_a_block(*facts, {root, kNone}, i)) { // any other is an item where it stands
                 rows.push_back(i);
             }
         }
         known->second = read(*facts, rows);
     }
-    return !known->second.of(name).empty();
+    return known->second.of(name);
 }
 
 bool RustTree::writes_items(RustItem module) {

@@ -18,11 +18,12 @@ using test::kEdition2021;
 using test::Sources;
 
 TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
-    const std::string tree = "{crate::a::T, crate::low::T as Other, crate::a::Own as T}";
+    const std::string tree =
+        "{crate::a::T, crate::low::T as Other, crate::a::Own as T, crate::low::T as T}";
     Given given({{"Cargo.toml", kEdition2021},
                  {"src/lib.rs", "pub mod a;\npub mod low;\npub mod user;\n"},
                  {"src/a.rs", "pub struct T;\npub struct Own;\n"},
-                 {"src/low.rs", "pub struct T;\n"},
+                 {"src/low.rs", "pub fn T() {}\n"},
                  {"src/user.rs", "use " + tree + ";\n"}});
     const auto at = [&](std::string_view before) {
         const auto place = static_cast<std::uint32_t>(tree.find(before) + before.size());
@@ -31,7 +32,42 @@ TEST(RustTakenAtAPlace, IsOfThatNameAlone) {
     };
     EXPECT_EQ(at("crate::a::"), "src/a.rs:T");
     EXPECT_EQ(at("crate::low::"), "src/low.rs:T");
+    // `T` is a type by the one `as`, and a function by the other.
     EXPECT_EQ(at("Own as "), "src/a.rs:Own");
+    EXPECT_EQ(at("Own as T, crate::low::T as "), "src/low.rs:T");
+}
+
+// `#[path = "far"] mod a { mod b; }` is in far/b.rs, and a/b.rs was taken for it. Each layout here
+// was built with rustc.
+TEST(RustTakenOfAFolder, IsOfTheOneThatAPathNames) {
+    const std::string moved = "#[path = \"far\"]\npub mod a {\n    pub mod b;\n}\n";
+    const std::string t = "pub struct T;\n";
+    const auto said = [&](Sources files, const std::string& path) {
+        files.insert({{"Cargo.toml", kEdition2021}, {"src/user.rs", "use " + path + "::T;\n"}});
+        files["src/lib.rs"] += "pub mod user;\n";
+        Given given(files);
+        return given.said(resolve::RustLinks(given).taken(*given.file("src/user.rs"), 0, "T"));
+    };
+    EXPECT_EQ(said({{"src/lib.rs", moved}, {"src/far/b.rs", t}, {"src/a/b.rs", t}}, "crate::a::b"),
+              "src/far/b.rs:T");
+    EXPECT_EQ(said({{"src/lib.rs", "pub mod low;\n"}, {"src/low.rs", moved}, {"src/far/b.rs", t}},
+                   "crate::low::a::b"),
+              "src/far/b.rs:T");
+    EXPECT_EQ(said({{"src/lib.rs", "pub mod low;\n"},
+                    {"src/low.rs", "pub mod m {\n" + moved + "}\n"},
+                    {"src/low/m/far/b.rs", t}},
+                   "crate::low::m::a::b"),
+              "src/low/m/far/b.rs:T");
+}
+
+// The file that a `#[path]` in `mod a { }` names is a module of that: its `super` is `a`.
+TEST(RustTakenOfAFolder, IsWhatIsAroundTheModuleThatNamesTheFile) {
+    Given given({{"Cargo.toml", kEdition2021},
+                 {"src/lib.rs", "pub mod a {\n    pub struct T;\n    #[path = \"chosen.rs\"]\n"
+                                "    pub mod b;\n}\npub struct T;\n"},
+                 {"src/a/chosen.rs", "use super::T;\n"}});
+    EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*given.file("src/a/chosen.rs"), 0, "T")),
+              "src/lib.rs:a::T");
 }
 
 // In 2015 the path of a `use` starts at the root of the crate, wherever it is written.

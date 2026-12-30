@@ -1,0 +1,22 @@
+// A workspace of several folders has an index for each, and none of them says what a file of
+// another one means. A rename is of one folder: what another takes from it by the name would keep
+// that, so it does not go through while one does.
+#ifndef ULSP_ENGINE_SRC_LSP_OTHER_FOLDERS_HPP
+#define ULSP_ENGINE_SRC_LSP_OTHER_FOLDERS_HPP
+
+#include "lsp/navigation.hpp"
+
+#include <stop_token>
+#include <vector>
+
+namespace ulsp::lsp::detail {
+
+/// While a file or an open document of another folder of the workspace imports from the folder of
+/// `symbols`, which are renamed together, and writes their name, with no definition of its own that
+/// this is proven to mean; and while the files of one are still being indexed.
+void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
+                          const std::stop_token& stop);
+
+} // namespace ulsp::lsp::detail
+
+#endif // ULSP_ENGINE_SRC_LSP_OTHER_FOLDERS_HPP

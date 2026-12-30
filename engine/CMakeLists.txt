@@ -517,6 +517,7 @@ add_library(ulsp_index
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/other_folders.cpp
     src/lsp/owners.cpp
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp

@@ -17,6 +17,7 @@
 #include "index/short_names.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/other_folders.hpp"
 #include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
@@ -349,6 +350,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
             refuse_left(places, twin, edits, stay, stop);
         }
     }
+    refuse_other_folders(service, renamed, stop);
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, stop);
     }

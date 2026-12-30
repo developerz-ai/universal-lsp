@@ -779,6 +779,8 @@ Each of these breaks the program, and nothing in the answer says so.
   comment are not, and a rename leaves them.
 - **A file over 4 MiB is in no index**: `references` and `rename` leave out what it uses, open or not.
   The MCP `rename` names such a file (`passed_over`), an editor's does not.
+- **A file of another workspace folder that uses a name with no import that says so** (Ruby's autoload,
+  C#'s namespaces) does not stop a rename, which is of one folder.
 - **C and C++: a macro of a header outside the workspace** whose text names a local of the function
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no

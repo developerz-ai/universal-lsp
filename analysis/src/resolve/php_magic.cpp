@@ -59,6 +59,12 @@ bool PhpMagic::runs(SymRef method) const {
 }
 
 void PhpMagic::doubt(Outcome& o, std::uint32_t ref) const {
+    // Of several that have the name it is a guess already. To ask till the first that does not run
+    // would have the file wait for what that one is built on, by which of their files came first.
+    // The methods of a closed set are of one class.
+    if (!o.certain() && !o.closed) {
+        return;
+    }
     if (reading_of(in_.facts_, ref, in_.self_.language) != Reading::value ||
         in_.self_.language != "php" || in_.facts_.refs.receiver_is_path[ref] != 0) {
         return;

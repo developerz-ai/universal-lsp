@@ -96,7 +96,8 @@ struct Outcome {
     /// is incomplete.
     void demote();
 
-    /// demote() where `doubted(target)` holds for any target.
+    /// demote() where `doubted(target)` holds for any target. The rest are not asked, and which
+    /// is first the files decide: what waits for names while it asks goes to all or to none.
     template <class Doubted>
     void demote_if(Doubted&& doubted) {
         if (found() && std::ranges::any_of(targets, doubted)) {

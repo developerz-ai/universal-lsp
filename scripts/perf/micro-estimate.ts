@@ -21,7 +21,7 @@ import { isAbsolute, relative, sep } from 'node:path';
 
 import { lockBuild } from '../lib/build-turn.ts';
 import { cli } from '../lib/cli.ts';
-import { attach, run, runOrThrow } from '../lib/cmd.ts';
+import { attach, run } from '../lib/cmd.ts';
 import { changedFiles, REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step, warn } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
@@ -30,14 +30,16 @@ import { affectedKernels, KERNEL_SOURCES, type Measured, verdicts } from './micr
 
 const PINS = 'bench/baselines/micro.json';
 const BENCH = 'build/perf/tests/engine/perf/engine_micro_bench';
+const CONFIGURE = ['cmake', '--preset', 'perf'];
 const BUILD = ['cmake', '--build', '--preset', 'perf', '--target', 'engine_micro_bench'];
 
 export class MicroBuildError extends PerfGateError {
   constructor(
     root: string,
     readonly exitCode: number,
+    command = BUILD,
   ) {
-    super(`${BUILD.join(' ')} in ${root} exited ${exitCode}`);
+    super(`${command.join(' ')} in ${root} exited ${exitCode}`);
   }
 }
 
@@ -106,7 +108,8 @@ async function measure(bench: string, kernelsFrom: string): Promise<Measured> {
 }
 
 async function build(root: string): Promise<string> {
-  await runOrThrow(['cmake', '--preset', 'perf'], root);
+  const configured = await attach(CONFIGURE, root);
+  if (configured !== 0) throw new MicroBuildError(root, configured, CONFIGURE);
   const code = await attach(BUILD, root);
   if (code !== 0) throw new MicroBuildError(root, code);
   return `${root}/${BENCH}`;

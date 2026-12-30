@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
+import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import {
   likelyRefused,
@@ -94,6 +95,29 @@ describe("on the runner's own toolchain", () => {
         throw broken;
       }),
     ).rejects.toBe(broken);
+  });
+
+  it('reports an unavailable estimate after the archived configure step fails', async () => {
+    // A child keeps a configure helper's process.exit from ending the test runner.
+    const done = await run([
+      'bun',
+      '-e',
+      `import { measureArchivedBase, verdictOf } from ${JSON.stringify(join(import.meta.dir, 'micro-estimate.ts'))};
+       const now = ${JSON.stringify(now(1020, 'gcc 13.3.0'))};
+       const pins = ${JSON.stringify(pins)};
+       const verdict = await verdictOf(now, pins, async () => {
+         await measureArchivedBase('fixture-base', async (_, tree) => {
+           await Bun.write(tree + '/CMakePresets.json', JSON.stringify({ version: 3, configurePresets: [] }));
+         });
+         throw new Error('the missing preset unexpectedly configured');
+       });
+       console.log(JSON.stringify(verdict));`,
+    ]);
+    expect(done.stderr).toContain('perf');
+    expect(done.code).toBe(0);
+    const verdict = JSON.parse(done.stdout);
+    expect(verdict.unavailable).toContain('cmake --preset perf');
+    expect(verdict.unavailable).toContain('exited 1');
   });
 });
 

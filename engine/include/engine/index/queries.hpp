@@ -32,9 +32,14 @@ std::string symbol_handle(const IndexSnapshot& snap, Row row);
 /// "" when `snap` has none.
 std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std::string_view key);
 
+/// How a bare name of a spec has to be spelled. Forgiven: where nothing has the name, what has it
+/// but for case and separators (`orderTotal` for `order_total`) is meant. Exact: nothing is, for a
+/// call that writes: a delete that is sent twice would go on from `load` to `Load`.
+enum class Spelling : std::uint8_t { forgiven, exact };
+
 /// Rows a user-typed spec names, best first:
 ///   `#a1b2c3`              a handle (prefix match)
-///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
+///   `name`                 an exact name anywhere, or by `spelling`
 ///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators;
 ///                          in Ruby `A#b` is an instance's method and the others the class's
 ///                          own, where it has both
@@ -46,7 +51,8 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// Every row of the best of those that fits, so more than one is an ambiguous spec
 /// (a C/C++ declaration and its definition are two rows of one symbol). Empty when
 /// nothing matches: a lookup never guesses (use `search` for that).
-std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec,
+                                Spelling spelling = Spelling::forgiven);
 
 /// Whether `spec` is written as what the method `row` is not, in a language whose notation tells
 /// the two apart: Ruby's `Publish.call` is the class's own method, `Publish#call` an instance's.
@@ -68,7 +74,8 @@ std::vector<std::string> arities(const IndexSnapshot& snap, std::span<const Row>
 /// a C++ namespace: plugin.lua `reopened`). More than one: the spec is ambiguous. A question
 /// about one symbol then names them all and answers for none; a walk may start from every one.
 /// Of a container these are the places the spec names: one for a handle or a path.
-std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
+std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                            Spelling spelling = Spelling::forgiven);
 
 /// `symbol`, one of named_symbols, and behind it every other place of its container: what uses
 /// a class uses it wherever it is opened, so a question about that is about them all, whichever

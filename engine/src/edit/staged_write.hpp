@@ -8,6 +8,10 @@
 // the moment between the last check and the rename. Everywhere, a program that
 // opened the file before the swap and writes into it afterwards, in place,
 // writes into the old file.
+//
+// The old file stays staged until the StagedWrite ends, so that a write of many
+// files which stops at one can put the others back: the very files, by the same
+// swap, and never over a save that came in between.
 #ifndef ULSP_ENGINE_SRC_EDIT_STAGED_WRITE_HPP
 #define ULSP_ENGINE_SRC_EDIT_STAGED_WRITE_HPP
 
@@ -47,39 +51,80 @@ public:
     void publish() { staged_->rename_over(); }
 
     /// Replaces the file, which must still hold `before` under the access rules
-    /// the staged `after` took. False when it does not: the newer file is then
-    /// (still) in place. `fault` runs between a check and the swap after it.
+    /// the staged `after` took, and holds on to the old one. False when it does not:
+    /// the newer file is then (still) in place. `fault` runs between a check and the
+    /// swap after it.
     bool publish_over(std::string_view before, std::string_view after, const ReplaceFault& fault) {
         if (workspace::read_text_if_exists(path_) != before || !staged_->target_unchanged()) {
             return false;
         }
-        const auto ours = staged_->held();
+        placed_ = staged_->held();
         switch (exchange(fault)) {
         case Swap::drifted:
             return false;
         case Swap::unsupported:
+            linked_ = fs::is_symlink(path_);
             publish();
+            staged_.reset(); // the old file is gone
             return true;
         case Swap::done:
             break;
         }
         try {
             if (staged_->holds_original(before)) {
-                staged_.reset(); // the old file
                 return true;
             }
-            put_back(ours, after, fault);
+            put_back(placed_, after, fault);
             staged_.reset();
             return false;
         } catch (const core::Error& e) {
-            staged_->keep(); // it may be the only copy of somebody's save
+            keep_copy(e);
+        }
+    }
+
+    /// Undoes a publish_over that returned true. False when the file was saved since: that save
+    /// is in place, and what it was made from was the new text. Throws IoError when the old file
+    /// cannot go back; the new text is in place then.
+    bool take_back(std::string_view before, std::string_view after, const ReplaceFault& fault) {
+        if (const auto now = workspace::read_text_if_exists(path_); now != after) {
+            return now == before; // somebody took it back already
+        }
+        if (!staged_) { // no swap on this filesystem: the old text, for the old file is gone
+            if (linked_) {
+                throw core::IoError("edit::atomic_write", path_.string() + " was a symlink",
+                                    "make the link again");
+            }
+            return StagedWrite(path_, before).publish_over(after, before, fault);
+        }
+        const auto old = staged_->held();
+        if (exchange(fault) != Swap::done) {
             throw core::IoError("edit::atomic_write",
-                                e.problem() + "; a copy is kept in " + staged_->path().string(),
-                                "compare the two, then remove the copy");
+                                path_.string() + " is another kind of file since it was written",
+                                replace_fix);
+        }
+        try {
+            if (staged_->held() == placed_ && staged_->has_text(after) &&
+                staged_->has_staged_access()) {
+                staged_.reset(); // the new text
+                return true;
+            }
+            put_back(old, before, fault);
+            staged_.reset();
+            return false;
+        } catch (const core::Error& e) {
+            keep_copy(e);
         }
     }
 
 private:
+    /// What is held may be the only copy of somebody's save.
+    [[noreturn]] void keep_copy(const core::Error& e) {
+        staged_->keep();
+        throw core::IoError("edit::atomic_write",
+                            e.problem() + "; a copy is kept in " + staged_->path().string(),
+                            "compare the two, then remove the copy");
+    }
+
     Swap exchange(const ReplaceFault& fault) {
         if (fault) {
             fault(path_);
@@ -94,13 +139,13 @@ private:
     /// `Held` only decides whether to go on, and never to remove a file: that is
     /// done to the staged one alone, its text and access rules read again.
     /// Whichever other file is held at the end is kept.
-    void put_back(Held placed, std::string_view after, const ReplaceFault& fault) {
+    void put_back(Held placed, std::string_view text, const ReplaceFault& fault) {
         for (int round = 0; round < 3; ++round) {
             const auto saved = staged_->held();
             if (exchange(fault) != Swap::done) {
                 break;
             }
-            if (staged_->held() == placed && (round > 0 || staged_->has_text(after))) {
+            if (staged_->held() == placed && (round > 0 || staged_->has_text(text))) {
                 if (round == 0 && staged_->has_staged_access()) {
                     return;
                 }
@@ -115,6 +160,8 @@ private:
 
     fs::path path_;
     std::unique_ptr<StagedFile> staged_;
+    Held placed_{};       // the file that publish_over put in place
+    bool linked_ = false; // over a link, on a filesystem without a swap
 };
 
 } // namespace ulsp::edit::detail

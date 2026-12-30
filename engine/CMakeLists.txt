@@ -333,6 +333,7 @@ add_library(ulsp_index
     src/edit/move_python.cpp
     src/edit/move_refusals.cpp
     src/edit/move_script.cpp
+    src/edit/reindent.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -538,6 +539,7 @@ add_library(ulsp_index
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
+    src/mcp/tools/move_path.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/relations_walk.cpp
@@ -579,6 +581,7 @@ add_library(ulsp_index
     src/session/host_publish.cpp
     src/session/host_requests.cpp
     src/session/host_cache.cpp
+    src/session/host_memory.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp

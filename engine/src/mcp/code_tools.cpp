@@ -6,6 +6,8 @@
 #include "engine/session/workspace_host.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -147,10 +149,26 @@ ToolSpec status_tool(const ToolContext& ctx) {
 
 ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
                     const std::function<render::Frame(const ToolEnv&)>& answer) {
+    // From before it looks at the disk until all is written: the next one plans on that.
+    std::optional<session::IndexSlots::Slot> turn;
     return run_tool(
         ctx, args, request,
         [&](session::WorkspaceHost& host) {
-            return host.prepare(demand_of(args), request.stop(), ctx.deadline);
+            const auto demand = demand_of(args);
+            auto left = ctx.deadline;
+            if (demand.everywhere) {
+                const Deadline all(*ctx.clock, ctx.deadline, request.stop());
+                turn = host.writers().take(request.stop(),
+                                           std::chrono::steady_clock::now() + ctx.deadline);
+                if (!turn) {
+                    throw IndexUnavailable("other calls are writing to the workspace " +
+                                               core::path_text(host.root()) +
+                                               ", and this one has written nothing",
+                                           "retry the call shortly", loading_retry);
+                }
+                left = all.left();
+            }
+            return host.prepare(demand, request.stop(), left);
         },
         answer);
 }

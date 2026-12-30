@@ -33,6 +33,8 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    indent
+    keep
     known_places
     late
     memory
@@ -72,6 +74,7 @@ set(_suites
     wide_rename
     write
     write_guard
+    write_turns
     zero
 )
 foreach(suite IN LISTS _suites)

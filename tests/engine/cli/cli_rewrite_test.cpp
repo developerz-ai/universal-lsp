@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #if !defined(_WIN32)
@@ -91,13 +92,15 @@ TEST_F(CliRewrite, NextOfADryRunWritesWhatItShowed) {
     EXPECT_EQ(slurp(repo() / "other/b.ts"), "f(2);\n");
 }
 
-TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
+// `whole`: what was written goes back. Else a.ts cannot, and is named.
+TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
     const std::vector<std::string> files{"rw/a.ts", "rw/b.ts", "rw/c.ts"};
     for (const auto& file : files) {
         spit(repo() / file, "f(1);\n");
     }
     ASSERT_EQ(run({"init", "--no-marker"}).exit, Exit::ok);
-    for (const bool json : {false, true}) {
+    for (const auto& [whole, json] : {std::pair{true, false}, std::pair{true, true},
+                                      std::pair{false, false}, std::pair{false, true}}) {
         for (const auto& file : files) {
             spit(repo() / file, "f(1);\n");
         }
@@ -117,28 +120,40 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayNamesWhatItWrote) {
         params.pattern = "f($X)";
         params.lang = "typescript";
         params.paths = {"rw"};
-        const auto exit =
-            session.emit(cli::sg_rewrite(session, params, "h($X)", [](const fs::path& path) {
-                if (path.filename() == "b.ts") {
-                    throw core::IoError("test", "cannot replace b.ts", "injected");
-                }
-            }));
+        bool stopped = false;
+        const auto fault = [&, whole = whole](const fs::path& path) {
+            stopped = stopped || path.filename() == "b.ts";
+            if (path.filename() == "b.ts" || (stopped && !whole)) {
+                throw core::IoError("test", "cannot replace " + path.filename().string(),
+                                    "injected");
+            }
+        };
+        const auto exit = session.emit(cli::sg_rewrite(session, params, "h($X)", fault));
         EXPECT_EQ(exit, Exit::internal);
-        EXPECT_EQ(slurp(repo() / files[0]), "h(1);\n");
+        EXPECT_EQ(slurp(repo() / files[0]), whole ? "f(1);\n" : "h(1);\n");
         EXPECT_EQ(slurp(repo() / files[1]), "f(1);\n");
         EXPECT_EQ(slurp(repo() / files[2]), "f(1);\n");
         if (!json) {
-            EXPECT_NE(out.str().find("written: rw/a.ts\nnot written: rw/b.ts\n"
-                                     "not written: rw/c.ts\nwrote 1 of 3 files, then cannot "
-                                     "replace b.ts (fix: injected)\n"),
-                      std::string::npos)
-                << out.str();
+            const std::string said =
+                whole ? "refused: rw/b.ts (cannot replace b.ts; fix: injected)\n"
+                        "nothing was written: cannot replace b.ts (fix: injected)\n"
+                      : "written: rw/a.ts (cannot replace a.ts)\nnot written: rw/b.ts\n"
+                        "not written: rw/c.ts\nstopped half way, and 1 of 3 files could not be "
+                        "put back: cannot replace b.ts (fix: injected)\n";
+            EXPECT_NE(out.str().find(said), std::string::npos) << out.str();
             continue;
         }
         const auto doc = rpc::JsonDoc::parse(out.str());
         EXPECT_EQ(doc.root().require("status").as_string(), "error");
         const auto data = doc.root().require("data");
-        EXPECT_EQ(data.require("replaced").as_int(), 1);
+        EXPECT_EQ(data.require("replaced").as_int(), whole ? 0 : 1);
+        if (whole) {
+            EXPECT_TRUE(data.require("files").elements().empty());
+            ASSERT_EQ(data.require("refused").elements().size(), 1U);
+            EXPECT_EQ(data.require("refused").elements()[0].require("path").as_string(), "rw/b.ts");
+            EXPECT_FALSE(data.field("not_written").present());
+            continue;
+        }
         EXPECT_EQ(data.require("refused").elements().size(), 0U);
         ASSERT_EQ(data.require("files").elements().size(), 1U);
         EXPECT_EQ(data.require("files").elements()[0].as_string(), "rw/a.ts");

@@ -222,9 +222,18 @@ answer. Token estimate:
 Source is re-read from disk on every answer and checked against the indexed content
 hash. A file that drifted is served whole (when it fits) or not at all, never sliced
 at stale line numbers. The write tools refuse a drifted file outright, and write
-nothing when any file of the edit cannot be replaced. A replacement that still fails
-midway is an error listing every file as `written:` or `not written:`; nothing is
-rolled back.
+nothing when any file of the edit cannot be replaced, or is read-only. One that turns
+out so half way (the disk filled, somebody saved the file) takes the others back with
+it: the very files that were there, never over a save that came since, and the answer
+says `nothing was written` with the cause. Where one cannot go back either, the answer
+is an error that lists it under `written, and not put back`, and the same call goes on
+from there: a rename writes the file with the definition last, so that the old name is
+found until all is done. That holds for a process that is killed half way too.
+
+Of the calls that write one workspace, of all sessions of the daemon, one runs at a time
+(`WorkspaceHost::writers`): the next one looks at the disk after it, and plans on what it
+left. A call that is not at its turn before its time is up has written nothing and says
+to ask again. Another process is not kept out: what it saves stops the write as above.
 
 ## Tools
 
@@ -309,6 +318,10 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 | `Repo.find`, `Color::Red`                    | the one whose qualified name ends so                                    |
 | `store.New`, `app.Repo`, `crate::store::New` | the one in that module, or in a file of that package or directory       |
 | `app/repo.py:Repo`, `repo.py:Repo`           | any of these, in the file or files whose path ends so                   |
+
+A call that writes takes `find` as it is spelled, or a handle. Another case or other separators name
+nothing there: the answer is `not_found` with what is near, and offers a preview of that. A delete of
+`load` that is sent twice would else go on to `Load`.
 
 In Ruby the separator before the last name says whose method is meant, as its documentation does:
 `Publish.call` and `Publish::call` the class's own, `Publish#call` an instance's. Where a class has
@@ -643,7 +656,10 @@ shows the diff and the same list, each line as `- path:line  <its text>`. The ca
 them and decides:
 
 - `keep: ["app/a.py:3", "docs/"]` leaves those as they are: a `path:line`, or a file or a
-  directory for every use in it.
+  directory for every use in it, the proven ones too. Those say a name that nothing has then, so the
+  answer lists them. A definition is no use: one that overrides the symbol is renamed with it wherever
+  it stands, and the answer says so. An entry that names no place the answer speaks of (a wrong line,
+  `a.py:3:7`, a slip in a path) is refused by name, for what it was to keep is about to be written.
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
 
@@ -708,6 +724,11 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
 - `replace_body` keeps what stands before the definition unless `text` brings the same: a text
   with a decorator replaces the decorators there, one with a doc comment the doc and all after it.
   An attribute that goes for that, and is not in `text`, is named under the diff.
+- A `text` is written as it is given. Where that does not stand as the definition does, because
+  indentation is the syntax and the text is written from the first column, its lines get the
+  indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). The lines of a
+  string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
+  the parser takes, counts as a parse error.
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
@@ -816,12 +837,13 @@ Refused, with the reason and nothing written:
 
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
 anything is written. On the disk the new file comes first, then who imports it, and the old one goes
-last: a call that is stopped half way leaves both, every import finds one of them, and the same call
-goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
+last. When a file cannot be written, those before it go back and the new files go. A call that is killed
+half way, or one of whose files cannot go back, leaves both, every import finds one of them, and the
+same call goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
 the new one is read once more, and has to be another file with the planned text; else the old one goes
 back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
-the same call finishes the file or puts it back, and clears what was staged and is written again. One
-that holds an old text stays, for it may be the one copy of a save. No index sees such a directory.
+the same call finishes the file or puts it back, and clears what was staged and is written again. Those
+that hold an old text stay, for that may be the one copy of a save. No index sees such a directory.
 `git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed

@@ -77,7 +77,7 @@ ulsp_add_test(engine_settle_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_workspace_test
-    SOURCES workspace_test.cpp
+    SOURCES workspace_test.cpp unlisted_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 

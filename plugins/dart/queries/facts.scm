@@ -26,3 +26,8 @@
   (selector (unconditional_assignable_selector (identifier) @_e (#eq? @_e "environment")))
   .
   (selector (unconditional_assignable_selector (index_selector (string_literal) @literal.env_var))))
+
+; A program starts with it.
+(program
+  (function_signature name: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))

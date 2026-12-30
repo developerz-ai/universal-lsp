@@ -210,6 +210,27 @@ TEST(EnginePluginManifest, WhatOthersSeeWithoutAFamilyIsRefused) {
     }
 }
 
+TEST(EnginePluginManifest, AContractHasMembers) {
+    const auto contracts = [](const std::string& members) {
+        return test::from_source(
+                   test::manifest("x", "  receivers = { contracts = { { of = 'Named', "
+                                       "members = {" +
+                                           members + "} } } },\n"))
+            .rules.receivers.contracts;
+    };
+    const auto one = contracts("'name()', 'Len'");
+    ASSERT_EQ(one.size(), 1U);
+    EXPECT_EQ(one[0].of, "Named");
+    EXPECT_EQ(one[0].members, (std::vector<std::string>{"name()", "Len"}));
+    try {
+        (void)contracts("");
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("receivers.contracts[1].members"), std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(EnginePluginManifest, APackageFileIsANameOrTheEndOfOne) {
     const auto reopened = [](const std::string& file) {
         return test::from_source(

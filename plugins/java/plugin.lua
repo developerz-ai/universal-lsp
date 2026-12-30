@@ -39,6 +39,13 @@ return {
 
   receivers = {
     constructors = { "@type" },
+    contracts = {
+      { of = "Object", members = { "toString()" } },
+      { of = "Object", members = { "equals(Object)" } },
+      { of = "Object", members = { "hashCode()" } },
+      { of = "Object", members = { "clone()" } },
+      { of = "Object", members = { "finalize()" } },
+    },
     declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
     family = "jvm",
   },

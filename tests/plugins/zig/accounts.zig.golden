@@ -31,7 +31,7 @@ def struct Shape @24:1-27:3 name@24:7-24:12 sig="const Shape = union(enum) {"
   def field Shape.square @26:5-26:16 name@26:5-26:11 sig="square: f32"
 def function displayName @29:1-31:2 name@29:4-29:15 sig="fn displayName(account: Account) []const u8"
 def function region @33:1-35:2 name@33:8-33:14 vis=public sig="pub fn region() []const u8"
-def function main @37:1-41:2 name@37:8-37:12 vis=public sig="pub fn main() !void"
+def function main @37:1-41:2 name@37:8-37:12 vis=public mods=implicit sig="pub fn main() !void"
 def function display name is the account name @43:1-46:2 name@43:7-43:39 sig="test \"display name is the account name\" {"
 ref import std @1:7-1:10
 ref import repo @2:7-2:11

@@ -34,6 +34,8 @@ struct ImportText {
     std::span<const std::string_view> taken;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// is_relative() of the statement.
+    bool relative = false;
     /// Of the file it stands in.
     const extract::FileFacts* facts = nullptr;
 };
@@ -44,6 +46,10 @@ std::vector<std::string_view> taken_names(const extract::FileFacts& facts, std::
 
 /// Whether import `row` is C's `#include <...>`.
 bool is_angled(const extract::FileFacts& facts, std::uint32_t row);
+
+/// Whether import `row` is a path from its file's own directory and from no root, though it does
+/// not begin with a dot: Ruby's `require_relative`.
+bool is_relative(const extract::FileFacts& facts, std::uint32_t row);
 
 /// Whether `module` is one of Python's own library (`time`), which an import of that name means
 /// wherever it is found first.

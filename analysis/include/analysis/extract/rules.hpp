@@ -179,6 +179,9 @@
 //                                         others know the file's own names by, `open` of
 //                                         `export { make as open }`, `return` of the `return Till`
 //                                         that ends a file of Lua
+//   @import.relative                      beside @import: the source is a path from the
+//                                         file's own directory, whatever roots the language
+//                                         has (Ruby's `require_relative`): Imports::kRelative
 //   @import.project                       beside @import: the statement holds in
 //                                         every file of the project (C# `global
 //                                         using`, at a Rust crate's root `extern
@@ -244,6 +247,7 @@
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
+#include "engine/plugin/contract.hpp"
 #include "engine/plugin/definition_kinds.hpp"
 #include "engine/plugin/elsewhere.hpp"
 
@@ -394,6 +398,8 @@ struct ReceiverRules {
     /// The methods of a type that run when an instance is made; "@type": the one
     /// named as its type. No extraction reads them: questions do.
     std::vector<std::string> constructors;
+    /// What a library calls by name on a type that names no base for it. The same.
+    std::vector<plugin::Contract> contracts;
     /// `#` of `Publish#call`, where `Publish.call` is another method; empty: no such notation.
     /// No extraction reads it: questions do.
     std::string instance_separator;

@@ -17,6 +17,7 @@ src/main.rs:main -reads_candidate[heuristic of 1]-> units/src/lib.rs:LIMIT
 src/main.rs:main -references_candidate[heuristic of 1]-> src/shapes.rs:Circle
 src/main.rs:main -references_candidate[heuristic of 1]-> units/src/convert.rs:Unit
 src/main.rs:main -writes_candidate[heuristic of 1]-> units/src/convert.rs:Unit::Custom::factor
+src/shapes.rs -references[resolved]-> src/shapes.rs:Circle
 src/shapes.rs:Circle::area -calls[resolved]-> src/shapes.rs:Circle::scale
 src/shapes.rs:Circle::area -reads[resolved]-> src/shapes.rs:Circle::r
 src/shapes.rs:Circle::new -instantiates[resolved]-> src/shapes.rs:Circle

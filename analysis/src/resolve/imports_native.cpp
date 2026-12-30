@@ -60,13 +60,21 @@ std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLooku
             return found;
         }
     }
+    // Node's `require("./cfg")` finds cfg.json before a directory. A compiler wants the ending
+    // written, so in its files that is what is left.
+    const auto json = [&] { return runtime ? std::nullopt : lookup(std::string(base) + ".json"); };
+    if (!typed) {
+        if (const auto found = json()) {
+            return found;
+        }
+    }
     const auto index = stripped.empty() ? std::string("index") : stripped + "/index";
     for (const auto e : kJsExtensions) {
         if (const auto found = lookup(index + std::string(e))) {
             return found;
         }
     }
-    return std::nullopt;
+    return typed ? json() : std::nullopt;
 }
 
 // A package.json target in the package's build output (`dist/index.js`,
@@ -97,6 +105,9 @@ std::optional<FileId> package_file(const ModuleFileLookup& lookup, std::string_v
                          std::string(rel.substr(slash + 1));
     if (source.ends_with(".d.ts")) {
         source.resize(source.size() - 5);
+        if (std::ranges::find(kJsExtensions, paths::extension(source)) != kJsExtensions.end()) {
+            return out; // `x.ts.d.ts`, which is what no x.ts becomes
+        }
     }
     return first_js_file(source, lookup, typed);
 }

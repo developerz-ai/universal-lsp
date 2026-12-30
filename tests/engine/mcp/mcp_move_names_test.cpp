@@ -1,0 +1,184 @@
+// `rename` of a script whose imports Node reads more strictly than the resolver here does: a name
+// of a package's `exports`, an ending that it asks for, a path that has to be escaped, JSON.
+#include "moved_files.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+using ulsp::test::MovedFiles;
+using EngineMcpMoveNames = ulsp::test::MovedFilesTest;
+
+constexpr auto kApply = R"(,"apply":true)";
+constexpr auto kTill = "export const till = 1;\n";
+constexpr auto kModules = "{\"type\":\"module\"}\n";
+
+const MovedFiles kCases[] = {
+    // `shop/utils/other2.ts` would be dist/utils/other2.ts.js.
+    {.test = "APatternWithAnEndingForEachCondition",
+     .from = "src/utils/other.ts",
+     .to = "src/utils/other2.ts",
+     .files = {{"package.json",
+                R"({"name":"shop","exports":{"./utils/*":{"types":"./dist/utils/*.d.ts",)"
+                R"("default":"./dist/utils/*.js"}}})"},
+               {"src/utils/other.ts", kTill},
+               {"adapters/a.ts", "import { till } from \"shop/utils/other\";\n"}},
+     .after = {{"adapters/a.ts", "import { till } from \"shop/utils/other2\";\n"}}},
+    // As hono has them: the types lie in a directory that no source mirrors.
+    {.test = "ANameThatBecomesOneOfAPattern",
+     .from = "src/helper/conninfo/index.ts",
+     .to = "src/utils/moved.ts",
+     .files = {{"package.json",
+                R"({"name":"shop","exports":{)"
+                R"("./conninfo":{"types":"./dist/types/helper/conninfo/index.d.ts",)"
+                R"("import":"./dist/helper/conninfo/index.js",)"
+                R"("require":"./dist/cjs/helper/conninfo/index.js"},)"
+                R"("./utils/*":{"types":"./dist/types/utils/*.d.ts",)"
+                R"("import":"./dist/utils/*.js","require":"./dist/cjs/utils/*.js"}}})"},
+               {"src/helper/conninfo/index.ts", kTill},
+               {"app/a.ts", "import { till } from 'shop/conninfo';\n"}},
+     .after = {{"app/a.ts", "import { till } from 'shop/utils/moved';\n"}}},
+    // Here the `*` stands for the ending too.
+    {.test = "APatternWithoutAnEnding",
+     .from = "src/utils/other.js",
+     .to = "src/utils/other2.js",
+     .files = {{"package.json", R"({"name":"shop","exports":{"./utils/*":"./src/utils/*"}})"},
+               {"src/utils/other.js", kTill},
+               {"app/a.js", "import { till } from 'shop/utils/other.js';\n"}},
+     .after = {{"app/a.js", "import { till } from 'shop/utils/other2.js';\n"}}},
+    {.test = "AnEndingInTheName",
+     .from = "src/utils/other.ts",
+     .to = "src/utils/other2.ts",
+     .files = {{"package.json",
+                R"({"name":"shop","imports":{"#utils/*.js":{"types":"./dist/utils/*.d.ts",)"
+                R"("default":"./dist/utils/*.js"}}})"},
+               {"src/utils/other.ts", kTill},
+               {"app/a.ts", "import { till } from '#utils/other.js';\n"}},
+     .after = {{"app/a.ts", "import { till } from '#utils/other2.js';\n"}}},
+    {.test = "ANameThatBecomesAPathInAModuleOfNode",
+     .from = "src/till.js",
+     .to = "lib/till.js",
+     .files = {{"package.json", R"({"type":"module","imports":{"#till":"./src/till.js"}})"},
+               {"src/till.js", kTill},
+               {"src/main.js", "import { till } from \"#till\";\n"},
+               {"src/main.mjs", "import { till } from \"#till\";\n"}},
+     .after = {{"src/main.js", "import { till } from \"../lib/till.js\";\n"},
+               {"src/main.mjs", "import { till } from \"../lib/till.js\";\n"}},
+     .told = {"- package.json:1  "},
+     .back = false},
+    {.test = "EveryFormOfARequire",
+     .from = "src/till.js",
+     .to = "src/desk/till.js",
+     .files = {{"src/till.js", "try { require('./dep'); } catch {}\nexports.till = 1;\n"},
+               {"src/dep.js", "exports.dep = 1;\n"},
+               {"src/main.js", "require(\"./till\");\nif (1) require('./till');\n"
+                               "const a = require(`./till`);\nmodule.require('./till');\n"
+                               "import(`./till.js`);\n"}},
+     .after = {{"src/desk/till.js", "try { require('../dep'); } catch {}\nexports.till = 1;\n"},
+               {"src/main.js", "require(\"./desk/till\");\nif (1) require('./desk/till');\n"
+                               "const a = require(`./desk/till`);\nmodule.require('./desk/till');\n"
+                               "import(`./desk/till.js`);\n"}}},
+    {.test = "JsonWithoutItsEnding",
+     .from = "src/cfg.json",
+     .to = "src/conf/cfg.json",
+     .files = {{"src/cfg.json", "{\"a\":1}"},
+               {"src/main.js",
+                "const c = require(\"./cfg\");\nconst d = require(\"./cfg.json\");\n"}},
+     .after = {{"src/main.js",
+                "const c = require(\"./conf/cfg\");\nconst d = require(\"./conf/cfg.json\");\n"}}},
+};
+
+TEST_P(EngineMcpMoveNames, EveryImportFollowsTheFile) {
+    moves_there_and_back(GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(Cases, EngineMcpMoveNames, ::testing::ValuesIn(kCases),
+                         [](const auto& c) { return c.param.test; });
+
+class EngineMcpMoveRead : public ulsp::test::FileMoves {
+protected:
+    /// Nothing is written, and the answer names the import and `why`.
+    void refuses(const std::map<std::string, std::string>& files, const std::string& from,
+                 const std::string& to, const std::string& why) {
+        write_only(files);
+        start();
+        const auto r = move(from, to, kApply);
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find("- src/main.js:1  import "), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find(why), std::string::npos) << r.text;
+        expect_all(files, r.text);
+    }
+};
+
+class EngineMcpMoveEscaped : public EngineMcpMoveRead,
+                             public ::testing::WithParamInterface<std::string> {};
+
+// To Node the text of an import is a URL, and to JavaScript a string.
+TEST_P(EngineMcpMoveEscaped, ANewPathThatAnImportCannotSayAsItIs) {
+    const auto& name = GetParam();
+    const char sign = name[name.find_first_of("#%\\?")];
+    refuses({{"package.json", kModules},
+             {"src/till.js", kTill},
+             {"src/main.js", "import { till } from \"./till.js\";\n"}},
+            "src/till.js", "src/" + name + "/till.js",
+            std::string("  its new path has `") + sign + "`, which an import has to escape");
+}
+
+const std::vector<std::string> kNames{
+    "c#",
+    "a%20b",
+#if !defined(_WIN32) // where the one is a separator, and the other no letter of a name
+    "de\\sk",
+    "wh?t",
+#endif
+};
+
+INSTANTIATE_TEST_SUITE_P(Names, EngineMcpMoveEscaped, ::testing::ValuesIn(kNames));
+
+// What is written so already leads to the file, though no resolver here says it.
+TEST_F(EngineMcpMoveRead, AnImportThatEscapesTheOldPath) {
+    refuses({{"package.json", kModules},
+             {"src/a b.js", kTill},
+             {"src/main.js", "import { till } from \"./a%20b.js\";\n"}},
+            "src/a b.js", "src/desk.js", "  it names src/a b.js by an escape or with a fragment");
+}
+
+TEST_F(EngineMcpMoveRead, AnImportWithAFragment) {
+    refuses({{"package.json", kModules},
+             {"src/till.js", kTill},
+             {"src/main.js", "import { till } from \"./till.js#desk\";\n"}},
+            "src/till.js", "src/desk.js", "  it names src/till.js by an escape or with a fragment");
+}
+
+// 5,000 characters on one line, an icon: the index leaves such a file out, and Node does not.
+TEST_F(EngineMcpMoveRead, AFileWhoseLineIsTooLongForTheIndex) {
+    const std::string icon = "const icon = \"" + std::string(5000, 'M') + "\";\n";
+    write_only({{"src/till.js", "import { dep } from \"./dep.js\";\n" + icon},
+                {"src/dep.js", kTill},
+                {"src/main.js", "import { till } from \"./till.js\";\n" + icon}});
+    start();
+    const auto r = move("src/till.js", "src/desk/till.js", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(r.text.find("1 file moved, 2 edits in 2 files"), std::string::npos) << r.text;
+    expect_all({{"src/desk/till.js", "import { dep } from \"../dep.js\";\n" + icon},
+                {"src/main.js", "import { till } from \"./desk/till.js\";\n" + icon}},
+               r.text);
+}
+
+// One that nobody reads is no file without imports: its name is there, and a person looks.
+TEST_F(EngineMcpMoveRead, AFileThatIsNoText) {
+    const std::string data("import { till } from \"./till.js\";\n\0", 35);
+    write_only({{"src/till.js", kTill}, {"src/blob.js", data}, {"src/other.js", {"\0", 1}}});
+    start();
+    const auto r = move("src/till.js", "src/desk.js", R"(,"keep":["src/blob.js"],"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(r.text.find("not read, and may import it (1):\n- src/blob.js  binary\n"),
+              std::string::npos)
+        << r.text;
+    expect_all({{"src/blob.js", data}, {"src/desk.js", kTill}}, r.text);
+}
+
+} // namespace

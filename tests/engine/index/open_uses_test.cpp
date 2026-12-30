@@ -301,7 +301,7 @@ TEST_F(AnImportOfTheName, IsToldByAUseInItsFile) {
 // Of the file's places the import alone is told: what the index makes nothing of stays.
 TEST_F(AnImportOfTheName, HidesNoOtherUseInItsFile) {
     load_till("use crate::till::Till;\n\npub fn total(t: &Till) -> u32 {\n    t.sum\n}\n\n"
-              "impl Till {\n}\n\n"
+              "pub fn any<T: Default>(t: T::Till) {\n}\n\n"
               "pub mod inner {\n    use {crate::till::{Till}};\n}\n");
     ASSERT_EQ(proven(), 1U);
     EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:7"});

@@ -24,8 +24,8 @@ namespace ulsp::mcp::detail {
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
                     std::uint32_t file, std::uint32_t begin, std::string_view name);
 
-/// Refuses in `f` where code runs `row` and never writes its name (indexer::runs_unnamed); false
-/// where it does.
+/// Refuses in `f` where the name of `row` is the language's (indexer::fixed_name), and says what
+/// can be renamed; false for an ordinary one.
 bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row, render::Frame& f);
 
 /// Where they are, and what to do with them; "" for none.

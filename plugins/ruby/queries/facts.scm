@@ -2,7 +2,10 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 (call
-  method: (identifier) @_m (#any-of? @_m "require" "require_relative" "load")
+  method: (identifier) @_m (#any-of? @_m "require" "load")
+  arguments: (argument_list . (string (string_content) @import.source))) @import
+(call
+  method: (identifier) @import.relative (#eq? @import.relative "require_relative")
   arguments: (argument_list . (string (string_content) @import.source))) @import
 ; `super`, `super(1)`: the next method of the name of the one it is in (extraction).
 (super) @name @reference.call

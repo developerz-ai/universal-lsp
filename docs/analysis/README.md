@@ -265,7 +265,9 @@ count as changed.
   list, so an unchanged edge keeps its id. Before a node is removed, every edge
   touching it is dropped from its owner's bookkeeping and owners in other files
   re-resolve: deletion never orphans.
-- **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
+- **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, `./cfg` → `cfg.json` after those (before
+  `cfg/index.js`, but in a TypeScript file after it); `import`, `import()`, and `require` in any
+  place, a bare statement and `module.require` too, of a string or a template string without `${}`; tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from; an exact name before a
@@ -300,7 +302,7 @@ count as changed.
   its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix), else the files declaring that class;
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
-  `require_relative`, `require` over `lib/`, `app/`, root (a constant that no file requires:
+  `require_relative` (beside the file and nowhere else, as Ruby has it), `require` over `lib/`, `app/`, root (a constant that no file requires:
   _Ruby constants by their place_ below); C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
@@ -489,6 +491,13 @@ count as changed.
   name (`type Repo = a.Repo`) hands them on. What stands in a constant or a function (`const Kit = {
   gone() {} }`) is no class's where a file sees of another what it imports. Where several classes have
   the name and the method's file shows none of them, it is a guess.
+- **The head of a block that adds to a type** (`extract/own_blocks.hpp`): Rust's `impl Till {}` and
+  `impl Shop for Till {}`, Swift's `extension Till: Shop {}`, Elixir's `defimpl Shop, for: Till`. Each
+  name in it is a reference, of the file, or of the module or function that the block stands in. A
+  base is the type's where the type is in the file, and of nothing where it is not: there `Shop` is
+  a name that is used, as is `Till` of `export default class extends Till {}`. The type itself is
+  marked, for it is no use of it: `unreferenced` lists a type that has nothing but its own blocks,
+  and `impact`, `affected` and the tests they name do not go from a type to who loads its file.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.

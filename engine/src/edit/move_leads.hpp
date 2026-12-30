@@ -47,9 +47,8 @@ std::string_view path_in(std::string_view spec, ImportStyle style);
 /// The path that Python's `..app.till` says from `importer`.
 std::optional<std::string> python_path(std::string_view importer, std::string_view spec);
 
-/// The path that `spec` says from `importer`, whether anything is there or not.
-std::optional<std::string> place_of(std::string_view importer, std::string_view spec,
-                                    ImportStyle style);
+/// The path that `text` says from the file it is in, whether anything is there or not.
+std::optional<std::string> place_of(const analysis::resolve::ImportText& text, ImportStyle style);
 
 /// What moves, by the names an import may have for it where the resolver finds no file.
 class MovedNames {
@@ -112,7 +111,11 @@ public:
 private:
     std::string now(std::string_view path) const { return path_after(layouts_.moves, path); }
 
-    bool by_path(std::string_view importer, std::string_view spec, ImportStyle style) const;
+    bool by_path(const analysis::resolve::ImportText& text, ImportStyle style) const;
+    /// The file that moves and that `text`, of the lead `was`, names as a URL does, `./a%20b.js` or
+    /// `./till.js#desk`, and not as a path; empty: none.
+    std::string named_as_url(const analysis::resolve::ImportText& text, ImportStyle style,
+                             const Lead& was) const;
     Lead expected(const Lead& was) const;
     bool reads(std::string_view spec, std::string_view importer, const Lead& was, const Lead& is,
                ImportStyle style) const;

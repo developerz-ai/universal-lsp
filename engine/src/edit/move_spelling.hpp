@@ -42,6 +42,18 @@ std::optional<std::string> joined(std::string_view dir, std::string_view path);
 /// How `path` is said from the directory `dir`: `../b/c.ts`, `c.ts`, and `` for `dir` itself.
 std::string relative_to(std::string_view dir, std::string_view path);
 
+/// The directory of a file as PHP has it, and as the spec of `require __DIR__ . "/till.php"`
+/// begins.
+inline constexpr std::string_view kHere = "__DIR__";
+/// Whether `text` is of such a statement: a string may spell the word too.
+bool is_from_here(const analysis::resolve::ImportText& text);
+/// How PHP is told `path`, which is said from the directory of the file, where `was` stood: it
+/// looks for `../dep.php` where the program was started, and for `dep.php` beside the file too.
+std::string php_path(const analysis::resolve::ImportText& was, const std::string& path);
+
+/// Whether what an import of `language` names is a URL to who reads it.
+bool is_url(std::string_view language) noexcept;
+
 /// The two layouts of the workspace.
 struct Layouts {
     const analysis::parse::LanguageRegistry& languages;
@@ -93,9 +105,16 @@ void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
                     const analysis::extract::FileFacts* facts, std::vector<PathMention>& out);
 
 /// Fills in MovePlan::mentions.
-void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-                   const Layouts& layouts, const MoveRequest& request,
-                   const std::function<bool()>& expired, MovePlan& plan);
+void find_mentions(
+    const indexer::IndexSnapshot& snap, const std::filesystem::path& root, const Layouts& layouts,
+    const MoveRequest& request,
+    const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
+    const std::function<bool()>& expired, MovePlan& plan);
+
+/// Whether the package whose `__init__.py` is `file` binds `name` to something of its own, which is
+/// taken from there, and no module is looked for. Not where it takes the module of that name
+/// itself: `from . import till` in app/__init__.py.
+bool package_gives(const Layouts& layouts, std::string_view file, std::string_view name);
 
 /// Python's: a statement may name several files, and what it binds is what the code below it
 /// says, so an edit is of the statement.

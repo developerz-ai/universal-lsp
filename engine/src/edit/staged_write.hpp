@@ -35,7 +35,9 @@ namespace ulsp::edit::detail {
 /// that can be refused has been.
 class StagedWrite {
 public:
-    StagedWrite(const fs::path& path, std::string_view text) : path_(path) {
+    /// `tag` as for StagedFile.
+    StagedWrite(const fs::path& path, std::string_view text, const std::string& tag = {})
+        : path_(path) {
         std::error_code ec;
         // The file whose access rules the new one takes: a symlink's target.
         std::optional<fs::path> original = fs::canonical(path, ec);
@@ -44,7 +46,7 @@ public:
         } else if (ec) {
             cannot("inspect", path, ec.value(), "check the file and its directory are accessible");
         }
-        staged_ = std::make_unique<StagedFile>(path, text, original);
+        staged_ = std::make_unique<StagedFile>(path, text, original, tag);
     }
 
     /// Replaces whatever is there.

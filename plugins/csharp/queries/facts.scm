@@ -344,3 +344,8 @@
           name: (identifier) @_g (#eq? @_g "MapGroup"))
         arguments: (argument_list . (comment)* . (argument (string_literal) @route.path)))
       name: (identifier) @_o (#not-eq? @_o "MapGroup")))) @route.prefix
+
+; What starts a program.
+((method_declaration (modifier) @_static name: (identifier) @definition.implicit)
+  (#eq? @_static "static")
+  (#eq? @definition.implicit "Main"))

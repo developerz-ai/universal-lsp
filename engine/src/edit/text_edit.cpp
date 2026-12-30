@@ -3,6 +3,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "staged_write.hpp"
+#include "stagings.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -262,7 +263,9 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     for (std::size_t i = 0; i < files.size(); ++i) {
         try {
             detail::require_writable(files[i].path);
-            staged[i] = std::make_unique<detail::StagedWrite>(files[i].path, files[i].after);
+            staged[i] = std::make_unique<detail::StagedWrite>(
+                files[i].path, files[i].after,
+                detail::written_tag(files[i].before, files[i].after));
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
         }

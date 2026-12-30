@@ -10,6 +10,7 @@
 // (indexer::NameFamily).
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
@@ -356,11 +357,11 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                        "which no code uses",
                    "edit the title where the test stands");
         }
-        if (indexer::runs_unnamed(*first.snap, first.row)) {
-            refuse("`" + first.name +
-                       "` is run by code that does not write its name (as `a == b` "
-                       "does), and that is not looked for",
-                   "write a function of the new name beside it, and edit the uses you know");
+        if (const auto fixed = indexer::fixed_name(*first.snap, first.row)) {
+            refuse("`" + first.name + "` " + fixed->why,
+                   fixed->type == kNoRow
+                       ? "write a function of the new name beside it, and edit the uses you know"
+                       : "rename the type itself, where its name stands");
         }
     }
     if (first.local && !first.local->shared) {

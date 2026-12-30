@@ -1,6 +1,7 @@
 #include "imports.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/import_files.hpp"
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -80,6 +81,9 @@ ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files
     ImportResolution out;
     out.wildcard = rules.wildcard;
     for (const auto& resolver : rules.resolvers) {
+        if (r.relative && resolver.kind != plugin::ResolverKind::relative) {
+            continue;
+        }
         if (resolver.kind == plugin::ResolverKind::callback) {
             const Named named = call_resolver(r, language, resolver);
             if (named.failed) {
@@ -214,6 +218,7 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
                            .spec = facts.str(facts.imports.spec[i]),
                            .bound = bound,
                            .angled = std::ranges::binary_search(facts.cpp->angled, i),
+                           .relative = is_relative(facts, i),
                            .facts = &facts,
                            .named_stems = named_stems},
                           ws);

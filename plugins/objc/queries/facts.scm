@@ -11,3 +11,15 @@
 (call_expression
   function: (identifier) @_g (#eq? @_g "getenv")
   arguments: (argument_list . (string_literal) @literal.env_var))
+
+; The system starts a program by `main`, and the runtime sends the others to a class and to an object
+; that goes.
+((function_definition
+  declarator: (function_declarator declarator: (identifier) @definition.implicit))
+  (#eq? @definition.implicit "main"))
+([(method_definition "-" (method_type) . (identifier) @definition.implicit)
+  (method_declaration "-" (method_type) . (identifier) @definition.implicit)]
+  (#eq? @definition.implicit "dealloc"))
+([(method_definition "+" (method_type) . (identifier) @definition.implicit)
+  (method_declaration "+" (method_type) . (identifier) @definition.implicit)]
+  (#any-of? @definition.implicit "load" "initialize"))

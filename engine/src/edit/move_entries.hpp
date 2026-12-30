@@ -6,7 +6,6 @@
 
 #include <cstdint>
 #include <filesystem>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,7 +36,7 @@ std::string respell(const Respelling& name);
 struct Target {
     enum class Is : std::uint8_t {
         nothing,
-        done,      // another file, with the text that is to be there
+        done,      // the old file by a name of its own, or another one with the planned text
         respelled, // the old file itself, by another spelling
         in_the_way,
     };
@@ -53,17 +52,12 @@ struct FileText {
     std::optional<std::string_view> text; // nullopt: whatever it is
 };
 
-/// Removes `old`, which holds its text, once `kept` is proven to be there without it: a file
-/// reached from `root` by directories alone, another one than `old`, with the text it is to hold.
-/// Else `old` stays or goes back. nullopt: it is gone.
+/// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
+/// directories alone, and either the same file, by a name that is there while the old one is not,
+/// or another one with the text it is to hold, where `old` holds its own still. Else `old` stays or
+/// goes back. nullopt: it is gone.
 std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
                                            const FileText& kept, const ReplaceFault& fault = {});
-
-/// Removes what a call that was killed had staged in these directories below `root`, where it is
-/// one of the texts given for that directory, which are to be written now, or the beginning of one,
-/// or nothing. Never an old file that was out of its place: that is finish_move's.
-void clear_staged(const fs::path& root,
-                  const std::map<fs::path, std::vector<std::string_view>>& known);
 
 /// The directories that a move makes, and those that it leaves.
 class MovedDirectories {

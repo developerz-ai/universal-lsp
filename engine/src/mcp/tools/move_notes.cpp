@@ -62,6 +62,8 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
              [&](std::size_t i) { return Notes::line_of(plan.own[i]); });
     out.list("imports that led nowhere, and will lead to it", plan.ahead.size(),
              [&](std::size_t i) { return out.line_of(plan.ahead[i]); });
+    out.list("not read, and may import it", plan.not_read.size(),
+             [&](std::size_t i) { return Notes::line_of(plan.not_read[i]); });
     if (plan.unread != 0) {
         out.say(core::counted(plan.unread, "file") +
                 " not read when the time was up, which may import it\n"
@@ -81,6 +83,9 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
     if (plan.links_unread) {
         out.say("the search for symbolic links to it stopped early\n");
     }
+    out.say(
+        "not searched for it: ignored files, files over 4 MiB, and kinds that ulsp does not read "
+        "(.txt, .ini, justfile)\n");
     return out.take();
 }
 
@@ -99,7 +104,8 @@ std::string move_notes(const indexer::IndexSnapshot& snap, const edit::MovePlan&
 }
 
 std::size_t to_look_at(const edit::MovePlan& plan) {
-    return plan.may_be.size() + plan.own.size() + plan.mentions.size() + plan.more_mentions;
+    return plan.may_be.size() + plan.own.size() + plan.mentions.size() + plan.more_mentions +
+           plan.not_read.size();
 }
 
 } // namespace ulsp::mcp::detail

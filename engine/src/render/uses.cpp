@@ -142,7 +142,9 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
             ? "it overrides a method that is not indexed, and may be called through that"
             : through(snap, uses, uses.through - uses.through_guessed);
     if (uses.implicit) {
-        base = "code runs it without its name (as `a == b` does), and that is not looked for" +
+        base = "code runs it without its name (as `a == b` does, or what starts a program), and "
+               "that is "
+               "not looked for" +
                (base.empty() ? "" : "; " + base);
     }
     const std::string unread = passed_over(uses.passed_over, shown);

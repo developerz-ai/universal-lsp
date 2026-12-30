@@ -42,10 +42,11 @@ public:
         TableReads& reads_;
     };
 
-    void note(Sid name) {
+    /// `table`: the question, for the message; a literal.
+    void note(Sid name, std::string_view table) {
         if constexpr (on) {
             if (now_ != nullptr) {
-                now_->insert(name);
+                now_->try_emplace(name, table);
             }
         }
     }
@@ -63,8 +64,10 @@ public:
     }
 
 private:
-    std::map<FileId, FlatSet<Sid>> of_;
-    FlatSet<Sid>* now_ = nullptr;
+    using Read = FlatMap<Sid, std::string_view>; // each with the first table it was looked up in
+
+    std::map<FileId, Read> of_;
+    Read* now_ = nullptr;
 };
 
 } // namespace ulsp::analysis::resolve

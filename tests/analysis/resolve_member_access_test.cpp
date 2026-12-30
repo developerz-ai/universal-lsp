@@ -190,4 +190,13 @@ TEST(PrivateMembers, OfAnotherFileAreNoCandidates) {
            "b.cs:Q.Go -calls_candidate[heuristic of 1]-> a.cs:Q.Run");
 }
 
+// A line in the wrong place, as a file has it while it is written: `load` is of the namespace, and
+// of no class that is called as the function around that.
+TEST(TypeQualifiers, APhpFunctionAroundANamespaceIsNoClass) {
+    const auto found = edges({{"a.php", "<?php\nfunction Till() {\nnamespace Shop;\n"
+                                        "function load() { $this->sell(); }\n}\n"},
+                              {"b.php", "<?php\nclass Till { function sell() {} }\n"}});
+    expect(found, "a.php:Till::Shop\\load -calls_candidate[heuristic of 1]-> b.php:Till::sell");
+}
+
 } // namespace

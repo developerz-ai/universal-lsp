@@ -254,7 +254,7 @@ void QualifiedNames::add_beside(FileId file, const FileRecord& record) {
 }
 
 std::span<const SymRef> QualifiedNames::interface_methods(Sid family, Sid name) {
-    reads.note(name);
+    reads.note(name, "interface_methods");
     bring_name(name);
     const auto it = interface_methods_.find(family_key(family, name));
     return it == interface_methods_.end() ? std::span<const SymRef>{}
@@ -348,7 +348,7 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
 }
 
 std::span<const NameEntry> QualifiedNames::by_name(Sid name) {
-    reads.note(name);
+    reads.note(name, "by_name");
     bring_name(name);
     return find(names_, name);
 }
@@ -365,18 +365,18 @@ bool QualifiedNames::is_namespace(Sid qname) {
 }
 
 std::span<const FileId> QualifiedNames::project_usings(Sid family, Sid spec) {
-    reads.note(spec);
+    reads.note(spec, "project_usings");
     return files_at(project_usings_, family_key(family, spec));
 }
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) {
-    reads.note(qname);
+    reads.note(qname, "by_qname");
     bring_qname(qname);
     return find(qnames_, qname);
 }
 
 std::span<const SymRef> QualifiedNames::global_constants(Sid family, Sid name) {
-    reads.note(name);
+    reads.note(name, "global_constants");
     bring_name(name);
     return refs_of(constants_, family_key(family, name));
 }

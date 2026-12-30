@@ -120,6 +120,22 @@ bool Shapes::has_shape_of(std::uint32_t own, std::uint32_t asked) {
            });
 }
 
+const std::vector<Row>& Shapes::used_members(std::string_view name) {
+    const auto [it, fresh] = used_.try_emplace(name);
+    if (fresh) {
+        const auto& t = snap_.symbols();
+        for (const Row row : snap_.exact(name)) {
+            if (t.name(row) == name && is_member(t.kind[row]) && by_shape(t.language(row)) &&
+                t.parent[row] != SymbolTable::kNoRow &&
+                analysis::graph::names_type(t.kind[t.parent[row]]) &&
+                used(snap_, snap_.row_node(row))) {
+                it->second.push_back(row);
+            }
+        }
+    }
+    return it->second;
+}
+
 std::vector<std::uint32_t> Shapes::stood_for(std::uint32_t node) {
     const auto& t = snap_.symbols();
     const Row row = snap_.graph().ref(node).row;
@@ -128,23 +144,14 @@ std::vector<std::uint32_t> Shapes::stood_for(std::uint32_t node) {
         t.parent[row] == SymbolTable::kNoRow || t.kind[t.parent[row]] != NodeKind::class_) {
         return out;
     }
-    const auto own = snap_.row_node(t.parent[row]);
-    for (const Row other : snap_.exact(t.name(row))) {
+    const Row own = t.parent[row];
+    for (const Row other : used_members(t.name(row))) {
         const Row asked = t.parent[other];
-        if (t.name(other) != t.name(row) || !is_member(t.kind[other]) ||
-            asked == SymbolTable::kNoRow || asked == t.parent[row] ||
-            is_script(t.language(other)) != is_script(t.language(row)) ||
-            !by_shape(t.language(other))) {
-            continue;
-        }
-        const bool itself =
-            t.name(asked) == t.name(t.parent[row]) && snap_.row_file(asked) == snap_.row_file(row);
-        const auto kind = t.kind[asked];
-        const bool a_type =
-            kind == NodeKind::interface || kind == NodeKind::class_ || kind == NodeKind::type;
         // An interface called as the class beside it is more of that.
-        if (a_type && !itself && used(snap_, snap_.row_node(other)) &&
-            has_shape_of(own, snap_.row_node(asked))) {
+        const bool itself = asked == own || (t.name(asked) == t.name(own) &&
+                                             snap_.row_file(asked) == snap_.row_file(own));
+        if (!itself && is_script(t.language(other)) == is_script(t.language(row)) &&
+            has_shape_of(snap_.row_node(own), snap_.row_node(asked))) {
             out.push_back(snap_.row_node(other));
         }
     }

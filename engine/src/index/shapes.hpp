@@ -37,6 +37,9 @@ private:
     };
 
     const Type& type(std::uint32_t node);
+    /// Those called `name`, one of the snapshot's, in every type: looked for once, as thousands of
+    /// classes have a `dispose` and each may be asked for.
+    const std::vector<Row>& used_members(std::string_view name);
     /// Whether an object may be of the type that has `member` without having that.
     bool optional(Row member);
     bool has_shape_of(std::uint32_t own, std::uint32_t asked);
@@ -45,6 +48,7 @@ private:
     const NameScan& scan_;
     std::map<std::uint32_t, Type> types_;
     std::map<Row, bool> optional_;
+    std::map<std::string_view, std::vector<Row>> used_;
 };
 
 } // namespace ulsp::indexer

@@ -2,6 +2,7 @@
 
 #include "analysis/resolve/python_modules.hpp"
 #include "analysis/search/query_parse.hpp"
+#include "index/elixir_files.hpp"
 #include "index/index_layout.hpp"
 #include "index/name_subject.hpp"
 
@@ -48,6 +49,13 @@ bool WorkspaceWords::inside(const std::vector<std::string>& parts) const {
     // `org.junit` under `src/main/java/org/acme`: a shared first directory only.
     return paths_->dirs.contains(key) &&
            (parts.size() == 1 || paths_->pairs.contains(PathWords::key(first + "/" + parts[1])));
+}
+
+const std::vector<HandedAlias>& WorkspaceWords::aliases_handed() {
+    aliases_read_.call([this] {
+        aliases_ = std::make_shared<const std::vector<HandedAlias>>(handed_aliases(snap_));
+    });
+    return *aliases_;
 }
 
 const PathWords& WorkspaceWords::paths() {

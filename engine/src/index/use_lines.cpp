@@ -3,6 +3,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/elixir_files.hpp"
 #include "index/file_refs.hpp"
 #include "index/file_text.hpp"
 #include "index/name_verdict.hpp"
@@ -68,6 +69,7 @@ public:
             return; // a file is imported, not named
         }
         use.named = true;
+        use.module = elixir_module(snap_.symbols(), row);
         std::string name(snap_.symbols().name(row));
         auto sites = named(edge, name);
         if (sites.empty() && name.ends_with('=')) { // Ruby's `x.level = 1` calls `level=`
@@ -119,7 +121,8 @@ public:
                 out.emplace_back();
                 continue;
             }
-            if (use.sites.empty()) {
+            // `Till.open()` beside `Shop.Till.new()` uses the module as well.
+            if (use.sites.empty() || use.module) {
                 add_otherwise(use);
             }
             auto lines = lines_of(use.sites);
@@ -136,6 +139,7 @@ private:
 
         UseEdge edge;
         bool named = false;               // by a symbol's name
+        bool module = false;              // of Elixir, whose name code cuts
         std::vector<ReferenceSite> sites; // what proves the edge; of a guess, all it may be
         std::vector<ReferenceSite> open;  // what else may be the symbol
         std::size_t first = 0;            // of those asked about, in `places_`
@@ -181,11 +185,11 @@ private:
     /// Gives `use` those of otherwise(): what another of the name may as well be meant by proves
     /// no edge.
     void add_otherwise(Use& use) {
-        use.sites = otherwise(use.edge);
-        const auto shared = std::ranges::stable_partition(
-            use.sites, [](const ReferenceSite& s) { return !s.shared; });
+        auto sites = otherwise(use.edge);
+        const auto shared =
+            std::ranges::stable_partition(sites, [](const ReferenceSite& s) { return !s.shared; });
+        use.sites.insert(use.sites.end(), sites.begin(), shared.begin());
         use.open.insert(use.open.end(), shared.begin(), shared.end());
-        use.sites.erase(shared.begin(), shared.end());
     }
 
     /// Has the text say of each of `sites`, all of one file, what it means; not where that changed

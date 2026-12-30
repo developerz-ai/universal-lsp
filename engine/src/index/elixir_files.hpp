@@ -1,6 +1,5 @@
-// The files with Elixir code in them, as a rename of a module reads them
-// (index/module_spellings.hpp): what each holds now, and what an `alias` of one gives to the code
-// of another.
+// The files with Elixir code in them: what an `alias` of one gives to the code of another, and what
+// each holds now, for a rename of a module (index/module_spellings.hpp).
 #ifndef ULSP_ENGINE_SRC_INDEX_ELIXIR_FILES_HPP
 #define ULSP_ENGINE_SRC_INDEX_ELIXIR_FILES_HPP
 
@@ -9,9 +8,9 @@
 #include "engine/index/file_record.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/module_meanings.hpp"
 #include "index/module_places.hpp"
 
-#include <compare>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,9 +23,6 @@ namespace ulsp::indexer {
 
 /// Whether `row` is a module or a protocol of Elixir.
 bool elixir_module(const analysis::index::SymbolTable& t, analysis::index::Row row);
-
-/// Whether `name` can be a module's: `Till`, and `Shop.Desk.Till` where it may have `dots`.
-bool module_name(std::string_view name, bool dots);
 
 /// A module, and what it is to be called.
 struct RenamedModule {
@@ -42,17 +38,9 @@ struct RenamedModule {
     std::set<std::string, std::less<>> inside{}; // the whole names of the modules that stand in it
 };
 
-/// What an `alias` of some file binds to the module, or to one that it is named through.
-struct HandedAlias {
-    std::string name;
-    std::string whole;
-    bool given = false; // the statement says the name itself, by `as:`
-    /// The file with the `quote` of a macro that the statement is in: who uses the macro has it
-    /// too. kNone for any other, which a template may have: its aliases are those of its module.
-    std::uint32_t macro = analysis::extract::kNone;
-
-    friend auto operator<=>(const HandedAlias&, const HandedAlias&) = default;
-};
+/// What the aliases of all files that are indexed may give to the code of another, in the order of
+/// HandedAlias. One in a function counts as in a `quote` where its file has any: no text is read.
+std::vector<HandedAlias> handed_aliases(const IndexSnapshot& snap);
 
 /// Borrows all it is given. Each throws BudgetExceeded for a file that is not read in time.
 class ElixirFiles {
@@ -67,7 +55,7 @@ public:
     std::shared_ptr<const analysis::extract::FileFacts> facts(const FileRecord& record,
                                                               std::string_view text) const;
 
-    /// Those of all files.
+    /// What the aliases of all files may give of the module's name, as those are now.
     std::vector<HandedAlias> handed() const;
 
 private:

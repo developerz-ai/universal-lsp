@@ -2,6 +2,7 @@
 
 #include "engine/render/uses.hpp"
 #include "index/module_spellings.hpp"
+#include "index/name_subject.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -14,12 +15,49 @@ namespace ulsp::mcp::detail {
 using How = indexer::ModuleSpelling::How;
 using Kind = RenameSite::Kind;
 
+namespace {
+
+/// Moves to `otherwise` the places in `found` that write the end of the name alone. False when the
+/// text of a file with one is null.
+bool set_ends_aside(const ToolEnv& env, const RenameParams& params, std::string_view name,
+                    const TextOf& text, SitesByPlace& found,
+                    std::vector<indexer::NameUse>& otherwise) {
+    for (auto at = found.begin(); at != found.end();) {
+        const RenameSite& site = at->second;
+        const auto* held = text(site.file);
+        if (held == nullptr) {
+            return false;
+        }
+        const auto code = std::string_view(*held).substr(site.begin);
+        if (site.kind != Kind::unexplained || !site.as.empty() || code.starts_with(name)) {
+            ++at;
+            continue;
+        }
+        if (!params.keep.covers(env.snap->files()[site.file]->path, site.line)) {
+            otherwise.push_back({site.file, site.begin, site.begin, site.line - 1, site.code});
+        }
+        at = found.erase(at);
+    }
+    return true;
+}
+
+} // namespace
+
 bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
-                   const TextOf& text, SitesByPlace& found,
+                   bool searched, const TextOf& text, SitesByPlace& found,
                    std::vector<indexer::NameUse>& otherwise,
                    std::vector<indexer::NameUse>& hidden) {
-    if (env.deadline.passed()) {
-        return true; // the search has not finished then, and nothing is written
+    if (!searched && env.deadline.passed()) {
+        return true;
+    }
+    const auto& t = env.snap->symbols();
+    const auto row = env.snap->graph().ref(node).row;
+    if (row == indexer::kNoIndex) {
+        return true;
+    }
+    if (t.language(row) != "elixir") {
+        return indexer::module_part(*env.snap, row).empty() ||
+               set_ends_aside(env, params, t.name(row), text, found, otherwise);
     }
     const auto scan = name_scan_to_write(env, rename_limit);
     std::set<std::pair<std::uint32_t, std::uint32_t>> told;

@@ -491,6 +491,13 @@ count as changed.
   name (`type Repo = a.Repo`) hands them on. What stands in a constant or a function (`const Kit = {
   gone() {} }`) is no class's where a file sees of another what it imports. Where several classes have
   the name and the method's file shows none of them, it is a guess.
+- **The head of a block that adds to a type** (`extract/own_blocks.hpp`): Rust's `impl Till {}` and
+  `impl Shop for Till {}`, Swift's `extension Till: Shop {}`, Elixir's `defimpl Shop, for: Till`. Each
+  name in it is a reference, of the file, or of the module or function that the block stands in. A
+  base is the type's where the type is in the file, and of nothing where it is not: there `Shop` is
+  a name that is used, as is `Till` of `export default class extends Till {}`. The type itself is
+  marked, for it is no use of it: `unreferenced` lists a type that has nothing but its own blocks,
+  and `impact`, `affected` and the tests they name do not go from a type to who loads its file.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.

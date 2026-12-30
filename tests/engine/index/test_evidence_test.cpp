@@ -87,14 +87,20 @@ TEST_F(TestEvidence, APlaceInATestThatNoEdgeExplainsIsAPossibleTest) {
     EXPECT_EQ(tests.describe(), "none proven, 1 possible");
 }
 
-// The file has no word `Shop.Desk.Braces`.
-TEST_F(TestEvidence, ATestThatCallsAModuleByAPartOfItsNameIsPossible) {
-    load({{"mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n"},
-          {"lib/desk.ex", "defmodule Shop.Desk.Braces do\n  def open(x), do: x\nend\n"},
-          {"test/desk_test.exs", "defmodule Shop.DeskTest do\n  use ExUnit.Case\n"
-                                 "  alias Shop.Desk\n  test \"opens\" do\n"
-                                 "    assert Desk.Braces.open(1)\n  end\nend\n"}});
-    EXPECT_EQ(possible(of({"Shop.Desk.Braces"})), Lines{"test/desk_test.exs:5"});
+// The whole name of the module stands in none of them. An edge proves the call; a list has none.
+TEST_F(TestEvidence, ATestThatNamesAModuleByAPartOfItsNameIsTold) {
+    const auto told = [&](const std::string& body) {
+        load({{"mix.exs", "defmodule Shop.MixProject do\n  use Mix.Project\nend\n"},
+              {"lib/desk.ex", "defmodule Shop.Desk.Braces do\n  def open(x), do: x\nend\n"},
+              {"test/desk_test.exs", "defmodule Shop.DeskTest do\n  use ExUnit.Case\n"
+                                     "  alias Shop.Desk\n  test \"opens\" do\n    assert " +
+                                         body + "\n  end\nend\n"}});
+        return of({"Shop.Desk.Braces"});
+    };
+    EXPECT_EQ(told("Desk.Braces.open(1)").proven, Lines{"test/desk_test.exs"});
+    const auto listed = told("[Desk.Braces] != []");
+    EXPECT_TRUE(listed.proven.empty());
+    EXPECT_EQ(possible(listed), Lines{"test/desk_test.exs:5"});
 }
 
 // Nobody was found, which proves nothing: a test may name what depends on the change.

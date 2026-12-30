@@ -139,6 +139,7 @@ cache::CheckpointState sample_state() {
     record->def_nodes = {2, 3};
     record->resolved.keyword_targets = {{1, 2, 0}};
     record->resolved.proven_refs = {{0, 2}, {1, 0}};
+    record->resolved.trusted_refs = {1};
     auto config = std::make_shared<indexer::FileRecord>();
     config->path = "tsconfig.json";
     config->content = {16, 17};
@@ -219,6 +220,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {36, 14848267159776834846ULL},
         {37, 15498685826457902244ULL},
         {38, 4784659760585068818ULL},
+        {39, 17395984148251133698ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

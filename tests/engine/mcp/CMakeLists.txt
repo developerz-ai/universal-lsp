@@ -18,6 +18,7 @@ set(_suites
     agent
     base_names
     before_a_name
+    block_heads
     budget
     call_sites
     conformance
@@ -28,6 +29,7 @@ set(_suites
     explore_order
     extensions
     federation
+    fixed_name
     framework_rename
     fresh
     given_anew
@@ -42,6 +44,7 @@ set(_suites
     late
     memory
     module_rename
+    module_uses
     move_disk
     move_doubt
     move_names

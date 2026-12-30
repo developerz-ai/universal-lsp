@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/contracts.hpp"
 #include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
 
@@ -262,12 +263,13 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         const auto each = out.nodes[i];
         const auto twins = g.entity(each);
         out.together.insert(out.together.end(), twins.begin(), twins.end());
-        const auto unseen = bases.of(rows[i]);
+        const auto contract = contract_of(snap, rows[i]);
+        const auto unseen = contract.empty() ? bases.of(rows[i]) : contract;
         const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty() &&
                           !kin.stands_for_another(each);
         if (said || !unseen.empty()) {
-            out.outside.push_back(
-                {each, std::string(unseen), said || t.language(rows[i]) == "rust"});
+            out.outside.push_back({each, std::string(unseen),
+                                   said || !contract.empty() || t.language(rows[i]) == "rust"});
         }
     }
     std::ranges::sort(out.together);

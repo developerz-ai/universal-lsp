@@ -58,9 +58,11 @@ protected:
                 to[text] += sign * count;
             }
         };
-        std::vector<bool> twice; // the new file is there from an earlier call
+        std::vector<bool> twice;       // the new file is there from an earlier call
+        std::vector<std::string> held; // what the old one has, also where the plan does not say
         for (const auto& move : moves) {
             std::error_code ec;
+            held.push_back(move.before ? *move.before : slurp(move.from));
             twice.push_back(fs::exists(move.to) && !fs::equivalent(move.from, move.to, ec));
         }
         ulsp::edit::ReplaceFault counted;
@@ -83,8 +85,8 @@ protected:
                 const bool stays = std::ranges::any_of(out.left, [&](const auto& left) {
                     return left.path.filename() == moves[i].from.filename();
                 });
-                due[moves[i].text()] += twice[i] ? 0 : 1;
-                due[moves[i].before] -= done && !stays ? 1 : 0;
+                due[moves[i].text().value_or(held[i])] += twice[i] ? 0 : 1;
+                due[held[i]] -= done && !stays ? 1 : 0;
             }
             for (std::size_t i = 0; i < std::min(out.written, edits.size()); ++i) {
                 --due[edits[i].before];

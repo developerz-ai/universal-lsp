@@ -278,3 +278,13 @@
           (selector_expression field: (field_identifier) @route.mounts)
         ])
     ])) @route.prefix
+
+; Each file's `init` runs before the program, which starts with `main` of package main.
+(source_file
+  (function_declaration name: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "init"))
+(source_file
+  (package_clause (package_identifier) @_package)
+  (function_declaration name: (identifier) @definition.implicit)
+  (#eq? @_package "main")
+  (#eq? @definition.implicit "main"))

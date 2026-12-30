@@ -1,8 +1,9 @@
 ; From elixir-lang/tree-sitter-elixir (Apache-2.0, grammar-elixir in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: protocols are interfaces, macros and guards are macros, defimpl
-; references the protocol it implements, and the definition keywords are
-; excluded from calls by predicate (upstream relies on pattern order).
+; references the protocol it implements, which is the module's around it where no
+; `for:` names another, and the definition keywords are excluded from calls by
+; predicate (upstream relies on pattern order).
 
 ; Modules and protocols.
 (call
@@ -17,8 +18,12 @@
 
 (call
   target: (identifier) @_k
-  (arguments . (alias) @name)
+  (arguments . (alias) @name .)
   (#eq? @_k "defimpl")) @reference.implementation
+(call
+  target: (identifier) @_k
+  (arguments . (alias) @name (keywords))
+  (#eq? @_k "defimpl")) @reference.type
 
 ; Functions: a zero-arity head, a regular clause, a clause with a guard.
 (call

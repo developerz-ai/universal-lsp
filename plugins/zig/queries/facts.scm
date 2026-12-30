@@ -28,3 +28,8 @@
   (_)
   .
   (string) @literal.env_var)
+
+; A program starts with it.
+(source_file
+  (function_declaration "pub" name: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))

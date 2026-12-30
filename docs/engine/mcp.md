@@ -466,10 +466,15 @@ unexplained: none found in the indexed files; not read, and may use the name: we
 TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
 has them all, and says nothing of it, may be called through that type (`by its shape`).
 
-A module whose name is a path is looked for by the last part of it too: Elixir's `Braces` below
-`alias Shop.Desk.{Braces, Till}` and `Desk.Braces` below `alias Shop.Desk` are uses of
-`Shop.Desk.Braces`, as is Clojure's `[shop.desk [braces :as b]]`. A rename names those places, writes
-none of them, and refuses until `keep` has them.
+A module whose name is a path is looked for by the last part of it too, and each place is told in one
+of these lists: `Braces.open(1)` below `alias Shop.Desk.{Braces, Till}` and `Desk.Braces.open(1)`
+below `alias Shop.Desk` are proven users of Elixir's `Shop.Desk.Braces`, with their lines, and each
+statement that names it is an `import of it`. Where no edge can say it, the place is unexplained: a
+type of a `@spec`, an item of a list, a route in a `scope "/", Shop.Desk`, and a `Braces` that the
+`quote` of a macro here may have bound, or the module of a template. What a name of a module means is
+read in one place, for the answers and for `rename` (`engine/src/index/module_meanings.hpp`).
+Clojure's `[shop.desk [braces :as b]]` is unexplained as well, and so is a namespace of PHP, C# or
+Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
@@ -489,7 +494,8 @@ languages too, a "none" names those that were read, and says nothing of the othe
 whatever signs the list stands between.
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
-tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
+tells of it. An Elixir module is told of by each `alias`, `import`, `require` and `use` of it all the
+same, for what stands below writes the name that the statement gives. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
 `from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`,
 `use super::Open` in a `mod tests` of the file itself, `import Shop.Till, only: [open: 1]`. It goes
@@ -578,10 +584,13 @@ the strongest: each place that spells the name was read and is something else, a
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
 about the source that a rule leaves out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
-example in Markdown is there to be read. It is still a reading of the
+example in Markdown is there to be read. A type's own blocks (`impl Till {}`, `extension Till {}`)
+name it and do not use it: `relations` lists them, `unreferenced` has a type with nothing else, and
+`impact` tells of the one in another file alone. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
 `operator==`, the end of a scope a destructor, `till[0]` Python's `__getitem__`. Which one is not worked
 out, so the answer says that nothing looked for it, `unreferenced` leaves it out and `rename` refuses.
+So it is with what starts a program or runs when a module is loaded: `main`, Go's `init`.
 A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
@@ -636,8 +645,8 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
 - where the new name `is something else there too`.
 
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
-`Desk.Till` inside `namespace Shop`. No edit is made of those: they are listed as another spelling
-(`engine/src/index/module_spellings.hpp`).
+`Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
+is made of those: they are listed as another spelling (`engine/src/index/name_modules.cpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
@@ -658,6 +667,30 @@ rename and is named: a library calls it by the name it has there. That is any su
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
+
+**A name that the language gives** is not renamed, whatever is allowed, by `rename` or in an editor,
+where `prepareRename` says so already: by another one nothing would run the definition
+(`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:
+
+- a constructor's, `constructor`, `__construct`, `__init__`, `initialize`, `init` in Swift: the type,
+  whose handle it gives. One that is called as its type (Java, C#, Dart, C++) is renamed with it;
+- what starts a program: `main` where the language means that one. It is outside every type in C, C++,
+  Objective-C, Kotlin, Dart, Zig and Elm, in `package main` in Go, in Haskell's module `Main`, not `pub`
+  in Rust, `main(String[])` or `void main()` in Java, `main(Array[String])` in Scala, a static `Main` in
+  C#, in Swift that of a type with `@main`;
+- what the language runs by itself: an operator, a destructor, Python's `__str__`, Go's `init`,
+  Objective-C's `dealloc`, `+load` and `+initialize`, Perl's `import` and `DESTROY`, Elixir's
+  `__using__`, Julia's `__init__`, GDScript's `_init`.
+
+A method that merely is called `init` in Python or `main` in Ruby is an ordinary one. `edit_symbol`
+that takes such a name away says that no use in its list does not mean unused.
+
+**A name that a library calls** though the type names no base for it is asked about as a base that is
+not indexed is, and an editor refuses it: `toString()`, `equals(Object)`, `hashCode()`, `clone()` and
+`finalize()` of Java, `toString`, `hashCode` and `noSuchMethod` of Dart, and in Go `String() string`
+(`fmt.Stringer`), `GoString`, `Error() string` and the `Unwrap` beside it, `MarshalJSON`,
+`UnmarshalJSON`, `MarshalText`, `UnmarshalText`, and `Len`, `Less` and `Swap` of a type that has all
+three (`sort.Interface`). The plugin has the list (`receivers.contracts`).
 
 **What stands before the name** says whose it is, and is read past the comments between the two and
 out of no string (`engine/src/index/code_before.hpp`). `super.open()`, C#'s `base`, PHP's `parent::` and

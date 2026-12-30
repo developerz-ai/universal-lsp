@@ -30,18 +30,8 @@ std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSub
 
 std::optional<NameVerdict> FileNames::by_run(const NameSubject& subject, std::uint32_t begin,
                                              ParseBudget& budget) {
-    if (!subject.member) { // its module_part()
-        const auto verdict = by_module_path(subject, begin);
-        if (verdict != NameVerdict::open) {
-            return verdict;
-        }
-        if (!may_ask(begin, budget)) {
-            return std::nullopt;
-        }
-        const auto size = static_cast<std::uint32_t>(last_part(subject.name).size());
-        const auto kind = syntax().at(begin, begin + size).kind;
-        const bool code = kind != Place::Kind::text && kind != Place::Kind::quoted;
-        return code ? NameVerdict::open : NameVerdict::explained;
+    if (!subject.member) {
+        return by_module_part(subject, begin, budget);
     }
     const auto ref = reference(subject.name, begin);
     if (!ref || !facts_->str(facts_->refs.receiver[*ref]).starts_with(analysis::extract::kRun)) {

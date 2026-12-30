@@ -1,15 +1,13 @@
 // A rename to a name that something else has where it is written: `fetch(fetch)` calls the
 // parameter from then on, and the program says so when it runs, if at all.
-#include "engine/core/clock.hpp"
+#include "../core/looked_at_clock.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <map>
-#include <memory>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -164,24 +162,9 @@ TEST_F(EngineMcpTakenByAMember, IsNotTold) {
     EXPECT_EQ(done.find("is something else there too"), std::string::npos) << done;
 }
 
-/// A clock that every look at moves on by `step` milliseconds.
-class SteppingClock final : public core::Clock {
-public:
-    std::chrono::steady_clock::time_point now() const noexcept override {
-        return std::chrono::steady_clock::time_point{std::chrono::milliseconds{at_ += step}};
-    }
-
-    std::chrono::system_clock::time_point wall_now() const noexcept override { return {}; }
-
-    std::atomic<std::int64_t> step{1};
-
-private:
-    mutable std::atomic<std::int64_t> at_{0};
-};
-
 class EngineMcpTakenLate : public McpFixture {
 protected:
-    const std::unique_ptr<SteppingClock> stepping_ = std::make_unique<SteppingClock>();
+    LookedAtClock stepping_;
 };
 
 // The search comes first, and what it leaves of the time may not do for this one. A rename takes no
@@ -193,16 +176,16 @@ TEST_F(EngineMcpTakenLate, IsToldOfTheFilesThatWereNotRead) {
     }
     spit(repo() / "a.py", kPython);
     spit(repo() / "main.py", use);
-    tool_clock_ = stepping_.get();
+    tool_clock_ = &stepping_;
     start(true, std::chrono::minutes{10});
     const std::string own = "\n- main.py:4  def go(fetch):\n";
     const std::string ask = R"({"handle":"a.py:load","new_name":"fetch"})";
     EXPECT_NE(call("rename", ask).text.find(own), std::string::npos);
     int late = 0;
     for (std::int64_t step = 100;; step += step / 10) {
-        stepping_->step = step;
+        stepping_.step = step;
         const auto answer = call("rename", ask).text;
-        stepping_->step = 1;
+        stepping_.step = 1;
         if (!answer.starts_with("status: preview\n") ||
             answer.find("apply is refused") != std::string::npos) {
             break; // the search itself was cut, and says that

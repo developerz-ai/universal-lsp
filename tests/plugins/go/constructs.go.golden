@@ -65,7 +65,7 @@ def method Stack.Push @85:1-87:2 name@85:20-85:24 vis=public sig="func (s *Stack
 def function Map @89:1-95:2 name@89:6-89:9 vis=public sig="func Map[T, U any](in []T, f func(T) U) []U"
 def function Sum @97:1-102:2 name@97:6-97:9 vis=public sig="func Sum[N Number](values ...N) (sum N)"
 def method Shop.Run @104:1-117:2 name@104:16-104:19 vis=public type=error sig="func (s *Shop) Run(ctx context.Context) error"
-def function init @119:1-121:2 name@119:6-119:10 vis=private sig="func init()"
+def function init @119:1-121:2 name@119:6-119:10 vis=private mods=implicit sig="func init()"
 ref import str @7:2-7:5
 ref import . @8:2-8:3
 ref import _ @9:2-9:3

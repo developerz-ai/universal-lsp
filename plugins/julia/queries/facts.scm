@@ -58,3 +58,8 @@
 (call_expression
   . (field_expression value: (identifier) @_base (identifier) @definition.implicit .)
   (#eq? @_base "Base"))
+
+; A module that is loaded runs its `__init__`.
+((function_definition
+  (signature (call_expression . (identifier) @definition.implicit)))
+  (#eq? @definition.implicit "__init__"))

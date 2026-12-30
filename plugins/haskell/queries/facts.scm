@@ -35,3 +35,18 @@
 ; `a <+> b` is no use of `<+>` here (tags.scm).
 (function (infix operator: (operator) @definition.implicit))
 (_ name: (prefix_id (operator) @definition.implicit))
+
+; A program starts with the `main` of the module Main, which a file without a head is.
+(haskell
+  (header module: (module) @_module)
+  (declarations
+    [(bind name: (variable) @definition.implicit) (function name: (variable) @definition.implicit)])
+  (#eq? @_module "Main")
+  (#eq? @definition.implicit "main"))
+(haskell
+  .
+  (imports)?
+  .
+  (declarations
+    [(bind name: (variable) @definition.implicit) (function name: (variable) @definition.implicit)])
+  (#eq? @definition.implicit "main"))

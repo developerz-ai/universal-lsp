@@ -4,6 +4,7 @@
 #include "index/elixir_files.hpp"
 #include "index/file_text.hpp"
 #include "index/known_words.hpp"
+#include "index/module_meanings.hpp"
 #include "index/module_places.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
@@ -16,8 +17,6 @@
 namespace ulsp::indexer {
 namespace {
 
-using analysis::extract::FileFacts;
-using analysis::extract::kNone;
 using analysis::index::Row;
 using How = ModuleSpelling::How;
 using Kind = ModulePlace::Kind;
@@ -25,14 +24,18 @@ using Kind = ModulePlace::Kind;
 /// The places of one file.
 class Reading {
 public:
-    Reading(const IndexSnapshot& snap, const RenamedModule& subject,
-            const std::vector<HandedAlias>& handed, std::uint32_t file, std::string_view text,
-            const FileFacts& facts, const ModulePlaces& read)
-        : snap_(snap), subject_(subject), handed_(handed), file_(file), text_(text), facts_(facts),
-          read_(read), aliases_(facts, text), lines_(text) {}
+    /// `text` is what `meanings` are of, whose places are read.
+    Reading(const RenamedModule& subject, std::uint32_t file, std::string_view text,
+            ModuleMeanings& meanings)
+        : subject_(subject), file_(file), text_(text), meanings_(meanings),
+          aliases_(meanings.aliases()), lines_(text) {}
 
     void into(std::vector<ModuleSpelling>& out) {
-        for (const ModulePlace& place : read_.places) {
+        const auto* read = meanings_.places();
+        if (read == nullptr) {
+            return;
+        }
+        for (const ModulePlace& place : read->places) {
             if (auto told = tell(place)) {
                 out.push_back(std::move(*told));
             }
@@ -40,33 +43,26 @@ public:
     }
 
 private:
-    /// One thing that the first word of a name may mean.
-    struct Way {
-        std::string whole;
-        bool bound = false; // else it is the module's own name
-        bool given = false; // the statement says the word itself, by `as:`
-        bool sure = true;
-    };
+    using Way = ModuleMeanings::Way;
 
     std::optional<ModuleSpelling> tell(const ModulePlace& place) {
-        auto begin = place.begin;
-        auto word = text_.substr(begin, place.end - begin);
-        if (word.find_first_of(blank) != std::string_view::npos) {
-            return in_pieces(place, word);
+        const auto written = text_.substr(place.begin, place.end - place.begin);
+        if (written.find_first_of(" \t\r\n") != std::string_view::npos) {
+            return in_pieces(place, written);
         }
         if (place.kind != Kind::plain) {
-            return behind(place, word);
+            return behind(place, written);
         }
+        const auto word = ModuleMeanings::without_root(written);
+        const auto root = static_cast<std::uint32_t>(written.size() - word.size());
         std::vector<Way> ways;
-        if (word.starts_with(root)) { // `Elixir.Shop.Till`: whatever is bound there
-            begin += static_cast<std::uint32_t>(root.size());
-            word.remove_prefix(root.size());
+        if (root != 0) {
             ways.push_back({.whole = std::string(first_part(word))});
         } else {
-            ways = ways_of(first_part(word), place.at);
+            ways = meanings_.of(first_part(word), place.at);
         }
         for (const Way& way : ways) {
-            if (auto told = by(place, begin, word, way)) {
+            if (auto told = by(place, place.begin + root, word, way)) {
                 return told;
             }
         }
@@ -75,57 +71,6 @@ private:
         return last != last_part(subject_.whole) && first_part(word) == last && binds_ours(place.at)
                    ? std::optional(said(place.begin, word, How::taken, {}))
                    : std::nullopt;
-    }
-
-    std::vector<Way> ways_of(std::string_view first, std::uint32_t at) {
-        std::vector<Way> out;
-        const auto bound = aliases_.of(first, at);
-        for (const auto* each : bound) {
-            const bool quoted = each->statement != kNone && read_.quoted(each->statement);
-            out.push_back({.whole = each->whole,
-                           .bound = true,
-                           .given = each->given,
-                           .sure = each->sure && !quoted && bound.size() == 1});
-        }
-        if (!bound.empty()) {
-            return out;
-        }
-        out.push_back({.whole = std::string(first)});
-        for (const HandedAlias& each : handed_) {
-            if (each.name == first && reaches(each, at)) {
-                out.push_back(
-                    {.whole = each.whole, .bound = true, .given = each.given, .sure = false});
-            }
-        }
-        return out;
-    }
-
-    /// Whether code at `at` may have what another statement binds, one that it does not see.
-    bool reaches(const HandedAlias& each, std::uint32_t at) {
-        if (facts_.language != "elixir") {
-            return true;
-        }
-        return each.macro == file_ ? read_.quoted(at) : each.macro != kNone && uses_macros();
-    }
-
-    /// Whether the file has macros of a module of this workspace at hand.
-    bool uses_macros() {
-        if (!uses_macros_) {
-            const auto& imports = facts_.imports;
-            uses_macros_ = false;
-            for (std::uint32_t i = 0; i < imports.size() && !*uses_macros_; ++i) {
-                const auto at = imports.range[i].bytes.begin;
-                const auto module = imports.bound_count[i] == 0
-                                        ? aliases_.whole(facts_.str(imports.spec[i]), at)
-                                        : std::string{};
-                for (const auto name : {std::string_view(module), last_part(module)}) {
-                    uses_macros_ = *uses_macros_ ||
-                                   (!module.empty() &&
-                                    !named_whole(snap_, name, facts_.language, module).empty());
-                }
-            }
-        }
-        return *uses_macros_;
     }
 
     /// Whether the last word of the module's name is bound to it for code at `at`, by a statement
@@ -185,17 +130,10 @@ private:
 
     /// `Till` of `Shop.{Low, Till}`, of `__MODULE__.Till` and of a route in a `scope "/", Shop`.
     std::optional<ModuleSpelling> behind(const ModulePlace& place, std::string_view word) {
-        const bool own = place.before.front().starts_with(own_module);
-        std::string around;
-        bool sure = true;
-        for (const auto each : place.before) {
-            const bool names = own ? !read_.quoted(place.at) : module_name(each, true);
-            around += (around.empty() ? "" : ".") + (names ? aliases_.whole(each, place.at, &sure)
-                                                           : std::string(ElixirAliases::unknown));
-        }
-        const auto whole = around + "." +
-                           (place.kind == Kind::routed ? aliases_.whole(word, place.at, &sure)
-                                                       : std::string(word));
+        const bool own = place.before.front().starts_with("__MODULE__");
+        const std::string around = meanings_.before(place).whole;
+        const Way way = meanings_.of(place).front();
+        const std::string& whole = way.whole;
         if (whole.starts_with(ElixirAliases::unknown)) {
             return subject_.whole.ends_with(whole.substr(1))
                        ? std::optional(said(place.begin, word, How::unwritten, {}))
@@ -223,15 +161,17 @@ private:
         const auto now = subject_.now.substr(around.size() + 1);
         return now == as ? std::nullopt
                          : std::optional(said(place.begin, word.substr(0, as.size()),
-                                              sure ? How::proven : How::unproven, now));
+                                              way.sure ? How::proven : How::unproven, now));
     }
 
     /// `Shop.\n  Till`: what is written over is one word or nothing.
     std::optional<ModuleSpelling> in_pieces(const ModulePlace& place, std::string_view word) {
-        std::string joined(word);
-        std::erase_if(joined, [](char c) { return blank.find(c) != std::string_view::npos; });
-        const auto whole = aliases_.whole(joined, place.at);
-        return within_module(whole, subject_.whole) && subject_.takes_along(whole)
+        const auto ways = meanings_.of(place);
+        return std::ranges::any_of(ways,
+                                   [&](const Way& way) {
+                                       return within_module(way.whole, subject_.whole) &&
+                                              subject_.takes_along(way.whole);
+                                   })
                    ? std::optional(said(place.begin, word, How::unwritten, {}))
                    : std::nullopt;
     }
@@ -249,20 +189,12 @@ private:
         return {lines_.use(file_, begin, as.size()), how, std::string(as), std::move(now)};
     }
 
-    static constexpr std::string_view blank = " \t\r\n";
-    static constexpr std::string_view root = "Elixir.";
-    static constexpr std::string_view own_module = "__MODULE__";
-
-    const IndexSnapshot& snap_;
     const RenamedModule& subject_;
-    const std::vector<HandedAlias>& handed_;
     std::uint32_t file_;
     std::string_view text_;
-    const FileFacts& facts_;
-    const ModulePlaces& read_;
-    ElixirAliases aliases_;
+    ModuleMeanings& meanings_;
+    const ElixirAliases& aliases_;
     Lines lines_;
-    std::optional<bool> uses_macros_;
 };
 
 } // namespace
@@ -279,11 +211,8 @@ std::vector<ModuleSpelling> module_spellings(const IndexSnapshot& snap, std::uin
                                              std::string_view new_name, const NameScan& scan) {
     std::vector<ModuleSpelling> out;
     const Row row = snap.graph().ref(node).row;
-    if (row == kNoIndex) {
+    if (row == kNoIndex || !elixir_module(snap.symbols(), row)) {
         return out;
-    }
-    if (!elixir_module(snap.symbols(), row)) {
-        return namespace_ends(snap, row, scan);
     }
     const RenamedModule subject(snap, node, new_name);
     const ElixirFiles files(snap, scan, subject);
@@ -300,11 +229,15 @@ std::vector<ModuleSpelling> module_spellings(const IndexSnapshot& snap, std::uin
             continue;
         }
         const auto facts = files.facts(record, text.view());
-        const auto read = files.places(record, text.view());
-        if (!handed) {
-            handed = files.handed();
-        }
-        Reading(snap, subject, *handed, file, text.view(), *facts, read).into(out);
+        ModuleMeanings meanings(snap, file, *facts, text.view(),
+                                [&]() -> const std::vector<HandedAlias>& {
+                                    if (!handed) {
+                                        handed = files.handed();
+                                    }
+                                    return *handed;
+                                });
+        meanings.read(files.places(record, text.view()));
+        Reading(subject, file, text.view(), meanings).into(out);
     }
     return out;
 }

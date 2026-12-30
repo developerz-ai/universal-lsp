@@ -399,10 +399,14 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   answer about its uses says that nothing looked for them
   ([mcp.md](../engine/mcp.md#what-a-zero-says)). C++'s `a.operator==(b)` has none either, but writes
   the name: it is `unexplained`.
-- **`map` with `mode: unreferenced` lists what five languages run without its name**: OCaml's
-  `let ( <+> )`, Objective-C's `dealloc`, Perl's `DESTROY`, R's `` `%+%` `` and GDScript's `_init`. Their
-  plugins do not mark them (`@definition.implicit`). TypeScript's `[Symbol.iterator]()` and R's
-  `"+.money" <- function` are no definitions.
+- **`map` with `mode: unreferenced` lists what two languages run without its name**: OCaml's
+  `let ( <+> )` and R's `` `%+%` ``. Their plugins do not mark them (`@definition.implicit`).
+  TypeScript's `[Symbol.iterator]()` and R's `"+.money" <- function` are no definitions.
+- **A name that a framework calls is renamed as any other where nothing says so**: Godot's `_ready`,
+  `init` and `handle_call` of an Elixir or Erlang behaviour, a method in Haskell's `instance Show`, a
+  property that a Swift protocol asks for (`description`), R's `print.till`, Zig's `build`, Java's
+  `readObject`. Of Go's interfaces only those are asked about that the library looks for in a value of
+  any type (`receivers.contracts`): where `io.Closer` is what a function takes, the compiler tells.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.
@@ -429,6 +433,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
+- **The head of a block that adds to a type, where no plugin says it is one**: Dart's `extension X on
+  Till`, GraphQL's `extend type Till`, Clojure's `extend-type Till`, and C++'s `template <> struct
+  Till<int>`. A rename of `Till` is refused and names them. Rust, Swift, Go, Kotlin and Elixir have
+  theirs.
 - **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
   name of a C function is listed as a possible use, and one that writes it for something of its own
   is too, but for what that file or its imports define. Not found: a name the other language makes
@@ -584,11 +592,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   writes nothing. So it does for a key whose module the file names in more than one way
   (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
   `EngineMcpStructKeyDoubt`.
-- **Elixir: a rename of a module does not see a name that is put together.** `Module.concat(Shop,
-  Till)`, `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are not written, and only the
-  whole name in a string is told. An `alias` that a macro of a library brings is not known, nor is
-  one that a macro writes of its arguments: `Till` below it is taken for a module of that name.
-  Pinned: `EngineMcpModuleRename`.
+- **Elixir: a name of a module that is put together is not seen.** `Module.concat(Shop, Till)`,
+  `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are no uses of `Shop.Till`, a rename does
+  not write them, and only the whole name in a string is told. An `alias` that a macro of a library
+  brings is not known, nor is one that a macro writes of its arguments: `Till` below it is taken for
+  a module of that name. Of `alias Shop.Till, as: Box` the statement is told of, and each use that has
+  an edge (`Box.open(1)`); `Box.t()` in a `@spec` is not. Pinned: `EngineMcpModuleRename`, `NameModules`.
 - **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
   `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or

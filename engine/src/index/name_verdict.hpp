@@ -1,10 +1,9 @@
-// Whether one occurrence of a name in one file can mean a given symbol, once
-// everything the index knows is taken into account (index/name_uses.hpp).
+// Whether one occurrence of a name in one file can mean a given symbol, once everything the index
+// knows is taken into account (index/name_uses.hpp).
 //
-// "Explained" is a proof of absence and each rule below is one: another
-// definition, a scope the graph shows reaches only others, a local variable, a
-// name imported from outside the workspace, a place the language cannot mean
-// the symbol by. What no rule covers is open.
+// "Explained" is a proof of absence and each rule below is one: another definition, a scope the
+// graph shows reaches only others, a local variable, a name imported from outside the workspace, a
+// place the language cannot mean the symbol by. What no rule covers is open.
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
@@ -46,6 +45,7 @@ struct RustTaken;
 namespace ulsp::indexer {
 
 class IndexedRust;
+class ModuleMeanings;
 
 class FileNames {
 public:
@@ -92,6 +92,10 @@ public:
     std::optional<NameVerdict> by_run(const NameSubject& subject, std::uint32_t begin,
                                       ParseBudget& budget); // name_runs.cpp
 
+    /// What the directive says that names a module of Elixir up to `end`, `alias Shop.Till`;
+    /// nothing of any other place.
+    std::optional<NameVerdict> by_directive(const NameSubject& subject, std::uint32_t end);
+
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
@@ -128,19 +132,7 @@ public:
 private:
     using Row = analysis::index::Row;
     using Place = NamePlace;
-
-    struct Reach {
-        bool subject = false;
-        bool listed = false;    // reference_sites() lists the place, by an edge of its scope
-        bool along = false;     // the subject by another definition (NameVerdict::along)
-        bool again = false;     // a definition that may be the subject's
-        bool guessed = false;   // edges to others that are not certain
-        bool unsure = false;    // any edge that is not certain
-        std::size_t others = 0; // by certain edges
-        std::size_t proven = 0; // the same, with the subject
-        std::size_t ways = 0;   // written_way() of its references
-        bool single = false;    // of one reference: what the index keeps of it by itself
-    };
+    using Reach = ScopeReach;
 
     void extract();
 
@@ -381,17 +373,20 @@ private:
     bool in_its_type(const NameSubject& subject, std::uint32_t begin);
 
     // name_elixir.cpp
-    /// The whole name of the module `written` at byte `at`; "" where the file does not say it one
-    /// way.
-    std::string module_named(std::string_view written, std::uint32_t at) const;
+    ModuleMeanings& modules() const; // of the file as it is now
     /// The statement that takes the function whose name is at [begin, end), or all but that one:
     /// `import Shop.Till, only: [open: 1]`.
     std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
-    /// What the path that has the last part of a module's name at `begin` says (name_modules.cpp).
-    NameVerdict by_module_path(const NameSubject& subject, std::uint32_t begin);
+    // name_modules.cpp
+    /// What the name says that has the last part of the subject's, a module, up to `end`; nothing
+    /// where `budget` ran out before.
+    std::optional<NameVerdict> by_module(const NameSubject& subject, std::uint32_t end,
+                                         ParseBudget& budget);
+    std::optional<NameVerdict> by_module_part(const NameSubject& subject, std::uint32_t begin,
+                                              ParseBudget& budget); // module_part()
     /// What the type `written` here, of a value, says of the member of it that is named so.
     ByType by_type(std::string_view written, const NameSubject& subject);
     /// Whether the module that has the subject is handed on as a value, whose members are then
@@ -450,6 +445,7 @@ private:
     std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
     std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
     mutable std::unique_ptr<FileTables> tables_;                 // by tables()
+    mutable std::shared_ptr<ModuleMeanings> modules_;            // by modules()
     std::map<Row, std::uint32_t> defs_of_;                       // def_of(), by row asked of
     std::stop_token stop_;
     bool unread_ = false;

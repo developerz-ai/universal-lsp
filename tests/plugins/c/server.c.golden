@@ -22,7 +22,7 @@ def enum mode @12:1-12:34 name@12:6-12:10 sig="enum mode"
   def enum_member mode.MODE_PROD @12:23-12:32 name@12:23-12:32 sig="MODE_PROD"
 def function parse_port @14:1-16:2 name@14:12-14:22 vis=file mods=static sig="static int parse_port(const char* text)"
 def function load_config @18:1-23:2 name@18:8-18:19 type=struct:config sig="config load_config(void)"
-def function main @25:1-28:2 name@25:5-25:9 sig="int main(int argc, char** argv)"
+def function main @25:1-28:2 name@25:5-25:9 mods=implicit sig="int main(int argc, char** argv)"
 ref call atoi @15:12-15:16 in=parse_port
 ref type config @18:1-18:7 in=load_config
 ref type config @19:5-19:11 in=load_config

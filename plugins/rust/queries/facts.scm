@@ -427,3 +427,12 @@
             (closure_expression)
           ]) @definition.route))
   (#set! route.text "resource (\""))
+
+; A program starts with the `main` of its crate's root, which nobody else may call. One that is `pub`
+; is a module's, for the program to call.
+(source_file
+  (function_item . "fn" . name: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))
+(source_file
+  (function_item . (function_modifiers) . "fn" . name: (identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))

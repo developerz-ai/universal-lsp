@@ -129,7 +129,7 @@ def function countdown @114:1-114:73 name@114:13-114:22 sig="tailrec fun countdo
 def function total @116:1-142:2 name@117:5-117:10 sig="@Audited(\"total\")"
   def method total.run @122:9-124:10 name@122:22-122:25 mods=override sig="override fun run() {"
 def function compute @144:1-144:35 name@144:5-144:12 sig="fun compute(): Int = Base.create()"
-def function main @146:1-148:2 name@146:5-146:9 sig="fun main(args: Array<String>) {"
+def function main @146:1-148:2 name@146:5-146:9 mods=implicit sig="fun main(args: Array<String>) {"
 def variable field @150:1-150:14 name@150:5-150:10 sig="var field = 0"
 def function reset @152:1-154:2 name@152:5-152:10 sig="fun reset() {"
 ref type JvmName @2:7-2:14

@@ -266,8 +266,9 @@ TEST_F(EngineMcpMoveTold, APartialThatSassIsToldToLoad) {
 
 // A list of the places that nobody looked at would be longer than the answer.
 TEST_F(EngineMcpMoveTold, WhereNobodySearched) {
-    const std::string line = "not searched for it: ignored files, files over 4 MiB, and kinds that "
-                             "ulsp does not read (.txt, .ini, justfile)\n";
+    const std::string line =
+        "not searched for it: ignored files, binary ones (UTF-16 is to git), files over 4 MiB, "
+        "and kinds that ulsp does not read (.txt, .ini, justfile)\n";
     const auto text = moves({{"src/till.ts", kTill}, {"justfile", "run:\n  node src/till.ts\n"}},
                             "src/till.ts", "src/desk.ts", {line});
     EXPECT_EQ(text.find(line), text.rfind(line)) << text;

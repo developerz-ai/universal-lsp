@@ -272,9 +272,10 @@ private:
             const auto all = modules_.bindings(each, name);
             const auto named = [](const TopBinding& b) { return b.by != By::star; };
             if (listed == Listed::no) {
-                // Before it is read to its end it has no list, and gives all that it has.
-                if (std::ranges::any_of(all, named) &&
-                    half_way(file, each, name, How::star, more)) {
+                // Before it is read to its end it has no list, and gives all that it has, the files
+                // of the package too that ran by then.
+                if ((std::ranges::any_of(all, named) || !modules_.beside(each, name).empty()) &&
+                    half_way(file, each, name, How::star, more, list_of(each))) {
                     has = std::max(has, Binds::maybe);
                 }
                 continue;
@@ -339,10 +340,19 @@ private:
         return differs(all) || (!all.empty() && !modules_.beside(file, name).empty());
     }
 
-    /// Whether `file` may take `name` from `other` before that is read to its end, and what it
-    /// has of it then.
-    bool half_way(FileId file, FileId other, std::string_view name, How how, bool more) {
-        const auto halts = modules_.halts(other, file, name);
+    /// Where the plain `__all__` of `file` stands.
+    std::uint32_t list_of(FileId file) {
+        const auto all = modules_.bindings(file, "__all__");
+        const auto own = std::ranges::find_if(all, [](auto& b) { return b.by != By::star; });
+        return own == all.end() ? kNone : own->end;
+    }
+
+    /// Whether `file` may take `name` from `other` before that is read as far as `until`, or to its
+    /// end, and what it has of it then.
+    bool half_way(FileId file, FileId other, std::string_view name, How how, bool more,
+                  std::uint32_t until = kNone) {
+        auto halts = modules_.halts(other, file, name);
+        std::erase_if(halts, [until](std::uint32_t halt) { return halt >= until; });
         if (halts.empty()) {
             return false;
         }

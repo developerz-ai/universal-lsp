@@ -237,7 +237,7 @@ TEST_F(PlaceSteps, WhetherAWordRunsWhatIsRenamed) {
         const auto taken = steps_of([&] {
             indexer::SharedWords shared(*snap_);
             for (const auto place : places) {
-                if (mcp::detail::spells_another(*snap_, shared, file, place, "run")) {
+                if (mcp::detail::spells_another(*snap_, shared, file, place, "run", text)) {
                     another.push_back(place);
                 }
             }

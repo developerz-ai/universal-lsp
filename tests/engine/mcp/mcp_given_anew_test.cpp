@@ -183,6 +183,30 @@ enum class Kind {
 }
 fun go(k: Kind) = k.<<size>>()
 )"}}},
+        // The trait is of this file, though a constant and a type override nothing that is run.
+        {"AssociatedTypeRust",
+         {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", R"(pub trait Shape {
+    type <!Out!>;
+    fn make() -> Self::<<Out>>;
+}
+pub struct Till;
+impl Shape for Till {
+    type <<Out>> = i32;
+    fn make() -> Self::<<Out>> { 3 }
+}
+)"}}},
+        {"AssociatedConstantRust",
+         {{"Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n"},
+          {"src/lib.rs", R"(pub trait Shape {
+    const <!LIMIT!>: i32;
+}
+pub struct Till;
+impl Shape for Till {
+    const <<LIMIT>>: i32 = 3;
+}
+pub fn go() -> i32 { Till::<<LIMIT>> }
+)"}}},
     };
     return kCases;
 }

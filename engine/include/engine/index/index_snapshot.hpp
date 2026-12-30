@@ -43,6 +43,8 @@ class IndexLayout;
 class ReadPlaces;
 
 /// Carried by every answer: how far the snapshot is from the disk.
+struct UnreadFile;
+
 struct IndexStatus {
     std::uint64_t epoch = 0;
     /// How many files are known changed on disk and not integrated yet. Their names:
@@ -57,6 +59,9 @@ struct IndexStatus {
     /// The source this index leaves out by ulsp's own judgement: a "nothing calls it" is
     /// not about those files. Null before the disk was walked.
     std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
+    /// The source over the size limit, by path: no file of this index
+    /// (engine/index/unread_files.hpp). Null where there is none.
+    std::shared_ptr<const std::vector<UnreadFile>> too_large = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
     /// where no stat can show that it still has them, as of a pending one. Null before the disk
     /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index

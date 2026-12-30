@@ -65,26 +65,28 @@ What the edges leave open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of
 no proven edge reaches; in `symbol` and `relations` also one per other symbol whose name the code has
 where no edge says why, or whose files were not all read.
 
-| Field                | Type                | Meaning                                                                                                                                                          |
-| -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `symbol`             | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
-| `uses`               | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
-| `uses[]`             | [use](#use)         | -                                                                                                                                                                |
-| `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
-| `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
-| `elsewhere`          | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
-| `elsewhere[]`        | [use](#use)         | -                                                                                                                                                                |
-| `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
-| `imports[]`          | [use](#use)         | -                                                                                                                                                                |
-| `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
-| `strings[]`          | [use](#use)         | -                                                                                                                                                                |
-| `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
-| `more`               | boolean             | there are more `uses` than listed                                                                                                                                |
-| `complete`           | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
-| `unread_files`       | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
-| `guesses`            | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
-| `guesses[]`          | [related](#related) | -                                                                                                                                                                |
-| `total_guesses`      | integer             | how many there are                                                                                                                                               |
+| Field                                  | Type                | Meaning                                                                                                                                                          |
+| -------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symbol`                               | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
+| `uses`                                 | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
+| `uses[]`                               | [use](#use)         | -                                                                                                                                                                |
+| `aliases`                              | array               | imports that give it another name, at most 20                                                                                                                    |
+| `aliases[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `elsewhere`                            | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
+| `elsewhere[]`                          | [use](#use)         | -                                                                                                                                                                |
+| `imports`                              | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
+| `imports[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `strings`                              | array               | strings that spell it: a framework may look it up by one                                                                                                         |
+| `strings[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `through_overridden`                   | integer             | how many use a method that it overrides, by its shape too, and may run this one; those among the guesses too                                                     |
+| `more`                                 | boolean             | there are more `uses` than listed                                                                                                                                |
+| `complete`                             | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
+| `unread_files`                         | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
+| `not_read`                             | array               | files that may use the name and that nobody read: a bundle that writes it and was not parsed, source over the size limit                                         |
+| `not_read[].path`, `not_read[].reason` | string              | the file, and why it was not read                                                                                                                                |
+| `guesses`                              | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
+| `guesses[]`                            | [related](#related) | -                                                                                                                                                                |
+| `total_guesses`                        | integer             | how many there are                                                                                                                                               |
 
 ### use
 
@@ -253,7 +255,7 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `impact`
 
-Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer stands.
+Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the answer stands.
 
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -293,6 +295,17 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `not_indexed[]`            | string                      | a path                                                                                                                 |
 | `taken_whole`              | array                       | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed       |
 | `taken_whole[]`            | string                      | a path                                                                                                                 |
+| `cut`                      | array                       | files at which the diff is cut short: it has fewer lines than its header counts                                        |
+| `cut[]`                    | string                      | a path                                                                                                                 |
+| `gone`                     | array                       | definitions that the diff renames, deletes or leaves behind with a moved file: the index has none of them              |
+| `gone[].name`              | string                      | its qualified name                                                                                                     |
+| `gone[].kind`              | string                      | `function`, `method`, ...                                                                                              |
+| `gone[].path`              | string                      | the file that had it                                                                                                   |
+| `gone[].line`              | integer                     | where it stood before the diff, 1-based; 0 where the diff does not say                                                 |
+| `gone[].uses`              | array                       | where code still writes its name, and nothing proves that it means something else                                      |
+| `gone[].uses[].path`       | string                      | a path                                                                                                                 |
+| `gone[].uses[].line`       | integer                     | a line                                                                                                                 |
+| `gone_unread`              | integer                     | files of the diff that took too long to read for that                                                                  |
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
@@ -303,8 +316,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` is not 0,
-or `all` is true and `total` 0.
+true, `deeper` is and `all` is not, `tests_not_indexed` or `cut` is not empty, `index.pending_files` or
+`gone_unread` is not 0, or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                                          |
 | --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -322,6 +335,17 @@ or `all` is true and `total` 0.
 | `not_indexed[]`       | string            | a path                                                                                                           |
 | `taken_whole`         | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
 | `taken_whole[]`       | string            | a path                                                                                                           |
+| `cut`                 | array             | files at which the diff is cut short: it has fewer lines than its header counts                                  |
+| `cut[]`               | string            | a path                                                                                                           |
+| `gone`                | array             | definitions that the diff takes away, with who still writes their names: as of [`impact`](#impact)               |
+| `gone[].name`         | string            | its qualified name                                                                                               |
+| `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |
+| `gone[].path`         | string            | the file that had it                                                                                             |
+| `gone[].line`         | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
+| `gone[].uses`         | array             | where code still writes its name, and nothing proves that it means something else                                |
+| `gone[].uses[].path`  | string            | a path                                                                                                           |
+| `gone[].uses[].line`  | integer           | a line                                                                                                           |
+| `gone_unread`         | integer           | files of the diff that took too long to read for that: with some a test may be missing                           |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
 | `tests_not_indexed[]` | string            | a path                                                                                                           |
 | `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |

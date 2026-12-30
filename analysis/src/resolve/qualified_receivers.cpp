@@ -166,6 +166,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         const bool seen = self_.language == "csharp"  ? detail::csharp_nearest(ws_, file_, found)
                           : self_.language == "swift" ? prefer_swift_module(found)
                                                       : true;
+        if (self_.language == "swift") { // the labels of `Till.init(by: 1)` are part of its name
+            Overloads(*this).prefer_taking(found);
+        }
         auto o = Outcome::of(std::move(found), Provenance::resolved);
         if (!seen || (self_.language == "ruby" && scope == extract::kNone &&
                       ruby_constant(receiver) && ruby().in_library(enclosing))) {

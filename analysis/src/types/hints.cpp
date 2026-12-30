@@ -191,6 +191,20 @@ std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_n
     return words == steps.size() ? out : std::string{};
 }
 
+std::string FileTypes::class_itself(TermId type) const {
+    type = present(type);
+    const auto& t = store_.term(type);
+    if (exhausted()) {
+        return {};
+    }
+    if (t.kind == TermKind::foreign && store_.name(t.name) == kClassItself) {
+        return foreign_path(type, true);
+    }
+    const bool one = t.kind == TermKind::statics && !solver_.is_self(t.name);
+    const auto name = one ? path_name(t.name) : std::string{};
+    return name.empty() ? name : name + " " + std::string(kClassItself);
+}
+
 std::string_view FileTypes::external_callee(TermId type) const {
     if (exhausted()) {
         return {};

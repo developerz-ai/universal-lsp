@@ -1,16 +1,17 @@
 #include "lookup.hpp"
 
+#include "attribute_names.hpp"
+#include "base_order.hpp"
 #include "closed_sets.hpp"
 #include "companions.hpp"
 #include "constructors.hpp"
 #include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
-#include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "inherited_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "overloads.hpp"
-#include "paths.hpp"
+#include "php_magic.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
@@ -18,7 +19,6 @@
 #include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
-#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -83,42 +83,39 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     return false;
 }
 
-static Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref,
-                          std::string_view language) {
-    const auto& refs = facts.refs;
-    if (refs.context[ref] != RefContext::read) {
-        return Reading::either;
-    }
-    const bool colons = refs.behind_colons(ref);
-    if (language == "java") {
-        return colons ? Reading::method : Reading::value;
-    }
-    return (language == "kotlin" && !colons) ||
-                   (language == "php" && refs.receiver[ref].length != 0)
-               ? Reading::value
-               : Reading::either;
-}
-
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto told = facts_.arity->passes(ref);
-    const auto passed = told ? told : facts_.refs.passed(ref);
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
-    const bool counted = extract::counts_arguments(self_.language);
-    Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
+    const bool counted = extract::counts_arguments(self_.language) || self_.language == "swift";
+    Call call = call_at(file_, facts_, ref);
     Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
     call_ = own;
     reading_ = reading_of(facts_, ref, self_.language);
-    passed_ = counted ? std::nullopt : passed;
+    passed_ = counted ? std::nullopt : call.passed;
     miscounted_.clear();
+    ws_.behind.clear();
     QuotedPrograms quoted(*this);
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    o = or_behind(ws_, std::move(o), facts_.str(facts_.refs.name[ref]));
+    // Of a guess by the name alone nothing is left out, for each of its files would be read.
+    if (self_.unseen_names == extract::UnseenNames::es_module && o.alone == Provenance::resolved) {
+        // `export { Kit }` at the top of a file hands on the interface as well as the constant.
+        const auto context = facts_.refs.context[ref];
+        const bool all = context == RefContext::read && call.from == extract::kNone &&
+                         facts_.refs.receiver[ref].length == 0;
+        if (context == RefContext::inherit) {
+            o = base_of(ws_, std::move(o), facts_.refs.base_is_value(ref));
+        } else if (!all) {
+            o = meant_as(ws_, std::move(o), context);
+        }
+    }
     add_miscounted(o, miscounted_);
     quoted.hide(ref, o);
     const Overloads overloads(*this);
     overloads.settle(o);
     overloads.or_passed_over(o, ref);
+    PhpMagic(*this).doubt(o, ref);
     call_ = nullptr;
     reading_ = Reading::either;
     if (o.found() &&
@@ -166,7 +163,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
 
 Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const auto& refs = facts_.refs;
-    const auto context = refs.context[ref];
+    const auto context = looked_for_as(refs, ref, self_.unseen_names);
     if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
         return {}; // a keyword label binds through keyword_argument only
     }
@@ -291,6 +288,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
             return o;
         }
     }
+    if (context == RefContext::decorate && !self_.attribute_suffix.empty()) {
+        return named_attribute(*this, ws_, text, self_.attribute_suffix, enclosing);
+    }
     return by_name(text, context, enclosing);
 }
 
@@ -321,17 +321,6 @@ bool Lookup::reachable(const NameEntry& e) {
            cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end, at_);
 }
 
-bool Lookup::namespace_function(SymRef ref) const {
-    const auto& record = rec(ref.file);
-    const auto& facts = record.surface();
-    if (record.language != "cpp" || !extract::cpp_out_of_line(facts.defs, ref.def)) {
-        return false;
-    }
-    const auto name = facts.str(facts.defs.qualified_name[ref.def]);
-    const auto owner = ws_.strings.find(cpp_parent(name));
-    return owner && ws_.names.is_namespace(*owner);
-}
-
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
     if (elixir_module_name(text)) {
         return elixir_named(elixir_module(text, enclosing), context);
@@ -346,8 +335,12 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return PythonUses(*this).as_bound(chain(text, context, enclosing), text, context,
                                           enclosing);
     }
-    return c_family(self_.language) ? cpp_bare(text, context, enclosing, extract::kNone)
-                                    : chain(text, context, enclosing);
+    if (c_family(self_.language)) {
+        return cpp_bare(text, context, enclosing, extract::kNone);
+    }
+    auto o = chain(text, context, enclosing);
+    const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+    return script && context == RefContext::call ? meant_as(ws_, std::move(o), context) : o;
 }
 
 Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t enclosing) {
@@ -374,8 +367,8 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     };
     auto own = local(name, context, enclosing);
     // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
-    const bool type_alone = self_.unseen_names == extract::UnseenNames::es_module &&
-                            of_value(context) && own.found() &&
+    const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+    const bool type_alone = script && of_value(context) && own.found() &&
                             std::ranges::none_of(own.targets, [&](SymRef t) {
                                 return extract::names_value(facts_.defs.kind[t.def]);
                             });
@@ -391,6 +384,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.
     const bool may_hold = context == RefContext::call && holds_functions(self_.language);
+    const auto held = [&](Outcome o) { return script ? values_of(ws_, std::move(o)) : o; };
     const auto variable = [&](const Outcome& o) {
         if (!o.certain()) {
             return false;
@@ -399,7 +393,7 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             rec(o.targets.front().file).surface().defs.kind[o.targets.front().def]);
     };
     if (may_hold) {
-        if (auto o = local(name, RefContext::read, enclosing); variable(o)) {
+        if (auto o = held(local(name, RefContext::read, enclosing)); variable(o)) {
             return o;
         }
     }
@@ -428,14 +422,14 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     if (self_.language == "swift") {
-        if (auto o = swift_module(name, context); o.kind != Outcome::Kind::none) {
+        if (auto o = swift_module(name, context); ends(o)) {
             return o;
         }
     }
     if (auto o = imported(name, text, context, enclosing); ends(o)) {
         if (may_hold && !o.found()) {
-            auto held = imported(name, text, RefContext::read, enclosing);
-            return variable(held) ? held : o;
+            auto value = held(imported(name, text, RefContext::read, enclosing));
+            return variable(value) ? value : o;
         }
         return o;
     }
@@ -462,38 +456,6 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     return global(name, context, false, false, enclosing);
-}
-
-Outcome Lookup::same_module(Sid name, RefContext context) {
-    // A package is a directory in Go, and in the JVM languages where none is declared:
-    // its files share one namespace without importing each other.
-    if (!self_.directory_package) {
-        return {};
-    }
-    if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
-        return jvm_package(name, context, std::span(&self_.package, 1), false);
-    }
-    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
-    std::vector<SymRef> found;
-    for (const auto f : ws_.files.in_dir(paths::dirname(ws_.files.path(file_)))) {
-        const auto& r = rec(f);
-        if (f == file_ || !r.live || r.family != self_.family ||
-            (jvm && r.package != self_.package)) {
-            continue;
-        }
-        if (const auto rows = r.exports.find(name); !rows.empty()) {
-            for (const auto d : rows) {
-                ++ws_.candidates_examined;
-                const auto& defs = r.surface().defs;
-                if (accepts(context, defs.kind[d]) && !is_member(r.surface(), d) &&
-                    seen_bare(self_, r, d) &&
-                    !(jvm && defs.visibility[d] == extract::Visibility::private_)) {
-                    found.push_back({f, d});
-                }
-            }
-        }
-    }
-    return Outcome::of(std::move(found), Provenance::resolved);
 }
 
 } // namespace ulsp::analysis::resolve

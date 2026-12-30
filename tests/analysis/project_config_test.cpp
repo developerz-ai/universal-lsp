@@ -93,6 +93,78 @@ TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
     EXPECT_EQ(targets[31].first, "f30.js");
 }
 
+/// Whether the project of `file` takes `other`, by the tsconfig at the root and in app/.
+bool one_project(std::string_view root, std::string_view app, std::string_view file,
+                 std::string_view other) {
+    ProjectConfig config("/ws");
+    for (const auto& [path, text] :
+         {std::pair{"tsconfig.json", root}, std::pair{"app/tsconfig.json", app}}) {
+        EXPECT_TRUE(text.empty() || config.set(path, text)) << text;
+    }
+    return config.one_project(file, other);
+}
+
+TEST(ProjectConfig, AProjectTakesTheFilesItSays) {
+    constexpr std::string_view all = "{}";
+    // By default all below, and the nearest that takes a file is its project.
+    EXPECT_TRUE(one_project(all, "", "app/a.ts", "lib/b.ts"));
+    EXPECT_FALSE(one_project(all, all, "app/a.ts", "lib/b.ts"));
+    EXPECT_TRUE(one_project(all, all, "app/a.ts", "app/src/b.ts"));
+    EXPECT_TRUE(one_project(all, all, "lib/a.ts", "app/b.ts")) << "the root's takes app/ too";
+    EXPECT_FALSE(one_project("", all, "app/a.ts", "lib/b.ts"));
+    // `files` alone is a list, and with an empty one the project is of others (`references`).
+    EXPECT_FALSE(one_project(R"({"files": [], "references": []})", "", "a.ts", "b.ts"));
+    EXPECT_TRUE(one_project(R"({"files": ["a.ts", "b.ts"]})", "", "a.ts", "b.ts"));
+    EXPECT_FALSE(one_project(R"({"files": ["a.ts"]})", "", "a.ts", "b.ts"));
+    // The patterns: a directory with all in it, `*` in one name, `**` at any depth.
+    const auto takes = [&](std::string_view include, std::string_view other) {
+        return one_project("", R"({"include": [)" + std::string(include) + "]}", "app/src/a.ts",
+                           other);
+    };
+    EXPECT_TRUE(takes(R"("src")", "app/src/deep/b.ts"));
+    EXPECT_TRUE(takes(R"("./src/", "../types")", "types/b.d.ts"));
+    EXPECT_FALSE(takes(R"("src")", "app/lib/b.ts"));
+    EXPECT_FALSE(takes(R"("src")", "app/srcs/b.ts"));
+    EXPECT_TRUE(takes(R"("src/*")", "app/src/b.ts"));
+    EXPECT_FALSE(takes(R"("src/*")", "app/src/deep/b.ts"));
+    EXPECT_TRUE(takes(R"("**/*.d.ts", "src")", "app/b/c/d.d.ts"));
+    EXPECT_TRUE(takes(R"("src/**/b/*.ts")", "app/src/b/c/b/d.ts"));
+    EXPECT_FALSE(takes(R"("src/**/b/*.ts")", "app/src/b/c/d.ts"));
+    EXPECT_FALSE(takes(R"("../../elsewhere", "src")", "lib/b.ts")) << "outside of the workspace";
+    // What is excluded, but for what `files` names.
+    constexpr std::string_view but =
+        R"({"include": ["**/*"], "exclude": ["**/dist", "gen/*.ts"], "files": ["dist/own.ts"]})";
+    EXPECT_FALSE(one_project("", but, "app/a.ts", "app/x/dist/b.ts"));
+    EXPECT_FALSE(one_project("", but, "app/a.ts", "app/gen/b.ts"));
+    EXPECT_TRUE(one_project("", but, "app/a.ts", "app/gen/deep/b.ts"));
+    EXPECT_TRUE(one_project("", but, "app/a.ts", "app/dist/own.ts"));
+    // The lists of the one it extends are read where that one stands.
+    EXPECT_TRUE(one_project(R"({"include": ["lib"]})", R"({"extends": "../tsconfig.json"})",
+                            "app/a.ts", "lib/b.ts"));
+    EXPECT_FALSE(one_project(R"({"include": ["lib"]})", R"({"extends": "./tsconfig.json"})",
+                             "app/a.ts", "lib/b.ts"))
+        << "of itself";
+}
+
+TEST(ProjectConfig, WithoutATsconfigAPackageIsAProject) {
+    ProjectConfig config("/ws");
+    EXPECT_TRUE(config.one_project("a/x.js", "b/y.js"));
+    ASSERT_TRUE(config.set("a/package.json", R"({"name": "a"})"));
+    EXPECT_FALSE(config.one_project("a/x.js", "b/y.js"));
+    EXPECT_TRUE(config.one_project("a/x.js", "a/lib/y.js"));
+    ASSERT_TRUE(config.set("a/lib/tsconfig.json", "{}"));
+    EXPECT_FALSE(config.one_project("a/x.js", "a/lib/y.js"));
+}
+
+// Read for every use of a name that another file declares for all.
+TEST(ProjectConfig, APatternOfManyStarsIsReadOnce) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("tsconfig.json",
+                           R"({"include": [")" + repeated("**/*a*a*a*b/", 300) + R"(**/x.ts"]})"));
+    const auto deep = repeated(repeated("a", 200) + "/", 300);
+    EXPECT_FALSE(config.one_project("y.ts", deep + "x.ts"));
+}
+
 TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {
     test::on_a_stack_of(std::size_t{1} << 20U, [] {
         ProjectConfig config("/ws");

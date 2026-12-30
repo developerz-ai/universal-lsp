@@ -292,6 +292,19 @@ A frame of `trace_to_symbols` and `ulsp trace` has the path the program was star
 leads into the workspace by symbolic links (`/tmp` and `/var` on macOS, a linked checkout) it is of
 that file and no namesake, also when the file is gone; on Windows links are not followed for it.
 
+A frame's line is one of the text that ran. Where the trace also names the function (`in open`, `at
+Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
+is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
+of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
+JavaScript frame, where V8 makes names up (`_onTimeout`).
+
+A file that the question of `explore` names is found however it is written (`./src//till.py`, an
+absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
+indexed: git ignores `secrets/` (.gitignore) ``, or that there is no such file, that `ulsp.toml` or
+`.gitattributes` leaves it out, its size, that no plugin reads its language, that it is a link. Where
+the question names nothing else that is here the status is `not_found`, and nothing is shown of
+definitions whose names are like the words of the path. No text of such a file is ever shown.
+
 ### Naming a symbol
 
 Wherever a tool takes a `handle` it also takes a name, best fit first
@@ -409,6 +422,21 @@ are wrong. Where they stand nowhere, or in several places, which definition chan
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
+A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
+counts. What is there is judged, and the summary ends in `the diff is cut short`.
+
+What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
+no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
+and lists it apart, with where code still writes the name:
+
+```text
+gone (1):
+- function Delta (till/till.go:7 before the diff), still written at till/delta_test.go:5
+```
+
+Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
+them to it. `list: "tests"` has them too.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about
@@ -430,8 +458,23 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: unknown, the search for the name ended at its limit, with files left
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: 1 user of Door.swing (src/door.ts:1), which it overrides by its shape, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
+unexplained: none found in the indexed files; not read, and may use the name: web/app.js (minified, its lines are too long for source)
 ```
+
+TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
+has them all, and says nothing of it, may be called through that type (`by its shape`).
+
+A module whose name is a path is looked for by the last part of it too: Elixir's `Braces` below
+`alias Shop.Desk.{Braces, Till}` and `Desk.Braces` below `alias Shop.Desk` are uses of
+`Shop.Desk.Braces`, as is Clojure's `[shop.desk [braces :as b]]`. A rename names those places, writes
+none of them, and refuses until `keep` has them.
+
+What a file that was not read means by the name nobody says: one that was not parsed is told of where
+its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
+`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
+it leaves as they are.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
@@ -532,7 +575,7 @@ A string is no use, but a framework may look the name up by it, or run it: `"run
 is a call) a name that no sentence has by chance, `liveCounts` or `live_counts`. "None found" is
 the strongest: each place that spells the name was read and is something else, and no file
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
-about the source that is left out of the index: the `index:` line counts that. `map` with
+about the source that a rule leaves out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
@@ -542,6 +585,14 @@ A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
 TypeScript casts to `any`. A name built at run time and a caller outside the workspace stay invisible.
+
+A place is ruled out by what is proven of that place: that the directory differs, that an import or a
+type is called as the variable before it, or that a definition stands in a function says nothing
+where the language goes by something else. Four uses are still taken for another's, and a "none found"
+does not know them: a keyword that Python gives to a function which hands it on
+(`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
+object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
+field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
 
 ### Writes that cannot be proven
 
@@ -587,6 +638,19 @@ in the family, but for a `private` or a compiled language's `static` method, and
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
 
+**What stands before the name** says whose it is, and is read past the comments between the two and
+out of no string (`engine/src/index/code_before.hpp`). `super.open()`, C#'s `base`, PHP's `parent::` and
+Perl's `SUPER::` are of what the type around them is built on, and of a trait or a mixin that is called
+nobody says what that is: a question. A method that a type has from outside it (C#'s `this IServices
+services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
+the type it is written on: where that is a library's, on each value of a library's type.
+
+**The new name may be taken** where it is written: by a parameter, a variable, a definition or an import
+of that file, and one of the two then hides the other (`fetch(fetch)`). The answer lists each such thing
+under `` `fetch` is something else there too `` (`engine/src/index/taken_names.hpp`), and stops nothing.
+It gets half of the time that the search leaves: a file that was not read for it, or took too long, is
+named under ``not read for a `fetch` of its own``.
+
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:
 the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
@@ -617,6 +681,13 @@ them and decides:
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
 
+A write asks more than an answer does. In Python `self.gate.shut()` of a Box that gives itself a
+`Gate()` is certain, and `relations` lists it so, though another file has `box.gate = other` of a
+`box` that nobody tells the class of ([analysis/README.md](../analysis/README.md), "What an object
+is given"). A `rename` of any `shut` that is a method lists that use as a question, and so does an
+`edit_symbol` that takes one away (`engine/src/index/trusted_sites.hpp`). An editor's rename is
+refused, of a parameter too that such a call names (`self.gate.shut(hard=1)`).
+
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
 to go on: `settle`, or the same call, which goes on from there. A name with more than 5,000
@@ -624,7 +695,8 @@ unexplained uses is searched to the end once one of the two is given.
 
 `edit_symbol` refuses the same way when the edit takes the name away (a `delete`, or a body
 that declares another) while uses of it are left: they would name nothing. `keep` lists
-the ones that may, as for two functions that call only each other. An editor's
+the ones that may, as for two functions that call only each other. The strings that spell it
+(`getattr(lamp, "glow")`) it lists and lets be, as `rename` does. An editor's
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
 
@@ -636,6 +708,11 @@ same change; `allow_heuristic` does not pass them, for they are no guess. A name
 annotation gives (Java's `UtilKt.other()` of `@JvmName("other") fun top()`) has no edge: such a
 use is `unexplained`, "by its name in another language", and a rename leaves it as it is. `edit_symbol` lists them
 as uses left behind, and `textDocument/rename` refuses.
+
+An attribute of C# is written without the end of its name: `[Audit]` is an `AuditAttribute`. The plugin
+says so (`extraction.attribute_suffix`), the use has an edge like any other, and a rename to
+`TraceAttribute` writes `[Trace]`. Where nothing proves it, it is a question
+(`engine/src/index/short_names.hpp`).
 
 A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
 `Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has
@@ -1178,9 +1255,10 @@ line, at its new place, with the new key's handle:
 moved  function carried (pkg/old_home.py:5 → pkg/new_home.py:4) #…
 ```
 
-The pairing is an equal `body_xxh3` — the hash of the whole definition's text —
-between one removed and one added definition of the same kind. A definition moved
-within its file keeps its key and is no change.
+The pairing is an equal `body_xxh3` — the hash of the whole definition's text, with the
+decorators and attributes that stand before it (`@cache`, `#[inline]`) — between one removed and one added definition of the same kind. A definition moved
+within its file keeps its key and is no change. One that gets a decorator, or loses it, is a `body`
+change; a comment before it, or `export`, is none.
 
 A definition renamed — in place or moved too — with its text otherwise intact is one
 line as well, old name to new, old place to new, at the new key's handle (#362):

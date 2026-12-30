@@ -449,6 +449,13 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('worktree', argv),
   },
   {
+    usage: 'bin/dev profile-release',
+    about:
+      'take the profile of the release binary anew, on a runner of each system: PUBLIC for good',
+    raw: true,
+    run: (_, argv) => script('profile-release', argv),
+  },
+  {
     usage: 'bin/dev remote [--preset dev|asan|release] [--commit <branch>@<sha>] <command>',
     about:
       'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. ' +

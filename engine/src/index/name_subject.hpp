@@ -106,7 +106,7 @@ private:
 
 /// How a reference is written: its receiver, that one's type, and which reference it is
 /// where neither tells it from another.
-using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+using WrittenWay = std::tuple<std::string_view, std::string, std::uint32_t>;
 
 /// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
 /// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another
@@ -200,11 +200,16 @@ struct NameSubject {
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
+    /// Elixir's `def` in the `quote` of a macro: whoever calls that has it, by a module's name that
+    /// says nothing of where it stands.
+    bool given_out = false;
     /// The type it is declared in: its simple name, "" for none.
     std::string owner;
     /// The function a function or type is declared in, and the only code that can name
-    /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
+    /// it: kNoRow for none, and where a nested one is visible outside (seen_outside).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where a block or a callback alone sees it (FileFacts::block_of).
+    analysis::index::Row blocked = analysis::index::SymbolTable::kNoRow;
     /// Itself, where it is of a program that a string of its file quotes
     /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
     analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
@@ -230,7 +235,12 @@ private:
     mutable std::vector<std::uint32_t> used_in_;
 };
 
-/// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
+/// The last part of the name of module `row`, by which code may call it (index/name_modules.cpp):
+/// `Braces` of Elixir's `Shop.Desk.Braces`. "" for one that is no path, or always written whole.
+std::string_view module_part(const IndexSnapshot& snap, analysis::index::Row row);
+
+/// The other words that may mean `subject`: module_part(), and those that a framework runs it for
+/// (plugin.lua `runs`), `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
 /// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word

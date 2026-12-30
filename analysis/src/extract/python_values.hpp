@@ -20,9 +20,13 @@ namespace ulsp::analysis::extract::detail {
 /// `with` or an `except`. `= None` gives nothing that can be called or has members. kOnlyTyped for
 /// `limit: int`. kListedName for a string in `__all__`, which is kGivenValue itself where that is
 /// more than one plain list of names.
+///
+/// Also each arm of an `if` or a `try` (python_arms.hpp): `name` is its statements, and `text` what
+/// is said of them in the place of their own.
 struct PythonValue {
     std::string_view label;
     TSNode name;
+    std::string_view text{};
 };
 
 /// The label of the name in `from __future__ import annotations`, for in_annotation(). No fact.

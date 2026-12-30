@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <set>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -87,7 +88,7 @@ private:
         const auto end = begin + static_cast<std::uint32_t>(name.size());
         const auto told = names.in_time(std::optional(NameVerdict::open), [&] {
             if (run) {
-                return std::optional(names.by_run(subject, begin));
+                return names.by_run(subject, begin, j_.budget_);
             }
             auto by_facts = names.by_facts(subject, begin);
             if (!by_facts && j_.scan_.imports_told && names.told_by_a_use(subject, begin, end)) {
@@ -160,6 +161,22 @@ void FileJudge::ends(std::size_t symbol, std::uint32_t file) const {
     }
 }
 
+std::optional<std::vector<std::size_t>> FileJudge::writers(std::string_view text) const {
+    const analysis::parse::TimeLimit limit(kNamesTime);
+    std::vector<bool> written(asked_.size());
+    if (!written_.in(text, [&](std::size_t name, std::uint32_t) { written[name] = true; })) {
+        return std::nullopt;
+    }
+    std::set<std::size_t> out;
+    for (std::size_t name = 0; name < asked_.size(); ++name) {
+        if (written[name]) {
+            const auto symbols = asked_[name].symbols();
+            out.insert(symbols.begin(), symbols.end());
+        }
+    }
+    return std::vector<std::size_t>(out.begin(), out.end());
+}
+
 JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool anew) const {
     JudgedFile out;
     out.file = file;
@@ -172,6 +189,14 @@ JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool
         return out; // it names nothing any more
     }
     const std::string_view text = held.view();
+    const auto& record = *snap_.files()[file];
+    if (!pass_.abroad && record.extracted->summary().unparsed &&
+        record.extracted->failure.empty() && core::hash128(text) == record.content) {
+        auto symbols = writers(text);
+        out.late = !symbols;
+        out.passed = std::move(symbols).value_or(std::vector<std::size_t>{});
+        return out;
+    }
     if (resumed.goes_on()) {
         out.content = core::hash128(text);
         out.kept = anew ? std::nullopt : resumed.kept(file, out.content);

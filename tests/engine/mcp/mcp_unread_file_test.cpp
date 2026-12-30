@@ -84,4 +84,59 @@ TEST_F(EngineMcpUnreadFile, TheImpactOfAChangeInItIsNotNothing) {
     EXPECT_FALSE(has(call("impact", R"({"handles":["parseConfig"]})"), "not read"));
 }
 
+// What it writes nobody has judged, so that nothing else uses the name is no "none", and a rename
+// leaves it behind.
+TEST_F(EngineMcpUnreadFile, WhatMayUseANameThereIsTold) {
+    std::string wide = "calledWide();";
+    for (int i = 0; i < 1000; ++i) {
+        wide += "var a" + std::to_string(i) + "=[" + std::to_string(i) + "];";
+    }
+    write_file("web/wide.js", wide + "\n");
+    write_file("src/only.js", "function calledWide() {\n  return 1;\n}\n\n"
+                              "function called() {\n  return 2;\n}\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const std::string told =
+        "; not read, and may use the name: web/wide.js (" + std::string(kWhy) + ")";
+    for (const std::string tool : {"relations", "explore"}) {
+        const std::string key = tool == "explore" ? "query" : "handle";
+        EXPECT_TRUE(has(call(tool, "{\"" + key + "\":\"calledWide\"}"), told)) << tool;
+    }
+    EXPECT_FALSE(has(call("relations", R"({"handle":"called"})"), "web/wide.js"));
+    // The search takes `calledWide` for a name like `called`, so the answer has a line about each.
+    const auto both = call("explore", R"({"query":"called"})").text;
+    const auto line_of = [&](const std::string& name) {
+        const auto at = both.find("- `" + name + "` (");
+        return at == std::string::npos ? std::string() : both.substr(at, both.find('\n', at) - at);
+    };
+    EXPECT_FALSE(line_of("called").empty()) << both;
+    EXPECT_EQ(line_of("called").find("web/wide.js"), std::string::npos) << both;
+    const auto unused = call("map", R"({"mode":"unreferenced"})");
+    EXPECT_TRUE(has(unused, "- function called (src/only.js:5)")) << unused.text;
+    EXPECT_FALSE(has(unused, "function calledWide")) << unused.text;
+    const auto rename = call("rename", R"({"handle":"calledWide","new_name":"calledNarrow"})");
+    EXPECT_TRUE(has(rename, "not read, and may use the name, not renamed (1):\n- web/wide.js: " +
+                                std::string(kWhy) + "\n"))
+        << rename.text;
+}
+
+// It is not in the index at all.
+TEST_F(EngineMcpUnreadFile, SoIsWhatIsTooLargeToBeIndexed) {
+    std::string big = "calledBig();\n";
+    while (big.size() <= std::size_t{4} << 20) {
+        big += "var row = [1, \"some text of a row\"];\n";
+    }
+    write_file("src/big.js", big);
+    write_file("src/only.js", "function calledBig() {\n  return 1;\n}\n\n"
+                              "function called() {\n  return 2;\n}\n");
+    write_file("src/only.py", "def called_there():\n    return 1\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("relations", R"({"handle":"calledBig"})");
+    EXPECT_TRUE(has(r, "; not read, and may use the name: src/big.js (")) << r.text;
+    EXPECT_TRUE(has(r, " index limit)")) << r.text;
+    for (const std::string name : {"called", "called_there"}) {
+        const auto other = call("relations", "{\"handle\":\"" + name + "\"}");
+        EXPECT_FALSE(has(other, "src/big.js")) << other.text;
+    }
+}
+
 } // namespace

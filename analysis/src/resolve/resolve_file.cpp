@@ -14,6 +14,7 @@
 #include "records.hpp"
 #include "shared_packages.hpp"
 #include "synthesize.hpp"
+#include "type_guards.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -57,12 +58,16 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
     const bool initialized = edge == EdgeKind::writes && language == "cpp";
-    if (to.def == kNone || !(rust || read_of_a_type || initialized)) {
+    const bool made = edge == EdgeKind::instantiates; // or a field is read: `new this.model()`
+    if (to.def == kNone || !(rust || read_of_a_type || initialized || made)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
+    }
+    if (made) {
+        return extract::names_type(kind) ? edge : EdgeKind::reads;
     }
     const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
     return extract::names_type(kind) ? of_a_type : edge;
@@ -155,8 +160,9 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         const auto spec = facts.str(facts.imports.spec[i]);
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
-            const bool sure = rec.language != "swift" ||
-                              ws.files.swift_home(file).package == ws.files.swift_home(t).package;
+            const bool sure = !imp.perhaps &&
+                              (rec.language != "swift" ||
+                               ws.files.swift_home(file).package == ws.files.swift_home(t).package);
             if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
@@ -197,6 +203,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
+    rec.trusted_refs.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {
         switch (o.kind) {
@@ -225,7 +232,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         }
     };
     const TableReads::For noted(ws.names.reads, file);
-    ProvenRefs proven(ws, facts);
+    ProvenRefs proven(ws, facts, rec.attribute_suffix);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);
@@ -235,6 +242,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         lookup.rust_imports(rec.imports);
         import_edges(ws, file, consulted, edges);
         RunBy run_by(facts, rules_of(ws, rec.language).runs);
+        const bool script = rec.unseen_names == extract::UnseenNames::es_module;
+        TypeGuards guards(lookup);
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
@@ -262,7 +271,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
-            auto o = lookup.resolve(r);
+            ws.on_trust = false;
+            auto o = script ? guards.narrowed(r, lookup.resolve(r)) : lookup.resolve(r);
             if (rec.language == "python" && !o.found()) {
                 if (auto value = PythonUses(lookup).value(r); value.found()) {
                     o = std::move(value);
@@ -285,6 +295,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
             proven.add(r, o);
+            if (ws.on_trust && o.certain()) {
+                rec.trusted_refs.push_back(r);
+            }
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {

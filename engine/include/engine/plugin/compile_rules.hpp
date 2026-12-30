@@ -208,6 +208,7 @@ struct ExtractionTable {
     std::string qualifier = ".";
     std::string module_qualifier; // empty: `qualifier`
     std::string setter_suffix;
+    std::string attribute_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
     std::vector<std::string> annotations;

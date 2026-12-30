@@ -67,4 +67,30 @@ TEST_F(EngineMcpElixirModules, AMacrosModuleStopsTheRename) {
     EXPECT_NE(r.text.find("base.ex:4"), std::string::npos) << r.text;
 }
 
+// `Braces` and `Desk.Braces` name the module by a part of its name, and nothing says what each has
+// to be when that changes: the rename wrote the definition alone, and offered to apply it.
+TEST_F(EngineMcpElixirModules, AModuleCalledByAPartOfItsNameStopsItsRename) {
+    const std::string desk = "defmodule Shop.Desk.Braces do\n  def open(x), do: x\nend\n";
+    const std::string street = "defmodule Shop.Street do\n  alias Shop.Desk.{Braces, Till}\n"
+                               "  alias Shop.Desk\n  def b, do: Braces.open(1)\n"
+                               "  def c, do: Desk.Braces.open(1)\nend\n";
+    spit(repo() / "lib/desk.ex", desk);
+    spit(repo() / "lib/street.ex", street);
+    start();
+    const std::string args = R"({"handle":"Shop.Desk.Braces","new_name":"Rail")";
+    for (const std::string more : {R"(,"apply":true)", R"(,"apply":true,"allow_heuristic":true)"}) {
+        const auto r = call("rename", args + more + "}");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        for (const std::string line : {"lib/street.ex:2", "lib/street.ex:4", "lib/street.ex:5"}) {
+            EXPECT_NE(r.text.find(line), std::string::npos) << line << "\n" << r.text;
+        }
+        EXPECT_EQ(slurp(repo() / "lib/desk.ex"), desk);
+        EXPECT_EQ(slurp(repo() / "lib/street.ex"), street);
+    }
+    const auto kept = call("rename", args + R"(,"apply":true,"keep":["lib/street.ex"]})");
+    EXPECT_TRUE(kept.text.starts_with("status: applied\n")) << kept.text;
+    EXPECT_EQ(slurp(repo() / "lib/desk.ex"), "defmodule Rail do\n  def open(x), do: x\nend\n");
+    EXPECT_EQ(slurp(repo() / "lib/street.ex"), street);
+}
+
 } // namespace

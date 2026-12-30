@@ -5,6 +5,7 @@
 #include "engine/index/queries.hpp"
 #include "index/far_tests.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/name_subject.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
@@ -133,6 +134,9 @@ std::vector<std::uint32_t> files_to_read(const IndexSnapshot& snap, const TestFi
     for (const auto node : nodes) {
         if (const Row row = snap.graph().ref(node).row; row != kNoIndex) {
             names.push_back(snap.symbols().name(row));
+            if (const auto part = module_part(snap, row); !part.empty()) {
+                names.push_back(part);
+            }
         }
     }
     std::vector<std::uint32_t> out;
@@ -182,7 +186,7 @@ void add_uses(const NameUses& uses, Found& found, TestEvidence& out) {
     found.add_places(uses.aliases, TestClue::unexplained_use);
     found.add_places(uses.elsewhere, TestClue::unexplained_use);
     found.add_places(uses.taken, TestClue::unexplained_use);
-    out.unread = std::max(out.unread, uses.unread);
+    out.unread = std::max(out.unread, uses.unread + uses.passed_over.size());
     out.more = out.more || uses.more;
 }
 
@@ -266,6 +270,11 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
         named.push_back(symbol.front());
         for (const auto node : symbol) {
             found.add_guesses_of(node);
+        }
+    }
+    for (const GoneUse& use : impact.written) {
+        if (tests.covers(use.file, snap.graph().ref(use.user).row)) {
+            found.add(use.file, use.line, TestClue::unexplained_use);
         }
     }
     for (const auto user : impact.guesses) { // and of what depends on them

@@ -1,7 +1,11 @@
 #include "analysis/extract/python_names.hpp"
 
+#include "analysis/extract/python_arms.hpp"
+#include "analysis/support/strings.hpp"
+
 #include <algorithm>
 #include <iterator>
+#include <set>
 #include <tuple>
 
 namespace ulsp::analysis::extract {
@@ -29,10 +33,46 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
            facts.str(said.label[static_cast<std::size_t>(here - said.range.begin())]) == kOnlyTyped;
 }
 
+/// The names that are kReadBetween in `facts`.
+FlatSet<std::string_view> names_read_between(const FileFacts& facts) {
+    FlatSet<std::string_view> out;
+    const auto& said = facts.literals;
+    for (std::uint32_t k = 0; k < said.size(); ++k) {
+        if (facts.str(said.label[k]) == kReadBetween) {
+            out.insert(facts.str(said.value[k]));
+        }
+    }
+    return out;
+}
+
+/// The names that a module binds more than once, a star counted for each, with what binds them but
+/// for the stars. What values alone bind is no type, and definitions alone are told apart by
+/// themselves.
+FlatMap<std::string_view, std::span<const TopNames::Named>> bound_twice(const TopNames& names) {
+    FlatMap<std::string_view, std::span<const TopNames::Named>> out;
+    for (std::span<const TopNames::Named> left = names.all(); !left.empty();) {
+        const auto name = left.front().name;
+        const auto end =
+            std::ranges::find_if(left, [&](const TopNames::Named& n) { return n.name != name; });
+        const auto one = left.first(static_cast<std::size_t>(end - left.begin()));
+        const bool values = std::ranges::all_of(one, [](const TopNames::Named& n) {
+            return n.by.by == By::variable || n.by.by == By::value;
+        });
+        const bool alike = std::ranges::all_of(
+            one, [](const TopNames::Named& n) { return n.by.by == By::definition; });
+        if (!values && (!names.stars().empty() || (one.size() > 1 && !alike))) {
+            out.emplace(name, one);
+        }
+        left = left.subspan(one.size());
+    }
+    return out;
+}
+
 } // namespace
 
 bool says_of_a_module(std::string_view label) noexcept {
-    return label == kListedName || gives_a_value(label) || label == kOnlyTyped;
+    return label == kListedName || gives_a_value(label) || label == kOnlyTyped ||
+           label == kReadBetween || is_arm(label);
 }
 
 bool gives_a_value(std::string_view label) noexcept {
@@ -46,21 +86,29 @@ bool keeps_its_values(DefKind kind) noexcept {
 TopBinding bound_by_definition(const FileFacts& facts, std::uint32_t def) {
     const auto& range = facts.defs.range[def];
     if (!keeps_its_values(facts.defs.kind[def])) {
-        return {
-            .by = By::definition, .row = def, .end = range.bytes.end, .sure = range.start_col == 0};
+        return {.by = By::definition,
+                .row = def,
+                .end = range.bytes.end,
+                .sure = range.start_col == 0,
+                .begin = range.bytes.begin,
+                .column = range.start_col};
     }
     const bool given = !only_typed(facts, def);
     return {.by = By::variable,
             .row = def,
             .end = given ? range.bytes.end : 0,
-            .sure = given && range.start_col == 0};
+            .sure = given && range.start_col == 0,
+            .begin = range.bytes.begin,
+            .column = range.start_col};
 }
 
 TopBinding bound_by_value(const FileFacts& facts, std::uint32_t value, std::uint32_t def) {
     const bool later = facts.str(facts.literals.label[value]) == kGivenLater;
+    const auto& range = facts.literals.range[value];
     return {.by = def == kNone ? By::value : By::variable,
             .row = def,
-            .end = later ? kNone : facts.literals.range[value].bytes.end};
+            .end = later ? kNone : range.bytes.end,
+            .begin = range.bytes.begin};
 }
 
 TopBinding bound_by_import(const FileFacts& facts, std::uint32_t row, std::uint32_t name) {
@@ -73,7 +121,9 @@ TopBinding bound_by_import(const FileFacts& facts, std::uint32_t row, std::uint3
             .name = name,
             // `global run` in the function around it: seen in the whole file.
             .end = runs_with_module(facts, row) ? im.range[row].bytes.end : kNone,
-            .sure = runs_with_module(facts, row) && im.range[row].start_col == 0};
+            .sure = runs_with_module(facts, row) && im.range[row].start_col == 0,
+            .begin = im.range[row].bytes.begin,
+            .column = im.range[row].start_col};
 }
 
 bool bound_at_top(const FileFacts& facts, std::uint32_t name) {
@@ -210,6 +260,66 @@ Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_vie
     return late ? Annotation::late : Annotation::either;
 }
 
+std::vector<ReadBetween> read_between(const FileFacts& facts) {
+    const auto& refs = facts.refs;
+    std::vector<std::uint32_t> there;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (annotation(facts, r, {}) == Annotation::either &&
+            runs_at(facts, refs.range[r].bytes.begin, refs.enclosing[r]) != kNone) {
+            there.push_back(r);
+        }
+    }
+    if (there.empty()) {
+        return {}; // most files: nothing is sorted for them
+    }
+    const TopNames names(facts);
+    const auto& stars = names.stars();
+    const auto twice = bound_twice(names);
+    std::vector<ReadBetween> out;
+    std::set<std::tuple<std::string_view, std::size_t, std::size_t>> said; // how many are above
+    for (const auto r : there) {
+        const auto path = facts.str(refs.receiver[r]);
+        auto name = path.empty() ? refs.name[r] : refs.receiver[r];
+        if (const auto dot = path.find('.'); dot != std::string_view::npos) {
+            name.length = static_cast<std::uint32_t>(dot); // `m` of `m.kinds.Till`
+        }
+        const auto known = twice.find(facts.str(name));
+        if (known == twice.end()) {
+            continue;
+        }
+        const auto at = refs.range[r].bytes.begin;
+        const auto& own = known->second;
+        const auto below =
+            std::ranges::upper_bound(own, at, {}, [](const auto& n) { return n.by.end; });
+        const auto star = std::ranges::upper_bound(stars, at, {}, &TopBinding::end);
+        const bool above =
+            star != stars.begin() || (below != own.begin() && std::prev(below)->by.end != 0);
+        const bool inside = below != own.end() && below->by.end != kNone && below->by.begin <= at;
+        const auto place = std::tuple(known->first, static_cast<std::size_t>(below - own.begin()),
+                                      static_cast<std::size_t>(star - stars.begin()));
+        if (above && !inside && (below != own.end() || star != stars.end()) &&
+            said.insert(place).second) {
+            out.push_back({.name = name, .at = refs.range[r]});
+        }
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> bound_above(std::span<const std::uint32_t> reads,
+                                       const std::vector<TopBinding>& all) {
+    std::vector<std::uint32_t> out;
+    for (const auto at : reads) {
+        const auto below = std::ranges::upper_bound(all, at, {}, &TopBinding::end);
+        if (below != all.begin() && std::prev(below)->end != 0) {
+            out.push_back(std::prev(below)->end);
+        }
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
+    return out;
+}
+
 std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
     for (auto def = enclosing; def != kNone; def = facts.defs.parent[def]) {
         // A class's body runs where it stands, and so do the defaults of a function.
@@ -227,6 +337,7 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
     const auto stars_above = [&](std::uint32_t end) {
         return std::ranges::lower_bound(stars, end, {}, &TopBinding::end) - stars.begin();
     };
+    const auto read = names_read_between(facts);
     std::vector<std::pair<std::string_view, std::string>> out;
     for (auto at = all.begin(); at != all.end();) {
         const auto end = std::find_if(at, all.end(),
@@ -239,8 +350,8 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
         while (last != at && !last->by.sure) {
             --last;
         }
-        std::string how;
         auto passed = last->by.sure ? stars_above(last->by.end) : 0;
+        std::string how = passed != 0 ? "*" : ""; // what stands further up finds one of them
         const auto pass_stars = [&](std::uint32_t to) {
             const auto above = stars_above(to);
             how += above == passed ? "" : " *" + std::to_string(above - passed);
@@ -255,6 +366,7 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
                                                  : taken(facts, last->by);
         }
         pass_stars(kNone);
+        how += read.contains(at->name) ? " read" : "";
         // One statement alone says what it is, and definitions are told apart by themselves.
         if (how.find_first_of("*?") != std::string::npos || !(alone || defined)) {
             out.emplace_back(at->name, std::move(how));

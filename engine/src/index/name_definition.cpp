@@ -16,12 +16,12 @@ using analysis::graph::NodeKind;
 
 /// `export const { run } = till;` defines `run` and reads the member, or what a module that is
 /// loaded there exports: only the syntax tells it from `run` after a comma of another kind.
-bool FileNames::may_take_a_member(std::uint32_t begin) const {
+bool FileNames::may_take_a_member(std::uint32_t begin) {
     if (speech(language_->id()) != speech("javascript")) {
         return false;
     }
-    const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
-    return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
+    const auto end = syntax().code_before(begin);
+    return end != 0 && (text_[end - 1] == '{' || text_[end - 1] == ',');
 }
 
 /// `{ tick() {} }`, `new Source() { void tick() {} }`: a method of an object no type names,

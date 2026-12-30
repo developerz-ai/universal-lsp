@@ -362,6 +362,17 @@ count as changed.
   given. An interface with several call signatures takes in each place what any of them does, and
   the resolver asks each: they have to say one type, or there is none. The body behind the
   signatures of an overloaded function has no say (`(:-)`), for no call sees it.
+- **Which of several TypeScript signatures a call means** (`resolve/signatures.cpp`): the first, as
+  they are written, that takes what is passed. What each accepts stands behind its list in
+  `Defs::parameters` (`extract/typescript_accepts.hpp`): `(-,)#'row'|n,?b` of
+  `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint (`extract::kPasses`):
+  `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)` what `on` takes
+  second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe: `no` leaves it
+  out, `yes` ends the search where all are of one body, and what is left has to give one type. To
+  Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may hold
+  both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is no
+  word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
+  hints are `find()`, whatever is passed, and there each signature may be the one.
 - **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
   that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
   are the definitions it has anyway (`create.scene`). Its hint says where it is, `{}:+30:16`: from the
@@ -389,7 +400,8 @@ count as changed.
 - **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
   `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
   script there. A member is looked for in every part, and is certain where one has it and says
-  `declare global`; what a script alone declares may be of another program, and stays a guess.
+  `declare global` of the same project (`ProjectConfig::one_project`: what its tsconfig takes together);
+  what a script alone declares, or another project, may be of another program, and stays a guess.
   `window` is an object of the global `Window` where the file neither binds nor imports the name and
   no file declares it. Tier 3 knows the first and writes the path `window .`, the resolver the rest.
   `const { load } = api` has the same path, `api .`, and its key is what `api.load` is.
@@ -445,7 +457,9 @@ count as changed.
   itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
   class or of a base here declares, the nearest one's. Where no body does, it is the one that the
   class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
-  here: never a guess on an unrelated class.
+  here: never a guess on an unrelated class. `cls.side` and `cls.make()` are the same of the class
+  that a method is called on, where `cls` is its first parameter (`extract::class_of_cls`); any
+  other `cls` may be any class, and what is written on it any class's.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -463,6 +477,11 @@ count as changed.
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.
+- **What an imported value is** (`resolve/imported_values.cpp`): after `import { repo } from "./repo"`
+  the file knows a name. The path `repo . find()` starts with it, and its first step asks where
+  the name is written: a constant gives an object of its type, whichever way it is exported, a class
+  itself. `const own = repo`, a field `repo = repo` and an element `rows[0]` keep the path, so
+  `Defs::type` may be `repo .`, a name of that file.
 - **A method written in another file than its class** (`resolve/members_apart.cpp`): Go's
   `func (r *Repo) Find()`, Swift's `extension Repo`, C++'s `void Till::open() {}`. It is of the class
   that the name means there, not of whichever has the name: Go's of its package, Swift's of its module
@@ -473,18 +492,28 @@ count as changed.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
-- **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
-  of the workspace, `src/`, and then above the importer's own outermost package:
+- **An absolute import of Python** (`resolve/imports_python.cpp`) starts at the importer's folder, the
+  root of the workspace, `src/`, and then above the importer's own outermost package:
   `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. What none of
   these answers is looked for in each folder above the importer, the nearest first, as when a project
   inside the workspace is run from its own folder: in `backend/tests/test_row.py` it is the same
   file. Not where a start before it has an `app` of its own, though without `models`, nor for a name
   of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
   started in `far` gets the package. A folder that is a package itself is no start. A package in
-  another folder is not found (`backend/app` from `jobs/run.py`). The importer's own folder is a
-  start as when the file is run as a script: in a package, `from html import escape` beside an
-  `html.py` is the library's. So is `import store` in an `app/main.py` that has `from app.store
-  import Till` as well (`called_by_folder`): run as a script, it would not find `app`.
+  another folder is not found (`backend/app` from `jobs/run.py`).
+  - **The importer's own folder is a start where the file is run as a script**, or as a test beside
+    no `__init__.py`. Whether it is, the files say, or else the import may lead to either place and
+    what it gives is a guess (`PythonLead`), in the module that has it and for whoever takes it
+    from there. An import that leads nowhere for certain has no edge from file to file.
+  - In a package it is no start for a file that speaks of the package: `from . import a`, `from
+    shop.a import b` in `shop/util/where.py`. `import aiohttp` beside its `aiohttp.py` is the
+    library's then, as it is in an `__init__.py` and in that `aiohttp.py` itself. A file that says
+    nothing of the kind may be a script.
+  - In a folder that is no package it is one, but a guess where the root or `src/` has the module as
+    well (`python src/tests/t.py` and `python -m tests.t` differ), or where the name is one of
+    Python's library. So is `import store` in an `app/main.py` that has `from app.store import Till`
+    as well a library's (`called_by_folder`): run as a script, it would not find `app`.
+  - `import time` is never a file: Python has a few modules before it looks for any.
 - **The last statement of a Python module that binds a name says what it is**
   (`resolve/python_bound.hpp`). A definition, `from .impl import run` and `from .impl import *` all
   bind it again. So the ones that can be the last are gone through from the end up, each into the
@@ -492,6 +521,11 @@ count as changed.
   (`if`, `try`) may not run. If that leaves one thing the name is that, for certain. If it leaves
   several, or what a module that is not here may have, those that are known are candidates: of
   `try: from lib import run`, `except ImportError: def run()` the definition is a guess.
+  - Code in an arm of an `if` or a `try` runs in no program in which another arm of it did, and what
+    its own arm binds in a statement of its own is as sure as at the top (`extract::PythonArms`,
+    rows of `FileFacts::literals`). What a `try` bound may stand when an `except` runs, and an
+    `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
+    is (`Statements::read_in_arms`).
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
     stands above it. A base is looked up where it stands. An annotation is so too before Python
@@ -499,7 +533,10 @@ count as changed.
     asks for it, and means what the module has in the end. Where nothing says which and the two are
     not the same (`def line(till: Till)` between an import of `Till` and a `class Till`, or `m.Till`
     between `import a as m` and `import b as m`), both are candidates (`PythonUses::annotated`), and
-    a rename of either asks (`PythonFiles::read_early`).
+    a rename of either asks (`PythonFiles::read_early`). `till.open()` there is what either of the
+    two classes has (`PythonUses::of_either_type`), for a file that calls such a function as well.
+    The extraction says which names an annotation reads between two such statements
+    (`extract::kReadBetween`): a star above the classes of a file changes nothing for the others.
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
@@ -512,8 +549,10 @@ count as changed.
     never what is called or stands for a type.
   - A star brings what a plain `__all__` lists, the files of the package too, and nothing else;
     without one all but a `_name`. A list that is put together or changed (`__all__.append(..)`,
-    `del __all__[0]`) may leave out any name, and so may one that a star replaces: `from b import *`
-    where the `__all__` of `b` lists `__all__`.
+    `del __all__[0]`) may leave out any name, and so may one that something else may change (`names =
+    __all__`, `fill(__all__)`, but not `sorted(__all__)`) or that a star replaces: `from b import *`
+    where the `__all__` of `b` lists `__all__`. A package that is not at its list yet, for it imports
+    who asks above it, gives all that it has by then, the files that ran too.
   - A value that no definition stands for (`run, walk = make()`, `for run in rows`, `if fast: run =
     other`) is found by one walk of the module's statements (`extract/python_values.cpp`), and nobody
     knows what it is. A function that says `global run` may give one at any time (`kGivenLater`).
@@ -554,6 +593,22 @@ count as changed.
   (`class Api` below the import). A member that the class of the other, written in this file, does
   not have is the import's (`Solver::lacks`, `extract::kOthersLack`). Where the import is a library's,
   what the classes of the file have is listed alone (`PythonUses::of_stand_in`).
+- **What an object is given in Python** (`resolve/written_elsewhere.cpp`). An attribute that methods
+  alone give (`self.client = Client()`, `cls.client = ..`) has that type for certain while every write
+  that says whose it is agrees. Such a write names a class, an object of one or what gives it: `self`
+  of a class that shares an object with this one, `x: Box`, `x = Box()`, `x = make()`, an imported
+  `box`, `Box.client`. A `cls` that somebody hands on and `type(x)` may be any class. What is written
+  on an object that nobody knows the class of (`response.client = self` of a parameter) says nothing,
+  as in a type checker; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
+  question is asked for the class it is read of (`PythonUses::read_of`): of two classes below one, what
+  the first gives itself says nothing of the second. Where more than 64 classes write the name, the
+  older rule holds, that of the other languages: any write on an unknown object makes a guess. A
+  reference whose edge counts such a write for nothing is kept (`Resolver::trusted_refs`): a rename
+  asks about it.
+- **A class that a Python name holds** (`FileTypes::class_itself`): after `kind = Store`, in the body
+  of a class or in a variable, `kind()` makes a Store and `kind.make()` is the class's. `Defs::type`
+  says `Store .`, the class itself, to other files, and a call of what holds anything else gives
+  nothing (`PythonUses::given_by`).
 - **What `this` is in TypeScript and JavaScript** (`Solver::self_type`): an object of the class or of
   one below it. What gives it, a method, a getter, a field, `(): this` or `Promise<this>`, gives the
   object it is read of (`Solver::seen_on`): `new B().me().run()` is `B.run`, though `me` stands in A.
@@ -653,19 +708,44 @@ count as changed.
   Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
   syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
   method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a
-  function of one tuple. Types are not compared: `open(String)` that a base has beside the class's
-  own `open(int)` takes the call as well, and so may one in another part of a C# `partial class`, or
-  a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
+  function of one tuple. A call of C# or Kotlin that writes types, `Get<Row>(1)`, means a method
+  that declares as many, and one of C# that writes none means none whose parameters do not name
+  each type (`T Get<T>(int n)`). Types are not compared: `open(String)` that a base has beside the class's
+  own `open(int)` takes the call as well (in Scala one that is written there and that its own does not
+  say `override` of), and so may one in another part of a C# `partial class` (each says so, and has
+  the same name and type parameters, `detail::parts_of_one`; where no method beside the call takes it,
+  that part's does), or a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
   `till::open` is too. An override leaves nothing beside it, nor does a name in C++ that hides what
   no `using` shows. Where the types of two methods are spelled in two ways, `Int` and `T` or
   `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
   a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
-  instance's method. Swift's labels are part of a name, `buffer(string:)` and `buffer(capacity:)`:
-  two methods, of a class and its base or of an `extension` in another file, are candidates where one
-  call fits both (`resolve/overloads_beside.cpp`; `Arity` has the defaults). No call has its labels
-  here, so of two that differ the nearest is meant, and `rename` asks where the other may be: it
-  reads the labels, and of the plain types a literal, `open("x")` is no `open(_ n: Int)`
-  (`engine/src/index/name_labels.cpp`).
+  instance's method. Of a call that the next one is made on, `u.kit(1).read()`, no count is kept: its
+  type is the one that all methods it may mean give, or none (`Signatures::given`, which TypeScript
+  asks too, where the arguments first leave out some); of a class in the same file the types engine
+  hands the question on (`Solver::read_several`, `Binding::several` for a bare `kit()`). What a framework hands over by its name, a factory or a fixture, is no
+  overload: two of a name say nothing.
+- **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
+  the languages that have another. Scala asks the classes in their linear order: the last trait
+  first, each class behind all that are built on it, one that writes the member (no
+  `modifier::abstract_`) before a trait that only asks for it. Dart asks the mixins of `with`, the
+  last one first, then the class; PHP the traits that a class uses before the one it extends, which
+  is all that `parent::` means. What a trait or a mixin only asks for is no answer while another base
+  has it. A base that is not in the index hides what those behind it have, and
+  the call is a guess at that; not where the language makes the class write its own when two have
+  one: an interface of Java, a protocol of a Swift struct or behind the first name of a class, any
+  base of Scala. A Swift base in another file is most likely the class of its name where no manifest
+  says the module (`detail::swift_likely_bases`): that is a doubt of the class's own method where it
+  has one that takes the call too, and no edge to it.
+- **Swift's labels** (`extract/swift_labels.hpp`, `resolve/swift_labels.hpp`) are part of a name:
+  `buffer(string:)` and `buffer(capacity:)` are two methods, functions or initializers, and what a
+  call writes before its arguments says which it means, a block behind the call included. The rules
+  above hold for them as they do for a number of arguments: one that the call does not fit hides
+  nothing, whether the other is a base's, an `extension`'s in another file or a function's of another
+  file of the module. One that is left out has a default, of which `Arity` has only how many there
+  are. Two that the call fits are candidates, for types are not compared, and so are two that one
+  call may fit where the name stands without a call, `till.open` (`resolve/overloads_beside.cpp`);
+  `till.open(url:)` says which it is. Of the plain types a rename also reads a literal, `open("x")`
+  is no `open(_ n: Int)` (`engine/src/index/name_labels.cpp`).
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
@@ -768,6 +848,19 @@ count as changed.
   in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
   which another file may call by a guess. An interface and an alias hide no value: `Api.load()` and
   `new Api()` beside a function's `interface Api {}` are of the imported class.
+- **One name of TypeScript may be a type, a value and a namespace** (`meant_as`, `base_of` in
+  `resolve/outcome.cpp`): of `interface Kit` and `const Kit` a call, a read and a `new` mean the
+  constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
+  `namespace Iterable` of functions is the library's. A class `extends` a value
+  (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both. What the
+  constant has is nothing of a type of its name, but for `type Kit = typeof Kit` (`Defs::type`
+  `Kit .`).
+- **A constant of TypeScript that has no value**, `declare const NAME: string`, `export const repo: Repo;`
+  in a `.d.ts`, one of `declare module "db" { }` or of a namespace, is a definition as any other is, and
+  its written type says whose members it has.
+- **A check in front of a use** (`resolve/type_guards.cpp`): behind `isOpen(desk)`, which says
+  `d is OpenDesk` (`Defs::type` `is:OpenDesk`), `desk.hasTill()`, which says `this is OpenDesk`, and
+  `desk instanceof OpenDesk`, a member that `OpenDesk` declares again is a guess between the two.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
@@ -838,7 +931,8 @@ count as changed.
   a package: its own library, a path dependency, through `package =` and `workspace = true`. What
   another crate keeps to itself (`fn f`, `pub(crate)`, an item of a module it does not show) is no
   answer. A crate from a registry is outside, whatever file here has its name; one a `[patch]` may
-  replace, or that depends on the target built for, gives candidates.
+  replace, or that depends on the target built for, gives candidates. An `extern crate kit as dep;`
+  of the root names `dep` in every module, before a crate that the manifest calls so.
 - **Rust paths** (`resolve/rust_paths.cpp`): each `use` tree is read once into its paths
   (`resolve/rust_uses.cpp`), and a path is followed segment by segment: module files, inline
   `mod {}`, enums, re-exports under a new name as well, `self`/`super`/`crate`. A segment that is
@@ -848,7 +942,8 @@ count as changed.
   `main.rs` and each file of `src/bin` are. `use args::f` starts in the module it is in (2018) or at the
   crate's root (2015), by the package's edition; with no manifest the first is certain when the
   module declares `args` and the root has no such `f`, the two together or the second alone are
-  candidates (`log` may be crates.io's). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
+  candidates (`log` may be crates.io's). In a block it starts at what the block binds, another `use`
+  or an item (`use crate::args; use args::f;`, `resolve/rust_blocks.cpp`). A `pub(super) use` or `pub(in crate::a) use` re-exports to the module it
   names and those inside it (`Imports::restriction`); `pub(self) use` to none. A module is its
   crate roots and its path below them (`RustLayout::module_of`): the caller is inside when it
   shares the crate root and the restriction's whole path is a prefix of its own. The same model
@@ -973,7 +1068,7 @@ count as changed.
   `open()`. `Till.open()` and `kit.Till.open()` ask the class, and `new Till().open()`, whose
   receiver is spelled the same, says that it is made (`extract::kMade`). What a module hands on by
   `export default new Till()` or `module.exports = new Till()` is an instance too, under whatever
-  name it is imported (`Lookup::of_made`). Where the side that is asked for has no member of the
+  name it is imported (`ImportedValues::of_made`). Where the side that is asked for has no member of the
   name, the other side's is a guess (`or_other_side`): nobody says in JavaScript what `Till` holds.
   What is given to an object there (`kit.open = () => 1`) says so in `Defs::receiver`, and no bare
   `open` means it, but where a variable of the name has it too: `var open = kit.open = () => 1`
@@ -988,8 +1083,10 @@ count as changed.
   diffs the file's entries, and only files that consulted a changed name
   re-resolve — which also retries parked references. An entry (`Entry`,
   `resolve/records.hpp`) holds all that another file's lookup reads of a
-  definition: its names, kind and type, who sees it, its place among those of its
-  name and kind, and the kind and visibility of what is around it. **A rule that
+  definition: its names, kind and type, who sees it, its modifiers but for those that
+  `read_elsewhere` leaves out, its place among those of its
+  name and kind, the kind and visibility of what is around it, and of a Python attribute whether
+  the body of its class declares it or a method assigns it. **A rule that
   reads one thing more of a definition elsewhere adds it there**, or its answer
   stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
@@ -997,7 +1094,8 @@ count as changed.
   and of TypeScript every file that a tsconfig or a package.json says for that one import).
   Whoever looked through such an importer (`export * from './case'`) waits for none of its files:
   it is told by the names that the statement handed on before and those that it hands on now
-  (`shown_names`), also when the importer is saved in the same batch.
+  (`shown_names`), also when the importer is saved in the same batch. A Lua file that adds functions
+  to the table that its `require` gave it hands on that table's name (`added_to`).
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer
@@ -1020,7 +1118,10 @@ count as changed.
   (`resolve/import_readers.cpp`). Who asks a Python module says which one (`binding_of`,
   `resolve/python_readers.cpp`): how its statements bind a name, where its imports lead, and, where a
   name may be taken from a module that is read to its half, which modules import each other
-  (`PythonModules::halts`). A save tells those by the text before and after: an import of a library,
+  (`PythonModules::halts`). Most ask for what the last statement gives, and what stands above it is no
+  news to them. Who asks at a place, for a base where its class stands or for the type of a
+  parameter that is written between two statements, reads that too and asks for their order
+  (`PythonModules::bindings_at`). A save tells those by the text before and after: an import of a library,
   a function more, a file that nobody imports are news to no other file. Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save
@@ -1035,8 +1136,11 @@ count as changed.
   the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
-  that one waits for. Every run is made on a graph extracted in place and on one
-  restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
+  that one waits for. What no edge says and a rename goes by is compared as well: the parameters
+  that keyword labels name, what is proven of single references and what is taken on trust. Every
+  run is made on a graph extracted in place and on one
+  restored as a daemon starts (`restored.hpp`), whose files keep what was saved of them until they
+  are resolved again. Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp` or
   `shown_saves_test.cpp`. `ULSP_RANDOM_SAVES=deep` gives the same tests thousands of seeds, for a
   release, and `ULSP_RANDOM_SAVES=1149,357` those alone (`random_seeds.hpp`).

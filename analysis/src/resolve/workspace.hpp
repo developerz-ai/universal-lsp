@@ -141,6 +141,8 @@ struct Workspace {
     std::uint64_t typed_receivers = 0;
     /// The members that the reference being resolved passed over for the side they are of.
     std::vector<SymRef> other_side;
+    /// The members that it passed over for a base that is not here and may have them first.
+    std::vector<SymRef> behind;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
     /// for one Resolver::resolve() batch: no facts or config change inside one.
     FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;
@@ -185,6 +187,9 @@ struct Workspace {
 
         /// Nothing here is known to have it.
         bool empty() const { return modules.empty() && defs.empty(); }
+
+        /// In Python, nor may a module have it that is not here: read there it is a NameError.
+        bool nothing() const { return empty() && folders == 0 && !guessed; }
     };
 
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
@@ -258,10 +263,23 @@ struct Workspace {
     FlatMap<FileId, std::uint32_t> platforms;                       // platforms_of its path
     FlatMap<FileId, std::shared_ptr<const RustOpaque>> rust_opaque; // Lookup::rust_macro_block
 
+    /// ProjectConfig::one_project() of the two files, for the same batch.
+    bool one_project(FileId file, FileId other) {
+        const auto key = std::uint64_t{file} << 32U | other;
+        const auto [at, fresh] = one_project_.try_emplace(key, file == other);
+        if (fresh && file != other) {
+            at->second = config.one_project(files.path(file), files.path(other));
+        }
+        return at->second;
+    }
+
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
     /// written_by_others() of `asking`, by the string's offset.
-    FlatMap<std::uint32_t, bool> written_here;
+    FlatMap<std::uint32_t, WrittenBy> written_here;
+    /// What was looked up since this was last cleared counts a WrittenBy::stranger for nobody: a
+    /// type checker says the same, and who writes a name asks (FileRecord::trusted_refs).
+    bool on_trust = false;
 
     /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
     std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,
@@ -294,12 +312,14 @@ struct Workspace {
         ruby_rebinding.clear();
         provided.clear();
         roots_of_.reset();
+        one_project_.clear();
         platforms.clear();
         rust_opaque.clear();
         autoload.clear_answers();
     }
 
 private:
+    FlatMap<std::uint64_t, bool> one_project_;
     std::optional<std::string> roots_of_;
     std::shared_ptr<const JvmSourceRoots> roots_;
 };

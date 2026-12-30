@@ -27,7 +27,7 @@ L51 main
 ## facts
 language dart
 def class Pricer @6:1-8:2 name@6:16-6:22 sig="abstract class Pricer"
-  def method Pricer.price @7:3-7:25 name@7:7-7:12 sig="int price(Order order)"
+  def method Pricer.price @7:3-7:25 name@7:7-7:12 mods=abstract sig="int price(Order order)"
 def enum Status @10:1-10:27 name@10:6-10:12 sig="enum Status"
   def enum_member Status.open @10:15-10:19 name@10:15-10:19 sig="open"
   def enum_member Status.paid @10:21-10:25 name@10:21-10:25 sig="paid"

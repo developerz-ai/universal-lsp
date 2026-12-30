@@ -19,15 +19,19 @@ struct WalkAsked {
     Sid name = 0;
     /// The place of a Python module that asks, else kNone.
     std::uint32_t at = 0;
+    /// The arm of an `if` there that asks (python_bound()), else kNone.
+    std::uint32_t from = extract::kNone;
 };
 
 struct WalkKey {
     explicit WalkKey(const WalkAsked& asked)
-        : files(asked.files.begin(), asked.files.end()), name(asked.name), at(asked.at) {}
+        : files(asked.files.begin(), asked.files.end()), name(asked.name), at(asked.at),
+          from(asked.from) {}
 
     std::vector<FileId> files;
     Sid name;
     std::uint32_t at;
+    std::uint32_t from;
 };
 
 /// Of either.
@@ -40,6 +44,7 @@ struct WalkHash {
         for (const auto file : key.files) {
             out = mixed(out ^ file);
         }
+        out = key.from == extract::kNone ? out : mixed(out ^ key.from);
         return static_cast<std::size_t>(out);
     }
 };
@@ -48,7 +53,8 @@ struct WalkEqual {
     using is_transparent = void;
 
     bool operator()(const auto& a, const auto& b) const noexcept {
-        return a.name == b.name && a.at == b.at && std::ranges::equal(a.files, b.files);
+        return a.name == b.name && a.at == b.at && a.from == b.from &&
+               std::ranges::equal(a.files, b.files);
     }
 };
 

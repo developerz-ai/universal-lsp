@@ -168,7 +168,7 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     }
     if (language.id() == "python" && !status.cancelled) {
         for (const auto& value : detail::python_values(root, bytes)) {
-            collector.add_value(value.label, value.name);
+            collector.add_value(value.label, value.name, value.text);
         }
     }
 
@@ -266,7 +266,8 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
+    const bool types = context.extents == nullptr || context.extents->types;
+    if (const auto* index = types ? language.type_rules() : nullptr) {
         if (context.stop.stop_requested()) { // infer() asks every few thousand nodes
             return core::fail(cancelled());
         }

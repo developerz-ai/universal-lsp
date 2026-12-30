@@ -176,6 +176,19 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
 /// Precedence when two captures claim one reference: the more specific wins.
 int ref_context_rank(RefContext context) noexcept;
 
+/// How a class has a base: as its superclass (and any base with no kind of its own), or `included`:
+/// a PHP trait, a Dart mixin, what Java `implements`, and in Ruby a module by one of the calls that
+/// add one. The last two are its singleton class's: `extend M`, and `prepend M` in `class << self`,
+/// which is asked before the class's own methods.
+enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
+inline constexpr std::uint8_t kMixinListed = 1U << 7U;
+/// Beside it in Refs::mixin (Refs::base_is_value, Refs::checked_against).
+inline constexpr std::uint8_t kBaseValue = 1U << 6U;
+
+constexpr bool of_singleton_class(Mixin mixin) noexcept {
+    return mixin == Mixin::extended || mixin == Mixin::extended_first;
+}
+
 } // namespace ulsp::analysis::extract
 
 #endif // ULSP_ANALYSIS_EXTRACT_VOCABULARY_HPP

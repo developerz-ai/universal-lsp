@@ -33,6 +33,9 @@ public:
         return of(type, at, 0).type;
     }
 
+    /// `a`, where `b` is the same type, or both are one of the library.
+    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
+
 private:
     /// What one type says of the parameter. `told` without a type: it is no function, or has no
     /// such parameter, and another says what there is.
@@ -50,8 +53,6 @@ private:
     /// The type `spelled` in it; kGivenArgument is what `where` is given.
     Said read(std::string_view spelled, const TypeIn& where);
     Said both(Said a, const Said& b);
-    /// `a`, where `b` is the same type.
-    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
     std::optional<SymRef> definition(const TypeIn& type);
 
     /// No deeper, and no more types looked at, than anybody writes: what one of several leads to

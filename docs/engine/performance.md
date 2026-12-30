@@ -1422,3 +1422,69 @@ name alone, and who asks of thousands of files, as the rename of a hub does, kee
 Guards: `LspSteps` and `LspCallSteps` in `engine_steps_test` (a file 8 times as large takes at most 12
 times the steps), and `engine_file_refs_test` (what is asked of many symbols together is what each is
 told alone, over the fixtures of every language).
+
+## Measured: patterns that start at the root (2026-12-30)
+
+`(program [(lexical_declaration ...) (export_statement ...)])` says "at the top level", and keeps a
+match open for each alternative from the first node of a file to its last; at every node tree-sitter
+compares all that are open. The `facts` query of TypeScript, TSX and JavaScript had 25 such
+alternatives in 1.6.0, and 1.7 was about to have 34. They start at the declaration now, and
+`#has-parent?` asks where it stands:
+
+| `facts` query of TypeScript, 196 files of vscode | open at the root | processor time |
+| ------------------------------------------------ | ---------------- | -------------- |
+| 1.6.0                                            | 25               | 1.00           |
+| with nine more, for `declare const` and `x as T` | 34               | 1.09 to 1.12   |
+| none                                             | 0                | 0.87           |
+
+Smallest of six runs in turn over the same trees, with the WebAssembly build of tree-sitter: a ratio
+of the query alone, whose matches cost more there than in `ulsp`, and no time of an index. That both
+find the same definitions was compared on the same sources, on the compiler's own test cases, bun and
+React.
+
+The same in Lua, whose `facts` query had 6 and in 1.7 was to have 9: without them it takes 0.92 of the
+time over neovim's sources, and finds the same in all 883 files of neovim and redis. PHP keeps its 6.
+Without them its query took as long as with them (1.01, 228 files of symfony).
+
+Guard: `scripts/lint/root-patterns.ts`. PHP's 6 alternatives are the most that a query has.
+
+## Measured: a profile for the compiler (2026-12-30)
+
+The release binary is compiled with the counts of an earlier run
+([how they are made](releasing.md#the-profile)). The published 1.6.0 against the same source, built in the
+same container with the profile: one GitHub runner, the two by turns, medians of seven runs each. The
+profile is from fastapi, ripgrep, hono, rack, chi, javapoet, fmt, this repository and our samples; it never
+saw the five projects below.
+
+| Less than 1.6.0 | `init`, CPU time | `init`, by the clock | `explore`, by the clock |
+| --------------- | ---------------: | -------------------: | ----------------------: |
+| django          |           18.1 % |               16.5 % |                  13.6 % |
+| neovim          |           19.8 % |               19.4 % |                  12.5 % |
+| swift-nio       |           17.4 % |               17.4 % |                  10.0 % |
+| tokio           |           18.6 % |               16.4 % |                  16.7 % |
+| zod             |           18.8 % |               18.9 % |                  16.1 % |
+
+`explore` is read to 0.01 s of 0.1 to 0.3, so its shares are rough; `search` is too short to tell. The peak
+of the memory is the same.
+
+**The binary is smaller too**, because the profile says what never runs:
+
+| The same source, built with                         |    Size |
+| --------------------------------------------------- | ------: |
+| no profile: 1.6.0 as published                      | 97.5 MB |
+| a profile without what never ran (`--sparse`)       | 99.7 MB |
+| the whole profile                                   | 94.7 MB |
+| the whole profile, what never ran compiled for size | 94.1 MB |
+
+- **So do not make the profile smaller.** Without the functions that never ran it packs to 0.7 MB and not
+  1.2, and of a function that is not in it the compiler knows nothing: it is compiled for speed. With counts
+  of zero it is known to be cold. It costs no speed: `init` took 14.5 to 17.8 % less CPU than 1.6.0 with the
+  first, 15.1 to 18.1 % with the second. Each was measured on a runner of its own, and those differ in speed,
+  so which of the three is the fastest is not known.
+- **It is mostly tree-sitter**: 39 % of all that was counted is in its `lib.c`, 14 % in one function,
+  `ts_query_cursor__advance`.
+- **What does not have it**: the `perf`, `bench` and `micro` presets, whose numbers are compared with their own
+  from before. So no number of theirs is the published binary's.
+
+Limits that remain: this was measured on Linux x86-64 alone. arm64 takes the same counts: clang gives 320 of the
+338 functions of `lib.c` the same hash there. How much macOS and Windows gain is not measured.

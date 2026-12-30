@@ -110,6 +110,7 @@ struct BaseRef {
     bool guarded = false;
     extract::Mixin mixin = extract::Mixin::none;
     bool listed = false;
+    bool value = false; // Refs::base_is_value
 };
 
 /// What resolving a file told: the part of a record that its facts do not say. A save that
@@ -126,6 +127,9 @@ struct Resolved {
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
     std::vector<ProvenRef> proven_refs; // by reference (proven_refs.hpp)
+    /// The references with a certain edge that rests on what a class gives its objects, where a
+    /// file writes the same on an object of no known class (WrittenBy::stranger); ascending.
+    std::vector<std::uint32_t> trusted_refs;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;
@@ -149,6 +153,8 @@ struct FileRecord : Resolved {
     std::string_view module_sep = ".";
     /// `x.level = v` calls `level` plus this; empty: an assignment calls nothing.
     std::string_view setter_suffix;
+    /// `[Audit]` may name `Audit` plus this; empty: a decorator names what it writes.
+    std::string_view attribute_suffix;
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
     bool implicit_self = false;
     /// The directory's files share one namespace (Go, JVM packages).
@@ -188,7 +194,8 @@ struct FileRecord : Resolved {
                 .enclosing = refs.enclosing[row],
                 .guarded = refs.guarded[row] != 0,
                 .mixin = refs.mixed(row),
-                .listed = refs.mixin_listed(row)};
+                .listed = refs.mixin_listed(row),
+                .value = refs.base_is_value(row)};
     }
 
     /// The rows called `name` that stand where `def` does: in its quoted program, or in none.
@@ -295,7 +302,8 @@ struct FileRecord : Resolved {
     /// `shop.tills` and `shop` of `import shop.tills`.
     Index bound;
     /// Python: what the module's `__all__` lists, and what it gives a value that no definition
-    /// stands for -> rows of facts.literals (extract::says_of_a_module).
+    /// stands for, extract::kReadBetween and extract::kArm -> rows of facts.literals
+    /// (extract::says_of_a_module).
     OnDemand<Index> module_words;
     /// The imports that hand on every name of their module (`export * from`).
     std::vector<std::uint32_t> star_exports;

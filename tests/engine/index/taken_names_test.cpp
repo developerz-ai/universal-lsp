@@ -1,0 +1,103 @@
+// What else has the name that a rename gives (index/taken_names.hpp), and that a file which was not
+// read for it is told, never passed over.
+#include "analysis/parse/time_limit.hpp"
+#include "index/taken_names.hpp"
+#include "name_uses_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using Lines = std::set<std::string>;
+
+class TakenNames : public NameUses {
+protected:
+    /// `load` of a.py, which is to be called `fetch` in every file that has it.
+    indexer::TakenNames taken(const indexer::NameScan& scan) const {
+        const auto asked = node("a.py:load");
+        std::vector<indexer::SitePlace> places;
+        for (const auto& s : indexer::settled_sites(*snap_, asked, {.root = repo()})) {
+            places.push_back({s.file, s.begin});
+        }
+        return indexer::taken_names(*snap_, asked, places, "fetch", scan);
+    }
+
+    Lines declared(const indexer::TakenNames& found) const {
+        Lines out;
+        for (const auto& use : found.declared) {
+            out.insert(at(use.file, use.line));
+        }
+        return out;
+    }
+
+    Lines unread(const indexer::TakenNames& found) const {
+        Lines out;
+        for (const auto file : found.unread) {
+            out.insert(snap_->files()[file]->path);
+        }
+        return out;
+    }
+};
+
+const std::string kUses = "from a import load\n\n\ndef go(fetch):\n    return load(fetch)\n";
+const Files kFour{{"a.py", "def load(x):\n    return x\n"},
+                  {"b.py", kUses},
+                  {"c.py", kUses},
+                  {"d.py", "from a import load\n\nprint(load(1))\n"}};
+
+TEST_F(TakenNames, AreToldOfEachFile) {
+    load(kFour);
+    const auto found = taken({.root = repo()});
+    EXPECT_EQ(declared(found), (Lines{"b.py:4", "c.py:4"}));
+    EXPECT_EQ(unread(found), Lines{});
+}
+
+TEST_F(TakenNames, AFileThatIsAnotherSinceItWasIndexedIsNamed) {
+    load(kFour);
+    spit(repo() / "b.py", "import os\n" + kUses);
+    spit(repo() / "d.py", "from a import load\n\nprint(load(1), 2)\n");
+    const auto found = taken({.root = repo()});
+    EXPECT_EQ(declared(found), Lines{"c.py:4"});
+    EXPECT_EQ(unread(found), Lines{"b.py"}) << "d.py has no such word";
+}
+
+TEST_F(TakenNames, WhatIsLeftWhenTheTimeIsUpIsNamed) {
+    load(kFour);
+    std::size_t cut = 0;
+    for (std::size_t most = 0;; ++most) {
+        ASSERT_LT(most, 1000U) << "it does not come to an end";
+        std::size_t polls = 0;
+        const auto found = taken({.root = repo(), .expired = [&] { return ++polls > most; }});
+        Lines files = unread(found);
+        cut += files.empty() ? 0U : 1U;
+        for (const auto& line : declared(found)) {
+            files.insert(line.substr(0, line.find(':')));
+        }
+        EXPECT_EQ(files, (Lines{"b.py", "c.py"})) << "after " << most << " polls";
+        if (polls <= most) {
+            EXPECT_EQ(unread(found), Lines{});
+            break;
+        }
+    }
+    EXPECT_GT(cut, 0U) << "nothing was cut, so nothing was tested";
+}
+
+TEST_F(TakenNames, AFileThatTakesTooLongIsNamed) {
+    load(kFour);
+    // An hour goes by from one look to the next.
+    const analysis::parse::TimeLimit::ByClock slow([]() noexcept -> std::chrono::nanoseconds {
+        static thread_local std::chrono::hours now{0};
+        return now += std::chrono::hours{1};
+    });
+    const auto found = taken({.root = repo()});
+    EXPECT_EQ(unread(found), (Lines{"b.py", "c.py"}));
+}
+
+} // namespace
+} // namespace ulsp::test

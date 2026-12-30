@@ -53,6 +53,16 @@ test::Save member(std::string name, const std::string& use, const std::string& b
             {{"app.ts", imports + after}}};
 }
 
+const std::string kPartOne = "partial class Till {\n  void Go() { Open(1); this.Open(1); }\n}\n";
+const std::string kPartTwo = " {\n  public void Open(int n) {}\n}\n";
+const std::string kSwiftLow = "class Low: Use {\n  func kit(_ n: Int) {}\n"
+                              "  func go() { self.kit(1) }\n}\n";
+const std::string kSwiftUse = "class Use { func kit(_ s: String) {} }\n";
+const std::string kJavaTill = "class Till extends Gone implements Mix { void go() { shut(); } }\n";
+const std::string kKotlinUse =
+    "class Kit { fun read() = 1 }\nclass Kot { fun read() = 1 }\nclass Use {\n"
+    "  fun kit(a: Int): Kit = Kit()\n  fun kit(a: String): Kit = Kit()\n"
+    "  fun bare() { val k = kit(); k.read() }\n}\n";
 const std::string kOnes = "export class One { run() {} }\nexport class Two { run() {} }\n";
 const std::string kLazy = "export class Row { grade() {} }\n";
 const std::string kAwaits =
@@ -106,6 +116,11 @@ const std::string kWith = "from node import Leaf\n\n"
                           "def go():\n    with Leaf() as leaf:\n        leaf.run()\n";
 const std::string kTop = "class Other:\n    def run(self): ...\n\n"
                          "class Top:\n    def run(self): ...\n\n    def me(self):\n";
+
+const std::string kPhp = "<?php\nnamespace App;\n";
+const std::string kPhpUser = "class User extends Base { function posts() { return 1; } }\n";
+const std::string kPhpRead = kPhp + "function go(User $user) { return $user->posts; }\n";
+const std::string kPhpModel = "Illuminate\\Database\\Eloquent\\Model";
 
 const std::vector<test::Save> kSaves{
     // `store` of `store.Item` is what the import of that file says.
@@ -206,6 +221,34 @@ const std::vector<test::Save> kSaves{
       {"low.py", "from mid import Mid\n\nclass Low(Mid):\n    def run(self): ...\n\n"
                  "def go():\n    Low().up().run()\n"}},
      {{"top.py", kTop + "        return Other()\n"}}},
+    {"CsharpAPartIsNoneAnyMore",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "class Till" + kPartTwo}}},
+    {"CsharpAPartIsOfAnotherClass",
+     {{"a.cs", kPartOne}, {"b.cs", "partial class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till<T>" + kPartTwo}}},
+    {"CsharpAClassBecomesAPart",
+     {{"a.cs", kPartOne}, {"b.cs", "class Till" + kPartTwo}},
+     {{"b.cs", "partial class Till" + kPartTwo}}},
+    {"SwiftALikelyBaseHasTheMethodToo",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Use {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"SwiftALikelyBaseComes",
+     {{"low.swift", kSwiftLow}, {"use.swift", "class Other {}\n"}},
+     {{"use.swift", kSwiftUse}}},
+    {"JavaABaseComes",
+     {{"Till.java", kJavaTill}, {"Mix.java", "interface Mix { default void shut() {} }\n"}},
+     {{"Gone.java", "class Gone { void shut() {} }\n"}}},
+    // `real` is the file beside it until there is one at the root. `a.lua` requires neither anew,
+    // and the new one says nothing that it asked for: no `M`, and no name that it returns.
+    {"LuaAnotherFileAddsToAnotherTable",
+     {{"p/a.lua", "local M = require('q.real')\nlocal function run() M.open() end\n"},
+      {"q/b.lua", "local M = require('real')\nfunction M.open() end\n"},
+      {"q/real.lua", "local M = {}\nreturn M\n"}},
+     {{"real.lua", "return {}\n"}}},
+    {"KotlinAFunctionOutsideComes",
+     {{"use.kt", kKotlinUse}, {"more.kt", "class Other\n"}},
+     {{"more.kt", "fun kit(): Kot = Kot()\n"}}},
     // What stands above the last definition of the name is no news, nor is it asked for: the one
     // that comes below has the name.
     {"PythonAnImportComesAboveTheLastDefinition",
@@ -213,6 +256,24 @@ const std::vector<test::Save> kSaves{
       {"web/api.py", "from web.store import load\n\ndef show(id):\n    return load(id)\n"}},
      {{"web/store.py", "load = 1\nfrom web.store import load\ndef load(id): ...\n"}},
      test::Save::Changes::nothing},
+    // `$user->posts` runs `posts()` of a model, and which class is one its bases say.
+    {"PhpTheBaseRunsWhatIsRead",
+     {{"base.php", kPhp + "class Base {}\n"}, {"use.php", kPhpRead}, {"user.php", kPhp + kPhpUser}},
+     {{"base.php", kPhp + "class Base extends \\" + kPhpModel + " {}\n"}}},
+    {"PhpTheBaseRunsItNoMore",
+     {{"base.php", kPhp + "class Base extends \\" + kPhpModel + " {}\n"},
+      {"use.php", kPhpRead},
+      {"user.php", kPhp + kPhpUser}},
+     {{"base.php", kPhp + "class Base {}\n"}}},
+    {"PhpTheBaseIsAnotherLibrarys",
+     {{"use.php", kPhpRead}, {"user.php", kPhp + "use " + kPhpModel + " as Base;\n" + kPhpUser}},
+     {{"user.php", kPhp + "use Lib\\Model as Base;\n" + kPhpUser}}},
+    // Of two that may be meant it is a guess, whatever their classes are built on: nobody waits for
+    // that, or it hangs on which of the files was there first.
+    {"PhpAClassThatComesHasWhatIsRead",
+     {{"shape.php", "<?php\ninterface Shape { function area(); }\n"},
+      {"use.php", "<?php\nfunction go($it) { return $it->area; }\n"}},
+     {{"circle.php", "<?php\nclass Circle implements Shape { function area() { return 1; } }\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

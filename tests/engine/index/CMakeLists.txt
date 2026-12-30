@@ -197,8 +197,8 @@ target_compile_definitions(engine_language_tier_test PRIVATE
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
 ulsp_add_test(engine_agent_queries_test
-    SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_shape_test.cpp doc_mentions_test.cpp
-            trace_parse_test.cpp
+    SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_heads_diff_test.cpp def_shape_test.cpp
+            doc_mentions_test.cpp trace_parse_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -229,7 +229,8 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
     SOURCES asked_name_test.cpp asked_words_test.cpp name_guesses_test.cpp name_members_test.cpp
-        name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
+        name_uses_test.cpp name_no_proof_test.cpp name_sites_test.cpp name_scan_limits_test.cpp
+        type_name_test.cpp shapes_test.cpp name_modules_test.cpp
         name_imports_test.cpp import_sites_test.cpp imported_definition_test.cpp
         renamed_names_test.cpp
         open_uses_test.cpp use_lines_test.cpp proven_sites_test.cpp proven_elsewhere_test.cpp
@@ -238,7 +239,7 @@ ulsp_add_test(engine_name_uses_test
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
         quoted_uses_test.cpp ruby_uses_test.cpp name_family_test.cpp named_programs_test.cpp
-        association_users_test.cpp workspace_words_test.cpp
+        association_users_test.cpp workspace_words_test.cpp taken_names_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_IMPACT_TESTS_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_IMPACT_TESTS_HPP
 
+#include "engine/index/gone.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/text_frame.hpp"
 
@@ -24,10 +25,11 @@ struct TestsToRun {
     bool cut = false;
 };
 
-/// `seeds` were changed, and `unknown`, which the index does not have. The tests from `offset` on,
-/// at most `limit` of them and as many as the answer has room for, after `told`, the lines that say
-/// what the change was taken for.
+/// `seeds` were changed, `gone` was taken away, and `unknown` is what the index does not have. The
+/// tests from `offset` on, at most `limit` of them and as many as the answer has room for, after
+/// `told`, the lines that say what the change was taken for.
 TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds,
+                        const std::vector<indexer::GoneDefinition>& gone,
                         const std::vector<std::string>& unknown, const std::string& told,
                         std::size_t offset, std::size_t limit);
 

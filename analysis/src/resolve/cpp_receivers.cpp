@@ -317,13 +317,14 @@ std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uin
         path.empty() && !spelled.starts_with("::")
             ? by_name(spelled, context, enclosing)
             : cpp_path(path.empty() ? std::string_view("::") : path, name, context, enclosing);
-    if (!o.certain() || o.provenance != Provenance::resolved) {
+    const bool one_of = call && o.kind == Outcome::Kind::candidates && o.closed; // `far(1)`
+    if (!one_of && (!o.certain() || o.provenance != Provenance::resolved)) {
         return std::nullopt;
     }
     const auto target = o.targets.front();
     const auto& facts = rec(target.file).surface();
     const auto kind = facts.defs.kind[target.def];
-    if (call && (extract::names_type(kind) && kind != DefKind::type)) { // `S()`
+    if (call && !one_of && (extract::names_type(kind) && kind != DefKind::type)) { // `S()`
         return here.spelled(base.substr(0, base.size() - 2));
     }
     if (!path.empty() && cpp_specialized(cpp_parent(

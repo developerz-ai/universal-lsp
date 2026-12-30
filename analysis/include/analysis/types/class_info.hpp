@@ -48,6 +48,10 @@ struct ClassInfo {
     std::vector<TermId> params;
     /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
     FlatSet<Sym> uncounted;
+    /// The names that several of its methods have, where which one a call means, and so what it
+    /// gives, the resolver says. Java, C#, Kotlin, Swift: every such name. TypeScript: one whose
+    /// signatures give different types.
+    FlatSet<Sym> several;
     /// Python: the members that its objects alone are given, `self.api = Api()`: read of the class
     /// itself, `api` is what a base has.
     FlatSet<Sym> of_objects;
@@ -87,6 +91,9 @@ struct Builtins {
     Sym constructor = kNoId;
     /// The plugin lists library types that hand on an argument (TypeRules::wrappers).
     bool wrappers = false;
+    /// A name that the file does not bind may be of a value, whose element is read (`rows[0]` of
+    /// an import): TypeScript, JavaScript. Elsewhere it is of a class.
+    bool names_values = false;
 };
 
 } // namespace ulsp::analysis::types

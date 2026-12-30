@@ -275,7 +275,7 @@ export function go(d: kit.<<Door>>): number { return d.n; }
 export function undock(): string { return 'x'; }
 )"},
           {"use.ts", R"(import * as kit from './kit';
-export const v = kit.box.<~undock~>();
+export const v = kit.box.<<undock>>();
 export const w = kit.undock();
 )"}}},
     };

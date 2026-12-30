@@ -166,7 +166,14 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
     }
     // `const { load } = api` reads `api.load`, whatever `api` is.
     const bool members = script() && parse::type_of(target) == "object_pattern";
-    const auto held = members ? receiver(value, depth + 1) : expr(value, depth + 1);
+    // `const own = api` is that one for good, and Python's `kind = Store` may be a class elsewhere.
+    const bool same =
+        annotated == kNoId &&
+        (rules_.style == Style::python ||
+         (script() && declares && text(ts_node_child(parse::parent_of(n), 0)) == "const"));
+    const auto held = members ? receiver(value, depth + 1)
+                      : same  ? held_value(value, depth + 1)
+                              : expr(value, depth + 1);
     for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
         visit(field(n, otherwise), depth + 1);
     }
@@ -392,6 +399,8 @@ void Generator::scope(TSNode n, const NodeRule& r, int depth) {
         self_.push_back(store_.unknown());
     }
     push_scope({});
+    const auto holder = script() ? parse::type_of(parse::parent_of(n)) : std::string_view{};
+    scopes_.back().space = holder == "internal_module" || holder == "module";
     if (!r.names.empty()) {
         for (const auto c : named(n)) {
             if (std::string_view(ts_node_type(c)) == r.names) {

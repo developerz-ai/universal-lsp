@@ -129,9 +129,8 @@ std::string of_many(const std::string& label, const std::string& each) {
     return out + ")";
 }
 
-// Swift's labels are part of a name, and no call has them here. Two methods that one call may write
-// the same are both meant by it; of two that differ the nearest is, and a rename of the other asks
-// (EngineMcpPassedOver).
+// Swift's labels are part of a name (resolve_swift_labels_test.cpp). Two methods that one call may
+// write the same are both meant by it.
 INSTANTIATE_TEST_SUITE_P(
     Swift, PassedOver,
     ::testing::Values(
@@ -143,13 +142,13 @@ INSTANTIATE_TEST_SUITE_P(
               "func open(values: String, _ tail: String) {}", "func open(values: Int...) {}",
               "b.open(values: s, s)", kInherited, "candidate"),
         swift("a variadic starts with its label", kOfString, "func open(values: Int...) {}",
-              "b.open(s)", kOwn, "certain"),
+              "b.open(s)", kInherited, "certain"),
         swift("lists too long to be kept", "func " + of_many("a", "String") + " {}",
               "func " + of_many("b", "String") + " {}", "b." + of_many("b", "s"), kInherited,
               "candidate"),
         swift("on super", kOfString, kOfInt, "super.open(s)", kInherited, "certain"),
-        swift("another label", "func open(with s: String) {}", kOfInt, "self.open(with: s)", kOwn,
-              "certain"),
+        swift("another label", "func open(with s: String) {}", kOfInt, "self.open(with: s)",
+              kInherited, "certain"),
         swift("one that is needed as well", "func open(_ s: String, twice: Bool) {}", kOfInt,
               "self.open(1)", kOwn, "certain"),
         swift("one that has a default", "func open(_ s: String, twice: Bool = false) {}", kOfInt,

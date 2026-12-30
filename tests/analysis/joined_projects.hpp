@@ -188,6 +188,38 @@ inline const Project kTypePlaces{
                    "extension Out {\n  func go(k: Kit) -> Int { return k.size() }\n}\n"
                    "func use(o: Out, k: Out.Kit) -> Int { return k.size() }\n"}};
 
+/// Tables that `require` hands on: a module that is another one, one that adds to it, a third file
+/// that adds to the table of a module, and other tables of the same name.
+inline const Project kLuaModules{
+    {"glob.lua", "Glob = {}\nfunction Glob.open() end\nreturn Glob\n"},
+    {"globmore.lua", "function Glob.shut() end\n"},
+    {"hand.lua", "return require('pkg.real')\n"},
+    {"kit.lua", "local Kit = {}\nfunction Kit.open() end\nreturn Kit\n"},
+    {"main.lua", "local Kit = require('kit')\nlocal Real = require('hand')\n"
+                 "local more = require('more')\nlocal Glob = require('glob')\n"
+                 "local function run()\n  Kit.open()\n  Kit.shut()\n  Real.shut()\n"
+                 "  more.open()\n  more.shut()\n  Glob.shut()\nend\n"},
+    {"more.lua", "local Kit = require('kit')\nfunction Kit.shut() end\nreturn Kit\n"},
+    {"other.lua", "local Kit = {}\nfunction Kit.shut() end\nreturn Kit\n"},
+    {"pkg/real.lua", "local Real = {}\nlocal Kit = {}\nfunction Real.shut() end\n"
+                     "function Kit.shut() end\nreturn Real\n"}};
+
+/// What a class gives its objects, and who writes the same on one of theirs, on one of another
+/// class, or on one that nobody tells the class of: that write changes no edge, only what a rename
+/// asks about (Resolver::trusted_refs).
+inline const Project kStrangers{
+    {"s/kit.py", "class Till:\n    def open(self): ...\n    def shut(self): ...\n"
+                 "class Fake:\n    def open(self): ...\n"},
+    {"s/keep.py", "from s.kit import Till\nclass Keep:\n    kind = Till\n    def __init__(self):\n"
+                  "        self.till = Till()\n        self.spare = self.kind()\n"
+                  "    def go(self):\n        self.till.open()\n        self.spare.shut()\n"},
+    {"s/tall.py", "from s.keep import Keep\nclass Tall(Keep):\n    def went(self):\n"
+                  "        self.till.open()\n        self.till.shut()\n"
+                  "def run(keep: Keep):\n    keep.till.open()\n    keep.spare.open()\n"},
+    {"s/put.py", "def put(keep, x):\n    keep.till = x\n    keep.spare = x\n"},
+    {"s/give.py", "from s.keep import Keep\nfrom s.kit import Fake\ndef give(keep: Keep, box):\n"
+                  "    box.till = keep\n    box.till.open()\n    keep.spare = Fake()\n"}};
+
 } // namespace ulsp::analysis::test
 
 #endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

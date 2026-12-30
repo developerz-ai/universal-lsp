@@ -1,9 +1,11 @@
 #include "records.hpp"
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "quoted_programs.hpp"
 #include "shared_packages.hpp"
@@ -87,7 +89,8 @@ static std::vector<std::pair<Sid, std::uint32_t>> module_words(StringPool& strin
     const auto& literals = facts.literals;
     for (std::uint32_t k = 0; facts.language == "python" && k < literals.size(); ++k) {
         if (const auto label = facts.str(literals.label[k]);
-            label == extract::kListedName || extract::gives_a_value(label)) {
+            label == extract::kListedName || extract::gives_a_value(label) ||
+            label == extract::kReadBetween || extract::is_arm(label)) {
             out.emplace_back(strings.intern(facts.str(literals.value[k])), k);
         }
     }
@@ -107,6 +110,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;
+    r.attribute_suffix = rules.attribute_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
@@ -260,8 +264,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
-            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
-                break; // what the file or a target is called, no definition of it
+            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift" ||
+                speaks_lua(r.language)) {
+                break; // what the file or a target is called, or what it returns: no name of it
             }
             if (!extract::made_of(r.surface().str(aliases.target[i])).empty()) {
                 r.made = i;
@@ -319,81 +324,40 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     return r;
 }
 
-std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    std::vector<std::string_view> bound;
-    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-        bound.push_back(facts.str(im.bound_names[im.first_bound[i] + k]));
-    }
-    return bound;
-}
-
-std::vector<std::string_view> python_members(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    std::vector<std::string_view> out;
-    for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-        if (im.exported_names[k].length != 0) {
-            out.push_back(facts.str(im.exported_names[k]));
-        } else if (facts.str(im.bound_names[k]) == "*") {
-            out.emplace_back("*");
-        }
-    }
-    return out;
-}
-
-std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound) {
-    const auto& im = r.surface().imports;
-    const auto places = r.bound.find(bound);
-    const auto at = std::ranges::lower_bound(places, im.first_bound[i]);
-    return at != places.end() && *at < im.first_bound[i] + im.bound_count[i]
-               ? r.surface().str(im.exported_names[*at])
-               : std::string_view{};
-}
-
-bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported) {
-    return exported == kDefaultExport ||
-           (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
-}
-
-std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+/// The one of `wanted` that has the name of `def` and is declared where it is.
+template <class Wanted>
+static std::optional<std::uint32_t> beside(const FileRecord& r, std::uint32_t def, Wanted wanted) {
     const auto& facts = r.surface();
     const auto& defs = facts.defs;
-    if (r.unseen_names != extract::UnseenNames::es_module ||
-        defs.kind[def] != extract::DefKind::interface) {
-        return std::nullopt;
-    }
     const auto rows = r.by_name.find(r.def_name[def]);
     const auto at = std::ranges::find_if(rows, [&](std::uint32_t row) {
-        return (defs.kind[row] == extract::DefKind::constant ||
-                defs.kind[row] == extract::DefKind::variable) &&
-               defs.parent[row] == defs.parent[def] && facts.block_of(row) == facts.block_of(def);
+        return wanted(defs.kind[row]) && defs.parent[row] == defs.parent[def] &&
+               facts.block_of(row) == facts.block_of(def);
     });
     return at == rows.end() ? std::nullopt : std::optional(*at);
 }
 
-std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
-    // One that binds nothing starts where the next one does.
-    const auto after = std::ranges::upper_bound(imports.first_bound, at);
-    return static_cast<std::uint32_t>(after - imports.first_bound.begin()) - 1;
+static bool type_alone(extract::DefKind kind) {
+    return extract::names_type(kind) && !extract::names_value(kind);
 }
 
-bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    if (im.reexport[i] != 0) {
-        return true;
-    }
-    if (facts.language != "python" || im.bound_count[i] == 0) {
-        return false;
-    }
-    const auto k = im.first_bound[i];
-    return im.bound_visible[k].empty() &&
-           (im.exported_names[k].length != 0 || facts.str(im.bound_names[k]) == "*");
+static bool holds_value(extract::DefKind kind) {
+    return kind == extract::DefKind::constant || kind == extract::DefKind::variable;
 }
 
-bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    return im.bound_count[i] == 0 ||
-           (facts.language == "python" && facts.str(im.bound_names[im.first_bound[i]]) == "*");
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+    const bool asks =
+        r.unseen_names == extract::UnseenNames::es_module && type_alone(r.surface().defs.kind[def]);
+    return asks ? beside(r, def, holds_value) : std::nullopt;
+}
+
+std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def) {
+    const auto& facts = r.surface();
+    const auto type = facts.str(facts.defs.type[def]);
+    const bool written = !type.empty() && type.find_first_of(" (") == std::string_view::npos;
+    const bool asks = r.unseen_names == extract::UnseenNames::es_module && written &&
+                      holds_value(facts.defs.kind[def]);
+    return asks ? beside(r, def, type_alone) : std::nullopt;
 }
 
 std::string_view ruby_holder(const extract::FileFacts& facts, std::uint32_t row) {
@@ -450,22 +414,6 @@ std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts
         if (p.keyword[k] != 0) {
             out.emplace_back(facts.str(facts.defs.qualified_name[p.owner[k]]), facts.str(p.name[k]),
                              k);
-        }
-    }
-    std::ranges::sort(out);
-    return out;
-}
-
-std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts) {
-    std::vector<ImportBinding> out;
-    FlatMap<std::string_view, std::uint32_t> above;
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto first = facts.imports.first_bound[i];
-        for (std::uint32_t k = 0; k < facts.imports.bound_count[i]; ++k) {
-            const auto b = facts.str(facts.imports.bound_names[first + k]);
-            out.emplace_back(b, facts.str(facts.imports.spec[i]),
-                             facts.str(facts.imports.exported_names[first + k]),
-                             facts.imports.bound_visible[first + k].empty(), above[b]++);
         }
     }
     std::ranges::sort(out);

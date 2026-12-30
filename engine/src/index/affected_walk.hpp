@@ -12,6 +12,7 @@
 #include "index/made_by_name.hpp"
 #include "index/program_starts.hpp"
 #include "index/same_name.hpp"
+#include "index/shapes.hpp"
 #include "index/test_files.hpp"
 
 #include <cstddef>
@@ -43,6 +44,9 @@ public:
 
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
+
+    /// The change takes `gone` away: who writes its name is one hop from that.
+    void start(const GoneDefinition& gone);
 
     /// The edges of everything reached, to their end.
     void follow();
@@ -107,6 +111,8 @@ private:
     void mark(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed);
     void used_by(std::uint32_t node, std::uint32_t user, std::uint32_t depth, bool proven = false);
     void held_by(std::uint32_t node, std::uint32_t depth, bool proven);
+    void used_by_shape(std::uint32_t node);
+    void not_all_read(std::uint32_t node);
     void look(const std::vector<std::uint32_t>& asked,
               const std::function<bool(std::uint32_t, std::uint32_t)>& settled);
     void used_at(std::uint32_t node, const std::vector<NameUse>& places);
@@ -127,6 +133,9 @@ private:
     UsesWalk uses_;
     SameNames names_;
     MadeByName made_;
+    NameScan disk_;
+    ScanTime time_{disk_};
+    Shapes shapes_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

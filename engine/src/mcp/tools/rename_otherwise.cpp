@@ -3,10 +3,16 @@
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 
+#include <ranges>
+
 namespace ulsp::mcp::detail {
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
-                    std::uint32_t file, std::uint32_t begin, std::string_view name) {
+                    std::uint32_t file, std::uint32_t begin, std::string_view name,
+                    std::string_view text) {
+    if (name.find('.') != std::string_view::npos && !text.substr(begin).starts_with(name)) {
+        return true;
+    }
     return !snap.files()[file]->is_config() &&
            (shared.runs(file, begin, name) || shared.has(file, begin));
 }
@@ -58,6 +64,13 @@ std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUs
     if (!uses.aliases.empty()) {
         out += "imported under another name, which stays (" + std::to_string(uses.aliases.size()) +
                "):\n" + render::use_lines(snap, uses.aliases, listed);
+    }
+    if (!uses.passed_over.empty()) {
+        out += "not read, and may use the name, not renamed (" +
+               std::to_string(uses.passed_over.size()) + "):\n";
+        for (const auto& file : uses.passed_over | std::views::take(listed)) {
+            out += "- " + file.path + ": " + file.reason + "\n";
+        }
     }
     return out;
 }

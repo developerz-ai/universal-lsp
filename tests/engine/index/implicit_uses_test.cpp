@@ -68,9 +68,12 @@ protected:
     /// As `map` leaves out what NameUses::none() is false of; no text is searched for a name here.
     Names unreferenced() const {
         Names out;
+        const indexer::NameScan scan{.root = repo()};
+        indexer::ScanTime time(scan);
+        indexer::ThroughBases through(*snap_, scan, time);
         for (const auto row : indexer::unreferenced(*snap_, snap_->languages(), {true, {}})) {
             indexer::NameUses uses;
-            indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
+            through.tell(snap_->row_node(row), uses);
             if (!uses.overrides_unseen) {
                 out.emplace_back(snap_->symbols().qualified_name(row));
             }
@@ -223,7 +226,9 @@ TEST_F(ImplicitUses, NoneIsCalledUnused) {
               (Names{"Row", "precedence", "run", "shop::Drawer", "shop::Till::never"}));
     const auto row = indexer::resolve_symbol(*snap_, "Drawer::operator[]").front();
     indexer::NameUses uses;
-    indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
+    const indexer::NameScan scan{.root = repo()};
+    indexer::ScanTime time(scan);
+    indexer::ThroughBases(*snap_, scan, time).tell(snap_->row_node(row), uses);
     EXPECT_TRUE(uses.implicit);
     EXPECT_FALSE(uses.none());
 }

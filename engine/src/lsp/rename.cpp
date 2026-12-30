@@ -13,6 +13,7 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
+#include "index/short_names.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/rename_local.hpp"
@@ -172,6 +173,31 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
         }
     }
     unique_sites(sites);
+}
+
+/// Where an attribute writes it without the end of its name, as C#'s `[Audit]` does.
+void add_short(Places& places, const Symbol& symbol, const indexer::NameFamily& family,
+               const std::string& new_name, std::vector<Edit>& edits) {
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return;
+    }
+    for (const auto& site : indexer::family_short_sites(*symbol.snap, family)) {
+        const auto& path = symbol.snap->files()[site.file]->path;
+        const auto text = places.file(*symbol.folder, path);
+        const auto size = site.end - site.begin;
+        if (!site.certain || !text ||
+            text->locator->text().substr(
+                std::min<std::size_t>(site.begin, text->locator->text().size()), size) != site.as) {
+            refuse("rename of `" + symbol.name + "` refused: `" + site.as + "` in " + path + ":" +
+                       std::to_string(site.line + 1) +
+                       " is not proven to mean it; nothing was changed",
+                   "save that file and retry, or use the MCP rename tool, whose allow_heuristic "
+                   "and keep say what to do with it");
+        }
+        edits.push_back({*text,
+                         {site.begin, site.end},
+                         std::string(indexer::shortened(*symbol.snap, symbol.row, new_name))});
+    }
 }
 
 /// The keys that hand a symbol out, by document and offset.
@@ -384,6 +410,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     add_along(places, t.symbol, uses, sites);
     const auto keys = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
+    add_trusted(places, files, t.symbol, sites);
     leave_proven_elsewhere(files, t.symbol, own, sites);
     refuse_unproven(t.cursor.name, sites);
     refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
@@ -402,6 +429,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                          : use == nullptr                                              ? texts[i]
                                           : written(use->rename, t.cursor.name, new_name).text});
     }
+    add_short(places, t.symbol, family, new_name, edits);
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, context.stop());
     }

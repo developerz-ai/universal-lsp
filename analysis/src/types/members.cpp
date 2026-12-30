@@ -157,8 +157,7 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             read_elsewhere(whole, c, index);
             return true;
         }
-        if (found == kNoId && !local) {
-            // A type from another file: its member is the resolver's to find.
+        if (found == kNoId && !local) { // a type from another file: the resolver finds it
             read_elsewhere(obj, c, index);
             return true;
         }
@@ -181,6 +180,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         }
         if (alternative && builtins_.overloads && otherwise_.find(index)->second.called) {
             return true; // its own `apply`, or the standard one: the arguments decide
+        }
+        if (read_several(owner, whole, found, c, index)) {
+            return true;
         }
         // `new B().far`, a getter of the class above that gives `this.near`: whose, once it is
         // known. For `this` in its own class it is the same.
@@ -209,7 +211,9 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         searched_class(klass, c.member);
         if (const auto* info = find_class(klass)) {
             if (const auto s = info->statics.find(c.member); s != info->statics.end()) {
-                unify(c.b, s->second, index);
+                if (!read_several(klass, foreign_class(klass), s->second, c, index)) {
+                    unify(c.b, s->second, index);
+                }
                 return true;
             }
         }
@@ -334,7 +338,7 @@ bool Solver::read_parameter(TermId obj, const Constraint& c, std::uint32_t index
     // `x.run = (at) => ..`, with a `run(at: Place)` in this file: a path would be another type
     // beside the one that the assignment gives `at`. What has no type here, `(row: Row) => void`
     // or one of two, and all of `...rows: Row[]` the resolver reads as they are written.
-    const auto [method, place] = extract::taken(store_.name(c.member));
+    const auto [method, place, _] = extract::taken(store_.name(c.member));
     const auto name = method.empty() ? kNoId : store_.intern(std::string(method));
     bool local = false;
     Sym owner = kNoId;

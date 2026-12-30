@@ -3,6 +3,7 @@
 // ProvenRefs), the index keeps it, and every list of uses goes by it.
 #include "../workspace/fake_watcher.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/trusted_sites.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -131,6 +132,46 @@ TEST_F(ProvenSites, AreInTheCache) {
     index_ = index_to_ask();
     index_->load_answers();
     EXPECT_EQ(kept(*index_->snapshot()), kept(*snap_));
+}
+
+/// `boxes.py:11`: what the index is certain of as long as no `box` of fakes.py is a Box.
+class TrustedSites : public ProvenSites {
+protected:
+    static std::vector<std::string> trusted(const indexer::IndexSnapshot& snap,
+                                            std::uint32_t node) {
+        std::vector<std::string> out;
+        for (const auto& s : indexer::trusted_sites(snap, node)) {
+            out.push_back(snap.files()[s.file]->path + ":" + std::to_string(s.line + 1));
+        }
+        return out;
+    }
+};
+
+TEST_F(TrustedSites, FollowEachSaveAndAreInTheCache) {
+    const std::string stranger = "def fake(box, gate):\n    box.gate = gate\n";
+    load({{"boxes.py", "class Gate:\n    def shut(self):\n        return 1\n\n\n"
+                       "class Box:\n    def __init__(self):\n        self.gate = Gate()\n\n"
+                       "    def use(self):\n        self.gate.shut()\n"},
+          {"fakes.py", "LIMIT = 3\n"},
+          {"fences.py", "class Fence:\n    def shut(self):\n        return 2\n"},
+          {"doors.py", "def shut():\n    return 3\n"}});
+    EXPECT_EQ(trusted(*snap_, node("Gate.shut")), Kept{});
+    save("fakes.py", stranger);
+    const Kept one{"boxes.py:11"};
+    EXPECT_EQ(trusted(*snap_, node("Gate.shut")), one);
+    EXPECT_EQ(trusted(*snap_, node("Fence.shut")), one) << "what is written may be a Fence";
+    EXPECT_EQ(trusted(*snap_, node("doors.py:shut")), Kept{}) << "it is an object";
+    const auto sites = indexer::reference_sites(*snap_, node("Gate.shut"));
+    ASSERT_EQ(sites.size(), 1U);
+    EXPECT_TRUE(sites.front().certain) << "an answer goes by the edge";
+    ASSERT_TRUE(index_->checkpoint().has_value());
+    index_.reset();
+    index_ = index_to_ask();
+    index_->load_answers();
+    snap_ = index_->snapshot();
+    EXPECT_EQ(trusted(*snap_, node("Gate.shut")), one);
+    save("fakes.py", "LIMIT = 3\n");
+    EXPECT_EQ(trusted(*snap_, node("Gate.shut")), Kept{});
 }
 
 /// `4 5?`: the lines of use.ts where `spec` is used, with a `?` where that is not proven.

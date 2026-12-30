@@ -62,6 +62,8 @@ private:
     TermId element_of(TermId subject, TSNode n, std::string_view step);
     /// The value of `n`, read for one of its elements: a list with a name stays its own.
     TermId read_list(TSNode n, int depth);
+    /// The value of `n`; of a name that no scope binds what the resolver says (scripts, Python).
+    TermId held_value(TSNode n, int depth);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);

@@ -117,6 +117,11 @@ const std::string kWith = "from node import Leaf\n\n"
 const std::string kTop = "class Other:\n    def run(self): ...\n\n"
                          "class Top:\n    def run(self): ...\n\n    def me(self):\n";
 
+const std::string kPhp = "<?php\nnamespace App;\n";
+const std::string kPhpUser = "class User extends Base { function posts() { return 1; } }\n";
+const std::string kPhpRead = kPhp + "function go(User $user) { return $user->posts; }\n";
+const std::string kPhpModel = "Illuminate\\Database\\Eloquent\\Model";
+
 const std::vector<test::Save> kSaves{
     // `store` of `store.Item` is what the import of that file says.
     go("GoAnImportUnderANameLeadsElsewhere", "import store \"m/x\"\n", "import store \"m/y\"\n"),
@@ -251,6 +256,24 @@ const std::vector<test::Save> kSaves{
       {"web/api.py", "from web.store import load\n\ndef show(id):\n    return load(id)\n"}},
      {{"web/store.py", "load = 1\nfrom web.store import load\ndef load(id): ...\n"}},
      test::Save::Changes::nothing},
+    // `$user->posts` runs `posts()` of a model, and which class is one its bases say.
+    {"PhpTheBaseRunsWhatIsRead",
+     {{"base.php", kPhp + "class Base {}\n"}, {"use.php", kPhpRead}, {"user.php", kPhp + kPhpUser}},
+     {{"base.php", kPhp + "class Base extends \\" + kPhpModel + " {}\n"}}},
+    {"PhpTheBaseRunsItNoMore",
+     {{"base.php", kPhp + "class Base extends \\" + kPhpModel + " {}\n"},
+      {"use.php", kPhpRead},
+      {"user.php", kPhp + kPhpUser}},
+     {{"base.php", kPhp + "class Base {}\n"}}},
+    {"PhpTheBaseIsAnotherLibrarys",
+     {{"use.php", kPhpRead}, {"user.php", kPhp + "use " + kPhpModel + " as Base;\n" + kPhpUser}},
+     {{"user.php", kPhp + "use Lib\\Model as Base;\n" + kPhpUser}}},
+    // Of two that may be meant it is a guess, whatever their classes are built on: nobody waits for
+    // that, or it hangs on which of the files was there first.
+    {"PhpAClassThatComesHasWhatIsRead",
+     {{"shape.php", "<?php\ninterface Shape { function area(); }\n"},
+      {"use.php", "<?php\nfunction go($it) { return $it->area; }\n"}},
+     {{"circle.php", "<?php\nclass Circle implements Shape { function area() { return 1; } }\n"}}},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

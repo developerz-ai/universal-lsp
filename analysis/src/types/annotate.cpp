@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -119,38 +120,24 @@ private:
     std::optional<Places> places_; // of a language whose classes scope types
 };
 
-/// The functions and the variables that a definition of the file has for itself. A call of `open`
-/// that nothing in the file is behind leads to another file's; what it gave is read in a function
-/// with an `open` of its own as well, and there the resolver would find that one.
+/// In which definitions the function that a value comes from is another one. A call of `open` that
+/// nothing in the file is behind leads to another file's; what it gave is read in a function with
+/// an `open` of its own as well, and there the resolver would find that one.
 class Hidden {
 public:
-    explicit Hidden(const extract::FileFacts& facts)
-        : parent_(facts.defs.parent), text_(facts.strings) {
-        const auto& defs = facts.defs;
-        const auto own = [&](extract::StrRef name, std::uint32_t scope) {
-            if (scope != extract::kNone && !extract::owns_members(defs.kind[scope])) {
-                own_.emplace_back(std::string_view(text_).substr(name.offset, name.length), scope);
-            }
-        };
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            own(defs.name[d], defs.parent[d]);
-        }
-        for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
-            own(facts.bindings.name[b], facts.bindings.scope[b]);
-        }
-        std::ranges::sort(own_);
-    }
+    Hidden(const FileTypes& types, const extract::FileFacts& facts)
+        : types_(types), facts_(facts) {}
 
-    Hidden(const Hidden&) = delete; // its names are views of its own text
-    Hidden& operator=(const Hidden&) = delete;
-    Hidden(Hidden&&) = delete;
-    Hidden& operator=(Hidden&&) = delete;
-    ~Hidden() = default;
-
-    /// Whether `name` is something else to who reads it in `definition`.
-    bool in(std::uint32_t definition, std::string_view name) const {
-        for (; definition != extract::kNone; definition = parent_[definition]) {
-            if (std::ranges::binary_search(own_, std::pair(name, definition))) {
+    /// Of a value whose path starts at `base`, which definition `in` reads.
+    bool in(std::uint32_t in, TermId base) {
+        const auto [known, fresh] = by_type_.try_emplace(base, nullptr);
+        if (fresh) {
+            known->second = behind(base);
+        }
+        const auto* const having = known->second;
+        for (; having != nullptr && !having->empty() && in != extract::kNone;
+             in = facts_.defs.parent[in]) {
+            if (std::ranges::find(*having, in) != having->end()) {
                 return true;
             }
         }
@@ -158,9 +145,47 @@ public:
     }
 
 private:
-    const std::vector<std::uint32_t>& parent_;
-    const std::string text_; // the hints are appended to that of the facts
-    std::vector<std::pair<std::string_view, std::uint32_t>> own_;
+    using Rows = std::vector<std::uint32_t>;
+
+    const Rows* behind(TermId base) {
+        const auto function = types_.external_callee(base);
+        const auto taken = function.empty() ? types_.nominal_name(base) : ""; // `on(1)`
+        const auto callee =
+            function.empty() ? extract::taken(taken).callee : extract::called(function).name;
+        if (callee.empty()) {
+            return nullptr;
+        }
+        // `label('a')` and `label('b')` are two types of one function.
+        const auto [known, fresh] = having_.try_emplace(std::string(callee));
+        if (fresh) {
+            known->second = having(known->first);
+        }
+        return &known->second;
+    }
+
+    /// The definitions that have a function or a variable `name` for themselves.
+    Rows having(std::string_view name) const {
+        Rows out;
+        const auto& defs = facts_.defs;
+        const auto own = [&](extract::StrRef of, std::uint32_t scope) {
+            if (scope != extract::kNone && !extract::owns_members(defs.kind[scope]) &&
+                facts_.str(of) == name) {
+                out.push_back(scope);
+            }
+        };
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            own(defs.name[d], defs.parent[d]);
+        }
+        for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {
+            own(facts_.bindings.name[b], facts_.bindings.scope[b]);
+        }
+        return out;
+    }
+
+    const FileTypes& types_;
+    const extract::FileFacts& facts_;
+    std::map<std::string, Rows> having_; // by the function; by_type_ points into it
+    FlatMap<TermId, const Rows*> by_type_;
 };
 
 /// The type a hint says a value of `type` has: its name, or a path that leads there. `at` is in
@@ -259,24 +284,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const bool spelled = on != "window" && extract::name_itself(path) == on;
         return spelled ? std::string{} : path;
     };
-    std::optional<Hidden> hidden;
+    Hidden hidden(types, facts);
     // Whether the function that a value of `type` comes from is another one in definition `in`.
     const auto hides = [&](std::uint32_t in, TermId type) {
-        if (!script || in == extract::kNone) {
-            return false;
-        }
-        const auto base = types.foreign_base(type);
-        const auto function = types.external_callee(base);
-        const auto taken = function.empty() ? types.nominal_name(base) : ""; // `on(1)`
-        const auto callee =
-            function.empty() ? extract::taken(taken).callee : extract::called(function).name;
-        if (callee.empty()) {
-            return false;
-        }
-        if (!hidden) {
-            hidden.emplace(facts);
-        }
-        return hidden->in(in, callee);
+        return script && in != extract::kNone && hidden.in(in, types.foreign_base(type));
     };
     const bool python = types.rules().style == Style::python;
     // How often the module gives a name a value that is no definition's.

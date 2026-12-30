@@ -27,8 +27,10 @@ public:
 private:
     using Came = PassedArguments::Came;
 
-    /// What the arguments of constraint `call` are, `'a';n`; kNotTold.
-    std::string passed(std::uint32_t call) const;
+    /// What the arguments of constraint `call` are, `'a';n`; kNotTold. Read once: it is asked for
+    /// the term that the call gives, and for each value that came by it.
+    const std::string& passed(std::uint32_t call);
+    std::string arguments(const PassedArguments::Call& call) const;
     std::string mark(TSNode argument, TermId type) const;
     /// The name of `t` for calls that pass one of `ways`.
     Sym named(const Term& t, std::vector<std::string> ways);
@@ -48,6 +50,7 @@ private:
     std::vector<PassedArguments::Made> made_; // by the term, then by the call
     std::vector<Came> came_;                  // by the variable that it is one with now
     FlatMap<VarId, TermId> known_;
+    FlatMap<std::uint32_t, std::string> passed_; // by the constraint
 };
 
 } // namespace ulsp::analysis::types::detail

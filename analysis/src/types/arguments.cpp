@@ -37,16 +37,17 @@ std::vector<std::string_view> several_signatures(std::span<const TSNode> members
                                                  std::string_view source) {
     std::vector<std::string_view> out;
     std::string_view last;
-    std::string_view gives;
+    TSNode before{};
     for (const TSNode each : members) {
-        const bool method = !ts_node_is_null(field(each, "parameters"));
-        const auto name = method ? parse::node_text(field(each, "name"), source) : "";
-        const auto type = returned(each, source);
-        if (!name.empty() && name == last && !type.empty() && !gives.empty() && type != gives) {
+        const auto name = parse::node_text(field(each, "name"), source);
+        const auto type = !name.empty() && name == last ? returned(each, source) : "";
+        const auto gives = type.empty() ? type : returned(before, source);
+        if (!gives.empty() && type != gives && !ts_node_is_null(field(each, "parameters")) &&
+            !ts_node_is_null(field(before, "parameters"))) {
             out.push_back(name);
         }
         last = name;
-        gives = type;
+        before = each;
     }
     return out;
 }

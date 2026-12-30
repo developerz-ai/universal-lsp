@@ -82,19 +82,27 @@ std::string CalledTypes::mark(TSNode argument, TermId type) const {
                                         : "x";
 }
 
-std::string CalledTypes::passed(std::uint32_t call) const {
-    constexpr std::uint32_t kMostArguments = 16;
-    const auto& calls = store_.passed().calls();
-    const auto at = std::ranges::lower_bound(calls, call, {}, &PassedArguments::Call::constraint);
-    if (at == calls.end() || at->constraint != call) {
-        return std::string(extract::kNotTold);
+const std::string& CalledTypes::passed(std::uint32_t call) {
+    const auto [known, fresh] = passed_.try_emplace(call, extract::kNotTold);
+    if (fresh) {
+        const auto& calls = store_.passed().calls();
+        const auto at =
+            std::ranges::lower_bound(calls, call, {}, &PassedArguments::Call::constraint);
+        if (at != calls.end() && at->constraint == call) {
+            known->second = arguments(*at);
+        }
     }
-    const auto list = field(at->node, "arguments");
+    return known->second;
+}
+
+std::string CalledTypes::arguments(const PassedArguments::Call& call) const {
+    constexpr std::uint32_t kMostArguments = 16;
+    const auto list = field(call.node, "arguments");
     if (type_of(list) != "arguments" || ts_node_named_child_count(list) > kMostArguments ||
-        !ts_node_is_null(field(at->node, "type_arguments"))) {
+        !ts_node_is_null(field(call.node, "type_arguments"))) {
         return std::string(extract::kNotTold); // `make<Row>()`, and a template behind a name
     }
-    const auto types = store_.passed().types(*at);
+    const auto types = store_.passed().types(call);
     std::string out;
     std::size_t place = 0;
     for (const TSNode each : parse::named_children(list)) {

@@ -33,7 +33,7 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
         const auto owner = there.is_static(target->def)
                                ? extract::kNone // of the class, which no check tells of
                                : there.surface().defs.parent[target->def];
-        auto either = o.targets;
+        std::vector<SymRef> others;
         bool crowded = false;
         for (auto scope = facts.refs.enclosing[ref]; owner != extract::kNone;
              scope = facts.defs.parent[scope]) {
@@ -46,8 +46,8 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
                     continue;
                 }
                 for (const auto other : in_.member_of(guard.type, name, context, 0)) {
-                    if (std::ranges::find(either, other) == either.end()) {
-                        either.push_back(other);
+                    if (other != *target && std::ranges::find(others, other) == others.end()) {
+                        others.push_back(other);
                     }
                 }
             }
@@ -55,8 +55,9 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
                 break;
             }
         }
-        if (either.size() > 1) {
-            o = Outcome::of(std::move(either), o.provenance);
+        if (!others.empty()) {
+            others.insert(others.begin(), *target);
+            o = Outcome::of(std::move(others), o.provenance);
         } else if (crowded) {
             o.demote();
         }

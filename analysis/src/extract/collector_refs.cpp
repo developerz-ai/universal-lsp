@@ -172,6 +172,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // ECMAScript: where a name an import binds is read. It is no local's there, which
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
+    const bool checks = script && source_.find("instanceof") != std::string_view::npos;
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -386,7 +387,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
             : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
-            : script                        ? script_mark(r.name, r.context)
+            : script ? (checks || r.context == RefContext::inherit ? script_mark(r.name, r.context)
+                                                                   : std::uint8_t{0})
             : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
                 ? std::uint8_t{1}

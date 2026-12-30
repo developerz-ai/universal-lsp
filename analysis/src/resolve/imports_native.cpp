@@ -271,43 +271,6 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     return {.file = {}, .external = true};
 }
 
-std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const Workspace& ws) {
-    const auto& config = ws.config;
-    if (language == "rust") {
-        return {"lib", "main"};
-    }
-    if (language == "go") {
-        const auto dir = ws.go.package_dir(importer, spec);
-        return dir ? std::vector{std::string(paths::basename(*dir))} : std::vector<std::string>{};
-    }
-    std::vector<std::string> out;
-    const bool js = language == "typescript" || language == "tsx" || language == "javascript";
-    // `dist/client.d.ts`: up to the first dot, as its source is spelled.
-    const auto declare = [&](std::string_view target) {
-        const auto base = paths::basename(target);
-        out.emplace_back(base.substr(0, base.find('.')));
-    };
-    const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
-    if (own != nullptr) {
-        for (const auto& name : own->imports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-        return out;
-    }
-    const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
-    if (pkg != nullptr) {
-        out.emplace_back("index");
-        declare(pkg->main);
-        for (const auto& name : pkg->exports) {
-            std::ranges::for_each(name.values, declare, &PackageValue::path);
-        }
-        std::erase(out, "");
-    }
-    return out;
-}
-
 } // namespace ulsp::analysis::resolve
 
 namespace ulsp::analysis::resolve::detail {

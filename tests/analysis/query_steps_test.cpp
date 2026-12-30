@@ -159,6 +159,32 @@ TEST(QuerySteps, MatchesThatWaitAreNotComparedAtEveryNode) {
     EXPECT_LE(ulsp::test::growth(cost, 4), ulsp::test::linear);
 }
 
+// What a constant of the top may hold is a list of twenty kinds. Its patterns start at the root,
+// where they are run apart (parse/rooted_patterns.hpp): one that starts at the declaration and asks
+// for its parent has twenty matches open behind the name of each local one.
+TEST(QuerySteps, ALocalConstantIsNoConcernOfThoseOfTheTop) {
+    for (const auto* id : {"typescript", "tsx", "javascript"}) {
+        const auto& language = test::language(id);
+        const auto cost = [&](std::string_view declares) {
+            std::string text = "export function f(b) {\n";
+            for (int i = 0; i < 300; ++i) {
+                text += "  " + std::string(declares) + "a" + std::to_string(i) + " = b;\n";
+            }
+            text += "}\n";
+            const auto tree = parsed(language, text);
+            const parse::ParentCache parents; // as an extraction has one
+            return ulsp::test::steps_of([&] {
+                (void)parse::run_query(language.queries().extraction(),
+                                       ts_tree_root_node(tree.get()), text, {},
+                                       [](const parse::Match&) {});
+            });
+        };
+        (void)cost(""); // the first compiles the language's queries
+        const auto assigned = cost("");
+        EXPECT_LE(cost("const "), 2 * assigned) << id << ": `a = b` takes " << assigned;
+    }
+}
+
 // `x` in backticks is a string like another. Only a tagged one (sql`...`) is of a language of its
 // own, and only a file with one is searched for them.
 TEST(QuerySteps, ATemplateWithoutATagCostsNoSearch) {

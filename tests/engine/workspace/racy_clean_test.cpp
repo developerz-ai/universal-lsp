@@ -32,7 +32,6 @@ ObservedFile seen(std::string path, std::int64_t mtime_ns, std::int64_t change_n
     return {std::move(path),
             FileStat{bytes.size(), mtime_ns, 4, change_ns},
             {hash128(bytes), false},
-            0,
             {}};
 }
 
@@ -267,7 +266,7 @@ private:
             return;
         }
         std::vector<ObservedFile> files;
-        files.push_back({"a.c", stat, {read, false}, 0, {}});
+        files.push_back({"a.c", stat, {read, false}, {}});
         static_cast<void>(table_.apply(std::move(files), {}, verified));
     }
 

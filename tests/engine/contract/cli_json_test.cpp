@@ -123,6 +123,8 @@ void CliJson::question_commands() {
                                     "int put(int a, int b) { return put(a + b); }\n");
     spit(repo() / "web/store.js", "export default function createStore() {}\n");
     spit(repo() / "web/boot.js", "import make from './store';\nmake();\n");
+    // `not_read`: a bundle, which is searched for the name and not parsed.
+    spit(repo() / "web/app.js", "createStore();let all='" + std::string(8000, 'x') + "'");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     for (const std::string command : {"symbol", "relations", "impact"}) {
         answers(command, {command, "many/m1.py:_spare"});

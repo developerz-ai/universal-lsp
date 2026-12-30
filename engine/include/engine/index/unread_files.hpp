@@ -10,14 +10,22 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace ulsp::workspace {
+class Workspace;
+}
 
 namespace ulsp::indexer {
 
 /// Whether a file of this language can hold a caller: JSON cannot, whatever it names.
 bool records_calls(const analysis::parse::Language& language);
+/// The same of a file by its path; false for one in no language here.
+bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path);
 
 /// Whether one of `indexed` is in a language that records calls.
 bool holds_code(std::span<const RecordPtr> indexed,
@@ -36,6 +44,11 @@ struct UnreadFile {
 /// is in one is not known.
 std::vector<UnreadFile> unread_among(const IndexSnapshot& snap,
                                      std::span<const std::uint32_t> nodes);
+
+/// IndexStatus::too_large of what `workspace` holds.
+std::shared_ptr<const std::vector<UnreadFile>>
+source_too_large(const workspace::Workspace& workspace,
+                 const analysis::parse::LanguageRegistry& languages);
 
 struct UnreadKind {
     /// ".zig", or the name of a file that has no extension: "Justfile".

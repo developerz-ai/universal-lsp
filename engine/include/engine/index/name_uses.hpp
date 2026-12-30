@@ -28,6 +28,7 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/unread_files.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -94,9 +95,15 @@ struct NameUses {
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
+    /// The files that may use the name and that nobody judged, by path: a bundle that writes it and
+    /// was not parsed, and source over the size limit, which is in no index. `rename` leaves them.
+    std::vector<UnreadFile> passed_over;
     /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;
+    /// How many of those, the last ones, it overrides by nothing but what its class has, where the
+    /// language takes that for the type (index/shapes.hpp).
+    std::size_t by_shape = 0;
     std::size_t through = 0;
     /// How many of `through` the answer has among its guesses (drop_guessed).
     std::size_t through_guessed = 0;
@@ -132,11 +139,11 @@ struct NameUses {
         return unexplained.empty() && aliases.empty() && elsewhere.empty() && !more;
     }
 
-    /// Nor does a file take it that no edge tells of, nor may anything run it through a method it
-    /// overrides, that no guess tells of, or without its name.
+    /// Nor may a file use it that was not read, does one take it that no edge tells of, or may
+    /// anything run it through a method it overrides, that no guess tells of, or without its name.
     bool none() const noexcept {
-        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen &&
-               !implicit;
+        return unnamed() && passed_over.empty() && taken.empty() && through == through_guessed &&
+               !overrides_unseen && !implicit;
     }
 };
 

@@ -445,8 +445,18 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: unknown, the search for the name ended at its limit, with files left
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: 1 user of Door.swing (src/door.ts:1), which it overrides by its shape, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
+unexplained: none found in the indexed files; not read, and may use the name: web/app.js (minified, its lines are too long for source)
 ```
+
+TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
+has them all, and says nothing of it, may be called through that type (`by its shape`).
+
+What a file that was not read means by the name nobody says: one that was not parsed is told of where
+its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
+`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
+it leaves as they are.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
@@ -547,7 +557,7 @@ A string is no use, but a framework may look the name up by it, or run it: `"run
 is a call) a name that no sentence has by chance, `liveCounts` or `live_counts`. "None found" is
 the strongest: each place that spells the name was read and is something else, and no file
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
-about the source that is left out of the index: the `index:` line counts that. `map` with
+about the source that a rule leaves out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
@@ -557,6 +567,14 @@ A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
 TypeScript casts to `any`. A name built at run time and a caller outside the workspace stay invisible.
+
+A place is ruled out by what is proven of that place: that the directory differs, that an import or a
+type is called as the variable before it, or that a definition stands in a function says nothing
+where the language goes by something else. Four uses are still taken for another's, and a "none found"
+does not know them: a keyword that Python gives to a function which hands it on
+(`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
+object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
+field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
 
 ### Writes that cannot be proven
 

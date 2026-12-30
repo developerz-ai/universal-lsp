@@ -122,7 +122,7 @@ def interface Window @129:3-131:4 name@129:13-129:19 vis=global sig="interface W
   def field Window.shop @130:5-130:17 name@130:5-130:9 vis=global type=Square sig="shop: Square"
 def function trackEvent @132:3-132:43 name@132:12-132:22 vis=global sig="function trackEvent(name: string): void;"
 def function external @135:9-135:50 name@135:18-135:26 sig="function external(input: string): number;"
-def function assertShape @137:1-137:64 name@137:10-137:21 sig="function assertShape(value: unknown): asserts value is Shape"
+def function assertShape @137:1-137:64 name@137:10-137:21 type=is:Shape sig="function assertShape(value: unknown): asserts value is Shape"
 def class Decorated @139:1-145:2 name@140:7-140:16 sig="@sealed class Decorated"
   def field Decorated.field @141:3-141:26 name@141:17-141:22 sig="@observable() field = 1"
   def method Decorated.method @144:3-144:40 name@144:3-144:9 sig="method(@inject(\"x\") param: string)"

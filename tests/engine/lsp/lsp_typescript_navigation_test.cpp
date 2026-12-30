@@ -38,9 +38,14 @@ protected:
              "    function test(value: Alias.Widget) { return value; }\n"
              "  }\n"
              "}\n");
+        spit(repo() / "src/review-runner.ts",
+             "import { Widget } from './review-lib';\n"
+             "test('a', () => {\n  const test = (n: number) => n;\n  test(1);\n});\n"
+             "test('b', async function run() {\n  run();\n});\nrun();\n");
         LspNavigation::SetUp();
-        for (const auto* path : {"src/review-local.ts", "src/review-comment.ts",
-                                 "src/review-default.ts", "src/review-alias.ts"}) {
+        for (const auto* path :
+             {"src/review-local.ts", "src/review-comment.ts", "src/review-default.ts",
+              "src/review-alias.ts", "src/review-runner.ts"}) {
             open(uri(path), slurp(repo() / path), "typescript");
         }
     }
@@ -70,6 +75,21 @@ TEST_F(LspTypescriptImports, DefaultExportIdentifierFindsLocalAndImportedTypes) 
 
 TEST_F(LspTypescriptImports, NestedAliasResolvesInItsDeclarationScope) {
     expect_type("src/review-alias.ts", 6, 50, {"src/review-alias.ts", 2, 40});
+}
+
+// `test` around the callback is the test runner's, which no file here declares.
+TEST_F(LspTypescriptImports, WhatACallbackHasForItselfIsSeenInItAlone) {
+    const auto source = uri("src/review-runner.ts");
+    const auto found = [&](std::uint32_t line, std::uint32_t column) {
+        const Reply r = request("textDocument/definition", at(source, line, column));
+        EXPECT_EQ(r.error(), 0) << r.message();
+        return r.result().is_null() ? std::vector<Loc>{} : locations(r);
+    };
+    EXPECT_EQ(found(3, 2), (std::vector<Loc>{{"src/review-runner.ts", 2, 8}}));
+    EXPECT_EQ(found(6, 2), (std::vector<Loc>{{"src/review-runner.ts", 5, 25}}));
+    for (const auto& [line, column] : {std::pair{1U, 0U}, std::pair{5U, 0U}, std::pair{8U, 0U}}) {
+        EXPECT_EQ(found(line, column), std::vector<Loc>{}) << line;
+    }
 }
 
 } // namespace

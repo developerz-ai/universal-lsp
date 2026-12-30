@@ -26,7 +26,7 @@ ref type Shape @20:28-20:33 in=Circle.many
 ref type Shape @21:19-21:24 in=Circle.many
 ref call append @22:13-22:19 in=Circle.many recv=out rtype=in:0:Array<in:0/4:Shape>
 ref call Circle @22:20-22:26 in=Circle.many
-ref type Circle @27:11-27:17
+ref type Circle @27:11-27:17 own_block
 ref type Double @28:19-28:25 in=Circle.diameter
 ref read radius @28:28-28:34 in=Circle.diameter
 ref type Shape @31:25-31:30 in=largest

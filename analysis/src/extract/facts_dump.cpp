@@ -1,5 +1,7 @@
 #include "analysis/extract/facts_dump.hpp"
 
+#include "analysis/extract/own_blocks.hpp"
+
 #include <cstddef>
 #include <limits>
 #include <string>
@@ -128,6 +130,7 @@ std::string dump(const FileFacts& f, std::string_view source) {
             out += " guarded";
         }
         const auto row = static_cast<std::uint32_t>(i);
+        out += heads_own_block(f.refs, row) ? " own_block" : "";
         const auto passed = f.refs.passed(row);
         out += passed ? " passes=" + std::to_string(*passed) : "";
         const bool call = f.refs.context[i] == RefContext::call;

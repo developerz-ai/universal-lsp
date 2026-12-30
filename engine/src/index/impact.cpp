@@ -90,7 +90,7 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         }
         const std::uint32_t n = queue.front();
         queue.pop_front();
-        auto edges = uses.uses_of(n);
+        auto edges = uses.users_of(n);
         if (certain_only) {
             at_depth = seen[n];
             sets.settle(n, edges);
@@ -197,7 +197,7 @@ public:
                 if (cut) {
                     break;
                 }
-                auto edges = uses_.uses_of(level[i], from[i]);
+                auto edges = uses_.users_of(level[i], from[i]);
                 if (proven_) {
                     associations_.follow(level[i], edges);
                 }

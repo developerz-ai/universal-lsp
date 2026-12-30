@@ -1,6 +1,7 @@
 ; From tree-sitter/tree-sitter-rust (MIT, grammar-rust in third_party/manifest.json): rust/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
-; Changed: a struct is a struct, an enum an enum, an alias a type.
+; Changed: a struct is a struct, an enum an enum, an alias a type. The `Till` of `impl Till {}` is no
+; base of anything: it is a type as any other (facts.scm).
 
 ; ADT definitions
 
@@ -58,7 +59,3 @@
 
 (impl_item
     trait: (type_identifier) @name) @reference.implementation
-
-(impl_item
-    type: (type_identifier) @name
-    !trait) @reference.implementation

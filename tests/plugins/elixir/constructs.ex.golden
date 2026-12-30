@@ -89,7 +89,8 @@ def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Looku
   def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref read side @7:26-7:30 in=Shop.Shape.t recv=__MODULE__
 ref read name @7:41-7:45 in=Shop.Shape.t recv=__MODULE__
-ref inherit Shop.Area @21:9-21:18
+ref type Shop.Area @21:9-21:18
+ref type Shop.Shape @21:25-21:35 own_block
 ref write side @23:43-23:47 in=Shop.Area.Shop.Shape.scale recv=shape
 ref read side @23:55-23:59 in=Shop.Area.Shop.Shape.scale recv=shape
 ref write message @30:40-30:47 in=Shop.Error.exception recv=__MODULE__
@@ -148,6 +149,8 @@ import "__MODULE__.Entry" @61:3-61:25 names=Entry in @1491-3206
 import "Logger" @62:3-62:17 in @1516-3206
 
 ## edges
+constructs.ex -references[resolved]-> constructs.ex:Shop.Area
+constructs.ex -references[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Area.Shop.Shape.area -overrides[resolved]-> constructs.ex:Shop.Area.area
 constructs.ex:Shop.Area.Shop.Shape.scale -overrides[resolved]-> constructs.ex:Shop.Area.scale
 constructs.ex:Shop.Area.Shop.Shape.scale -reads_candidate[heuristic of 1]-> constructs.ex:Shop.Shape.side

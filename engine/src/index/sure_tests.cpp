@@ -65,7 +65,7 @@ ProvenHops proven_hops(const IndexSnapshot& snap, std::span<const std::uint32_t>
         if (away[node] == depth) {
             continue;
         }
-        auto edges = uses.uses_of(node);
+        auto edges = uses.users_of(node);
         at_hops = away[node];
         sets.settle(node, edges);
         for (const QueryEdge& e : associations.follow(node, edges)) {

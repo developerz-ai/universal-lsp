@@ -66,6 +66,7 @@ add_library(ulsp_analysis
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
+    src/extract/own_block_heads.cpp
     src/extract/def_cut.cpp
     src/extract/def_extents.cpp
     src/extract/doc_comments.cpp

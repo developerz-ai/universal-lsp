@@ -37,7 +37,8 @@ ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo passes=2
 ref call display_name @21:8-21:20 in=Shop.Accounts.greet passes=1
 ref read String @22:8-22:14 in=Shop.Accounts.greet
 ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String passes=1
-ref inherit Shop.Describable @38:9-38:25
+ref type Shop.Describable @38:9-38:25
+ref type Shop.Accounts @38:32-38:45 own_block
 ref read Shop.Accounts @39:30-39:43 in=Shop.Describable.Shop.Accounts.describe
 ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts passes=1
 ref call assert @47:7-47:13 in=Shop.AccountsTest.upcases the name passes=1
@@ -51,6 +52,8 @@ test titled "upcases the name" @46:5-48:8 def=Shop.AccountsTest.upcases the name
 literal env_var "SHOP_REGION" @12:20-12:33
 
 ## edges
+accounts.ex -references[resolved]-> accounts.ex:Shop.Accounts
+accounts.ex -references[resolved]-> accounts.ex:Shop.Describable
 accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
 accounts.ex:Shop.AccountsTest.upcases the name -calls[resolved]-> accounts.ex:Shop.Accounts.greet

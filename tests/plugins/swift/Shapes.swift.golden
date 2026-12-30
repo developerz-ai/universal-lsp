@@ -77,11 +77,11 @@ ref type Int @27:22-27:25 in=Bank.subscript
 ref type Int @27:30-27:33 in=Bank.subscript
 ref call close @31:9-31:14 in=Bank.deinit
 ref type Double @36:20-36:26 in=Circle.area
-ref type Circle @39:11-39:17
+ref type Circle @39:11-39:17 own_block
 ref type Int @44:20-44:23 in=Circle.init
 ref type Double @48:17-48:23 in=Circle.double
 ref call area @48:26-48:30 in=Circle.double
-ref type Box @53:18-53:21 recv=Circle
+ref type Box @53:18-53:21 recv=Circle own_block
 ref call DispatchQueue @58:25-58:38 in=Canvas.queue
 ref type Int @60:26-60:29 in=Canvas.draw
 ref type Int @60:31-60:34 in=Canvas.draw

@@ -198,7 +198,7 @@ target_compile_definitions(engine_language_tier_test PRIVATE
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
 ulsp_add_test(engine_agent_queries_test
     SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_heads_diff_test.cpp def_shape_test.cpp
-            doc_mentions_test.cpp trace_parse_test.cpp
+            doc_mentions_test.cpp trace_parse_test.cpp own_blocks_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 

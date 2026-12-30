@@ -54,7 +54,7 @@ public:
                 break;
             }
             const std::uint32_t node = queue_[at];
-            auto edges = uses_.uses_of(node);
+            auto edges = uses_.users_of(node);
             associations_.follow(node, edges);
             left_ -= std::min(left_, edges.size() + 1);
             for (const QueryEdge& e : edges) {

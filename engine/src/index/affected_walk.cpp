@@ -152,7 +152,7 @@ void AffectedWalk::follow() {
         reached_.push_back(node);
         const bool by_name = had_by_name(node);
         // A set of candidates is given once: who leaves it must not take it from who needs it.
-        for (const QueryEdge& e : uses_.uses_of(node, by_name ? 2U : 1U)) {
+        for (const QueryEdge& e : uses_.users_of(node, by_name ? 2U : 1U)) {
             if (is_dependency(e.kind) && !(by_name && only_spells(e))) {
                 proven_[node] = proven_[node] || (certain(e) && !inside(e.node, node));
                 used_by(node, e.node, seen_[node], certain(e));

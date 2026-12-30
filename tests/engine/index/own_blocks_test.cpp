@@ -30,8 +30,11 @@ std::ostream& operator<<(std::ostream& out, const Blocks& c) {
 
 class OwnBlocksFixture : public IndexFixture {
 protected:
+    /// `files`, of which the Rust ones are modules of a crate: what stands in its src/lib.rs itself
+    /// is on no list of what is unused, as another crate may have it (`entrypoints.files`).
     void load(const std::map<std::string, std::string>& files) {
         fs::remove_all(repo());
+        spit(repo() / "src/lib.rs", "mod desk;\nmod far;\n");
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
@@ -85,22 +88,22 @@ TEST_P(OwnBlocks, AreReferencesAndNoUsers) {
 
 INSTANTIATE_TEST_SUITE_P(
     Each, OwnBlocks,
-    testing::Values(Blocks{"Rust",
-                           {{"src/lib.rs", "struct Till;\nimpl Till {\n    fn open(&self) {}\n}\n"
-                                           "impl Drop for Till {\n    fn drop(&mut self) {}\n}\n"}},
-                           {"src/lib.rs:2", "src/lib.rs:5"}},
-                    Blocks{"RustGeneric",
-                           {{"src/lib.rs",
-                             "struct Till<T>(T);\nimpl<T> Till<T> {\n    fn open(&self) {}\n}\n"
-                             "impl<'a, T> IntoIterator for &'a Till<T> {}\n"}},
-                           {"src/lib.rs:2", "src/lib.rs:5"}},
-                    Blocks{"RustInAModule",
-                           {{"src/lib.rs", "mod desk {\n    struct Till;\n    impl Till {}\n}\n"}},
-                           {"src/lib.rs:3"}},
-                    Blocks{"Swift",
-                           {{"Till.swift", "class Till {}\nprotocol Shop {}\nextension Till {\n"
-                                           "  func open() {}\n}\nextension Till: Shop {}\n"}},
-                           {"Till.swift:3", "Till.swift:6"}}),
+    testing::Values(
+        Blocks{"Rust",
+               {{"src/desk.rs", "struct Till;\nimpl Till {\n    fn open(&self) {}\n}\n"
+                                "impl Drop for Till {\n    fn drop(&mut self) {}\n}\n"}},
+               {"src/desk.rs:2", "src/desk.rs:5"}},
+        Blocks{"RustGeneric",
+               {{"src/desk.rs", "struct Till<T>(T);\nimpl<T> Till<T> {\n    fn open(&self) {}\n}\n"
+                                "impl<'a, T> IntoIterator for &'a Till<T> {}\n"}},
+               {"src/desk.rs:2", "src/desk.rs:5"}},
+        Blocks{"RustInAModule",
+               {{"src/desk.rs", "mod low {\n    struct Till;\n    impl Till {}\n}\n"}},
+               {"src/desk.rs:3"}},
+        Blocks{"Swift",
+               {{"Till.swift", "class Till {}\nprotocol Shop {}\nextension Till {\n"
+                               "  func open() {}\n}\nextension Till: Shop {}\n"}},
+               {"Till.swift:3", "Till.swift:6"}}),
     [](const auto& made) { return made.param.test; });
 
 // A module of Elixir is on no list of what is unused, whatever it has.
@@ -113,19 +116,19 @@ TEST_F(OwnBlocksFixture, AreThoseOfElixirToo) {
 
 // The head of one block says nothing of what else stands beside it.
 TEST_F(OwnBlocksFixture, AUserBesideThemIsOne) {
-    load({{"src/lib.rs", "struct Till;\nimpl Till {}\nimpl From<Till> for u8 {}\n"}});
-    EXPECT_EQ(references(), (Names{"src/lib.rs:2", "src/lib.rs:3"}));
+    load({{"src/desk.rs", "struct Till;\nimpl Till {}\nimpl From<Till> for u8 {}\n"}});
+    EXPECT_EQ(references(), (Names{"src/desk.rs:2", "src/desk.rs:3"}));
     EXPECT_FALSE(unreferenced());
-    EXPECT_EQ(dependents(), Names{"src/lib.rs"});
-    load({{"src/lib.rs",
-           "struct Till;\nimpl Till {}\nuse crate::Till as Low;\nimpl From<Low> for u8 {}\n"}});
+    EXPECT_EQ(dependents(), Names{"src/desk.rs"});
+    load({{"src/desk.rs", "struct Till;\nimpl Till {}\nuse crate::desk::Till as Low;\nimpl "
+                          "From<Low> for u8 {}\n"}});
     EXPECT_FALSE(unreferenced()) << "by another name";
 }
 
 // In another file the block breaks with the type: that file is told, and still nothing uses it.
 TEST_F(OwnBlocksFixture, OneInAnotherFileChangesWithTheType) {
-    load({{"src/lib.rs", "pub struct Till;\nmod far;\n"},
-          {"src/far.rs", "use crate::Till;\nimpl Till {\n    fn open(&self) {}\n}\n"}});
+    load({{"src/desk.rs", "pub struct Till;\n"},
+          {"src/far.rs", "use crate::desk::Till;\nimpl Till {\n    fn open(&self) {}\n}\n"}});
     EXPECT_EQ(references(), Names{"src/far.rs:2"});
     EXPECT_TRUE(unreferenced());
     EXPECT_EQ(dependents(), Names{"src/far.rs"});

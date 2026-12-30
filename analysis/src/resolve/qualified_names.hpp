@@ -11,6 +11,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/saved.hpp"
 #include "file_record.hpp"
+#include "table_reads.hpp"
 #include "tri.hpp"
 
 #include <map>
@@ -115,7 +116,10 @@ public:
     bool is_namespace(Sid qname);
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
     /// once per such import.
-    std::span<const FileId> project_usings(Sid family, Sid spec) const;
+    std::span<const FileId> project_usings(Sid family, Sid spec);
+
+    /// Which of these names the file that is being resolved has read.
+    TableReads reads;
 
 private:
     /// Has these, of all the files there are: a saved one is asked for first.

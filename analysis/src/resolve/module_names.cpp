@@ -9,6 +9,7 @@
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
+#include "python_scopes.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
 
@@ -68,6 +69,52 @@ bool Lookup::unimported(SymRef target) const {
            });
 }
 
+/// `class C: from a import f` is seen in the body of C, not in its functions nor in
+/// the classes nested in it.
+static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
+                            std::uint32_t enclosing) {
+    return python_class_skipped(defs, enclosing, [&](std::uint32_t p) {
+        const auto around = defs.range[p].bytes;
+        return around.begin < import.begin && import.end <= around.end;
+    });
+}
+
+std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
+                                                       std::vector<std::uint32_t>& held) const {
+    if (file_ != ws_.asking && self_.language != "python") {
+        ws_.names.reads.note(name);
+    }
+    if (self_.scoped_imports.empty()) {
+        return self_.imports_by_name.find(name);
+    }
+    extract::Span innermost;
+    self_.scoped_imports.around(name, place(enclosing), [&](const auto& entry) {
+        const extract::Span span{entry.begin, entry.end};
+        if (!held.empty() && span != innermost) {
+            return false;
+        }
+        if (self_.language != "python" || !hidden_in_class(facts_.defs, span, enclosing)) {
+            innermost = span;
+            held.push_back(entry.row);
+        }
+        return true;
+    });
+    std::ranges::reverse(held);
+    return held;
+}
+
+/// `text` as a name that an import of this file binds; none where none does. Where another file
+/// asks, it is noted: that import may come, go or lead elsewhere, which resolves its own file
+/// alone. Who asks for one of Python's says of which module (binding_of).
+std::optional<Sid> Lookup::bound_here(std::string_view text) const {
+    if (file_ == ws_.asking || self_.language == "python") {
+        return ws_.strings.find(text);
+    }
+    const auto sid = ws_.strings.intern(text);
+    consulted_.insert(sid);
+    return sid;
+}
+
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     if (type.starts_with(extract::kModuleType)) {
         const auto& specs = facts_.imports.spec;
@@ -89,8 +136,11 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     if (std::ranges::find(self_.globals, outer) != self_.globals.end()) {
         return !by_name(outer, extract::RefContext::read, enclosing).found(); // `declare global`
     }
-    const auto first = ws_.strings.find(outer.substr(0, outer.find('.')));
-    if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {
+    if (!sees_by_import()) {
+        return false;
+    }
+    const auto first = bound_here(outer.substr(0, outer.find('.')));
+    if (!first || !self_.by_name.find(*first).empty()) {
         return false;
     }
     std::vector<std::uint32_t> seen;
@@ -118,8 +168,10 @@ Tri Lookup::behind_import(std::string_view path, std::uint32_t enclosing) const 
         return Tri::no;
     }
     // `import a.b` binds the whole of `a.b`.
-    for (auto end = path.find('.'); end != std::string_view::npos; end = path.find('.', end + 1)) {
-        const auto name = ws_.strings.find(path.substr(0, end));
+    const auto dot = path.find('.');
+    for (auto end = dot; end != std::string_view::npos; end = path.find('.', end + 1)) {
+        const auto bound = path.substr(0, end);
+        const auto name = end == dot ? bound_here(bound) : ws_.strings.find(bound);
         std::vector<std::uint32_t> seen;
         const auto rows =
             name ? imports_in_view(*name, enclosing, seen) : std::span<const std::uint32_t>{};
@@ -178,8 +230,7 @@ std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclo
 
 Outcome Lookup::module_member(std::string_view module, std::string_view name, RefContext context,
                               std::uint32_t enclosing) {
-    // Not consulted: only an import of this file binds such a name.
-    const auto bound = ws_.strings.find(module);
+    const auto bound = bound_here(module);
     auto o = bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
     if (self_.language == "python") {
         o = PythonUses(*this).member(std::move(o), module, name, context, enclosing);
@@ -203,9 +254,12 @@ Outcome Lookup::module_member(std::string_view module, std::string_view name, Re
 std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t enclosing) {
     constexpr auto max_names = 16; // a module may hand on itself
     const auto dot = path.find('.');
-    const auto first = ws_.strings.find(path.substr(0, dot));
-    if (!first || std::ranges::count(path, '.') > max_names ||
+    if (std::ranges::count(path, '.') > max_names ||
         self_.unseen_names != extract::UnseenNames::es_module) {
+        return {};
+    }
+    const auto first = bound_here(path.substr(0, dot));
+    if (!first) {
         return {};
     }
     std::vector<std::uint32_t> held;

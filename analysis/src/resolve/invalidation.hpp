@@ -62,6 +62,12 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                             const std::vector<ImportBinding>& bindings, bool handed_on,
                             FlatSet<FileId>& dirty);
 
+/// Those that read a definition of `id` in whose type or bases something may be that an import
+/// brings which names nothing it brings (`using X;`, `import x.*`), when `id` went from `before` to
+/// `after` and such an import came or went, or trades places with another of its name.
+void dependents_of_open_imports(Workspace& ws, FileId id, const FileSurface& before,
+                                const FileSurface& after, FlatSet<FileId>& dirty);
+
 /// Python: those that asked how the module `id` binds a name, or whether two modules import each
 /// other by it, and find another answer now that its text went from `before`, null for a new file,
 /// to `after`. What a circle came to that it closes is told by dependents_of_circles().

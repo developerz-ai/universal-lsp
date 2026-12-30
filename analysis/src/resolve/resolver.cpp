@@ -156,6 +156,9 @@ void Resolver::remove(std::string_view path) {
     if (!rec.surface().package.empty()) {
         ws.reverse.dependents_of_name(rec.package, dirty);
     }
+    if (rec.file_class) {
+        ws.reverse.dependents_of_name(*rec.file_class, dirty);
+    }
     for (const auto* names : {&rec.mixins, &rec.mixed_into}) {
         for (const auto& [name, ref] : *names) {
             ws.reverse.dependents_of_name(name, dirty);
@@ -176,6 +179,8 @@ void Resolver::remove(std::string_view path) {
     ws.reverse.update_stems(*id, rec.import_stems, {});
     came_or_went_.emplace_back(path); // before it goes: `path` may be the file set's own
     ws.files.remove(*id);
+    ws.labelled.erase(*id);
+    ws.names.reads.drop(*id);
     ws.cargo.files_changed();
     all_dirty_ = all_dirty_ || is_swift_manifest(came_or_went_.back());
     read_autoload_settings(*id, nullptr);
@@ -186,7 +191,7 @@ void Resolver::remove(std::string_view path) {
 }
 
 void Resolver::move_rows(FileId file, MovedRows moved) {
-    if (!moved.readers.empty()) {
+    if (!moved.readers.empty() || (!moved.to.empty() && ws_->labelled.contains(file))) {
         moved_.emplace_back(file, std::move(moved));
     }
 }
@@ -194,11 +199,18 @@ void Resolver::move_rows(FileId file, MovedRows moved) {
 void Resolver::follow_moves(std::span<const FileId> dirty) {
     FlatMap<FileId, std::vector<std::uint32_t>> rows; // before the first move of the file -> now
     FlatSet<FileId> readers;
-    for (auto& [file, moved] : std::exchange(moved_, {})) {
-        for (const auto reader : moved.readers) {
+    FlatSet<FileId> labelled;
+    const auto add = [&](const auto& files, FlatSet<FileId>& out) {
+        for (const auto reader : files) {
             if (live(reader) && !std::ranges::binary_search(dirty, reader)) {
-                readers.insert(reader);
+                out.insert(reader);
             }
+        }
+    };
+    for (auto& [file, moved] : std::exchange(moved_, {})) {
+        add(moved.readers, readers);
+        if (const auto at = ws_->labelled.find(file); at != ws_->labelled.end()) {
+            add(at->second, labelled);
         }
         if (const auto [at, first] = rows.try_emplace(file, moved.to); !first) {
             for (auto& row : at->second) {
@@ -214,12 +226,15 @@ void Resolver::follow_moves(std::span<const FileId> dirty) {
         }
         return true;
     };
+    for (const auto reader : labelled) {
+        std::erase_if(ws_->records[reader].keyword_targets,
+                      [&](KeywordTarget& k) { return !follow(k.callee); });
+    }
     for (const auto reader : readers) {
         auto& rec = ws_->records[reader];
         // A definition that is gone was cut from the graph: its readers are dirty.
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
-        std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
         for (ProvenRef& row : rec.proven_refs) {
             row.to = follow(row.to) ? row.to : SymRef{};
         }
@@ -288,6 +303,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
     const auto path = ws.files.path(file);
     rec.imports.clear();
     std::vector<std::string> stems;
+    const TableReads::For noted(ws.names.reads, file);
     try {
         const parse::TimeLimit time(limit);
         for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {

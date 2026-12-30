@@ -326,6 +326,9 @@ These captures say what a shape alone does not:
 - `@receiver.interface` on the name of what the block around a definition implements, `Size` of
   Elixir's `defimpl Size, for: List`: the definition is no extension, and overrides that one's of its
   name. **Provisional**: it may change in a minor release.
+- `@import.relative` beside `@import`: the source is a path from the file's own directory, and only
+  the resolvers of kind `relative` are asked: Ruby's `require_relative "dep"`, which a `dep.rb` on
+  the load path does not satisfy.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`, and Rust's `extern crate`, which at the root names a crate
   in all of it.

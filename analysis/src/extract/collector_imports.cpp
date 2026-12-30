@@ -143,7 +143,8 @@ static bool loads(TSNode source) {
         source = parse::parent_of(source);
     }
     // One statement may have thousands of sources: only what stands in a call is asked on.
-    if (type_of(source) != "string" || type_of(parse::parent_of(source)) != "arguments") {
+    if ((type_of(source) != "string" && type_of(source) != "template_string") ||
+        type_of(parse::parent_of(source)) != "arguments") {
         return false;
     }
     const auto call = parse::parent_of(parse::parent_of(source));
@@ -209,6 +210,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool wildcard = false;
         bool angled = false;
         bool called = false;
+        bool relative = false;
         bool beside = false; // a name stands in no part: the statement is what names this one
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
@@ -217,6 +219,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             reexport = reexport || p.reexport;
             project = project || p.project;
             wildcard = wildcard || p.wildcard;
+            relative = relative || p.relative;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
                 angled = std::string_view(ts_node_type(p.source)) == "system_lib_string";
@@ -270,6 +273,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
                                             ? Imports::kConditional
                                         : called                   ? Imports::kCalled
+                                        : relative                 ? Imports::kRelative
                                         : takes_default(statement) ? Imports::kDefault
                                                                    : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));

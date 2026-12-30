@@ -45,6 +45,8 @@ struct ImportRequest {
     std::span<const std::string_view> bound;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// extract::Imports::kRelative: the plugin's resolvers of kind `relative` alone.
+    bool relative = false;
     /// Python: the importer's facts, of which another import may say what this one is not.
     const extract::FileFacts* facts = nullptr;
     /// Gets the stem of every path a plugin callback named, whether a file is

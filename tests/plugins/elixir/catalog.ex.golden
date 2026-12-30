@@ -65,6 +65,7 @@ catalog.ex:Shop.Catalog.child_spec -references[resolved]-> catalog.ex:Shop.Store
 catalog.ex:Shop.Catalog.label -overrides[resolved]-> catalog.ex:Shop.Pricer.label
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Catalog.label
 catalog.ex:Shop.Catalog.list -calls[resolved]-> catalog.ex:Shop.Store.get
+catalog.ex:Shop.Catalog.list -reads[resolved]-> catalog.ex:Shop.Store
 catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 1]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.lookup -reads[resolved]-> catalog.ex:Shop.Store
 catalog.ex:Shop.Catalog.price -overrides[resolved]-> catalog.ex:Shop.Pricer.price

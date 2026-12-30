@@ -166,3 +166,4 @@ constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Error
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Store.Entry
 constructs.ex:Shop.Store.names -reads[resolved]-> constructs.ex:Shop.Store.names
 constructs.ex:Shop.Store.total -calls[resolved]-> constructs.ex:Shop.Area.area
+constructs.ex:Shop.Store.total -reads[resolved]-> constructs.ex:Shop.Area

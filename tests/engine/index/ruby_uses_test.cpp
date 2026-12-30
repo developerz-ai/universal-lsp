@@ -62,8 +62,17 @@ TEST_F(SpelledUses, AListOfWordsMayStandBetweenAnySigns) {
     load({{"till.rb", method}, {"use.rb", text}});
     wanted["i"].merge(wanted["I"]);
     wanted["w"].merge(wanted["W"]);
-    EXPECT_EQ(unexplained("Till.open"), wanted["i"]);
-    EXPECT_EQ(quoted("Till.open"), wanted["w"]);
+    Places symbols;
+    Places strings;
+    const auto uses = scan("Till.open", text.size()); // more than an answer is asked for
+    for (const auto& use : uses.unexplained) {
+        symbols.insert(at(use.file, use.line));
+    }
+    for (const auto& use : uses.quoted) {
+        strings.insert(at(use.file, use.line));
+    }
+    EXPECT_EQ(symbols, wanted["i"]);
+    EXPECT_EQ(strings, wanted["w"]);
 }
 
 TEST_F(SpelledUses, APartOfAWordIsNoneOfTheList) {

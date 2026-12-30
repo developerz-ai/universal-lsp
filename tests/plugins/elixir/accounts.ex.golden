@@ -54,5 +54,7 @@ literal env_var "SHOP_REGION" @12:20-12:33
 accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
 accounts.ex:Shop.AccountsTest.upcases the name -calls[resolved]-> accounts.ex:Shop.Accounts.greet
+accounts.ex:Shop.AccountsTest.upcases the name -reads[resolved]-> accounts.ex:Shop.Accounts
 accounts.ex:Shop.Describable.Shop.Accounts.describe -calls[resolved]-> accounts.ex:Shop.Accounts.greet
 accounts.ex:Shop.Describable.Shop.Accounts.describe -overrides[resolved]-> accounts.ex:Shop.Describable.describe
+accounts.ex:Shop.Describable.Shop.Accounts.describe -reads[resolved]-> accounts.ex:Shop.Accounts

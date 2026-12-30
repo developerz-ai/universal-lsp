@@ -76,8 +76,6 @@ INSTANTIATE_TEST_SUITE_P(
         Quoted{"of three quotes", "\"\"\"Till | None\"\"\"", "Till | None", "certain"},
         Quoted{"a part alone", "Optional[\"Till\"]", "Optional[Till]", "certain"},
         Quoted{"a part of two", "list[\"Till | None\"]", "list[Till | None]", "candidate"},
-        Quoted{"a part of one by its module", "typing.Optional[\"Till\"]", "typing.Optional[Till]",
-               "candidate"},
         Quoted{"one in another", "'list[\"Till\"]'", "list[Till]", "candidate"},
         Quoted{"two in another", "'Union[\"Till\", \"Note\"]'", "Union[Till, Note]", "candidate"},
         Quoted{"what is said of it is no type", "Annotated[\"Till\", \"Note\"]",
@@ -103,13 +101,30 @@ TEST(PythonQuotedUnion, IsNoneOfItsPartsForCertain) {
     }
 }
 
+/// Without the quotes what stands in the brackets may be the key of a map. In them it is a type.
+TEST(PythonQuotedPart, IsATypeWhereOnlyTheQuotesSayIt) {
+    for (const std::string type : {"typing.Optional[\"Till\"]", "typing.List['Till']"}) {
+        const auto files = with(type);
+        const auto found = edges(files);
+        EXPECT_NE(found.find("main.py:made -references[resolved]-> kit.py:Till\n"),
+                  std::string::npos)
+            << type << "\n in\n"
+            << found;
+        EXPECT_EQ(test::edge({"", files, "main.py:go", "kit.py:Till.load", ""}), "candidate")
+            << type;
+    }
+}
+
 /// What a function has of that name is not what the text means.
 TEST(PythonQuotedName, IsTheModulesAndNoLocal) {
-    const Files files{
-        {"kit.py", "class Till:\n    pass\n"},
-        {"main.py",
-         "from kit import Till\n\n\ndef go(Till, at: \"Till | None\"):\n    return at\n"}};
-    EXPECT_EQ(test::edge({"", files, "main.py:go", "kit.py:Till", ""}), "certain");
+    const auto of = [](const std::string& type) {
+        return Files{{"kit.py", "class Till:\n    pass\n"},
+                     {"main.py", "from kit import Till\n\n\ndef go(Till, at: " + type +
+                                     "):\n    return at\n"}};
+    };
+    EXPECT_EQ(test::edge({"", of("\"Till\""), "main.py:go", "kit.py:Till", ""}), "certain");
+    EXPECT_EQ(edges(of("\"Till\"")), edges(of("Till")));
+    EXPECT_EQ(edges(of("\"Till | None\"")), edges(of("Till | None")));
 }
 
 TEST(PythonQuotedName, BetweenTwoIsTheLast) {

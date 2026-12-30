@@ -111,6 +111,7 @@ structs.ex:Shop.Payment.scale -reads[resolved]-> structs.ex:Shop.Money.amount
 structs.ex:Shop.Payment.scale -references[resolved]-> structs.ex:Shop.Money
 structs.ex:Shop.Payment.scale -writes[resolved]-> structs.ex:Shop.Money.amount
 structs.ex:Shop.Payment.settle -calls[resolved]-> structs.ex:Shop.Money.new
+structs.ex:Shop.Payment.settle -reads[resolved]-> structs.ex:Shop.Money
 structs.ex:Shop.Payment.settle -reads[resolved]-> structs.ex:Shop.Payment.total
 structs.ex:Shop.Payment.settle -reads_candidate[heuristic of 1]-> structs.ex:Shop.Money.amount
 structs.ex:Shop.Payment.settle -writes[resolved]-> structs.ex:Shop.Payment.total

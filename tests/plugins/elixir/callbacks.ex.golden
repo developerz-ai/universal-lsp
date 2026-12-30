@@ -85,6 +85,7 @@ callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
+callbacks.ex:Shop.Pack.run -reads[resolved]-> callbacks.ex:Shop.Size
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Pack.name
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.on_event
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.run

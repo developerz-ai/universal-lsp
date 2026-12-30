@@ -46,6 +46,7 @@ public:
     /// `edits` of them, each saved, and settled once. What differs from a fresh graph: empty
     /// when right.
     std::string step(int edits = 1) {
+        const auto before = files_;
         auto what = edit();
         for (int more = 1; more < edits; ++more) {
             what += ", " + edit();
@@ -61,7 +62,7 @@ public:
         if (++steps_ % 3 != 0 || edits > 1) {
             start_again();
         }
-        return wrong.empty() ? wrong : what + "\n" + wrong;
+        return wrong.empty() ? wrong : what + "\n" + wrong + texts(before);
     }
 
     const std::string& text(const std::string& path) const { return files_.at(path); }
@@ -76,6 +77,22 @@ public:
 
 private:
     using Lines = std::vector<std::string>;
+
+    /// The files as they are, and those that this step changed as they were: what a test of the
+    /// fault starts from.
+    std::string texts(const Project& before) const {
+        std::string out;
+        for (const auto& [path, text] : before) {
+            const auto now = files_.find(path);
+            if (now == files_.end() || now->second != text) {
+                out += "==== " + path + ", before\n" + text + "\n";
+            }
+        }
+        for (const auto& [path, text] : files_) {
+            out += "==== " + path + "\n" + text + "\n";
+        }
+        return out;
+    }
 
     void start_again() {
         if (start_ == Start::restored) {
@@ -255,8 +272,11 @@ private:
                 }
             }
             if (!imports.empty() && below(3) != 0) {
-                lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(below(lines.size() + 1)),
-                             imports[below(imports.size())]);
+                // One by one: each compiler has its own order for the arguments of a call, and with
+                // it a seed was another run of edits.
+                const auto one = imports[below(imports.size())];
+                const auto to = static_cast<std::ptrdiff_t>(below(lines.size() + 1));
+                lines.insert(lines.begin() + to, one);
             }
             break;
         }

@@ -19,7 +19,9 @@ namespace ulsp::analysis::test {
 
 using Sources = std::map<std::string, std::string>;
 
-inline const std::string kEdition2021 =
+/// Not `inline`: each file has its own, made before what the file makes of it. The one of a program
+/// is made when any of its files is, on Windows after the constants of another.
+const std::string kEdition2021 =
     "[package]\nname = \"k\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
 
 class Given final : public resolve::RustFiles {

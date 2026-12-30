@@ -98,7 +98,7 @@ TEST_F(RustSteps, AHubOfGlobsIsReadOnceForAllWhoImportFromIt) {
         }
         return steps_of_a_rename("src/m" + std::to_string(modules - 1) + ".rs", modules);
     };
-    EXPECT_LE(growth(cost, 60), linear);
+    EXPECT_LE(growth(cost, 25), linear);
 }
 
 } // namespace

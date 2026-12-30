@@ -189,7 +189,7 @@ const std::vector<Save> kSaves{
     {"RustAParentModuleComes",
      {{"src/face/args.rs", "use super::h;\n"}},
      {{"src/face.rs", "// to come\n"}},
-     true},
+     Save::Changes::waits},
     // A file whose text moves is not resolved again; who looks a member up through its class
     // is, for another reason. The import and the call are references before the base.
     {"PythonAClassMovesBetweenItsBaseAndItsUser",

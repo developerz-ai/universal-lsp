@@ -146,7 +146,7 @@ the behaviour changes, so that change updates it and this page.
   What stands behind them on the line may be lost. `import("./a").Item[]` is read
   (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
-  prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
+  prefix often has no edge.** Scala's `val f: p1.Base` (`extends p1.Base` has one), Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
   `fun base:top/0`. The use is listed as unexplained, never as none, and a rename refuses. Java,
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but

@@ -308,8 +308,11 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     const bool any = subject.member || subject.nested;
     switch (place.kind) {
     case Place::Kind::text:
-    case Place::Kind::other_name:
         return NameVerdict::explained;
+    case Place::Kind::other_name: // the one token `Shop.Desk.Braces` of Elixir names three modules
+        return subject.language == "elixir" && !subject.member && module_written(subject.name)
+                   ? by_module_path(subject, begin)
+                   : NameVerdict::explained;
     case Place::Kind::quoted:
         return NameVerdict::quoted;
     case Place::Kind::local:

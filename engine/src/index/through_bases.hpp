@@ -18,11 +18,11 @@ namespace ulsp::indexer {
 
 class ThroughBases {
 public:
-    ThroughBases(const IndexSnapshot& snap, const NameScan& scan)
-        : snap_(snap), shapes_(snap, scan) {}
+    ThroughBases(const IndexSnapshot& snap, const NameScan& scan, ScanTime& time)
+        : snap_(snap), shapes_(snap, scan, time) {}
 
     /// Fills in what may run `node` by another name or by none: NameUses::overridden, by_shape,
-    /// through, overrides_unseen and implicit.
+    /// through, overrides_unseen and implicit. Not `complete` where the time was up before.
     void tell(std::uint32_t node, NameUses& out);
 
 private:

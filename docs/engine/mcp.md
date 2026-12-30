@@ -466,6 +466,11 @@ unexplained: none found in the indexed files; not read, and may use the name: we
 TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
 has them all, and says nothing of it, may be called through that type (`by its shape`).
 
+A module whose name is a path is looked for by the last part of it too: Elixir's `Braces` below
+`alias Shop.Desk.{Braces, Till}` and `Desk.Braces` below `alias Shop.Desk` are uses of
+`Shop.Desk.Braces`, as is Clojure's `[shop.desk [braces :as b]]`. A rename names those places, writes
+none of them, and refuses until `keep` has them.
+
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
 `unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those

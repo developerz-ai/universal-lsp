@@ -249,7 +249,7 @@ private:
                 site.code = line_at(*text, site.begin);
             }
             if (site.as.empty() &&
-                spells_another(snap_, shared, site.file, site.begin, old_name_)) {
+                spells_another(snap_, shared, site.file, site.begin, old_name_, *text)) {
                 if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
                     otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
                                           line_at(*text, site.begin)});

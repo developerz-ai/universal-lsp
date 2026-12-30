@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "closed_sets.hpp"
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "wrappers.hpp"
@@ -306,10 +307,13 @@ std::optional<TypeIn> FunctionTypes::given(std::span<const SymRef> targets, cons
 }
 
 std::optional<TypeIn> FunctionTypes::given_bare(std::span<const SymRef> targets,
-                                                std::string_view name) {
+                                                std::string_view name, std::uint32_t enclosing) {
+    if (in_.self_.language != "kotlin") {
+        return given(targets);
+    }
     std::vector<SymRef> all(targets.begin(), targets.end());
     const auto nearest = targets.front();
-    if (in_.self_.language == "kotlin" && nearest.def != extract::kNone &&
+    if (nearest.def != extract::kNone &&
         extract::is_member(in_.rec(nearest.file).surface(), nearest.def)) {
         const auto outside = in_.by_name(name, extract::RefContext::call, extract::kNone);
         if (outside.kind == Outcome::Kind::external || outside.kind == Outcome::Kind::over_cap) {
@@ -319,7 +323,17 @@ std::optional<TypeIn> FunctionTypes::given_bare(std::span<const SymRef> targets,
             all.insert(all.end(), outside.targets.begin(), outside.targets.end());
         }
     }
-    return given(all);
+    std::vector<SymRef> meant;
+    for (const auto t : all) {
+        const auto extended = in_.kotlin().extends_what_is_around(t, enclosing);
+        if (!extended) {
+            return std::nullopt; // what it is called on may have one of its own
+        }
+        if (*extended) {
+            meant.push_back(t);
+        }
+    }
+    return given(meant);
 }
 
 } // namespace ulsp::analysis::resolve

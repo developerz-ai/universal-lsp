@@ -49,7 +49,7 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
         } else if (name.starts_with(extract::kProvidedType)) { // two of a name are no overloads
             at = certain ? type_of(callee.targets.front()) : std::nullopt;
         } else if (certain || (taker.empty() && functions.overloads(callee))) {
-            at = functions.given_bare(callee.targets, name);
+            at = functions.given_bare(callee.targets, name, here.enclosing);
         }
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {

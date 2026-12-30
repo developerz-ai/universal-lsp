@@ -34,9 +34,11 @@ public:
     /// What a call gives that means one of `targets`, or what their class inherits beside them:
     /// the type that each of them gives. `on`: the type whose methods they are; null for none.
     std::optional<TypeIn> given(std::span<const SymRef> targets, const TypeIn* on = nullptr);
-    /// The same of a call `kit()` of the bare name. Kotlin goes on from a class whose methods do
-    /// not take it to the functions outside, so those have a say too.
-    std::optional<TypeIn> given_bare(std::span<const SymRef> targets, std::string_view name);
+    /// The same of a call `kit()` of the bare name in definition `enclosing`. Kotlin goes on from a
+    /// class whose methods do not take it to the functions outside, so those have a say too, but
+    /// for an extension of another type.
+    std::optional<TypeIn> given_bare(std::span<const SymRef> targets, std::string_view name,
+                                     std::uint32_t enclosing);
 
     /// What a function of type `type` is called with as its parameter `at`.
     std::optional<TypeIn> called_with(const TypeIn& type, std::uint32_t at) {

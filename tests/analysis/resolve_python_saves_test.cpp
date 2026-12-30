@@ -206,6 +206,38 @@ INSTANTIATE_TEST_SUITE_P(
                     moved("the file says which it is", kFromKit + kGive + kTill,
                           "from __future__ import annotations\n" + kFromKit + kGive + kTill)));
 
+const std::string kBox = "\n    class Box(Till):\n        pass\n\n";
+const std::string kNewTill = "    from a import Till\n";
+const std::string kOldTill = "    from b import Till\n";
+
+/// far.py calls what the `Box` of use.py has, whose text is `before` and then `after`.
+test::Save in_an_arm(const char* what, const std::string& before, const std::string& after) {
+    return {what,
+            {{"a.py", kTill},
+             {"b.py", kTill},
+             {"use.py", before},
+             {"far.py", "from use import Box\n\n\ndef go():\n    Box().open()\n"}},
+            {{"use.py", after}}};
+}
+
+// A class in an arm of an `if` has the base that this arm binds (extract::PythonArms).
+INSTANTIATE_TEST_SUITE_P(
+    OfAnArm, PythonSave,
+    testing::Values(in_an_arm("a class is moved to the other arm",
+                              "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + "else:\n" + kOldTill + kBox),
+                    in_an_arm("the other arm becomes an `if` of its own",
+                              "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + kBox + "if OLD:\n" + kOldTill),
+                    in_an_arm("the other arm takes its import further in",
+                              "if NEW:\n" + kNewTill + kBox + "if OLD:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + kBox + "else:\n    if OLD:\n    " +
+                                  kOldTill),
+                    in_an_arm("a class is taken out of it",
+                              "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
+                              "if NEW:\n" + kNewTill + "else:\n" + kOldTill +
+                                  "\n\nclass Box(Till):\n    pass\n")));
+
 // Who guesses at `self.side` asks each class that has a `side` for its base, by the names that are
 // there where the class stands. An import that is moved past it changes no answer yet, but who
 // asked waits for where the import leads from then on: here to the file itself.

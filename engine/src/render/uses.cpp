@@ -117,7 +117,9 @@ std::string named(const IndexSnapshot& snap, const std::vector<std::uint32_t>& o
 std::string through(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t users) {
     return users == 0 ? ""
                       : core::counted(users, "user") + " of " + named(snap, uses.overridden) +
-                            ", which it overrides, may call it";
+                            ", which it overrides" +
+                            (uses.by_shape == uses.overridden.size() ? " by its shape" : "") +
+                            ", may call it";
 }
 
 /// `; not read, and may use the name: web/app.js (minified, ...)`; "" for none.

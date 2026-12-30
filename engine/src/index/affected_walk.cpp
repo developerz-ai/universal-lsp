@@ -4,6 +4,7 @@
 #include "index/name_subject.hpp"
 
 #include <algorithm>
+#include <span>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -255,6 +256,14 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases,
                                    &uses[i].elsewhere, &uses[i].taken}) {
             used_at(asked[i], *places);
+        }
+        for (const auto asked_for : // no edge leads from the class to the type
+             std::span(uses[i].overridden).last(uses[i].by_shape)) {
+            for (const QueryEdge& e : g_.entity_in(asked_for)) {
+                if (is_dependency(e.kind)) {
+                    used_by(asked[i], e.node, seen_[asked[i]]);
+                }
+            }
         }
         for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
             if (const auto at = snap_.file_index(each.path)) {

@@ -101,6 +101,9 @@ struct NameUses {
     /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;
+    /// How many of those, the last ones, it overrides by nothing but what its class has, where the
+    /// language takes that for the type (index/shapes.hpp).
+    std::size_t by_shape = 0;
     std::size_t through = 0;
     /// How many of `through` the answer has among its guesses (drop_guessed).
     std::size_t through_guessed = 0;

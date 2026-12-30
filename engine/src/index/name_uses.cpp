@@ -226,7 +226,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     // the names they can use bare.
     std::map<Pass, std::vector<std::size_t>> passes;
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
-    ThroughBases through(snap);
+    ThroughBases through(snap, scan);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);

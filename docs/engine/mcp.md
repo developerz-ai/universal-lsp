@@ -410,9 +410,13 @@ unexplained: unknown, the deadline stopped the search for the name: 312 files we
 unexplained: unknown, the search for the name ended at its limit, with files left
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
+unexplained: 1 user of Door.swing (src/door.ts:1), which it overrides by its shape, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
 unexplained: none found in the indexed files; not read, and may use the name: web/app.js (minified, its lines are too long for source)
 ```
+
+TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
+has them all, and says nothing of it, may be called through that type (`by its shape`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of

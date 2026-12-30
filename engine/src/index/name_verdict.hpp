@@ -197,7 +197,7 @@ private:
     bool reads_variable(const NameSubject& subject, std::uint32_t def) const;
     bool given_anew(const NameSubject& subject, Row row) const;
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
-    bool may_take_a_member(std::uint32_t begin) const;
+    bool may_take_a_member(std::uint32_t begin);
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);
     /// The name of a constructor or destructor, and the types before that of a member
     /// defined outside them: `ns::Gate::Gate(int n)`.

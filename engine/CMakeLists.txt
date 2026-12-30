@@ -406,6 +406,7 @@ add_library(ulsp_index
     src/index/name_proven.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
+    src/index/code_before.cpp
     src/index/name_tokens.cpp
     src/index/named_files.cpp
     src/index/script_exports.cpp

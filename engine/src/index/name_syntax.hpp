@@ -34,10 +34,6 @@ using analysis::extract::name_byte;
 /// Whether text[begin, end) is a word by itself, no part of a longer name.
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept;
 
-/// Whether something that is written `x.`, `x->` or `x::` is before `at`, spaces between or not.
-bool behind_an_accessor(std::string_view text, std::size_t at,
-                        const analysis::extract::ReceiverRules& rules);
-
 /// Whether `word` is one somewhere in `text`, whatever longer name has it before.
 bool has_word(std::string_view text, std::string_view word) noexcept;
 
@@ -134,6 +130,9 @@ public:
     /// The other name the value spelled at bytes [begin, end) is exported by there:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
+
+    /// Where the code before `at` ends: past blanks, and the comments among them.
+    std::size_t code_before(std::uint32_t at);
 
     /// Whether hand_out() may say something of the name there, as far as what stands before it
     /// tells: most places are calls.

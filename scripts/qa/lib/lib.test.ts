@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
@@ -216,6 +216,24 @@ describe('workspace', () => {
     expect((await git(copy.root, 'ls-files')).stdout).toBe('.gitignore\nmain.ts\npackage.json\n');
     const plain = await snapshotTree(copy.root, join(scratch.dir, 'plain'));
     expect(plain.files.sort()).toEqual(['.gitignore', 'main.ts', 'package.json']);
+  });
+
+  // git lists it until the deletion is staged, and whoever reads what is listed ends with ENOENT.
+  it('lists no file that is gone, and nothing that is none', async () => {
+    using scratch = scratchDir('ulsp-gone-');
+    const git = (...args: string[]) =>
+      run(['git', ...args], scratch.dir, { ...process.env, ...scipGitOverrides(process.env) });
+    await git('init', '-q');
+    mkdirSync(join(scratch.dir, 'dir.ts'));
+    symlinkSync('dir.ts', join(scratch.dir, 'link.ts'));
+    mkdirSync(join(scratch.dir, 'was'));
+    for (const name of ['gone.ts', 'here.ts', 'was/a.ts'])
+      writeFileSync(join(scratch.dir, name), 'x\n');
+    await git('add', '-A');
+    for (const name of ['gone.ts', 'was']) rmSync(join(scratch.dir, name), { recursive: true });
+    writeFileSync(join(scratch.dir, 'was'), 'now a file\n');
+    expect((await git('ls-files')).stdout).toBe('gone.ts\nhere.ts\nlink.ts\nwas/a.ts\n');
+    expect((await listFiles(scratch.dir)).sort()).toEqual(['here.ts', 'was']);
   });
 
   it('labels languages and counts lines', () => {

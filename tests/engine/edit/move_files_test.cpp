@@ -203,6 +203,22 @@ TEST_F(EngineMoveFiles, AFileThatStaysAsItIs) {
     EXPECT_FALSE(fs::exists(at("art.bin")));
 }
 
+#if !defined(_WIN32)
+// Between the check and the removal the new directory became a link to the old one.
+TEST_F(EngineMoveFiles, ALinkThatComesInThePlaceOfTheNewDirectory) {
+    const std::vector<FileMove> one{{at("a.ts"), at("lib/a.ts"), "import './util'\n", {}}};
+    const auto out = move_files(dir_.path(), one, {}, {}, [&](const fs::path& path) {
+        if (path == at("a.ts")) { // the old file is out of its place
+            fs::remove_all(at("lib"));
+            fs::create_directory_symlink(".", at("lib"));
+        }
+    });
+    EXPECT_TRUE(out.moved);
+    EXPECT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(slurp(at("a.ts")), "import './util'\n");
+}
+#endif
+
 TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {
     dir_.write("old/deep/x.ts", "x");
     const std::vector<FileMove> one{{at("old/deep/x.ts"), at("new/deep/x.ts"), "x", "x"}};

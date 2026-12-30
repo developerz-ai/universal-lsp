@@ -33,6 +33,8 @@ set(_suites
     known_places
     late
     memory
+    move_disk
+    move_doubt
     move_paths
     move_python
     move_refusals

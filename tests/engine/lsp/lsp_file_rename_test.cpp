@@ -118,6 +118,27 @@ TEST_F(LspFileRename, AnImportThatIsWrittenAlreadyIsSaid) {
         << said;
 }
 
+// An alias that nothing here knows, and what the moved file says of its place.
+TEST_F(LspFileRename, WhatMayBeOfItIsSaid) {
+    open(uri("src/config.ts"), "import { log } from '@/log';\n", "typescript");
+    open(uri("src/log.ts"), "import { main } from './main';\nvi.mock('./main');\n", "typescript");
+    const auto r = will_rename({{"src/log.ts", "lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    for (const std::string part :
+         {"1 import cannot be followed to where the file goes: src/config.ts:1",
+          "1 path in what moves leads elsewhere from the new place: src/log.ts:2"}) {
+        const auto said = log_.wait(
+            [&](const rpc::JsonValue& m) {
+                const auto method = m.field("method");
+                return method.present() && method.as_string() == "window/showMessage" &&
+                       m.require("params").require("message").as_string().find(part) !=
+                           std::string_view::npos;
+            },
+            part);
+        EXPECT_FALSE(said.empty());
+    }
+}
+
 TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {
     const auto filters = init_.result()
                              .require("capabilities")

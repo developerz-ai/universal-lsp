@@ -32,9 +32,11 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    import_rename
     known_places
     late
     memory
+    module_rename
     move_disk
     move_doubt
     move_paths

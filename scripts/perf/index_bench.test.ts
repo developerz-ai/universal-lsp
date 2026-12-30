@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { checkTakenIn, commentFor, jsonLine, run, searchMetrics } from '../../bench/index_bench.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
+import { importClosure } from '../lib/script-imports.ts';
 
 describe('index bench readers', () => {
   it('reads a bench json line and names the bench that printed none', () => {
@@ -66,13 +67,23 @@ describe('index bench readers', () => {
     expect(commentFor('a/b.lua')).toBe('--');
   });
 
-  it('perf.yml runs on a PR that changes the source of a bench binary it runs', async () => {
+  // `bench/**` and `scripts/perf/**` started it for six of thirteen merged pull requests that changed
+  // nothing it reads, 16 minutes at every push of each.
+  it('perf.yml runs on a PR that changes what it reads there, and on no other', async () => {
     const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/perf.yml`).text();
-    const block = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('workflow_dispatch:'));
-    const filters = [...block.matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1] ?? '');
-    const covered = (source: string) =>
-      filters.some((f) => (f.endsWith('/**') ? source.startsWith(f.slice(0, -2)) : f === source));
-    const binaries = [...yml.matchAll(/build\/perf\/(tests\/\S+\/(\w+_bench))\b/g)];
+    const { on, jobs } = Bun.YAML.parse(yml) as {
+      on: { pull_request: { paths: string[] } };
+      jobs: Record<
+        string,
+        { env: { CORPORA: string }; steps: Array<{ if?: string; run?: string }> }
+      >;
+    };
+    const { env, steps } = jobs.indexer as (typeof jobs)[string];
+    const onPulls = steps.filter((step) => step.if === undefined).map((step) => step.run ?? '');
+    const scripts = onPulls.flatMap((run) =>
+      [...run.matchAll(/bun run ((?:bench|scripts\/perf)\/\S+\.ts)/g)].map((m) => m[1] ?? ''),
+    );
+    const binaries = [...onPulls.join('\n').matchAll(/build\/perf\/(tests\/\S+\/(\w+_bench))\b/g)];
     expect(binaries.length).toBeGreaterThanOrEqual(3);
     const sources = await Promise.all(
       binaries.map(async ([, path = '', target = '']) => {
@@ -83,6 +94,13 @@ describe('index bench readers', () => {
         return `${dir}/${source}`;
       }),
     );
-    expect(sources.filter((s) => !covered(s))).toEqual([]);
+    // Theirs too, as far as they are the bench's own: scripts/lib is every script's.
+    const loaded = (await importClosure(REPO_ROOT, scripts)).filter(
+      (file) => !file.startsWith('scripts/lib/'),
+    );
+    const baselines = env.CORPORA.split(' ').map((corpus) => `bench/baselines/${corpus}.json`);
+    expect([...on.pull_request.paths].sort()).toEqual(
+      [...loaded, ...baselines, ...sources, '.github/workflows/perf.yml'].sort(),
+    );
   });
 });

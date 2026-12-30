@@ -85,10 +85,15 @@ const jobsWith = (file: WorkflowFile, scope: string) =>
     .map(([id]) => id);
 
 describe('release + image workflows', () => {
-  it('every action in every workflow is pinned to a full commit SHA, with its version beside it', () => {
+  it('every action is pinned to a full commit SHA, with its version beside it', async () => {
     // A tag is a pointer its owner can move; a SHA is the code that was reviewed.
     const unpinned: string[] = [];
-    for (const [file, body] of Object.entries(everyWorkflow)) {
+    const used = { ...everyWorkflow };
+    const own = '.github/actions/*/action.yml';
+    for (const file of new Bun.Glob(own).scanSync({ cwd: REPO_ROOT, dot: true }))
+      used[file] = await Bun.file(`${REPO_ROOT}/${file}`).text();
+    expect(Object.keys(used)).toContain('.github/actions/share-objects/action.yml');
+    for (const [file, body] of Object.entries(used)) {
       for (const line of body.split('\n')) {
         // A workflow of this repository is the same commit's: there is nothing to pin.
         if (!/^\s*(?:- )?uses: (?!\.\/\.github\/)/.test(line)) continue;

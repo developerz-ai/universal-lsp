@@ -4,7 +4,7 @@ import { chmodSync } from 'node:fs';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { commitsToJudge, sameToDeepChecks, verdict } from './ci-passed.ts';
+import { checkRuns, commitsToJudge, sameToDeepChecks, verdict } from './ci-passed.ts';
 
 const done = (conclusion: string) => ({ status: 'completed', conclusion });
 const running = { status: 'in_progress', conclusion: null };
@@ -24,6 +24,36 @@ describe('release CI verdict', () => {
   it('fails only when every run finished without success', () => {
     expect(verdict([done('failure')])).toBe('failed');
     expect(verdict([done('cancelled'), done('timed_out')])).toBe('failed');
+  });
+});
+
+describe('a call that GitHub does not answer', () => {
+  /** What is read of a `gh` that fails `times` times and then says that the check passed. */
+  async function after(times: number) {
+    using scratch = scratchDir('ulsp-ci-passed-');
+    const calls = `${scratch.dir}/calls`;
+    await Bun.write(calls, '');
+    await Bun.write(
+      `${scratch.dir}/gh`,
+      `#!/bin/sh\necho x >> '${calls}'\n[ "$(wc -l < '${calls}')" -gt ${times} ] || { echo 'HTTP 502' >&2; exit 1; }\n` +
+        `echo '[{"status":"completed","conclusion":"success"}]'\n`,
+    );
+    chmodSync(`${scratch.dir}/gh`, 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${scratch.dir}:${path}`;
+    try {
+      return await checkRuns('some/repo', 'a'.repeat(40), 'Truth', 0);
+    } finally {
+      process.env.PATH = path;
+    }
+  }
+
+  it('is asked again: a release waits for hours, and one 502 is no verdict', async () => {
+    expect(await after(4)).toEqual([done('success')]);
+  });
+
+  it('ends the wait when it is the fifth in a row', async () => {
+    await expect(after(5)).rejects.toThrow('HTTP 502, 5 times in a row');
   });
 });
 

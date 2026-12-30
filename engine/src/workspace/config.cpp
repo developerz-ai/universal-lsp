@@ -201,7 +201,8 @@ std::chrono::milliseconds window(const Reader& reader, std::string_view key,
                      "write it as a string with its unit: \"" + std::to_string(*n) + "ms\"");
     }
     try {
-        return core::parse_duration(*reader.get<std::string>("watch", key), name, window_range);
+        return core::parse_duration(*reader.as<std::string>("watch", key, *entry), name,
+                                    window_range);
     } catch (const core::ConfigError& e) {
         reader.error(entry->line, e.problem(), e.fix());
     }

@@ -24,13 +24,23 @@ export interface Deps {
   platform: NodeJS.Platform;
 }
 
+/** What a terminal acts on, newline and tab aside, and what makes it show text in another order. */
+const CONTROL = /(?![\n\t])[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
+
+/**
+ * `text` with each of those as an escape, one that JSON has too. Reviews, titles, the names of checks
+ * and logs are the text of others: it could clear a line and write another verdict over it.
+ */
+export const visible = (text: string) =>
+  text.replace(CONTROL, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
 export const realDeps: Deps = {
   // From the checkout, so `gh repo view` reads this repository's remote.
   gh: (args) => run(['gh', ...args], REPO_ROOT),
   sleep: (ms) => delay(ms),
   now: () => Date.now(),
-  out: (line) => console.log(line),
-  err: (line) => console.error(line),
+  out: (line) => console.log(visible(line)),
+  err: (line) => console.error(visible(line)),
   lockRoot: REPO_ROOT,
   platform: process.platform,
 };

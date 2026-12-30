@@ -3,7 +3,7 @@
  * file. The file is checked whole before anything is posted, because half a round of
  * replies posted against the wrong ids is worse than none.
  */
-import { type Deps, GhError, mutate, PrError, query, type Repo } from './gh.ts';
+import { type Deps, GhError, mutate, PrError, query, type Repo, visible } from './gh.ts';
 
 export interface Thread {
   id: string;
@@ -89,7 +89,7 @@ export function template(pr: number, open: Thread[]): string {
     '# One line per thread: its id, a TAB, the reply. \\n in a reply is a newline.',
   ];
   const rows = open.flatMap((t) => ['', `# ${where(t)} — ${firstLine(t.body)}`, `${t.id}\t`]);
-  return `${[...head, ...rows].join('\n')}\n`;
+  return visible(`${[...head, ...rows].join('\n')}\n`);
 }
 
 export interface Reply {

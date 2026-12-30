@@ -14,6 +14,7 @@
 #include "engine/index/unread_files.hpp"
 #include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/affected.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
@@ -238,14 +239,19 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                        " symbols: every one is taken as changed\n";
         }
     }
+    std::string misfit; // the line that tells of the files that the diff does not fit
+    std::size_t misfits = 0;
     if (!p.diff.empty()) {
-        const auto changes = indexer::parse_unified_diff(p.diff);
-        if (changes.empty()) {
+        const auto changes = indexer::seeds_for_diff(snap, env.root, p.diff);
+        if (changes.files == 0) {
             throw BadArgument("impact", "'diff' holds no file of a unified diff",
                               "pass `git diff` output, or file ranges in files_ranges");
         }
-        auto more = indexer::seeds_for_changes(snap, changes, unknown);
-        seeds.insert(seeds.end(), more.begin(), more.end());
+        seeds.insert(seeds.end(), changes.nodes.begin(), changes.nodes.end());
+        unknown.insert(unknown.end(), changes.unknown.begin(), changes.unknown.end());
+        misfits = changes.taken_whole.size();
+        misfit = misfits == 0 ? "" : render::taken_whole(changes.taken_whole) + "\n";
+        several += misfit;
     }
     if (!p.ranges.empty()) {
         auto more = indexer::seeds_for_changes(snap, p.ranges, unknown);
@@ -253,7 +259,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     // Of a lockfile alone the tests are known, and nothing else.
     if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
-        auto run = tests_to_run(env, seeds, unknown, p.offset.value_or(0), p.limit);
+        auto run = tests_to_run(env, seeds, unknown, misfit, p.offset.value_or(0), p.limit);
         if (run.next_cursor || run.cut) {
             if (auto call = tests_asked_again(
                     env, p, seeds, unknown, run.cut ? "list" : "cursor",
@@ -342,7 +348,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
                            (unread == 1 ? " was" : " were") + " not read") +
         (unknown.empty() ? ""
                          : "; " + std::to_string(unknown.size()) + " not indexed: " +
-                               unknown.front() + (unknown.size() > 1 ? ", …" : ""));
+                               unknown.front() + (unknown.size() > 1 ? ", …" : "")) +
+        (misfits == 0 ? "" : "; the diff does not fit " + core::counted(misfits, "file"));
     if (meant != p.handles && !p.offset) {
         f.next.push_back(env.call.with("handles", render::quote(meant)));
     }

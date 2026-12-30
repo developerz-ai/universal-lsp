@@ -1,0 +1,29 @@
+// Which lines of a file, as it was indexed, a diff is about. The numbers in a diff are those of two
+// texts, and the index has the lines of one: the new side once the change is in it, the old one for
+// an edit that came after or a patch that is not applied, and neither for a diff written by hand.
+// So the lines themselves are held against the text, whose hash says that it is the indexed one.
+#ifndef ULSP_ENGINE_SRC_INDEX_DIFF_LINES_HPP
+#define ULSP_ENGINE_SRC_INDEX_DIFF_LINES_HPP
+
+#include "engine/core/hash.hpp"
+#include "engine/index/queries.hpp"
+#include "index/unified_diff.hpp"
+
+#include <optional>
+#include <string_view>
+
+namespace ulsp::indexer {
+
+/// The lines that `diff` changes, 1-based and inclusive, in the text of the hash `indexed`: `text`,
+/// which is the file as it is now, or what it was before `diff`. Lines, not hunks: context did not
+/// change. Of lines that are not there, those around the gap.
+///
+/// By the numbers of one side where all of its lines stand at them, else each hunk by the one place
+/// its lines have. nullopt: some have none, or several, or no line has a mark, and nobody knows
+/// what changed.
+std::optional<LineRanges::mapped_type> changed_lines(const DiffFile& diff, std::string_view text,
+                                                     const core::Hash128& indexed);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_DIFF_LINES_HPP

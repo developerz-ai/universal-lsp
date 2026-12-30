@@ -120,7 +120,7 @@ indexer::SnapshotPtr ready(const FolderPtr& folder, const std::stop_token& stop)
 rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     const rpc::JsonValue& params = context.params();
     std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
+    indexer::DiffSeeds changed;
     FolderPtr folder;
     indexer::SnapshotPtr snap;
     if (params.field("textDocument").present()) {
@@ -150,8 +150,9 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
                 seeds.push_back(snap->row_node(row));
             }
         } else {
-            seeds = indexer::seeds_for_changes(
-                *snap, indexer::parse_unified_diff(params.require("diff").as_string()), unknown);
+            changed =
+                indexer::seeds_for_diff(*snap, folder->root, params.require("diff").as_string());
+            seeds = std::move(changed.nodes);
         }
     }
     seeds = indexer::with_every_place(*snap, std::move(seeds));
@@ -213,7 +214,9 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "testWalkCut", out.boolean(tests.cut || tests.bounded));
     out.set(answer, "testNamesNotChecked",
             out.integer(static_cast<std::int64_t>(tests.names_left)));
-    out.set(answer, "notIndexed", strings(unknown)); // files of the diff, not answered for
+    out.set(answer, "notIndexed", strings(changed.unknown)); // files of the diff, not answered for
+    // Those that do not have its lines: every definition of them is among the seeds.
+    out.set(answer, "takenWhole", strings(changed.taken_whole));
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));
     out.set(answer, "deeper", out.boolean(result.deeper));

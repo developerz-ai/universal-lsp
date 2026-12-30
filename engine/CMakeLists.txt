@@ -346,6 +346,7 @@ add_library(ulsp_index
     src/index/changed_seeds.cpp
     src/index/container_uses.cpp
     src/index/def_shape.cpp
+    src/index/diff_lines.cpp
     src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
@@ -353,6 +354,7 @@ add_library(ulsp_index
     src/index/explore_walk.cpp
     src/index/file_answers.cpp
     src/index/twin_files.cpp
+    src/index/unified_diff.cpp
     src/index/unread_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp

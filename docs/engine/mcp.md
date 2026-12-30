@@ -382,6 +382,13 @@ twin changed alone leaves the call a guess. So does a set that is only what the 
 name: a library may have another `Client`
 ([ADR 0010](../architecture/decisions/0010-uncertain-resolution-candidate-edges.md#amendment-2026-12-25-closed-sets)).
 
+A diff is held against the text that was indexed by the lines it has, for its numbers may be those of
+another text: `impact` finds the changed definitions after the edit, before it (a patch that is not
+applied, an index that is behind), and by the one place where a hunk's lines stand when its numbers
+are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
+Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
+line under `changed` names it.
+
 ### What a zero says
 
 An edge is a use the index recorded and resolved. "0 callers" is therefore a claim about

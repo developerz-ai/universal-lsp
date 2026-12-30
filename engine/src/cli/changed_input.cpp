@@ -2,6 +2,7 @@
 
 #include "engine/cli/answer.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/render/affected.hpp"
 
 #include <istream>
 #include <ostream>
@@ -45,14 +46,26 @@ std::vector<std::string> read_paths(const Session& s, const indexer::IndexSnapsh
     return out;
 }
 
-indexer::LineRanges read_diff(const Session& s, const std::string& from) {
+indexer::DiffSeeds read_diff(const Session& s, const indexer::IndexSnapshot& snap,
+                             const std::string& from) {
     const std::string text = s.read_input(from);
-    auto changes = indexer::parse_unified_diff(text);
-    if (changes.empty() && text.find_first_not_of(" \t\r\n") != std::string::npos) {
+    auto changes = indexer::seeds_for_diff(snap, s.root(), text);
+    if (changes.files == 0 && text.find_first_not_of(" \t\r\n") != std::string::npos) {
         throw VerbFailure(Exit::usage, "the input of --diff is no unified diff",
                           "pipe `git diff`, or pass paths: `ulsp affected <path>...`");
     }
     return changes;
+}
+
+std::string note_taken_whole(Session& s, const std::vector<std::string>& files) {
+    auto& d = s.doc();
+    const auto list = d.array();
+    for (const auto& file : files) {
+        d.push(list, d.string(file));
+    }
+    d.set(s.data(), "taken_whole", list);
+    const auto told = render::taken_whole(files);
+    return told.empty() ? "" : told + "\n";
 }
 
 } // namespace ulsp::cli

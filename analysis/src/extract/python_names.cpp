@@ -1,9 +1,11 @@
 #include "analysis/extract/python_names.hpp"
 
 #include "analysis/extract/python_arms.hpp"
+#include "analysis/support/strings.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <set>
 #include <tuple>
 
 namespace ulsp::analysis::extract {
@@ -31,11 +33,34 @@ bool only_typed(const FileFacts& facts, std::uint32_t def) {
            facts.str(said.label[static_cast<std::size_t>(here - said.range.begin())]) == kOnlyTyped;
 }
 
+/// The names that a module binds more than once, a star counted for each, with what binds them but
+/// for the stars. What values alone bind is no type, and definitions alone are told apart by
+/// themselves.
+FlatMap<std::string_view, std::span<const TopNames::Named>> bound_twice(const TopNames& names) {
+    FlatMap<std::string_view, std::span<const TopNames::Named>> out;
+    for (std::span<const TopNames::Named> left = names.all(); !left.empty();) {
+        const auto name = left.front().name;
+        const auto end =
+            std::ranges::find_if(left, [&](const TopNames::Named& n) { return n.name != name; });
+        const auto one = left.first(static_cast<std::size_t>(end - left.begin()));
+        const bool values = std::ranges::all_of(one, [](const TopNames::Named& n) {
+            return n.by.by == By::variable || n.by.by == By::value;
+        });
+        const bool alike = std::ranges::all_of(
+            one, [](const TopNames::Named& n) { return n.by.by == By::definition; });
+        if (!values && (!names.stars().empty() || (one.size() > 1 && !alike))) {
+            out.emplace(name, one);
+        }
+        left = left.subspan(one.size());
+    }
+    return out;
+}
+
 } // namespace
 
 bool says_of_a_module(std::string_view label) noexcept {
     return label == kListedName || gives_a_value(label) || label == kOnlyTyped ||
-           label == kPostponed || is_arm(label);
+           label == kReadBetween || is_arm(label);
 }
 
 bool gives_a_value(std::string_view label) noexcept {
@@ -223,34 +248,63 @@ Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_vie
     return late ? Annotation::late : Annotation::either;
 }
 
-bool postponed(const FileFacts& facts) {
-    return std::ranges::any_of(facts.literals.label,
-                               [&](StrRef label) { return facts.str(label) == kPostponed; });
-}
-
-std::vector<std::uint32_t> read_between(const FileFacts& facts, std::string_view name,
-                                        const std::vector<TopBinding>& all) {
-    std::vector<std::uint32_t> out;
-    constexpr std::size_t most = 64; // looked at: behind a longer table there may be one
-    const auto& defs = facts.defs;   // in the order of the text
-    const auto begin = [](const Range& each) { return each.bytes.begin; };
-    for (std::size_t i = 0; i + 1 < all.size(); ++i) {
-        const auto from = all[i].end;
-        if (from == 0 || from == kNone || from == all[i + 1].end) {
-            continue; // binds nothing, or at any time
-        }
-        auto d = static_cast<std::size_t>(std::ranges::lower_bound(defs.range, from, {}, begin) -
-                                          defs.range.begin());
-        const auto stop = std::min(d + most, defs.size());
-        while (d < stop && begin(defs.range[d]) < all[i + 1].end &&
-               (defs.parent[d] != kNone || keeps_its_values(defs.kind[d]) ||
-                facts.str(defs.name[d]) == name)) {
-            ++d;
-        }
-        if (d < defs.size() && begin(defs.range[d]) < all[i + 1].end) {
-            out.push_back(from);
+std::vector<ReadBetween> read_between(const FileFacts& facts) {
+    const auto& refs = facts.refs;
+    std::vector<std::uint32_t> there;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (annotation(facts, r, {}) == Annotation::either &&
+            runs_at(facts, refs.range[r].bytes.begin, refs.enclosing[r]) != kNone) {
+            there.push_back(r);
         }
     }
+    if (there.empty()) {
+        return {}; // most files: nothing is sorted for them
+    }
+    const TopNames names(facts);
+    const auto& stars = names.stars();
+    const auto twice = bound_twice(names);
+    std::vector<ReadBetween> out;
+    std::set<std::tuple<std::string_view, std::size_t, std::size_t>> said; // how many are above
+    for (const auto r : there) {
+        const auto path = facts.str(refs.receiver[r]);
+        auto name = path.empty() ? refs.name[r] : refs.receiver[r];
+        if (const auto dot = path.find('.'); dot != std::string_view::npos) {
+            name.length = static_cast<std::uint32_t>(dot); // `m` of `m.kinds.Till`
+        }
+        const auto known = twice.find(facts.str(name));
+        if (known == twice.end()) {
+            continue;
+        }
+        const auto at = refs.range[r].bytes.begin;
+        const auto& own = known->second;
+        const auto below =
+            std::ranges::upper_bound(own, at, {}, [](const auto& n) { return n.by.end; });
+        const auto star = std::ranges::upper_bound(stars, at, {}, &TopBinding::end);
+        const bool above =
+            star != stars.begin() || (below != own.begin() && std::prev(below)->by.end != 0);
+        const bool inside = below != own.end() && below->by.end != kNone && below->by.begin <= at;
+        const auto place = std::tuple(known->first, static_cast<std::size_t>(below - own.begin()),
+                                      static_cast<std::size_t>(star - stars.begin()));
+        if (above && !inside && (below != own.end() || star != stars.end()) &&
+            said.insert(place).second) {
+            out.push_back({.name = name, .at = refs.range[r]});
+        }
+    }
+    return out;
+}
+
+std::vector<std::uint32_t> bound_above(std::span<const std::uint32_t> reads,
+                                       const std::vector<TopBinding>& all) {
+    std::vector<std::uint32_t> out;
+    for (const auto at : reads) {
+        const auto below = std::ranges::upper_bound(all, at, {}, &TopBinding::end);
+        if (below != all.begin() && std::prev(below)->end != 0) {
+            out.push_back(std::prev(below)->end);
+        }
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
     return out;
 }
 

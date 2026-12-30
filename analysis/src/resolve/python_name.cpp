@@ -63,11 +63,16 @@ bool given_a_value(const FileRecord& r, Sid sid) {
     });
 }
 
-bool postponed(Workspace& ws, const FileRecord& r) {
-    const auto name = ws.strings.find(extract::kPostponedName);
-    return name && std::ranges::any_of(r.module_words->find(*name), [&](std::uint32_t k) {
-               return r.surface().str(r.surface().literals.label[k]) == extract::kPostponed;
-           });
+/// Where an annotation reads it between two statements that bind it.
+std::vector<std::uint32_t> read_between(const FileRecord& r, Sid sid) {
+    const auto& facts = r.surface();
+    std::vector<std::uint32_t> out;
+    for (const auto k : r.module_words->find(sid)) {
+        if (facts.str(facts.literals.label[k]) == extract::kReadBetween) {
+            out.push_back(facts.literals.range[k].bytes.begin);
+        }
+    }
+    return out;
 }
 
 constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
@@ -89,8 +94,8 @@ PythonName named(Workspace& ws, FileId file, Sid sid) {
     out.crowded = out.all.size() > most + r.star_exports.size();
     out.only_defined = out.defined && !out.crowded && !out.a_file && extract::of_one_sort(out.all);
     out.again = out.crowded || differs(out.all) || (!out.all.empty() && out.a_file);
-    if (out.again && !out.crowded && !path.ends_with(".pyi") && !postponed(ws, r)) {
-        out.between = extract::read_between(facts, ws.strings.str(sid), out.all);
+    if (out.again && !out.crowded && !path.ends_with(".pyi")) {
+        out.between = extract::bound_above(read_between(r, sid), out.all);
     }
     if (out.all.size() > 1 && !out.crowded) {
         const auto& arms = python_arms(ws, file);

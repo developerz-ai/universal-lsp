@@ -46,7 +46,8 @@ struct PythonName {
     /// Several statements bind it, and one of them is in an arm of an `if` or a `try`
     /// (extract::PythonArms): code in an arm may have less of it.
     bool in_arms = false;
-    /// extract::read_between().
+    /// The ends of those that an annotation finds which stands above another
+    /// (extract::kReadBetween).
     std::vector<std::uint32_t> between;
     /// python_rows() of a crowd, by what the use is.
     std::map<extract::RefContext, std::vector<std::uint32_t>> looked_through;

@@ -88,7 +88,7 @@ public:
     Outcome as_type(Outcome o, std::string_view name, std::uint32_t enclosing);
 
     /// What the member `name` of a value of type `in` is where an annotation may have said that
-    /// type at a place where its name means another than in the end (extract::read_between): one of
+    /// type at a place where its name means another than in the end (extract::kReadBetween): one of
     /// what each of the two classes has. Nothing where they are one.
     std::optional<Outcome> of_either_type(const TypeIn& in, std::string_view name,
                                           extract::RefContext context);

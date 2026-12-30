@@ -63,8 +63,7 @@ private:
 class Statements {
 public:
     Statements(Workspace& ws, FileId file, const extract::FileFacts& facts)
-        : modules_(ws, file, facts), file_(file), facts_(facts),
-          postponed_(extract::postponed(facts)), arms_(facts) {
+        : modules_(ws, file, facts), file_(file), facts_(facts), arms_(facts) {
         const auto& im = facts.imports;
         const auto folder = paths::dirname(ws.files.path(file));
         const bool package = modules_.is_package(file);
@@ -79,6 +78,12 @@ public:
             }
             if (extract::runs_with_module(facts, i) && !run.empty()) {
                 run_.push_back({im.range[i].bytes.begin, std::move(run)});
+            }
+        }
+        const auto& said = facts.literals;
+        for (std::uint32_t k = 0; k < said.size(); ++k) {
+            if (facts.str(said.label[k]) == extract::kReadBetween) {
+                annotated_[facts.str(said.value[k])].push_back(said.range[k].bytes.begin);
             }
         }
         read_above_all();
@@ -131,8 +136,8 @@ public:
             out += '\x1f' + words;
         }
         until(run_.size());
-        if (!postponed_ && differs(binds)) { // where an annotation means another than in the end
-            for (const auto place : extract::read_between(facts_, name, binds)) {
+        if (const auto read = annotated_.find(name); read != annotated_.end()) {
+            for (const auto place : extract::bound_above(read->second, binds)) {
                 const auto above = std::ranges::upper_bound(binds, place, {}, &TopBinding::end);
                 out += '\x1c' + std::to_string(above - binds.begin());
             }
@@ -290,8 +295,9 @@ private:
     WithText modules_;
     FileId file_;
     const extract::FileFacts& facts_;
-    bool postponed_;
     std::vector<Run> run_;
+    /// By name, where an annotation means another than in the end (extract::kReadBetween).
+    std::map<std::string_view, std::vector<std::uint32_t>> annotated_;
     /// The files of the package that it runs, by name, and by which imports.
     std::map<std::string, std::vector<std::uint32_t>, std::less<>> beside_;
     std::map<std::pair<std::size_t, std::size_t>, std::string> between_;

@@ -183,6 +183,9 @@ struct Workspace {
 
         /// Nothing here is known to have it.
         bool empty() const { return modules.empty() && defs.empty(); }
+
+        /// In Python, nor may a module have it that is not here: read there it is a NameError.
+        bool nothing() const { return empty() && folders == 0 && !guessed; }
     };
 
     /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same

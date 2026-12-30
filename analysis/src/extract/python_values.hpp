@@ -29,6 +29,9 @@ struct PythonValue {
     std::string_view text{};
 };
 
+/// The label of the name in `from __future__ import annotations`, for in_annotation(). No fact.
+inline constexpr std::string_view kPostponed = "postponed";
+
 /// Of the tree of a Python file and its text. The thread needs a parse::ParentCache.
 std::vector<PythonValue> python_values(TSNode root, std::string_view source);
 

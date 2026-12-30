@@ -70,10 +70,10 @@ bool of_one_sort(const std::vector<TopBinding>& all);
 inline constexpr std::string_view kListedName = "exported";
 inline constexpr std::string_view kGivenValue = "assigned";
 inline constexpr std::string_view kOnlyTyped = "declared";
-/// Of the kPostponedName in `from __future__ import annotations`: each annotation of the file is
-/// looked up once somebody asks for it.
-inline constexpr std::string_view kPostponed = "postponed";
-inline constexpr std::string_view kPostponedName = "annotations";
+/// Of a name in an annotation that Python looks up where it stands (kReadThere), between two
+/// statements that bind the name: it finds the one above before Python 3.14, and the last from then
+/// on. Of all between the same two the first is said.
+inline constexpr std::string_view kReadBetween = "read.between";
 /// What a kGivenValue is where a function gives it, by `global run`.
 inline constexpr std::string_view kGivenLater = "assigned.later";
 bool says_of_a_module(std::string_view label) noexcept;
@@ -97,12 +97,18 @@ enum class Annotation : std::uint8_t {
 
 Annotation annotation(const FileFacts& facts, std::uint32_t ref, std::string_view path);
 
-/// Where a function or a class stands between two statements that bind `name` at the top of the
-/// module, `all` of them in order: the end of the first of these. An annotation there finds that
-/// one before Python 3.14, and the last from then on, as each does in a file that is postponed().
-bool postponed(const FileFacts& facts);
-std::vector<std::uint32_t> read_between(const FileFacts& facts, std::string_view name,
-                                        const std::vector<TopBinding>& all);
+/// What is kReadBetween of a file with all its references, in their order.
+struct ReadBetween {
+    StrRef name;
+    Range at;
+};
+
+std::vector<ReadBetween> read_between(const FileFacts& facts);
+
+/// `reads`: where a name is kReadBetween, `all` that binds it in order. The end of the last above
+/// each, once.
+std::vector<std::uint32_t> bound_above(std::span<const std::uint32_t> reads,
+                                       const std::vector<TopBinding>& all);
 
 /// A variable: each value it is given is its own (TopBinding::By::value).
 bool keeps_its_values(DefKind kind) noexcept;

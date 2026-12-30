@@ -75,6 +75,9 @@ std::optional<Outcome> PythonUses::of_either_type(const TypeIn& in, std::string_
             continue; // what stands there runs in no program that this does
         }
         in_.at_ = place;
+        if (statements(*first, RefContext::inherit, extract::kNone).nothing()) {
+            continue; // before 3.14 no program, and from then on the last
+        }
         const auto early = bare ? in_.by_name(in.type, RefContext::inherit, extract::kNone)
                                 : member({}, in.type.substr(0, cut), in.type.substr(cut + 1),
                                          RefContext::inherit, extract::kNone);

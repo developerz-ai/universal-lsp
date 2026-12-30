@@ -795,10 +795,11 @@ just read by index. Then:
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
   a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that another
   module changes an `__all__` (`kit.__all__.append("run")`).
-- **Python: a type that a module binds twice, with a function between, is either class.** After `def
-  go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is of both, as Python
-  before 3.14 reads the annotation as the import's. So is `Till().open()` in any function of that
-  file, though no annotation has a say there: nothing tells which of them a type was read from.
+- **Python: a type that a module binds twice, with an annotation of it between, is either class.**
+  After `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is of both,
+  as Python before 3.14 reads the annotation as the import's. So is `Till().open()` in any function of
+  that file, which reads no annotation: nothing tells which of them a type was read from. A star
+  counts as an import of what its module has, and one of a library of everything.
   `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
   read. Pinned: `PythonAnnotations`.
 - **Python: a module beside a file is a guess where the file may be run as a script or not.** In a

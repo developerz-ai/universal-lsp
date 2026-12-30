@@ -197,7 +197,7 @@ test::Save moved(const char* what, const std::string& before, const std::string&
             {{"use.py", after}}};
 }
 
-// An annotation is read where it stands, or once the module is there (extract::read_between).
+// An annotation is read where it stands, or once the module is there (extract::kReadBetween).
 INSTANTIATE_TEST_SUITE_P(
     OfATypeBoundTwice, PythonSave,
     testing::Values(moved("a function is moved between the two", kFromKit + kTill + kGive,

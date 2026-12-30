@@ -93,7 +93,6 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
         (bare || same)) { // a module alone is no type
         return o;
     }
-    const bool nothing = there.empty() && there.folders == 0 && !there.guessed;
     Outcome other;
     if (bare) {
         other = in_.of_walk(type ? there : late, refs.context[ref]);
@@ -104,7 +103,7 @@ Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     if (!other.found()) {
         other.kind = Outcome::Kind::external;
     }
-    if (nothing || read == extract::Annotation::late) {
+    if (there.nothing() || read == extract::Annotation::late) {
         return type ? o : other;
     }
     if (o.certain() && other.targets == o.targets) { // `m.Till` of a module that hands on a's

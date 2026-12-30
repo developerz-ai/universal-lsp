@@ -24,7 +24,8 @@ std::string_view speech(std::string_view language) {
     return std::ranges::find(scripts, language) != scripts.end() ? "js" : program_of(language);
 }
 
-/// The row of the class whose instance `self` or `this` is at reference `r`, or kNone.
+/// The row of the class whose instance `self` or `this` is at reference `r`, or that
+/// `self.__class__` is, whose receiver is said without the `self` (lexical_hints.cpp); or kNone.
 std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiver,
                         std::uint32_t r) {
     const auto& defs = facts.defs;
@@ -36,7 +37,7 @@ std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiv
     if (receiver == extract::kCls && facts.language == "python") {
         return extract::class_of_cls(facts, d);
     }
-    if (receiver != "self" && receiver != extract::kOwnAttribute && receiver != "self.__class__") {
+    if (receiver != "self" && receiver != extract::kOwnAttribute && receiver != "__class__") {
         return kNone;
     }
     while (d != kNone && !extract::names_type(defs.kind[d])) {

@@ -16,7 +16,12 @@ const at = (source: string, name: string, nth = 0) => {
 };
 
 /** Two files: the first defines, the second uses. */
-function made(first: string, second: string, uses: [symbol: string, name: string, nth?: number][]) {
+function made(
+  first: string,
+  second: string,
+  uses: [symbol: string, name: string, nth?: number][],
+  path = 'b.ts',
+) {
   const define = (symbol: string, name: string) => ({ ...at(first, name), symbol, roles: 1 });
   const index: ScipIndex = {
     documents: [
@@ -30,7 +35,7 @@ function made(first: string, second: string, uses: [symbol: string, name: string
         ],
       },
       {
-        path: 'b.ts',
+        path,
         encoding: 'utf-16',
         occurrences: uses.map(([symbol, name, nth]) => ({
           ...at(second, name, nth),
@@ -40,7 +45,7 @@ function made(first: string, second: string, uses: [symbol: string, name: string
       },
     ],
   };
-  const source = new Map(Object.entries({ 'a.ts': first, 'b.ts': second }));
+  const source = new Map(Object.entries({ 'a.ts': first, [path]: second }));
   return questions(index, source);
 }
 const FIRST = 'function run() {}\nconst walk = async (n) => n;\nconst limit = 3;';
@@ -98,6 +103,20 @@ describe('bin/qa callers', () => {
   ])('tells a call by the syntax: %s', (_, second, is) => {
     const [asked] = made(FIRST, second, [['p a.ts/run().', 'run']]);
     expect(asked?.calls.has('b.ts')).toBe(is);
+  });
+
+  it.each([
+    ['its name', 'run (1)', true],
+    ['a name in brackets', '(run)()', true],
+    ['more of them, and a module', 'x = await (( lib.sub.run ) ) (1)', true],
+    ['behind a word that is no name', 'return(run)()', true],
+    ['an argument, of what is called then', 'it(run)()', false],
+    ['the same behind a subscript', 'all[0](run)()', false],
+    ['one of two', '(run or walk)()', false],
+    ['a value in brackets', '(run)', false],
+  ])('tells a call in Python by what stands around the name: %s', (_, second, is) => {
+    const [asked] = made(FIRST, second, [['p a.ts/run().', 'run']], 'b.py');
+    expect([asked?.calls.has('b.py'), asked?.uses.has('b.py')]).toEqual([is, true]);
   });
 
   it('counts what a method overrides, or is overridden by, as a use and as no call', () => {

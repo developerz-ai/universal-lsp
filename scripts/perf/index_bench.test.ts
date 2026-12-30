@@ -2,10 +2,11 @@
 // format drift there turns into a "missing" metric on the release's gate, far
 // from the change that caused it.
 import { describe, expect, it } from 'bun:test';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { checkTakenIn, commentFor, jsonLine, run, searchMetrics } from '../../bench/index_bench.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 describe('index bench readers', () => {
   it('reads a bench json line and names the bench that printed none', () => {
@@ -40,6 +41,17 @@ describe('index bench readers', () => {
     expect(() => bun('console.error("no symbol matches"); process.exit(1)')).toThrow(
       /exited 1: no symbol matches/,
     );
+  });
+
+  it('says where it starts that it is for Linux, and wraps no command in a BSD time', async () => {
+    using scratch = scratchDir('ulsp-bench-mac-');
+    const mac = join(scratch.dir, 'mac.ts');
+    await Bun.write(mac, "Object.defineProperty(process, 'platform', { value: 'darwin' });\n");
+    const bench = `${REPO_ROOT}/bench/index_bench.ts`;
+    const bun = (...args: string[]) => run([process.execPath, '--preload', mac, ...args], {});
+    expect(() => bun(bench, scratch.dir, '--ulsp', 'ulsp')).toThrow(/Linux only: .*GNU/);
+    const code = `const { run } = await import(${JSON.stringify(bench)}); console.log(run(['echo'], {}).rssKb)`;
+    expect(bun('-e', code).stdout).toBe('NaN\n');
   });
 
   it('times no sync that missed the edit', () => {

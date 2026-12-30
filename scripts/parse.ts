@@ -7,6 +7,7 @@
  * A worktree that never built reads with the flags of one that did (scripts/lib/dev-database.ts),
  * a source no build knows yet with those of its directory. A header is read through a source that
  * includes it, its own first: which ones do the text suggests, and that it was read the compiler says.
+ * Of a header that is gone, a source that still includes it is read.
  *
  * Where that compiler is not clang and clang is here, it reads each source too: what is released is
  * built with it, and it refuses other things (a parameter that hides a field is no -Wshadow to gcc).
@@ -48,18 +49,18 @@ const CLANG = ['clang++', '-Wno-unknown-warning-option', '-Wno-unused-command-li
 const { args } = cli(USAGE);
 // bin/dev goes to the checkout's root; BIN_DEV_CWD is where it was typed.
 const named = repoPaths(args, REPO_ROOT, process.env.BIN_DEV_CWD ?? REPO_ROOT);
-const isSource = (file: string) => file.endsWith('.cpp');
-const isCpp = (file: string) => /\.(?:cpp|h|hpp)$/.test(file);
+const isSource = (file: string) => /\.(?:cc|cpp)$/.test(file);
+const isCpp = (file: string) => /\.(?:cc|cpp|h|hpp)$/.test(file);
 const exists = (file: string) => existsSync(`${REPO_ROOT}/${file}`);
 const odd = named.find((file) => !isCpp(file) || !exists(file));
 if (odd !== undefined)
-  usageExit(`${odd} is ${exists(odd) ? 'no .cpp, .h or .hpp' : 'not there'}`, USAGE.usage);
+  usageExit(`${odd} is ${exists(odd) ? 'no .cc, .cpp, .h or .hpp' : 'not there'}`, USAGE.usage);
 
 async function changed(): Promise<string[]> {
   const files = await changedFiles(BASE);
   if (files.includes(UNKNOWN_BASE))
     usageExit(`${BASE} is not known here: name the files`, USAGE.usage);
-  return files.filter((file) => isCpp(file) && exists(file));
+  return files.filter((file) => isCpp(file) && (exists(file) || !isSource(file)));
 }
 const wanted = named.length > 0 ? [...new Set(named)] : await changed();
 if (wanted.length === 0) {
@@ -171,10 +172,12 @@ const parseAll = (files: string[]) =>
 await parseAll(sources);
 
 if (headers.length > 0) {
-  const tree = (await workingTreeFiles()).filter(
-    (f) => /\.(?:cpp|h|hpp|inc|inl)$/.test(f) && exists(f),
+  const there = (await workingTreeFiles()).filter(
+    (f) => /\.(?:cc|cpp|h|hpp|inc|inl)$/.test(f) && exists(f),
   );
-  const includers = includersOf(tree, (file) => readFileSync(`${REPO_ROOT}/${file}`, 'utf8'));
+  const includers = includersOf([...new Set([...there, ...headers])], (file) =>
+    exists(file) ? readFileSync(`${REPO_ROOT}/${file}`, 'utf8') : '',
+  );
   const reached = new Map(
     headers.map((header) => [
       header,
@@ -186,25 +189,35 @@ if (headers.length > 0) {
     const readers = [...read].flatMap(([source, files]) => (files.has(header) ? [source] : []));
     return readers.find((source) => failed.includes(source)) ?? readers[0];
   };
-  const nearest = headers.flatMap((header) => {
-    const ring = reached.get(header)?.find((files) => files.length > 0);
-    const source = ring === undefined ? undefined : standIn(header, ring);
+  const nearest = new Map(
+    headers.map((header) => {
+      const ring = reached.get(header)?.find((files) => files.length > 0);
+      return [header, ring && standIn(header, ring)];
+    }),
+  );
+  const asked = [...nearest].flatMap(([header, source]) => {
     if (source === undefined) return [];
     // Its own source, which defines what it declares, also where a changed one has read it.
-    const own = basename(source, '.cpp') === basename(header, extname(header));
+    const own = basename(source, extname(source)) === basename(header, extname(header));
     return own || through(header) === undefined ? [source] : [];
   });
-  await parseAll([...new Set(nearest)].filter((source) => !read.has(source)));
+  await parseAll([...new Set(asked)].filter((source) => !read.has(source)));
   for (const header of headers) {
-    const source = through(header);
+    const gone = !exists(header);
+    const source = gone ? nearest.get(header) : through(header);
     const others =
       reached
         .get(header)
         ?.flat()
         .filter((file) => file !== source).length ?? 0;
     if (source !== undefined) {
-      const how = dim(`through ${source}; ${others} other source(s) include it`);
+      const by = `${source}${gone ? ' includes it' : ''}; ${others} other source(s) include it`;
+      const how = dim(gone ? `is gone, and ${by}` : `through ${by}`);
       (failed.includes(source) ? fail : ok)(`${header} ${how}`);
+    } else if (gone) {
+      const by = [...(includers.get(header) ?? [])].join(' ');
+      if (by === '') ok(`${header} ${dim('is gone, and nothing includes it')}`);
+      else notRead.push(`${header}: gone, and no source of the dev build reads ${by}`);
     } else if (named.length === 0 && others === 0)
       notRead.push(`${header}: no source of the dev build includes it`);
     // By itself, as text of an empty source: as a main file `#pragma once` is an error in it.
@@ -219,4 +232,4 @@ if (failed.length > 0) {
   fail(`${failed.length} file(s) the compiler does not take: ${failed.join(' ')} ${total}`);
   process.exit(1);
 }
-ok(`${wanted.length - notRead.length} file(s) parsed ${total}`);
+ok(`${wanted.length - notRead.length} file(s) checked ${total}`);

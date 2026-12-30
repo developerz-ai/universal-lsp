@@ -12,6 +12,8 @@
 // handlers on the corpus's warm index. --search-bench: symbol search over 1M
 // synthetic symbols (corpus-independent: one matrix cell runs it).
 //
+// Linux only: the peak memory is GNU time's and the sizes are GNU du's, which macOS has not.
+//
 // The corpus is never written: its tracked files (or the whole tree, when it
 // is not a git checkout) are copied into a scratch directory, the cache lives
 // in a scratch XDG_CACHE_HOME, and every verb runs with --no-marker. Times are
@@ -82,7 +84,7 @@ function parse(argv: string[]): Args {
 
 type Run = { seconds: number; rssKb: number; stdout: string };
 
-const hasTime = existsSync('/usr/bin/time');
+const hasTime = process.platform === 'linux' && existsSync('/usr/bin/time');
 
 /**
  * What `cmd` printed and took. Any failure ends the bench: `ulsp` exits with 1 where nothing has
@@ -257,6 +259,8 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
 }
 
 function main() {
+  if (process.platform !== 'linux')
+    throw new Error('index_bench.ts is for Linux only: it reads GNU time and GNU du');
   const args = parse(process.argv.slice(2));
   using scratch = scratchDir('ulsp-bench-');
   const corpus = join(scratch.dir, 'corpus');

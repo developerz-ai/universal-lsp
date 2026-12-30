@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { families, handleAt, judge, linesOf, parsePreview, subjects } from './renames.ts';
+import { REPO_ROOT } from '../lib/git.ts';
+import { families, handleAt, judge, linesOf, OPEN, parsePreview, subjects } from './renames.ts';
 import type { ScipIndex } from './scip-decode.ts';
 
 const PREVIEW = `status: preview
@@ -21,8 +22,13 @@ index: epoch 1
 +zzopen();
 
 candidate uses, the receiver's type is not proven (1):
-- use.ts:1  import { open } from './a';
+- use.ts:1  import { open } from './a'; // see other.ts:9  of it
 fix: read those lines
+strings that spell the name, not renamed (6):
+- use.ts:7  it('open');
+- +5 more
+left as they are, proven to mean another symbol of the name (1):
+- use.ts:9
 `;
 
 describe('bin/qa renames', () => {
@@ -37,9 +43,20 @@ describe('bin/qa renames', () => {
     const one = 'status: preview\nsummary: open → zz (a.ts:1): 1 edit in 1 file planned';
     expect(parsePreview(one).applies).toBe(true);
     expect(parsePreview(one.replace('preview', 'refused')).applies).toBe(false);
-    expect(parsePreview(`${one}\n\nunexplained uses (9):\n- +7 more\n`).cut).toBe(true);
+    const open = 'unexplained uses of the name, no edge says what they mean (9):';
+    expect(parsePreview(`${one}\n\n${open}\n- +7 more\n`).cut).toBe(true);
     const long = '[truncated: 6665 more chars over the answer budget; page or narrow the query]';
     expect(parsePreview(`${one}\n--- a/a.ts\n@@ -1,9 +1,9 @@\n-open\n${long}\n`).cut).toBe(true);
+  });
+
+  it('knows the lists to read by the titles that ulsp gives them', async () => {
+    const files = [
+      'engine/src/mcp/tools/rename_accessors.cpp',
+      'engine/src/mcp/tools/rename_otherwise.cpp',
+      'engine/src/mcp/tools/rename_sites.cpp',
+    ].map((file) => Bun.file(`${REPO_ROOT}/${file}`).text());
+    const written = (await Promise.all(files)).join('\n');
+    expect(OPEN.filter((title) => !written.includes(`"${title}`))).toEqual([]);
   });
 
   const occurrence = (line: number, text: string, symbol: string, roles = 0) => {
@@ -51,11 +68,13 @@ describe('bin/qa renames', () => {
   const base = 'p c.ts/Base#open().';
   const texts = {
     'a.ts': 'function open() {}',
+    'c.ts': 'class Base { open() {} }',
     'use.ts': 'import { open } from "a";\nopen();\nb.open();\nbase.open();\nany.open();',
   };
   const index: ScipIndex = {
     documents: [
       { path: 'a.ts', encoding: 'utf-16', occurrences: [occurrence(0, texts['a.ts'], own, 1)] },
+      { path: 'c.ts', encoding: 'utf-16', occurrences: [occurrence(0, texts['c.ts'], base, 1)] },
       {
         path: 'use.ts',
         encoding: 'utf-16',
@@ -64,24 +83,24 @@ describe('bin/qa renames', () => {
         ),
       },
     ],
+    implementations: new Map([[own, [base]]]),
   };
   const source = new Map(Object.entries(texts));
   const lines = linesOf(index, source);
-  const [subject] = subjects(index, source, lines);
+  const [subject] = subjects(index, source, lines, families(index, source));
   const judged = (written: string[], open: string[] = [], cut = false) =>
     subject &&
     judge(
       subject,
       { written: new Set(written), open: new Set(open), applies: true, cut, summary: '' },
       lines,
-      families({ documents: [], implementations: new Map([[own, [base]]]) }),
     );
+  const all = ['a.ts:1', 'c.ts:1', 'use.ts:1', 'use.ts:2', 'use.ts:4'];
 
-  it('asks of what one file defines once', () => {
-    expect(subject).toEqual({
-      ...{ name: 'open', path: 'a.ts', line: 1, symbol: own },
-      own: new Set(['a.ts:1', 'use.ts:1', 'use.ts:2']),
-    });
+  it('asks of what one file defines once, and where it stands with what it overrides', () => {
+    const { own: places, ...rest } = subject ?? {};
+    expect(rest).toEqual({ name: 'open', path: 'a.ts', line: 1, symbol: own });
+    expect([...(places ?? [])].sort()).toEqual(all);
   });
 
   it('goes on with the definition that it meant where the answer asks which', () => {
@@ -92,20 +111,24 @@ describe('bin/qa renames', () => {
   });
 
   it('tells a wrong line, one that nobody told of, and one that is open without need', () => {
-    expect(judged(['a.ts:1', 'use.ts:1', 'use.ts:2'])).toEqual({
-      ...{ wrong: [], silent: [], needless: [] },
+    expect(judged(all)).toEqual({ wrong: [], silent: [], needless: [] });
+    expect(judged(['a.ts:1', 'c.ts:1', 'use.ts:2', 'use.ts:3'], ['use.ts:1', 'use.ts:4'])).toEqual({
+      ...{ wrong: ['use.ts:3'], silent: [], needless: ['use.ts:1', 'use.ts:4'] },
     });
-    expect(judged(['a.ts:1', 'use.ts:2', 'use.ts:3'], ['use.ts:1'])).toEqual({
-      ...{ wrong: ['use.ts:3'], silent: [], needless: ['use.ts:1'] },
-    });
-    expect(judged(['a.ts:1'])?.silent).toEqual(['use.ts:1', 'use.ts:2']);
+    expect(judged(['a.ts:1'])?.silent.sort()).toEqual(all.slice(1));
     expect(judged(['a.ts:1'], [], true)?.silent).toEqual([]);
     expect(judged([])?.silent).toEqual([]); // it knows no such symbol, and says so
   });
 
+  const defining = (...symbols: string[]) => ({
+    path: 'all.py',
+    encoding: 'utf-16' as const,
+    occurrences: symbols.map((symbol, line) => ({ line, character: 0, end: 1, symbol, roles: 1 })),
+  });
+
   it('knows a class by its constructor, and those that override the same by each other', () => {
     const family = families({
-      documents: [],
+      documents: [defining('Base#run().', 'Other#run().')],
       implementations: new Map([
         ['A#run().', ['Base#run().']],
         ['B#run().', ['Base#run().', 'Other#run().']],
@@ -114,6 +137,24 @@ describe('bin/qa renames', () => {
     expect(family('A#run().')).toBe(family('Other#run().'));
     expect(family('A#`<constructor>`().')).toBe(family('A#'));
     expect(family('A#')).not.toBe(family('B#'));
+  });
+
+  it('makes no family of a base that is not here, nor of a class and its own', () => {
+    const family = families({
+      documents: [defining('Migration#', '0002/Migration#', 'Port#open().')],
+      implementations: new Map([
+        ['A#setUp().', ['lib TestCase#setUp().']],
+        ['B#setUp().', ['lib TestCase#setUp().']],
+        ['0001/Migration#', ['Migration#']],
+        ['0001/Migration#`<constructor>`().', ['Migration#']],
+        // Of a class in a function; the next file has another `local 1`.
+        ['local 1', ['Migration#', '0002/Migration#', 'Port#open().']],
+      ]),
+    });
+    expect(family('A#setUp().')).not.toBe(family('B#setUp().'));
+    expect(family('0001/Migration#')).not.toBe(family('Migration#'));
+    expect(family('0002/Migration#')).not.toBe(family('Migration#'));
+    expect(family('local 1')).not.toBe(family('Port#open().'));
   });
 
   it('knows what a file hands on by its name, and no shorthand of an object', () => {
@@ -166,7 +207,7 @@ describe('bin/qa renames', () => {
     expect([...linesOf({ documents }, new Map([['hub.ts', text]])).keys()]).toEqual(['hub.ts:2']);
   });
 
-  it('takes what overrides it for it, and has no opinion where the index has none', () => {
-    expect(judged(['a.ts:1', 'use.ts:1', 'use.ts:2', 'use.ts:4', 'use.ts:5'])?.wrong).toEqual([]);
+  it('has no opinion where the index has none', () => {
+    expect(judged([...all, 'use.ts:5'])).toEqual({ wrong: [], silent: [], needless: [] });
   });
 });

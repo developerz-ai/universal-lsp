@@ -69,12 +69,19 @@ export function languageOf(path: string): string | null {
   return LANGUAGES[extname(path).toLowerCase()] ?? null;
 }
 
-/** Files to copy: git's view when the tree is a checkout, a filtered walk otherwise. */
+/**
+ * Files to copy: git's view when the tree is a checkout, a filtered walk otherwise. git lists a
+ * deleted file until that is staged, and a submodule or a link to a directory: those are left out.
+ */
 export async function listFiles(root: string): Promise<string[]> {
   if (existsSync(join(root, '.git'))) {
     const res = await run(['git', '-C', root, 'ls-files', '-z', '-co', '--exclude-standard']);
     if (res.code !== 0) throw new QaError(`git ls-files in ${root} failed: ${res.stderr.trim()}`);
-    return res.stdout.split('\0').filter(Boolean);
+    const listed = res.stdout.split('\0').filter(Boolean);
+    return listed.filter((rel) => {
+      const path = join(root, rel);
+      return existsSync(path) && statSync(path).isFile(); // stat throws where `a` of `a/b` is a file
+    });
   }
   const out: string[] = [];
   const walk = (rel: string) => {

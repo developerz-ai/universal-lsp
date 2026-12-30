@@ -5,14 +5,10 @@
   name: (dot_index_expression table: (_) @qualifier field: (identifier) @name)) @definition.function
 (function_declaration
   name: (method_index_expression table: (_) @qualifier method: (identifier) @name)) @definition.method
-(chunk
-  (function_call
-    name: (identifier) @_r (#eq? @_r "require")
-    arguments: (arguments . (string content: (string_content) @import.source))) @import)
-(block
-  (function_call
-    name: (identifier) @_r (#eq? @_r "require")
-    arguments: (arguments . (string content: (string_content) @import.source))) @import)
+((function_call
+  name: (identifier) @_r (#eq? @_r "require")
+  arguments: (arguments . (string content: (string_content) @import.source))) @import
+  (#has-parent? @import chunk block))
 ; What the file returns is what `require` gives: another module, or a table under the name it has here.
 ((return_statement
   (expression_list . (function_call
@@ -80,42 +76,42 @@
 ; `local Square = setmetatable({}, Shape)`. Only at the top of the file and only
 ; a value that says what the name is; `local insert = table.insert` is another
 ; name for something else, and `require` is an import.
-(chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name)
-      (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-    @definition.variable) @scope.file)
-((chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name)
-      (expression_list . value: (function_call name: (identifier) @_f)))
-    @definition.variable) @scope.file)
-  (#eq? @_f "setmetatable"))
-; `local LIMIT <const> = 8`.
-((chunk
-  (variable_declaration
-    (assignment_statement
-      (variable_list . name: (identifier) @name attribute: (attribute (identifier) @_const))
-      (expression_list . value: [(table_constructor) (string) (number) (true) (false)])))
-    @definition.constant)
-  (#eq? @_const "const"))
-; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
-((chunk
+((variable_declaration
   (assignment_statement
     (variable_list . name: (identifier) @name)
     (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.variable)
+  @definition.variable) @scope.file
+  (#has-parent? @scope.file chunk))
+((variable_declaration
+  (assignment_statement
+    (variable_list . name: (identifier) @name)
+    (expression_list . value: (function_call name: (identifier) @_f)))
+  @definition.variable) @scope.file
+  (#has-parent? @scope.file chunk)
+  (#eq? @_f "setmetatable"))
+; `local LIMIT <const> = 8`.
+((variable_declaration
+  (assignment_statement
+    (variable_list . name: (identifier) @name attribute: (attribute (identifier) @_const))
+    (expression_list . value: [(table_constructor) (string) (number) (true) (false)])))
+  @definition.constant
+  (#has-parent? @definition.constant chunk)
+  (#eq? @_const "const"))
+; `LIMIT = 8` declares a global; `n = 1` after `local n = 0` writes the local.
+((assignment_statement
+  (variable_list . name: (identifier) @name)
+  (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.variable
+  (#has-parent? @definition.variable chunk)
   (#is-not? local))
 ; `M.version = "1.0"`, `M.kinds = { ... }`: a field of the table, declared by
 ; the first assignment of the file.
-(chunk
-  (assignment_statement
-    (variable_list
-      . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
-    (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
-  @definition.field.member)
+((assignment_statement
+  (variable_list
+    . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
+  (expression_list . value: [(table_constructor) (string) (number) (true) (false)]))
+  @definition.field.member
+  (#has-parent? @definition.field.member chunk))
 
 ; Routes. Lapis: app:get("/users/:id", handler); app:match may name the route first.
 (function_call

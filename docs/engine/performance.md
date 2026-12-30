@@ -1442,7 +1442,11 @@ of the query alone, whose matches cost more there than in `ulsp`, and no time of
 find the same definitions was compared on the same sources, on the compiler's own test cases, bun and
 React.
 
-Guard: `scripts/lint/root-patterns.ts`. PHP and Lua have 6 alternatives each, the most of the others.
+The same in Lua, whose `facts` query had 6 and in 1.7 was to have 9: without them it takes 0.92 of the
+time over neovim's sources, and finds the same in all 883 files of neovim and redis. PHP keeps its 6.
+Without them its query took as long as with them (1.01, 228 files of symfony).
+
+Guard: `scripts/lint/root-patterns.ts`. PHP's 6 alternatives are the most that a query has.
 
 ## Measured: a profile for the compiler (2026-12-30)
 

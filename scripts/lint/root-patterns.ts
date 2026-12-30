@@ -29,7 +29,7 @@ const ROOTS = [
 ];
 /** Where `module` is the file, and not a declaration in one. */
 const FILE_IS_MODULE = /^plugins\/(python|starlark|elm|haskell)\//;
-/** The most that a query has today (Lua, PHP). */
+/** The most that a query has today: PHP, whose query is no faster without them. */
 export const MOST = 6;
 
 export const name = 'root-patterns';

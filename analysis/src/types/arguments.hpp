@@ -1,30 +1,23 @@
-// What tells the arguments of a TypeScript call apart, for the resolver to choose between the
-// signatures of what is called (PassedArguments).
+// Calls of TypeScript functions that another file has, and functions of this one that have several
+// signatures (PassedArguments).
 #ifndef ULSP_ANALYSIS_SRC_TYPES_ARGUMENTS_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_ARGUMENTS_HPP
 
-#include "analysis/types/passed.hpp"
 #include "analysis/types/solver.hpp"
 #include "analysis/types/term.hpp"
 
 #include <tree_sitter/api.h>
 
-#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::types::detail {
 
-/// The arguments of `call`, a mark for each that its text tells, and else its type: one of `types`,
-/// or anything where those are not read yet (none given). nullopt: `make(...all)`, `make<Row>()`,
-/// a template behind a name, and more of them than signatures are told apart by.
-std::optional<PassedArguments::Arguments> passed_arguments(TSNode call, std::string_view source,
-                                                           std::span<const TermId> types);
-
-/// A value of the type `given`, which a call that passes `passed` gives, or takes. Which it is of
-/// two such calls the constraint that gives it says.
-TermId called_as(Solver& solver, TermId given, std::optional<PassedArguments::Arguments> passed,
+/// A value of the type `given`, which `call` gives, or takes; `types` are those of its arguments,
+/// none where they are not read yet. Which it is of two such calls the constraint says that gives
+/// it. In a file that is not TypeScript `given` itself.
+TermId called_as(Solver& solver, TermId given, TSNode call, std::span<const TermId> types,
                  const Provenance& why);
 
 /// The type that TypeScript's `function` says it returns, as it is written; empty where it says

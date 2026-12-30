@@ -108,8 +108,8 @@ bool Generator::writes_var(TSNode target) {
            !scopes_[at].names.contains(name)) {
         --at;
     }
-    if (scopes_[at].names.contains(name)) {
-        return true;
+    if (const auto known = scopes_[at].names.find(name); known != scopes_[at].names.end()) {
+        return !known->second.constant; // `interface Till {}`, beside `var Till: TillMaker`
     }
     const auto body = scopes_[at].function ? at + 1 : at;
     if (scopes_.size() - 1 <= body) {

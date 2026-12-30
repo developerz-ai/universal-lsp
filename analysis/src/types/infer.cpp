@@ -32,7 +32,7 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     b.closed_classes = rules.closed_classes;
     b.wrappers = !rules.wrappers.empty();
     b.names_values = rules.style == Style::typescript;
-    if (b.names_values) {
+    if (b.names_values && b.closed_classes) {
         store.passed().keep();
     }
     if (!rules.constructor.empty()) {
@@ -114,9 +114,10 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
             out->diagnostics_.clear(); // the check itself ran out: nothing is trusted
         }
     }
-    detail::CalledTypes called(out->store_, out->solver_, rules.array_type);
+    detail::CalledTypes called(out->store_, out->solver_, rules.array_type, source);
     const auto solved = [&](TermId origin) {
-        return out->exhausted() ? out->store_.unknown() : out->solver_.zonk(called.of(origin));
+        return out->exhausted() ? out->store_.unknown()
+                                : called.of(origin, out->solver_.zonk(origin));
     };
     for (auto& s : out->sites_) {
         s.type = solved(s.origin);

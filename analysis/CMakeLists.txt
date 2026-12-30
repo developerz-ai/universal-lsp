@@ -337,7 +337,6 @@ add_library(ulsp_analysis
     src/types/provided.cpp
     src/types/parts.cpp
     src/types/places.cpp
-    src/types/passed.cpp
     src/types/patterns.cpp
     src/types/rebinds.cpp
     src/types/receiver_methods.cpp

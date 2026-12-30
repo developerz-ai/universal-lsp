@@ -1,30 +1,36 @@
 // What the calls of a TypeScript file pass to functions that another file has, or that have several
 // signatures here. What such a call gives is the resolver's to say, and which signature it means
 // too (extract::kPasses). A term is one of its kind: `repo.find('a')` and `repo.find(1)` give the
-// same one. Which of the two a value came from say the constraints that its variable got it by
-// (src/types/called_types.hpp); where those do not, either may be meant.
+// same one. Which of the two a value came from say the constraints that its variable got it by.
+// Only noted here while the types are solved, and read once they are (src/types/called_types.hpp).
 #ifndef ULSP_ANALYSIS_TYPES_PASSED_HPP
 #define ULSP_ANALYSIS_TYPES_PASSED_HPP
 
-#include "analysis/support/strings.hpp"
+#include <tree_sitter/api.h>
 
 #include <cstdint>
-#include <string>
-#include <utility>
+#include <limits>
+#include <span>
 #include <vector>
 
 namespace ulsp::analysis::types {
 
 class PassedArguments {
 public:
-    /// One argument: a mark of extract::kPasses, or empty and the term whose type tells it when all
-    /// is solved.
-    struct Argument {
-        std::string mark;
-        std::uint32_t type = 0;
+    /// A constraint that is a call, or the read of what one takes. The types of the arguments are
+    /// `count` of types() from `first` on; none where they were not read yet.
+    struct Call {
+        std::uint32_t constraint;
+        TSNode node;
+        std::uint32_t first;
+        std::uint32_t count;
     };
 
-    using Arguments = std::vector<Argument>;
+    /// The term `result` is what constraint `call` gives, or takes.
+    struct Made {
+        std::uint32_t result;
+        std::uint32_t call;
+    };
 
     /// `variable` got `term` by constraint `reason`.
     struct Came {
@@ -33,23 +39,32 @@ public:
         std::uint32_t reason;
     };
 
-    /// The file is a script: from now on it is kept what its calls pass. In any other language
-    /// nothing is.
+    static constexpr std::uint32_t kNoCall = std::numeric_limits<std::uint32_t>::max();
+
+    /// The file is a TypeScript one: from now on this is kept. Of any other nothing is.
     void keep() noexcept { kept_ = true; }
 
-    /// Constraint `call`, a call or the read of what one takes, passes `arguments`.
-    void passes(std::uint32_t call, Arguments arguments) {
-        by_call_.emplace(call, std::move(arguments));
+    bool kept() const noexcept { return kept_; }
+
+    /// `constraint` was just made for the call `node`, with arguments of these types.
+    void calls(std::uint32_t constraint, TSNode node, std::span<const std::uint32_t> types) {
+        if (kept_) {
+            calls_.push_back({.constraint = constraint,
+                              .node = node,
+                              .first = static_cast<std::uint32_t>(types_.size()),
+                              .count = static_cast<std::uint32_t>(types.size())});
+            types_.insert(types_.end(), types.begin(), types.end());
+        }
     }
 
-    /// Constraint `call` came to the term `result`: what the call gives, or takes.
-    void gives(std::uint32_t result, std::uint32_t call);
+    void gives(std::uint32_t result, std::uint32_t call) {
+        if (kept_) {
+            made_.push_back({.result = result, .call = call});
+        }
+    }
 
     /// `result` is what a call gives of which nothing is told.
-    void gives_any(std::uint32_t result) { given(result, nullptr); }
-
-    /// `result` is another term for what `of` is, a type parameter of it solved.
-    void also(std::uint32_t result, std::uint32_t of);
+    void gives_any(std::uint32_t result) { gives(result, kNoCall); }
 
     void comes(std::uint32_t variable, std::uint32_t term, std::uint32_t reason) {
         if (kept_) {
@@ -57,25 +72,21 @@ public:
         }
     }
 
+    const std::vector<Call>& calls() const noexcept { return calls_; } // in the order of the log
+
+    const std::vector<Made>& made() const noexcept { return made_; }
+
     const std::vector<Came>& came() const noexcept { return came_; }
 
-    /// What constraint `call` passes, if `result` is what it gives; null: not told.
-    const Arguments* passed_for(std::uint32_t result, std::uint32_t call) const;
-    /// What each call passes that gives `result`; empty where that is not told of one of them.
-    const std::vector<Arguments>& of(std::uint32_t result) const;
+    std::span<const std::uint32_t> types(const Call& call) const {
+        return std::span(types_).subspan(call.first, call.count);
+    }
 
 private:
-    struct Calls {
-        bool told = true;
-        std::vector<Arguments> all;
-    };
-
-    void given(std::uint32_t result, const Arguments* arguments);
-
     bool kept_ = false;
-    FlatMap<std::uint32_t, Arguments> by_call_;
-    FlatMap<std::uint32_t, std::uint32_t> made_; // by the call
-    FlatMap<std::uint32_t, Calls> by_result_;
+    std::vector<Call> calls_;
+    std::vector<std::uint32_t> types_;
+    std::vector<Made> made_;
     std::vector<Came> came_;
 };
 

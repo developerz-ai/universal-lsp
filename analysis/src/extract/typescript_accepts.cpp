@@ -236,14 +236,14 @@ private:
         return "c" + std::to_string(count);
     }
 
-    /// `'row'`, `=12`, `t` and `f`: what an argument that is written out may be too.
+    /// `'row'`, `=` for a number, `t` and `f`: what an argument that is written out may be too.
     std::string literal(TSNode node) const {
         const auto kind = type_of(node);
-        const auto text = parse::node_text(node, source_);
-        const auto written = kind == "string"   ? passed_text(text)
-                             : kind == "number" ? passed_number(text)
-                                                : std::string{};
-        return !written.empty()                        ? written
+        if (kind == "string") { // `''` for one that no argument is known to be, nor `'row'` is
+            const auto text = plain_text(parse::node_text(node, source_));
+            return text.empty() ? "''" : text;
+        }
+        return kind == "number"                        ? "="
                : kind == "true"                        ? "t"
                : kind == "false"                       ? "f"
                : kind == "null" || kind == "undefined" ? "u"

@@ -156,7 +156,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     } else if (accessor == "set") {
         (void)slot(solver_, klass, member, is_static); // a member, its type the getter's
     } else {
-        equal(slot(solver_, klass, member, is_static), f, name, "class.method");
+        const bool several = solver_.klass(klass).several.contains(member);
+        equal(slot(solver_, klass, member, is_static), several ? store_.unknown() : f, name,
+              "class.method");
     }
     if (!constructor && accessor.empty()) {
         const auto key = method_key(klass, is_static, member);

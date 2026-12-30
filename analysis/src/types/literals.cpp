@@ -131,9 +131,16 @@ TermId Generator::record(TSNode n, const NodeRule& r, int depth) {
             auto* b = lookup(text(c));
             types.push_back(b == nullptr ? store_.unknown() : b->read());
             hand_on(types.back());
-        } else {
-            (void)expr(c, depth + 1); // a spread or a method: the shape is not all known
+        } else { // a spread or a method: the shape is not all known
             closed = false;
+            const auto* mr = script() ? rule(c) : nullptr;
+            if (mr == nullptr || mr->role != Role::function) {
+                (void)expr(c, depth + 1);
+                continue;
+            }
+            TermId result = kNoId;
+            (void)function(c, *mr, kNoId, depth + 1, &result);
+            site(field(c, mr->name), SiteKind::def_type, result);
         }
     }
     return closed ? store_.record(labels, types) : store_.unknown();

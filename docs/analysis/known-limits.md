@@ -772,8 +772,9 @@ Then:
   signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
   call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
   and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
-  signatures of two interfaces of one name, of which no order is known. The call itself is a
-  candidate of each signature. Pinned: `SeveralSignatures`, `KeptTypes`.
+  signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
+  tells what it passes. The call itself is a candidate of each signature. Pinned:
+  `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps

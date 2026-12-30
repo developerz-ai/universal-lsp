@@ -63,7 +63,8 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
         return std::ranges::any_of(members, [&](TSNode m) { return type_of(m) == kind; });
     };
     // `{ [id: string]: Row }` has any member, and `{ (c: Ctx): void; name: string }` is called.
-    if (!(are("property_signature") || are("method_signature")) || are("call_signature")) {
+    if (!(are("property_signature") || are("method_signature") || are("construct_signature")) ||
+        are("call_signature")) {
         in_place_.emplace(n.id, walk.store_.unknown());
         return walk.store_.unknown();
     }

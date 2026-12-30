@@ -28,14 +28,14 @@ enum class TypeVia : std::uint8_t {
     member_path,
 };
 
-/// Behind the name in a step that calls: what the calls of it here pass, for the resolver to choose
-/// between the signatures of a TypeScript function. `pick;'a';n()` is what `pick('a', 1 + 2)`
+/// Behind the name in a step that calls, in TypeScript: what the calls of it here pass, for the
+/// resolver to choose between the signatures of a function. `pick;'a';n()` is what `pick('a', 1)`
 /// gives, `pick;'a'|n()` what one with a string and one with a number do, `on;'data';c1(1)` what
-/// `on` takes second in such a call, `pick()` that of a call without arguments. Each is `'row'` or
-/// `=12`, written out, or a mark: `s` a string, `n` a number, `b` a boolean, `t` true, `f` false,
-/// `u` null or undefined, `a` a list, `o` an object, `c` a function, `c1` one that says no type of
-/// its one parameter, `O` an object of a class, `x` anything; `S`, `N`, `B`, `A` and `C` are what a
-/// value's type says, not its text.
+/// `on` takes second in such a call, `pick()` that of a call without arguments. Each is a word that
+/// is written out, `'row'`, or a mark: `s` any other string, `n` a number, `b` a boolean, `t` true,
+/// `f` false, `u` null or undefined, `a` a list, `o` an object, `c` a function, `c1` one that says
+/// no type of its one parameter, `O` an object of a class, `x` anything; `S`, `N`, `B`, `A` and `C`
+/// are what a value's type says, not its text.
 inline constexpr char kPasses = ';';
 /// After kPasses: `make(...all)`, `make<Row>()`.
 inline constexpr std::string_view kNotTold = "?";
@@ -85,35 +85,17 @@ constexpr Taken taken(std::string_view step) noexcept {
             .passed = name.size() == open ? std::nullopt : passed}; // an argument there is
 }
 
-/// `'row'` for a text in any quotes, for an argument as for a type. One that a step cannot hold,
-/// with a blank or a comma in it, is told by a number of its own (FNV-1a). Empty for one with a
-/// `\\`.
-inline std::string passed_text(std::string_view quoted) {
-    const auto text = quoted.size() < 2 ? std::string_view{} : quoted.substr(1, quoted.size() - 2);
-    if (quoted.size() < 2 || text.find('\\') != std::string_view::npos) {
-        return {};
-    }
-    constexpr std::size_t kLongest = 40;
-    const auto plain = [](char c) {
-        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
-               c == '_' || c == '-';
-    };
-    if (text.size() <= kLongest && std::ranges::all_of(text, plain)) {
-        return "'" + std::string(text) + "'";
-    }
-    std::uint64_t hash = 0xcbf29ce484222325U;
-    for (const char c : text) {
-        hash = (hash ^ static_cast<unsigned char>(c)) * 0x100000001b3U;
-    }
-    return "'#" + std::to_string(hash) + "'";
-}
-
-/// `=12` for a number of digits alone; empty for any other.
-inline std::string passed_number(std::string_view digits) {
-    constexpr std::size_t kLongest = 18;
-    const bool plain = !digits.empty() && digits.size() <= kLongest &&
-                       std::ranges::all_of(digits, [](char c) { return c >= '0' && c <= '9'; });
-    return plain ? "=" + std::string(digits) : std::string{};
+/// `'row'` for a word in any quotes, as an argument and as a type; empty for any other text, which
+/// a step may not hold.
+inline std::string plain_text(std::string_view quoted) {
+    constexpr std::size_t kLongest = 32;
+    const auto text = quoted.size() < 3 ? std::string_view{} : quoted.substr(1, quoted.size() - 2);
+    const bool plain =
+        !text.empty() && text.size() <= kLongest && std::ranges::all_of(text, [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+                   c == '_' || c == '-';
+        });
+    return plain ? "'" + std::string(text) + "'" : std::string{};
 }
 
 /// The step of a member path that is the class itself, not an instance.

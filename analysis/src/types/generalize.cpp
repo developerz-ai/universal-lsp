@@ -133,6 +133,8 @@ TermId Solver::zonk_at(TermId t, int depth) {
     }
     TermId out = t;
     const Term term = store_.term(t);
+    const auto named = names_.find(t);
+    const auto name = named == names_.end() ? term.name : named->second;
     switch (term.kind) {
     case TermKind::nominal:
     case TermKind::function:
@@ -145,9 +147,9 @@ TermId Solver::zonk_at(TermId t, int depth) {
             a = zonk_at(a, depth + 1);
         }
         if (term.kind == TermKind::nominal) {
-            out = store_.nominal(term.name, args);
+            out = store_.nominal(name, args);
         } else if (term.kind == TermKind::foreign) {
-            out = store_.with_args(t, args);
+            out = store_.foreign(name, args.front());
         } else if (term.kind == TermKind::function) {
             const auto result = args.back();
             args.pop_back();
@@ -166,11 +168,20 @@ TermId Solver::zonk_at(TermId t, int depth) {
     case TermKind::prim:
     case TermKind::statics:
     case TermKind::table:
+        break;
     case TermKind::external:
+        out = store_.external(name);
         break;
     }
     zonked_[t] = out;
     return out;
+}
+
+void Solver::name(TermId t, Sym as) {
+    names_[t] = as;
+    if (!zonked_.empty()) {
+        zonked_.clear(); // what holds one; emptying it costs as much as it ever held
+    }
 }
 
 TermId Solver::zonk(TermId t) {

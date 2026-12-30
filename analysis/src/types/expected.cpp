@@ -59,8 +59,8 @@ TermId Expected::as_said(TermId of, std::string_view step, TSNode at, TSNode cal
     const auto out = walk_->store_.fresh_var(walk_->solver_.level());
     const auto read =
         walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
-    if (auto passed = passed_arguments(call, walk_->source_, {})) {
-        walk_->store_.passed().passes(read, std::move(*passed));
+    if (!ts_node_is_null(call)) {
+        walk_->store_.passed().calls(read, call, {});
     }
     return out;
 }
@@ -197,8 +197,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
     if (cr->role == Role::identifier && (bound == nullptr || bound->function())) {
         auto& store = walk_->store_;
         const auto taken = store.nominal(store.intern(takes(walk_->text(callee), parameter)));
-        return called_as(walk_->solver_, taken, passed_arguments(call, walk_->source_, {}),
-                         walk_->why(n, "expected"));
+        return called_as(walk_->solver_, taken, call, {}, walk_->why(n, "expected"));
     }
     if (cr->role == Role::identifier && walk_->rules_.closed_classes) {
         return read(bound->type, called_with(parameter), n); // what a variable holds is called

@@ -370,7 +370,9 @@ count as changed.
   second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe: `no` leaves it
   out, `yes` ends the search where all are of one body, and what is left has to give one type. To
   Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may hold
-  both; then each value's says by which calls it came (`types/called_types.hpp`).
+  both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is no
+  word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
+  hints are `find()`, whatever is passed, and there each signature may be the one.
 - **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
   that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
   are the definitions it has anyway (`create.scene`). Its hint says where it is, `{}:+30:16`: from the

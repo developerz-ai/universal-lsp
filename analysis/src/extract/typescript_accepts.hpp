@@ -7,6 +7,7 @@
 //   .    a type that is not read: maybe
 //   *    anything: `any`, `unknown`, a `T` that nothing else has a say in
 //   i    a symbol or a bigint
+//   =    one number, `''` one text that is no word
 //   c2   a function that takes two, and what it returns is not looked at; `c` any other
 //   ?s   may be left out, and `...s` any number of them; `...?` a list that says how many
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_TYPESCRIPT_ACCEPTS_HPP

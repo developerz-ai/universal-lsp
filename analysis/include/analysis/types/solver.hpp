@@ -166,9 +166,8 @@ public:
     TermId method(std::span<const TermId> params, TermId result,
                   std::span<const TermId> type_params);
 
-    /// A class the file declares, created on first use. What waits on the
-    /// class is retried at the next solve: change it through this reference
-    /// before then, never keep it across a solve.
+    /// A class the file declares, created on first use. What waits on the class is retried at the
+    /// next solve: change it through this reference before then, never keep it across a solve.
     ClassInfo& klass(Sym name);
 
     bool is_class(Sym name) const { return classes_.contains(name); }
@@ -180,9 +179,10 @@ public:
 
     const FlatMap<Sym, TermId>& table_fields(std::uint32_t table) const { return tables_[table]; }
 
-    /// `t` with every bound variable replaced, deeply; unknown past a depth
-    /// of 64 and for everything once the budget is exhausted.
+    /// `t` with every bound variable replaced, deeply; unknown past a depth of 64 and for
+    /// everything once the budget is exhausted. A term that got a name() has that.
     TermId zonk(TermId t);
+    void name(TermId t, Sym as);
 
     bool exhausted() const noexcept { return exhausted_; }
 
@@ -485,6 +485,7 @@ private:
     std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;
+    FlatMap<TermId, Sym> names_;
     // Scratch reused across calls: no allocation per unification.
     std::vector<Pair> pairs_;
     std::vector<TermId> stack_;

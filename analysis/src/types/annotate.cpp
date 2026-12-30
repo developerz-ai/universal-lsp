@@ -119,11 +119,6 @@ private:
     std::optional<Places> places_; // of a language whose classes scope types
 };
 
-/// `make()`, with what is passed: what `callee`, a function that another file has, gives.
-std::string called(const FileTypes& types, TermId type, std::string_view callee) {
-    return types.with_passed(types.foreign_base(type), std::string(callee) + "()");
-}
-
 /// The functions and the variables that a definition of the file has for itself. A call of `open`
 /// that nothing in the file is behind leads to another file's; what it gave is read in a function
 /// with an `open` of its own as well, and there the resolver would find that one.
@@ -179,7 +174,7 @@ std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId typ
         return local;
     }
     if (const auto callee = types.external_callee(type); !callee.empty()) {
-        return called(types, type, callee);
+        return std::string(callee) + "()";
     }
     auto path = types.foreign_path(type, true);
     return path.empty() ? path : locals.seen_from(at, in, std::move(path));
@@ -267,11 +262,15 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     std::optional<Hidden> hidden;
     // Whether the function that a value of `type` comes from is another one in definition `in`.
     const auto hides = [&](std::uint32_t in, TermId type) {
+        if (!script || in == extract::kNone) {
+            return false;
+        }
         const auto base = types.foreign_base(type);
-        const std::string function(types.external_callee(base));
-        const auto taken = types.nominal_name(base); // `on(1)`, what it takes
-        const auto callee = function.empty() ? extract::taken(taken).callee : function;
-        if (!script || in == extract::kNone || callee.empty()) {
+        const auto function = types.external_callee(base);
+        const auto taken = function.empty() ? types.nominal_name(base) : ""; // `on(1)`
+        const auto callee =
+            function.empty() ? extract::taken(taken).callee : extract::called(function).name;
+        if (callee.empty()) {
             return false;
         }
         if (!hidden) {
@@ -331,8 +330,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         } else if (const auto own = types.built_in(type); !own.empty()) {
             say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
-            const auto call = called(types, type, callee);
-            say(call.substr(0, call.size() - 2), extract::TypeVia::call_result);
+            say(std::string(callee), extract::TypeVia::call_result);
         } else if (auto path = on_name(r, type); !path.empty()) {
             say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         } else if (python) {
@@ -405,11 +403,12 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
-                   !callee.empty() && (python || std::ranges::binary_search(functions, callee) ||
-                                       std::ranges::binary_search(providers, i))) {
+                   !callee.empty() &&
+                   (python || std::ranges::binary_search(functions, extract::called(callee).name) ||
+                    std::ranges::binary_search(providers, i))) {
             // `store = Store()` with an imported class, `store = make()` with an imported function;
             // `return Store()` of what nobody calls.
-            d.type[i] = add(held(*it->second, called(types, type, callee)));
+            d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (const auto of = types.self_of(types.foreign_base(type));
                    (python || script) && !of.empty() && of == around) {
             // `this.me()`, where a base in another file has `me`: of whom this one is read of.

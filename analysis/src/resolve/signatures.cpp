@@ -22,6 +22,11 @@ std::string_view cut(std::string_view& rest, char mark) {
     return out;
 }
 
+/// Whether a file of `language` says of a call without marks that it passes nothing.
+bool tells_calls(std::string_view language) {
+    return language == "typescript" || language == "tsx";
+}
+
 /// The kind of value a mark tells: a text for `'row'`, `s` and `S`.
 char kind_of(std::string_view mark) {
     switch (mark.empty() ? 'x' : mark.front()) {
@@ -85,8 +90,8 @@ Tri takes_one(std::string_view part, std::string_view argument) {
         return sure;
     }
     // `'row'` and `'desk'`, `t` and `f`; a text that is not written out may be either.
-    const bool written = argument.front() == '\'' || argument.front() == '=' || given == 'b';
-    return written && argument != "b" && argument != "B" ? Tri::no : Tri::maybe;
+    const bool written = argument.front() == '\'' || argument == "t" || argument == "f";
+    return written ? Tri::no : Tri::maybe;
 }
 
 Tri takes(std::string_view type, std::string_view argument) {
@@ -172,7 +177,10 @@ std::vector<SymRef> Signatures::meant(std::span<const SymRef> targets,
         }
     }
     std::ranges::stable_sort(seen, {}, &SymRef::def); // as they are written
-    if (!passed || std::ranges::any_of(seen, [](SymRef t) { return t.def == extract::kNone; })) {
+    const bool told =
+        passed && (!passed->empty() || (tells_calls(in_.self_.language) &&
+                                        tells_calls(in_.rec(in_.ws_.speaker).language)));
+    if (!told || std::ranges::any_of(seen, [](SymRef t) { return t.def == extract::kNone; })) {
         return seen;
     }
     std::vector<SymRef> out;

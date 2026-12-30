@@ -208,7 +208,9 @@ TermId TypeStore::with_args(TermId id, std::span<const TermId> args) {
     const auto old = labels(id); // of a record alone
     const std::vector<Sym> names(old.begin(), old.end());
     const auto made = cons(t.kind, t.name, args, names);
-    passed_.also(made, id);
+    if (t.kind == TermKind::foreign && made != id) {
+        passed_.gives_any(made); // as `id` is, of which other calls passed something else
+    }
     return made;
 }
 

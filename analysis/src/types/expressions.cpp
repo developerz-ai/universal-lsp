@@ -418,10 +418,8 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     // What a function of another file gives, or one with several signatures: the resolver holds
     // each against what is passed.
     const auto as_resolved = [&] {
-        const auto given = store_.external(store_.intern(text(callee)));
-        return script()
-                   ? called_as(solver_, given, passed_arguments(n, source_, args), why(n, "call"))
-                   : given;
+        return called_as(solver_, store_.external(store_.intern(text(callee))), n, args,
+                         why(n, "call"));
     };
     if (bound != nullptr && bound->overloaded) {
         for (const auto a : arg_nodes) {
@@ -478,9 +476,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
-    if (auto passed = script() ? passed_arguments(n, source_, args) : std::nullopt) {
-        store_.passed().passes(made, std::move(*passed));
-    }
+    store_.passed().calls(made, n, std::span<const TermId>(args).subspan(first));
     if (const auto whose = rules_.style == Style::python || script() ? object : on;
         whose != kNoId) {
         solver_.called_on(made, whose);

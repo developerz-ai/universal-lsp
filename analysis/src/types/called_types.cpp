@@ -1,71 +1,173 @@
 #include "called_types.hpp"
 
 #include "analysis/extract/type_hints.hpp"
-#include "analysis/types/infer.hpp"
+#include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/query_runner.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <tuple>
+#include <utility>
 
-namespace ulsp::analysis::types {
-namespace detail {
+namespace ulsp::analysis::types::detail {
+namespace {
 
-std::optional<std::string> marks_of(const TypeStore& store, std::string_view array,
-                                    std::span<const PassedArguments::Arguments> calls) {
-    const auto mark = [&](const PassedArguments::Argument& argument) -> std::string {
-        if (!argument.mark.empty()) {
-            return argument.mark;
+using parse::field;
+using parse::type_of;
+
+/// `c2` of `(row, at) => { ... }`, whose parameters are what the signature says; `c` of a function
+/// that says a type itself, or takes any number.
+std::string function_mark(TSNode function) {
+    if (!ts_node_is_null(field(function, "parameter"))) { // `row => ...`
+        return "c1";
+    }
+    std::size_t count = 0;
+    for (const TSNode each : parse::named_children(field(function, "parameters"))) {
+        if (ts_node_is_extra(each)) {
+            continue;
         }
-        // As it is: a `string | null` that is known to be null by then is no string.
-        const auto& t = store.term(store.shallow_const(argument.type));
-        const auto name = t.kind == TermKind::prim || t.kind == TermKind::nominal
-                              ? store.name(t.name)
-                              : std::string_view{};
-        if (t.kind == TermKind::function) {
-            return "C";
+        const auto pattern = type_of(each) == "required_parameter" ? field(each, "pattern") : each;
+        const auto kind = type_of(pattern);
+        if ((kind != "identifier" && kind != "object_pattern" && kind != "array_pattern") ||
+            !ts_node_is_null(field(each, "type")) || !ts_node_is_null(field(each, "value"))) {
+            return "c";
         }
-        if (t.kind == TermKind::nominal) {
-            return !name.empty() && name == array ? "A" : "x";
-        }
-        return name == "string" ? "S" : name == "number" ? "N" : name == "boolean" ? "B" : "x";
+        ++count;
+    }
+    return "c" + std::to_string(count);
+}
+
+/// The mark of an argument whose text tells what it is; empty for any other.
+std::string written_mark(TSNode argument, std::string_view source) {
+    using Mark = std::pair<std::string_view, std::string_view>;
+    static constexpr std::array kMarks{
+        Mark{"template_string", "s"}, Mark{"number", "n"}, Mark{"true", "t"},
+        Mark{"false", "f"},           Mark{"null", "u"},   Mark{"undefined", "u"},
+        Mark{"array", "a"},           Mark{"object", "o"}, Mark{"regex", "O"},
+        Mark{"new_expression", "O"},
     };
-    constexpr std::size_t kMostWays = 8;
-    std::vector<std::string> ways;
-    for (const auto& arguments : calls) {
-        std::string one;
-        for (const auto& argument : arguments) {
-            one += (&argument == &arguments.front() ? "" : ";") + mark(argument);
-        }
-        if (std::ranges::find(ways, one) == ways.end()) {
-            ways.push_back(std::move(one));
-        }
+    const auto kind = type_of(argument);
+    const auto text = parse::node_text(argument, source);
+    if (kind == "string") {
+        const auto literal = extract::plain_text(text);
+        return literal.empty() ? "s" : literal;
     }
-    if (ways.empty() || ways.size() > kMostWays) {
-        return std::nullopt;
+    if (kind == "arrow_function" || kind == "function_expression") {
+        return function_mark(argument);
     }
-    std::ranges::sort(ways); // by what is written, not where
+    const auto known = std::ranges::find(kMarks, kind, &Mark::first);
+    const bool big = kind == "number" && text.ends_with('n'); // `1n`
+    return std::string(known == kMarks.end() || big ? std::string_view{} : known->second);
+}
+
+} // namespace
+
+std::string CalledTypes::mark(TSNode argument, TermId type) const {
+    if (auto written = written_mark(argument, source_); !written.empty()) {
+        return written;
+    }
+    // As it is: a `string | null` that is known to be null by then is no string.
+    const auto& t = store_.term(store_.shallow_const(type));
+    const auto name = t.kind == TermKind::prim || t.kind == TermKind::nominal ? store_.name(t.name)
+                                                                              : std::string_view{};
+    if (t.kind == TermKind::nominal) {
+        return !name.empty() && name == array_ ? "A" : "x";
+    }
+    return t.kind == TermKind::function ? "C"
+           : name == "string"           ? "S"
+           : name == "number"           ? "N"
+           : name == "boolean"          ? "B"
+                                        : "x";
+}
+
+std::string CalledTypes::passed(std::uint32_t call) const {
+    constexpr std::uint32_t kMostArguments = 16;
+    const auto& calls = store_.passed().calls();
+    const auto at = std::ranges::lower_bound(calls, call, {}, &PassedArguments::Call::constraint);
+    if (at == calls.end() || at->constraint != call) {
+        return std::string(extract::kNotTold);
+    }
+    const auto list = field(at->node, "arguments");
+    if (type_of(list) != "arguments" || ts_node_named_child_count(list) > kMostArguments ||
+        !ts_node_is_null(field(at->node, "type_arguments"))) {
+        return std::string(extract::kNotTold); // `make<Row>()`, and a template behind a name
+    }
+    const auto types = store_.passed().types(*at);
     std::string out;
-    for (const auto& way : ways) {
-        out += (&way == &ways.front() ? extract::kPasses : extract::kOrPasses) + way;
+    std::size_t place = 0;
+    for (const TSNode each : parse::named_children(list)) {
+        if (ts_node_is_extra(each)) {
+            continue;
+        }
+        if (type_of(each) == "spread_element") {
+            return std::string(extract::kNotTold);
+        }
+        out += place == 0 ? "" : std::string(1, extract::kPasses);
+        out += mark(each, place < types.size() ? types[place] : store_.unknown());
+        ++place;
     }
     return out;
 }
 
-std::string marked(std::string_view step, std::string_view marks) {
-    std::string out(step);
-    return out.insert(std::min(step.rfind('('), step.size()), marks);
+Sym CalledTypes::named(const Term& t, std::vector<std::string> ways) {
+    constexpr std::size_t kMostWays = 8;
+    std::ranges::sort(ways); // by what is written, not where
+    const auto same = std::ranges::unique(ways);
+    ways.erase(same.begin(), same.end());
+    const std::string name(store_.name(t.name));
+    const auto open = std::min(name.rfind('('), name.size());
+    std::string passed;
+    if (ways.size() > kMostWays || std::ranges::find(ways, extract::kNotTold) != ways.end()) {
+        // `on(1)`, what some call of it takes second, says by itself that it is not told which.
+        const bool taken = name.size() > open + 2;
+        passed = taken ? "" : extract::kPasses + std::string(extract::kNotTold);
+    } else if (ways.size() > 1 || !ways.front().empty()) { // `make()` passes nothing
+        for (const auto& way : ways) {
+            passed += (&way == &ways.front() ? extract::kPasses : extract::kOrPasses) + way;
+        }
+    }
+    return passed.empty() ? t.name
+                          : store_.intern(name.substr(0, open) + passed + name.substr(open));
 }
 
-CalledTypes::CalledTypes(TypeStore& store, const Solver& solver, std::string_view array)
-    : store_(store), solver_(solver), array_(array) {
+CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view array,
+                         std::string_view source)
+    : store_(store), solver_(solver), array_(array), source_(source), made_(store.passed().made()) {
+    const auto key = [](const PassedArguments::Made& each) {
+        return std::tuple(each.result, each.call);
+    };
+    std::ranges::sort(made_, {}, key);
+    const auto again = std::ranges::unique(made_, {}, key); // solved twice
+    made_.erase(again.begin(), again.end());
+    // A receiver is a term before what is read of it is one.
+    for (std::size_t from = 0; from < made_.size();) {
+        const auto result = made_[from].result;
+        std::vector<std::string> ways;
+        for (; from < made_.size() && made_[from].result == result; ++from) {
+            ways.push_back(passed(made_[from].call));
+        }
+        solver_.name(result, named(store_.term(result), std::move(ways)));
+    }
     for (auto each : store.passed().came()) {
-        const auto& t = store.term(each.term);
-        if (t.kind == TermKind::foreign || t.kind == TermKind::external ||
-            (t.kind == TermKind::nominal && store.name(t.name).ends_with(')'))) {
+        const auto kind = store.term(each.term).kind;
+        if (kind == TermKind::foreign || kind == TermKind::external ||
+            (kind == TermKind::nominal && store.name(store.term(each.term).name).ends_with(')'))) {
             each.variable = store.find(each.variable);
             came_.push_back(each);
         }
     }
-    std::ranges::stable_sort(came_, {}, &PassedArguments::Came::variable);
+    std::ranges::stable_sort(came_, {}, &Came::variable);
+}
+
+TermId CalledTypes::of(TermId origin, TermId type) {
+    if (came_.empty() || store_.term(type).kind == TermKind::unknown) {
+        return type; // in doubt, for one
+    }
+    const auto solved = store_.shallow(origin);
+    const auto out = named(solved, origin, 0);
+    return out == solved ? type : out;
 }
 
 std::span<const PassedArguments::Came> CalledTypes::came_to(TermId origin) {
@@ -73,18 +175,19 @@ std::span<const PassedArguments::Came> CalledTypes::came_to(TermId origin) {
     if (t.kind != TermKind::var) {
         return {};
     }
-    const auto found =
-        std::ranges::equal_range(came_, store_.find(t.name), {}, &PassedArguments::Came::variable);
+    const auto found = std::ranges::equal_range(came_, store_.find(t.name), {}, &Came::variable);
     return {found.begin(), found.end()};
 }
 
 TermId CalledTypes::receiver(TermId type, std::uint32_t reason, int depth) {
     const auto on = store_.args(type)[0];
+    const auto any = solver_.zonk(on);
     const auto& log = solver_.log();
-    const auto& c = log[reason];
     const auto as_read = [&](TermId origin) {
-        return store_.shallow(origin) == on ? named(on, origin, depth + 1) : on;
+        const auto one = store_.shallow(origin) == on ? named(on, origin, depth + 1) : on;
+        return one == on ? any : one;
     };
+    const auto& c = log[reason];
     switch (c.kind) {
     case ConstraintKind::member_read:
     case ConstraintKind::await_:
@@ -95,10 +198,10 @@ TermId CalledTypes::receiver(TermId type, std::uint32_t reason, int depth) {
         auto out = kNoId;
         for (const auto& read : came_to(c.a)) {
             const auto& of = log[read.reason];
-            const auto one = of.kind == ConstraintKind::member_read ? as_read(of.a) : on;
-            out = out == kNoId || out == one ? one : on;
+            const auto one = of.kind == ConstraintKind::member_read ? as_read(of.a) : any;
+            out = out == kNoId || out == one ? one : any;
         }
-        return out == kNoId ? on : out;
+        return out == kNoId ? any : out;
     }
     case ConstraintKind::equal:
     case ConstraintKind::flows:
@@ -108,13 +211,13 @@ TermId CalledTypes::receiver(TermId type, std::uint32_t reason, int depth) {
     case ConstraintKind::narrow:
         break;
     }
-    return on;
+    return any;
 }
 
 TermId CalledTypes::named(TermId type, TermId origin, int depth) {
     const auto came = came_to(origin);
     if (came.empty() || depth > kDeepest ||
-        std::ranges::any_of(came, [&](const auto& each) { return each.term != type; })) {
+        std::ranges::any_of(came, [&](const Came& each) { return each.term != type; })) {
         return type;
     }
     const auto variable = came.front().variable;
@@ -125,50 +228,26 @@ TermId CalledTypes::named(TermId type, TermId origin, int depth) {
     const bool member = t.kind == TermKind::foreign;
     auto on = kNoId;
     bool told = true;
-    std::vector<PassedArguments::Arguments> calls;
+    std::vector<std::string> ways;
     for (const auto& each : came) {
-        const auto* passed = store_.passed().passed_for(type, each.reason);
-        told = told && passed != nullptr;
+        const std::tuple call(type, each.reason);
+        told = told && std::ranges::binary_search(made_, call, {}, [](const auto& made) {
+                   return std::tuple(made.result, made.call);
+               });
         if (told) {
-            calls.push_back(*passed);
+            ways.push_back(passed(each.reason));
         }
         if (member) {
             const auto one = receiver(type, each.reason, depth);
-            on = on == kNoId || on == one ? one : store_.args(type)[0];
+            on = on == kNoId || on == one ? one : solver_.zonk(store_.args(type)[0]);
         }
     }
-    const auto marks = told ? marks_of(store_, array_, calls) : std::nullopt;
-    const auto name = marks ? store_.intern(marked(store_.name(t.name), *marks)) : t.name;
+    const auto name = told ? named(t, std::move(ways)) : store_.term(solver_.zonk(type)).name;
     const auto out = member                         ? store_.foreign(name, on)
                      : t.kind == TermKind::external ? store_.external(name)
                                                     : store_.nominal(name);
-    if (!marks) {
-        store_.passed().also(out, type);
-    }
     known_.emplace(variable, out);
     return out;
 }
 
-} // namespace detail
-
-std::string FileTypes::with_passed(TermId type, std::string_view step) const {
-    const auto open = step.rfind('(');
-    if (rules_.style != Style::typescript || open == std::string_view::npos || open == 0 ||
-        !step.ends_with(')') || step.starts_with(extract::kSyntaxStep) ||
-        step.starts_with(extract::kProvidedType)) {
-        return std::string(step);
-    }
-    const std::string call(step.substr(0, std::min(step.find(extract::kPasses), open)));
-    const auto rest = step.substr(open);
-    const auto name = store_.name(store_.term(type).name);
-    const auto at = name.find(extract::kPasses);
-    // `on(1)`, what some call of it takes second, says by itself that it is not told which.
-    const auto any = rest == "()" ? extract::kPasses + std::string(extract::kNotTold) : "";
-    const auto marks =
-        at != std::string_view::npos
-            ? std::string(name.substr(at, std::min(name.rfind('('), name.size()) - at))
-            : detail::marks_of(store_, rules_.array_type, store_.passed().of(type)).value_or(any);
-    return call + (marks.size() == 1 ? "" : marks) + std::string(rest); // `make()` passes nothing
-}
-
-} // namespace ulsp::analysis::types
+} // namespace ulsp::analysis::types::detail

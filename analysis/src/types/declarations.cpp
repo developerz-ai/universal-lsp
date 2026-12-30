@@ -46,10 +46,7 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
         return;
     }
     if (nr == nullptr || nr->role != Role::identifier) {
-        (void)function(n, r, kNoId, depth, &result);
-        if (script()) { // `find() {}` in an object: what a call gives
-            site(name, SiteKind::def_type, result);
-        }
+        (void)function(n, r, kNoId, depth, &result); // an object-literal method
         return;
     }
     if (!scopes_.back().names.contains(text(name))) {
@@ -59,14 +56,16 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
                              .arity = kNoId});
     }
     const auto x = lookup(text(name))->type;
+    const bool several = lookup(text(name))->several;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
     const auto around = parse::parent_of(n);
     const bool decorated = rules_.style == Style::python && !ts_node_is_null(around) &&
                            std::string_view(ts_node_type(around)) == "decorated_definition";
     arity.known = arity.known && !decorated;
-    // `@swap def make()`: the name is what `swap` gave.
-    equal(x, decorated ? store_.unknown() : f, name, "function");
+    // `@swap def make()`: the name is what `swap` gave. Of several signatures it is none, and what
+    // each gives stays its own.
+    equal(x, decorated || several ? store_.unknown() : f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
     if (auto* again = lookup(text(name)); again != nullptr && again->type == x) {

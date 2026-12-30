@@ -103,7 +103,10 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
     // `store.New()`, `conf.LIMIT`: no type, a module this file imports. `x: store` is no program,
     // and says of `x` nothing for certain.
     if (sees_by_import()) {
-        if (auto o = module_member(type, name, context, enclosing); o.certain()) {
+        // Of a function with several signatures each is meant by some call (Signatures).
+        const bool script = self_.unseen_names == extract::UnseenNames::es_module;
+        if (auto o = module_member(type, name, context, enclosing);
+            o.certain() || (script && o.closed)) {
             return or_module ? o : Outcome{};
         }
     }

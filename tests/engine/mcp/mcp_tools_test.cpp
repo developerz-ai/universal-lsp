@@ -121,7 +121,8 @@ TEST_F(EngineMcpTools, ImpactOfHandles) {
 
 TEST_F(EngineMcpTools, ImpactOfADiff) {
     golden("tools/impact_diff.txt", "impact",
-           R"({"diff":"--- a/src/config.ts\n+++ b/src/config.ts\n@@ -7,1 +7,1 @@\n-x\n+y\n"})");
+           R"({"diff":"--- a/src/config.ts\n+++ b/src/config.ts\n@@ -7,1 +7,1 @@\n)"
+           R"(-  return null;\n+  return { path: \"\", verbose: false };\n"})");
 }
 
 TEST_F(EngineMcpTools, ImpactOfFileRanges) {

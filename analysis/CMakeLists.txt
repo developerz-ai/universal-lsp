@@ -197,6 +197,7 @@ add_library(ulsp_analysis
     src/resolve/invalidation.cpp
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/java_parameters.cpp
     src/resolve/jvm_source_roots.cpp
     src/resolve/kept_inside.cpp
     src/resolve/kotlin_extensions.cpp

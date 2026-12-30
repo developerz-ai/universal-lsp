@@ -1,5 +1,6 @@
 #include "index/taken_names.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/hash.hpp"
@@ -146,62 +147,115 @@ NameUse use_at(std::uint32_t file, std::string_view text, std::uint32_t at, std:
             .code = core::one_line(std::string(core::utf8::head(code, longest)))};
 }
 
-} // namespace
-
-std::vector<NameUse> taken_names(const IndexSnapshot& snap, std::uint32_t node,
-                                 std::span<const SitePlace> places, std::string_view name,
-                                 const NameScan& scan) {
-    const auto row = snap.graph().ref(node).row;
-    const auto length = snap.symbols().name(row).size();
-    const auto kind =
-        snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
-    std::map<std::uint32_t, std::vector<std::uint32_t>> files;
-    for (const SitePlace& place : places) {
-        files[place.file].push_back(place.begin);
+/// What a rename asks of one file after the other.
+class Search {
+public:
+    Search(const IndexSnapshot& snap, std::uint32_t node, std::string_view name,
+           const NameScan& scan)
+        : snap_(snap), name_(name), scan_(scan) {
+        const auto row = snap.graph().ref(node).row;
+        length_ = static_cast<std::uint32_t>(snap.symbols().name(row).size());
+        kind_ = snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
     }
-    std::vector<NameUse> out;
-    for (const auto& [file, begins] : files) {
-        const auto& record = *snap.files()[file];
-        if (record.is_config() || !record.extracted->failure.empty()) {
-            continue;
-        }
-        const FileText held(scan, record.path);
+
+    bool expired() const { return scan_.expired && scan_.expired(); }
+
+    /// Adds what the names at `begins` of `file` would mean. False: it was not read to its end.
+    bool read(std::uint32_t file, const std::vector<std::uint32_t>& begins,
+              std::vector<NameUse>& out) const {
+        const auto& record = *snap_.files()[file];
+        const FileText held(scan_, record.path);
         const auto text = held.view();
-        const auto content = has_word(text, name) ? core::hash128(text) : core::Hash128{};
-        const auto* language = snap.languages().find(record.language());
-        if (content != record.content || language == nullptr) {
-            continue;
+        if (!has_word(text, name_)) {
+            return true;
         }
-        analysis::parse::TimeLimit limit(kNamesTime);
+        const auto content = core::hash128(text);
+        const auto* language = snap_.languages().find(record.language());
+        if (content != record.content || !record.extracted->failure.empty() ||
+            language == nullptr) {
+            return false;
+        }
+        const analysis::parse::TimeLimit limit(kNamesTime);
         const auto facts = record.extracted->full();
-        const Declared declared(*facts, name, kind, language->rules().receivers.implicit_self);
-        NameSyntax syntax(snap.read_places(), record.path, *language, snap.languages(), text,
-                          content, *facts, scan.stop, record.extracted->prose());
+        const Declared declared(*facts, name_, kind_, language->rules().receivers.implicit_self);
+        NameSyntax syntax(snap_.read_places(), record.path, *language, snap_.languages(), text,
+                          content, *facts, scan_.stop, record.extracted->prose());
         std::set<std::uint32_t> found;
+        bool whole = true;
         for (const auto begin : begins) {
-            const auto end = begin + static_cast<std::uint32_t>(length);
-            const auto place = syntax.at(begin, end);
-            const bool alone =
-                place.kind == NamePlace::Kind::plain || place.kind == NamePlace::Kind::local;
-            const bool behind = !place.receiver.empty() && !place.given;
-            if (!alone || behind || declared.declares_member(begin)) {
-                continue;
+            whole = !expired();
+            if (!whole) {
+                break;
             }
-            const auto spoken = place.language == nullptr ? language->id() : place.language->id();
-            auto at = variables_are_apart(spoken, text, end) ? std::nullopt
-                                                             : syntax.in_sight(name, begin);
-            at = at ? at : declared.seen_from(begin);
-            if (at && !declared.in_one_import(*at, begin)) {
+            if (const auto at = meant(syntax, declared, *language, text, begin)) {
                 found.insert(*at);
             }
         }
         for (const auto at : found) {
-            out.push_back(use_at(file, text, at, name.size()));
+            out.push_back(use_at(file, text, at, name_.size()));
+        }
+        return whole && !limit.over() && !scan_.stop.stop_requested();
+    }
+
+private:
+    /// Where that is declared which the name at `begin` would mean.
+    std::optional<std::uint32_t> meant(NameSyntax& syntax, const Declared& declared,
+                                       const analysis::parse::Language& language,
+                                       std::string_view text, std::uint32_t begin) const {
+        const auto end = begin + length_;
+        const auto place = syntax.at(begin, end);
+        const bool alone =
+            place.kind == NamePlace::Kind::plain || place.kind == NamePlace::Kind::local;
+        const bool behind = !place.receiver.empty() && !place.given;
+        if (!alone || behind || declared.declares_member(begin)) {
+            return std::nullopt;
+        }
+        const auto spoken = place.language == nullptr ? language.id() : place.language->id();
+        auto at =
+            variables_are_apart(spoken, text, end) ? std::nullopt : syntax.in_sight(name_, begin);
+        at = at ? at : declared.seen_from(begin);
+        return at && declared.in_one_import(*at, begin) ? std::nullopt : at;
+    }
+
+    const IndexSnapshot& snap_;
+    std::string_view name_;
+    const NameScan& scan_;
+    std::uint32_t length_ = 0;
+    DefKind kind_ = DefKind::function;
+};
+
+} // namespace
+
+TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
+                       std::span<const SitePlace> places, std::string_view name,
+                       const NameScan& scan) {
+    std::map<std::uint32_t, std::vector<std::uint32_t>> files;
+    for (const SitePlace& place : places) {
+        files[place.file].push_back(place.begin);
+    }
+    const Search search(snap, node, name, scan);
+    TakenNames out;
+    bool late = false;
+    for (const auto& [file, begins] : files) {
+        const auto& record = *snap.files()[file];
+        if (record.is_config()) {
+            continue;
+        }
+        late = late || search.expired();
+        // Of a file that nobody has the time to open, the words that it was indexed with.
+        const bool read = late
+                              ? !analysis::extract::may_have(record.extracted->beside().words, name)
+                              : search.read(file, begins, out.declared);
+        if (!read) {
+            out.unread.push_back(file);
         }
     }
-    std::ranges::sort(out, {}, [&](const NameUse& use) {
-        return std::tie(snap.files()[use.file]->path, use.begin);
-    });
+    const auto path = [&](std::uint32_t file) -> const std::string& {
+        return snap.files()[file]->path;
+    };
+    std::ranges::sort(out.unread, {}, path);
+    std::ranges::sort(out.declared, {},
+                      [&](const NameUse& use) { return std::tie(path(use.file), use.begin); });
     return out;
 }
 

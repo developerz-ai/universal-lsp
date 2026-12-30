@@ -643,6 +643,8 @@ the type it is written on: where that is a library's, on each value of a library
 **The new name may be taken** where it is written: by a parameter, a variable, a definition or an import
 of that file, and one of the two then hides the other (`fetch(fetch)`). The answer lists each such thing
 under `` `fetch` is something else there too `` (`engine/src/index/taken_names.hpp`), and stops nothing.
+It gets half of the time that the search leaves: a file that was not read for it, or took too long, is
+named under ``not read for a `fetch` of its own``.
 
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:

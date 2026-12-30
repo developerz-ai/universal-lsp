@@ -12,7 +12,8 @@
 namespace ulsp::mcp::detail {
 
 /// What is called `new_name` beside the definition `row`, and in sight of `places`, where the
-/// symbol is to be given it (index/taken_names.hpp). "" for nothing.
+/// symbol is to be given it (index/taken_names.hpp), and the files of those that were not read for
+/// it. "" for nothing.
 std::string taken_lines(const ToolEnv& env, indexer::Row row, const std::string& new_name,
                         std::span<const indexer::SitePlace> places);
 

@@ -26,6 +26,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace ulsp::core {
@@ -97,11 +98,16 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     return task;
 }
 
-/// The background pool's queue and the threads that drain it, in LPT windows.
+/// The background pool's queue and the threads that drain it, in LPT windows. The first starts
+/// with the lane. Whoever takes a task when all others work starts the next, up to `threads`, so
+/// one is always there for a task to come: a daemon has two pools for each workspace, of which
+/// most never have two tasks at once. None ends before the lane does.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
 
+    /// Throws IoError when the system gives it no thread at all; with fewer than `threads` it
+    /// goes on.
     Lane(std::size_t threads, Priority priority);
     /// `cancel()`, then join.
     ~Lane();
@@ -135,8 +141,17 @@ private:
     void stop_running();
     void work(const std::stop_token& stop, std::size_t slot);
     std::optional<QueuedTask> pop_locked();
+    Result<std::monostate> start_worker_locked();
+    /// The worker that calls it has a task now.
+    void keep_one_idle_locked();
 
+    std::size_t most_;
+    Priority priority_;
+    /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
+    int nice_;
     std::mutex mutex_;
+    /// Workers without a task, those that did not come to ask for one yet too.
+    std::size_t idle_ = 0;
     std::condition_variable_any ready_;
     bool stopping_ = false;
     /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
@@ -147,7 +162,8 @@ private:
     /// Sized with `running_`: `cancel()` copies the running sources here under
     /// the lock and requests stop after releasing it, allocating nothing.
     std::vector<std::stop_source> to_stop_;
-    std::vector<std::jthread> threads_; // last: joined before the rest is destroyed
+    /// Grows under the lock until `stopping_`. Last: joined before the rest is destroyed.
+    std::vector<std::jthread> threads_;
 };
 
 } // namespace detail

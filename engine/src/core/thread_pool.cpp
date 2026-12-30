@@ -2,6 +2,7 @@
 
 #include "engine/core/cgroup.hpp"
 #include "engine/core/heap.hpp"
+#include "engine/core/start_thread.hpp"
 #include "engine/crash/crash.hpp"
 
 #include <algorithm>
@@ -75,18 +76,25 @@ constexpr long ioprio_who_process = 1;
 constexpr long ioprio_best_effort_lowest = (2L << 13) | 7;
 #endif
 
-/// Best effort (see Priority): a refusal leaves the thread at normal priority.
+int nice_of_this_thread() noexcept {
+#if defined(__linux__)
+    errno = 0;
+    const int nice = ::getpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()));
+    return errno == 0 ? nice : 0;
+#else
+    return 0;
+#endif
+}
+
+/// Best effort (see Priority): a refusal leaves the thread at normal priority. `above`: the nice
+/// value it is to be below.
 /// Lower, never starved: no SCHED_IDLE and no idle I/O class, because the
 /// background pool also runs the demand indexing a waiting request needs
 /// (session/demand.hpp) — under a build on every core those would never run.
-void lower_this_thread() noexcept {
+void lower_this_thread([[maybe_unused]] int above) noexcept {
 #if defined(__linux__)
     const auto tid = static_cast<id_t>(::gettid());
-    errno = 0;
-    const int nice = ::getpriority(PRIO_PROCESS, tid);
-    if (errno == 0) {
-        ::setpriority(PRIO_PROCESS, tid, std::min(nice + background_nice, max_nice));
-    }
+    ::setpriority(PRIO_PROCESS, tid, std::min(above + background_nice, max_nice));
     ::syscall(SYS_ioprio_set, ioprio_who_process, tid, ioprio_best_effort_lowest);
 #elif defined(__APPLE__)
     // The lowest place in the default class. Not PRIO_DARWIN_BG, nor the utility class: the
@@ -100,23 +108,49 @@ void lower_this_thread() noexcept {
 
 } // namespace
 
+void no_thread(const std::system_error& refused) {
+    throw IoError("core::start_thread", "cannot start a thread: " + refused.code().message(),
+                  "raise the limit on threads (`ulimit -u`, the pids limit of the container, "
+                  "TasksMax of the service), or set ULSP_MAX_THREADS lower");
+}
+
 Lane::Lane(std::size_t threads, Priority priority)
-    : running_(threads, std::stop_source{std::nostopstate}),
+    : most_(threads), priority_(priority), nice_(nice_of_this_thread()),
+      running_(threads, std::stop_source{std::nostopstate}),
       to_stop_(threads, std::stop_source{std::nostopstate}) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
                              "size pools with core::thread_count(), which never returns 0");
     }
     threads_.reserve(threads);
-    for (std::size_t slot = 0; slot < threads; ++slot) {
-        threads_.emplace_back([this, slot, priority](const std::stop_token& stop) {
-            const crash::ThreadScope thread(priority == Priority::background ? "background worker"
-                                                                             : "worker");
-            if (priority == Priority::background) {
-                lower_this_thread();
-            }
-            work(stop, slot);
-        });
+    const std::scoped_lock lock(mutex_);
+    static_cast<void>(start_worker_locked().value());
+}
+
+Result<std::monostate> Lane::start_worker_locked() {
+    const auto body = [this, slot = threads_.size()](const std::stop_token& stop) {
+        const bool lower = priority_ == Priority::background;
+        const crash::ThreadScope thread(lower ? "background worker" : "worker");
+        if (lower) {
+            lower_this_thread(nice_);
+        }
+        work(stop, slot);
+    };
+    try {
+        threads_.push_back(start_thread(body));
+    } catch (const IoError& refused) {
+        return fail(refused);
+    }
+    ++idle_;
+    return std::monostate{};
+}
+
+void Lane::keep_one_idle_locked() {
+    --idle_;
+    if (idle_ == 0 && !stopping_ && threads_.size() < most_) {
+        // Refused, at a limit of the system: those there are do the work, and the next task
+        // tries again.
+        static_cast<void>(start_worker_locked());
     }
 }
 
@@ -227,11 +261,13 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
                 continue; // asked to collect, or another worker took it before this one
             }
             running_[slot] = task->stop;
+            keep_one_idle_locked();
         }
         task->run(task->stop.get_token());
         worked = true;
         const std::scoped_lock lock(mutex_);
         running_[slot] = std::stop_source{std::nostopstate};
+        ++idle_;
     }
 }
 

@@ -330,7 +330,11 @@ else:
 
 - **Threads are lazy.** The interactive pool exists while a session is connected and is
   joined with the last one. A workspace's host thread, background pool, file watch and
-  mapped cache exist only while it is loaded; a cold or evicted host has no thread.
+  mapped cache exist only while it is loaded; a cold or evicted host has no thread. Each of
+  the two pools starts with one thread, and another when a task finds none idle: with
+  them all from the start, 60 worktrees on 8 cores were at the 1024 that the unit allowed, and
+  the next one could not be opened. A pool that gets no more goes on with those it has.
+  `engine_thread_limit_test`.
 - **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.
@@ -430,7 +434,7 @@ the next connect. On macOS the plist's `Listeners` socket arrives through
 
 **The unit's limits.** `Nice=10`, `CPUWeight=20`, `IOWeight=20`, I/O best-effort 7
 (not idle, as above), `MemoryHigh` (default 4G, `--memory-high`), `MemoryMax` 1.5× that,
-`ULSP_MEMORY_BUDGET` half of it, `TasksMax=1024`. Sandbox: `ProtectSystem=strict`,
+`ULSP_MEMORY_BUDGET` half of it, `TasksMax=4096`. Sandbox: `ProtectSystem=strict`,
 `ProtectHome=read-only` with `CacheDirectory=ulsp` and `ReadWritePaths=%t/ulsp` — it
 reads any repository and writes only its cache and runtime directory —
 `RestrictAddressFamilies=AF_UNIX` (no network, enforced), `SystemCallFilter=@system-service`,

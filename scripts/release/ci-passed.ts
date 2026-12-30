@@ -19,7 +19,7 @@
 import { computeAffected } from '../lib/affected.ts';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { fail, ok } from '../lib/log.ts';
+import { fail, ok, warn } from '../lib/log.ts';
 import { releaseOnly } from '../lib/release-only.ts';
 
 export const REQUIRED_CHECK = 'Aggregate CI';
@@ -94,17 +94,29 @@ export const sameToDeepChecks = (sha: string, root = REPO_ROOT): Promise<string[
     return !(await releaseOnly(parent, at, root));
   });
 
-export async function checkRuns(repo: string, sha: string, check: string): Promise<CheckRun[]> {
+/** Failed calls in a row after which it is no hiccup of the API. */
+const ATTEMPTS = 5;
+
+/**
+ * The runs of `check` on `sha`. A release waits here for hours, a call every half minute, and one of
+ * them that GitHub answers with a 502 is no verdict: it is asked again, `pause` ms later.
+ */
+export async function checkRuns(
+  repo: string,
+  sha: string,
+  check: string,
+  pause = 10_000,
+): Promise<CheckRun[]> {
   const name = encodeURIComponent(check);
-  const res = await run([
-    'gh',
-    'api',
-    `repos/${repo}/commits/${sha}/check-runs?check_name=${name}`,
-    '--jq',
-    '[.check_runs[] | {status, conclusion}]',
-  ]);
-  if (res.code !== 0) throw new Error(`gh api check-runs for ${sha} failed: ${res.stderr.trim()}`);
-  return JSON.parse(res.stdout) as CheckRun[];
+  const path = `repos/${repo}/commits/${sha}/check-runs?check_name=${name}`;
+  for (let attempt = 1; ; attempt++) {
+    const res = await run(['gh', 'api', path, '--jq', '[.check_runs[] | {status, conclusion}]']);
+    if (res.code === 0) return JSON.parse(res.stdout) as CheckRun[];
+    const why = `gh api check-runs for ${sha} failed: ${res.stderr.trim()}`;
+    if (attempt === ATTEMPTS) throw new Error(`${why}, ${ATTEMPTS} times in a row`);
+    warn(`ci-passed: ${why}. Asking again`);
+    await Bun.sleep(pause);
+  }
 }
 
 async function main(argv: string[]): Promise<number> {

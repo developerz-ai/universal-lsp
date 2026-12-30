@@ -319,5 +319,84 @@ TEST_F(NameNoProof, AParameterIsAsOpenAsItsConstructor) {
     none_told({use("a function's", "fun open() = pay(limit = 5)")});
 }
 
+// "No word is before it, so it is no member" holds where a language always writes one.
+TEST_F(NameNoProof, AFieldMayBeWrittenBareInItsLanguage) {
+    all_told({{"a function of Haskell",
+               {{"A.hs", "module A where\ndata Till = Till { cash :: Int }\n"},
+                {"B.hs", "module B where\nimport A\nf t = cash t + 1\n"}},
+               "cash",
+               "B.hs:3"},
+              {"a selection of GraphQL",
+               {{"s.graphql", "type Till {\n  cash: Int\n}\n"},
+                {"q.graphql", "query Q {\n  till { cash }\n}\n"}},
+               "Till.cash",
+               "q.graphql:2"},
+              {"a column",
+               {{"s.sql", "CREATE TABLE till (\n  cash int\n);\n"},
+                {"q.sql", "SELECT cash FROM till;\n"}},
+               "cash",
+               "q.sql:1"},
+              {"a pattern of OCaml",
+               {{"a.ml", "type till = { cash : int }\n"}, {"b.ml", "let f { cash; _ } = 1\n"}},
+               "cash",
+               "b.ml:1"},
+              {"a script of Godot that is built on the other",
+               {{"till.gd", "extends Node\nvar cash = 1\n"},
+                {"b.gd", "extends \"res://till.gd\"\nfunc f():\n\tprint(cash)\n"}},
+               "cash",
+               "b.gd:3"},
+              {"using static of C#",
+               {{"Till.cs",
+                 "namespace Shop;\npublic static class Till { public static int Cash() => 1; }\n"},
+                {"Program.cs", "using static Shop.Till;\nSystem.Console.WriteLine(Cash());\n"}},
+               "Till.Cash",
+               "Program.cs:2"}});
+    none_told(
+        {{"python",
+          {{"a.py", "class Till:\n    def cash(self): return 1\n"}, {"b.py", "print(cash)\n"}},
+          "Till.cash",
+          "b.py:1"},
+         {"javascript",
+          {{"package.json", "{}"},
+           {"a.js", "class Till { cash() { return 1 } }\n"},
+           {"b.js", "export const f = (cash) => [...cash];\n"}},
+          "Till.cash",
+          "b.js:1"}});
+}
+
+// `t` is nobody's variable where the language's plugin says of none that it is one.
+TEST_F(NameNoProof, AVariableNobodyTellsOfIsNotTheLanguagesOwn) {
+    const auto julia = [](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"a.jl", "struct Till\n  cash::Int\nend\n"}, {"b.jl", code + "\n"}},
+                    "Till.cash",
+                    "b.jl:1"};
+    };
+    all_told({julia("a parameter", "f(t) = t.cash"), julia("a global", "x = till.cash")});
+    none_told({julia("a module", "x = Base.cash")});
+}
+
+// Neither `x..cash()` nor `.cash` has the word before the dot that `x.cash()` has.
+TEST_F(NameNoProof, ADotMayStandBehindNoReceiver) {
+    const auto dart = [](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"pubspec.yaml", "name: shop\n"},
+                     {"lib/a.dart", "class Till { int cash() => 1; }\n"},
+                     {"lib/b.dart", "import 'a.dart';\n" + code + "\n"}},
+                    "Till.cash",
+                    "lib/b.dart:2"};
+    };
+    all_told(
+        {dart("a cascade", "void f(x) { x..cash(); }"),
+         dart("one beside a method of the name",
+              "class Q { int cash() => 2; void f(x) { x..cash(); } }"),
+         {"an accessor of Elm",
+          {{"A.elm", "module A exposing (..)\ntype alias Till = { cash : Int }\n"},
+           {"B.elm", "module B exposing (..)\nimport A exposing (..)\nf ts = List.map .cash ts\n"}},
+          "cash",
+          "B.elm:3"}});
+    none_told({dart("a spread", "f(cash) => [...cash];")});
+}
+
 } // namespace
 } // namespace ulsp::test

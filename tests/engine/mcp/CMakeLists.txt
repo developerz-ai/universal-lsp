@@ -70,6 +70,7 @@ set(_suites
     wide_rename
     write
     write_guard
+    write_turns
     zero
 )
 foreach(suite IN LISTS _suites)

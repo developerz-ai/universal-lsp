@@ -125,10 +125,10 @@ TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
     EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
 }
 
-TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
+// Half a rename is worse than none: a definition with its new name, and its users without.
+TEST_F(EngineMcpWrite, AWriteThatFailsMidwayPutsBackWhatItWrote) {
     auto request = two_files();
     ASSERT_EQ(request.files.size(), 2U);
-    const std::string store = request.files[1].before;
     request.fault = [](const std::filesystem::path& path) {
         if (path.filename() == "store.py") {
             throw ulsp::core::IoError("test", "cannot replace store.py", "injected");
@@ -136,12 +136,11 @@ TEST_F(EngineMcpWrite, AWriteThatFailsMidwayNamesWhatItWrote) {
     };
     const auto frame = commit(request);
     EXPECT_EQ(frame.status, "error");
-    EXPECT_EQ(frame.summary, "open_store: wrote 1 of 2 files, then cannot replace store.py");
-    EXPECT_NE(frame.body.find("written: pkg/service.py\nnot written: pkg/store.py\n"),
-              std::string::npos)
+    EXPECT_EQ(frame.summary, "open_store: nothing was written: cannot replace store.py");
+    EXPECT_NE(frame.body.find("retry: after the fix, same call\n"), std::string::npos)
         << frame.body;
-    EXPECT_TRUE(slurp(repo() / "pkg/service.py").starts_with("# renamed\n"));
-    EXPECT_EQ(slurp(repo() / "pkg/store.py"), store);
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), request.files[1].before);
 }
 
 #if !defined(_WIN32)

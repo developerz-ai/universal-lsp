@@ -1,5 +1,5 @@
 // edit::move_files moves files and writes who names them: whatever stops it, everything is as it
-// was, or both the old file and the new are there and the same call goes on.
+// was, or, where that cannot be, both the old file and the new are there and the same call goes on.
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/edit/move_files.hpp"
@@ -188,9 +188,25 @@ TEST_F(EngineMoveFiles, AFileThatChangedStopsItBeforeAnythingIsDone) {
     }
 }
 
-TEST_F(EngineMoveFiles, StoppedHalfWayBothAreThereAndTheSameCallGoesOn) {
+TEST_F(EngineMoveFiles, StoppedHalfWayEverythingIsAsItWas) {
     const auto stopped = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("b.ts")) {
+            throw ulsp::core::IoError("test", "the disk is full", "make room");
+        }
+    });
+    EXPECT_FALSE(stopped.moved);
+    EXPECT_FALSE(stopped.failed);
+    ASSERT_EQ(stopped.blocked.size(), 1U);
+    EXPECT_EQ(stopped.blocked[0].file, 2U); // one move, and the second of the edits
+    expect_untouched();
+}
+
+// Nor can a.ts be put back: it names the new file, which has to stay for it.
+TEST_F(EngineMoveFiles, WhereThatCannotBeBothAreThereAndTheSameCallGoesOn) {
+    bool full = false;
+    const auto stopped = moved(moves(), edits(), {}, [&](const fs::path& path) {
+        full = full || path == at("b.ts");
+        if (full) {
             throw ulsp::core::IoError("test", "the disk is full", "make room");
         }
     });

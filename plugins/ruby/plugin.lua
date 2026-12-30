@@ -34,8 +34,9 @@ return {
   -- `private def area`, `attr_reader :side`: a call that is there for the definition in it.
   extraction = { qualifier = "::", setter_suffix = "=", wrappers = { "call" } },
 
-  -- require_relative from the file's dir first, then the load path roots
-  -- Bundler and Rails set up. A `require` brings every top-level name in.
+  -- From the file's dir first, then the load path roots Bundler and Rails set up: require_relative
+  -- from the first alone (queries/facts.scm, `@import.relative`). A `require` brings every top-level
+  -- name in.
   imports = {
     wildcard = true,
     resolvers = {

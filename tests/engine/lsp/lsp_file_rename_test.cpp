@@ -175,6 +175,22 @@ TEST_F(LspFileRename, WhatMayBeOfItIsSaid) {
     }
 }
 
+class LspUnreadRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/till.js", "export const till = 1;\n");
+        spit(repo() / "src/blob.js", std::string("import { till } from './till.js';\n\0", 35));
+        LspFileRename::SetUp();
+    }
+};
+
+TEST_F(LspUnreadRename, IsSaidWhereItsNameIsThere) {
+    const auto r = will_rename({{"src/till.js", "src/lib/till.js"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(log_.has(
+        message_of("1 file was not read, and may import what moves: src/blob.js (binary)")));
+}
+
 TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {
     const auto filters = init_.result()
                              .require("capabilities")

@@ -275,6 +275,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
         }
         most_specific_first(pkg.imports);
+        pkg.modules = str(yyjson_obj_get(root, "type")) == "module";
         for (const char* field : {"source", "module", "main", "types"}) {
             if (const auto m = str(yyjson_obj_get(root, field)); !m.empty()) {
                 pkg.main = relativize(dir, m);

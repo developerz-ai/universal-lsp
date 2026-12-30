@@ -17,6 +17,10 @@ constexpr std::uintmax_t most_bytes = std::uintmax_t{64} << 20U;
 
 /// `src/till.js` for the declarations at `src/till.d.ts`; empty: they are of no script beside.
 std::string script_of(const indexer::IndexSnapshot& snap, const std::string& declarations) {
+    if (declarations.ends_with(".pyi")) {
+        const auto module = declarations.substr(0, declarations.size() - 1);
+        return snap.file_index(module) ? module : std::string{};
+    }
     const auto dot = declarations.rfind(".d.");
     if (dot == std::string::npos) {
         return {};

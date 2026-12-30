@@ -229,7 +229,8 @@ MovedNames::Fit MovedNames::python(const ImportText& text, const Lead& was,
 MovedNames::Fit MovedNames::path(const ImportText& text, ImportStyle style,
                                  std::string& what) const {
     std::string spec(text.spec);
-    if (spec.starts_with('.') || spec.find("//") != std::string::npos) {
+    if (spec.starts_with('.') || text.relative || is_from_here(text) ||
+        spec.find("//") != std::string::npos) {
         return Fit::none;
     }
     spec.erase(0, spec.starts_with('/') ? 1 : 0);

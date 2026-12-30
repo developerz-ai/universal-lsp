@@ -25,8 +25,11 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   forgives more than a compiler or a runtime does, the plan is stricter: `./till.js` for
   `till/index.ts`, a name that a package's `exports` close with `null`, a module called like one of
   Python's library. A bare name that becomes a path has its ending where Node wants one (`module` or
-  `moduleResolution` of the tsconfig, an `.mjs`) or the file's other imports have it: the style of
-  `@app/till` does not say that.
+  `moduleResolution` of the tsconfig, an `.mjs`, `"type": "module"`) or the file's other imports have it:
+  the style of `@app/till` does not say that. What the `*` of a package's name is, is read off each
+  target with its ending (`./dist/*.d.ts`), and of the names that lead there those come first that have
+  an ending, or none, as the old one: a resolver that knows `dist/other.ts.js` for a build of
+  `other.ts` has proven nothing.
 - **What the resolver cannot place is compared by its name.** It does not read every place where a
   name for a path is made: a bundler's aliases, a `tsconfig.base.json`, Python's source roots. An
   import that leads nowhere and whose path is the end of a moved file's stops the move as one that no
@@ -35,27 +38,40 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 - **The proof is a part of the operation.** The edited text is extracted again and what it imports is
   resolved among the files as they will be. One import that leads elsewhere takes the edit of that
   file back and is told. So nothing has to be undone after a write.
-- **New files first, old files last** (`engine/edit/move_files.hpp`). Between, both are there and
+- **New names first, old names last** (`engine/edit/move_files.hpp`). Between, both are there and
   every import finds one of them. A file that cannot be written takes those before it back, and the
-  new files go. A process that dies half way leaves a workspace that works, and the same call goes on,
-  for a new file that holds the planned text counts as done. No journal.
+  new names go. A process that dies half way leaves a workspace that works, and the same call goes on,
+  for a new name that holds the planned text counts as done. No journal.
+- **A file whose text stays gets a second name, and is not copied**: `link(2)`, `CreateHardLinkW`. It
+  takes no target that is there, as the copy did not, and a kill between leaves two names of one file.
+  A process that has it open goes on writing to it: after a copy, all that SQLite commits is in a file
+  that nobody finds again. Its other names, attributes, times and owner stay for the same reason. Where
+  there are no links (FAT, some mounts, `fs.protected_hardlinks`, too many of them) it is renamed as the
+  last thing, without replacing: `renameat2(RENAME_NOREPLACE)`, `renameatx_np(RENAME_EXCL)`,
+  `MoveFileExW`. For a moment the importers are ahead of it then. A file system that knows none of these
+  gets a look and a plain rename. Between two file systems it is a copy, and the answer says so.
 - **An old file goes in one place, by a proof that is made without it** (`take_away` in
   `engine/src/edit/move_entries.cpp`). It is taken into a `.ulsp-tmp-*` directory first. With it out of
-  its place the new file is read: reached by directories alone, another file than the old one (device
-  and inode, on Windows volume and file id), with the planned text. Else the old one goes back and the
-  answer says so. A path proves nothing: `lib -> src` makes `lib/till.ts` the file that is about to go.
+  its place the new name is read: reached by directories alone, and the same file still (device and
+  inode, on Windows volume and file id), or another one with the planned text. Else the old one goes
+  back and the answer says so: somebody saved over it by a rename, and that save is what is new. A path
+  proves nothing: `lib -> src` makes `lib/till.ts` the file that is about to go.
   Two spellings of one entry (`Till.ts`, `till.ts`) are renamed instead, a name at a time, and the
   name is read back.
 - **The directory of an old file that is out of its place is named by both texts**, their hashes. So a
   call after a kill finishes that file or puts it back without the plan of the one that was killed.
-  What is staged beside is cleared when it holds a text that the plan writes, or the beginning of one.
-  Another edit may be at work there, and an old text may be the one copy of a save: the files that a
-  killed process had written already each leave their old one beside them.
+  What is staged beside has the process in its name, and is cleared when that one is dead and it holds a
+  text that the plan writes, or the beginning of one. Another edit may be at work there, and an old text
+  may be the one copy of a save: such a directory stays, and the answer names it.
+- **Two processes that move the same files do not wait for each other.** Their caches may be apart, so
+  there is no lock that both know. What one takes back while the other relies on it, that one finds gone
+  at its end and puts there again, a few times, and says what is left.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
   The directories are made with the mode of the old ones, empty ones too.
 - **A script's declarations go along.** `till.d.ts` beside `till.js` is what an import of either finds,
-  so the two are one thing to move, and the declarations alone are refused.
+  so the two are one thing to move, and the declarations alone are refused. So are `till.pyi` and
+  `till.py`.
 - **Where the place says what a file declares, it is refused** with what else has to change: a Java,
   Kotlin or Scala package, a Go package, a Rust module, a class under PSR-4, a constant under
   Zeitwerk. A move that leaves that as it was is allowed (`till.go` to `desk.go`).
@@ -80,6 +96,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   file that moves in beside `till/`.
 - **Taking the target for done because it holds the text.** The first version did, and removed the only
   copy where the two paths were one file.
+- **Copying every file.** The second version did, and a directory with a database that a server had open
+  lost all that was written from then on.
 - **Asking the index after the write.** It answers once the watcher has reported and the files are
   parsed, and a wrong answer would come when the text is already on the disk.
 - **Changing the `package`, the `mod` or the constant too.** That is a rename of what the file

@@ -11,7 +11,6 @@
 namespace ulsp::edit::detail {
 namespace {
 
-using analysis::extract::kNone;
 using analysis::extract::Span;
 
 std::string slashed(std::string_view dotted) {
@@ -196,23 +195,6 @@ private:
 
     std::string now(std::string_view path) const { return path_after(layouts_.moves, path); }
 
-    /// Whether the package whose `__init__.py` is `file` binds `name` itself: it is taken from
-    /// there, and no module is looked for.
-    bool gives(std::string_view file, std::string_view name) const {
-        const auto* facts = name_of(file) == "__init__.py" ? layouts_.facts(file) : nullptr;
-        if (facts == nullptr) {
-            return false;
-        }
-        const auto is = [&](const auto& ref) { return facts->str(ref) == name; };
-        const auto& defs = facts->defs;
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if (defs.parent[d] == kNone && is(defs.name[d])) {
-                return true;
-            }
-        }
-        return std::ranges::any_of(facts->imports.bound_names, is);
-    }
-
     void replace(Span at, std::string with) {
         if (said(at) != with) {
             out_.edits.push_back({at.begin, at.end, std::move(with)});
@@ -238,7 +220,7 @@ private:
         std::vector<const ImportItem*> stay;
         for (const auto& item : statement_.items) {
             const auto name = said(item.name);
-            const auto was = name == "*" || gives(file, name)
+            const auto was = name == "*" || package_gives(layouts_, file, name)
                                  ? std::string{}
                                  : file_of(layouts_.before, under(base_, name));
             const auto is = module_path(now(was));

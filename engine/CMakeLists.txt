@@ -332,8 +332,11 @@ add_library(ulsp_index
     src/edit/move_plan.cpp
     src/edit/move_python.cpp
     src/edit/move_refusals.cpp
+    src/edit/move_respell.cpp
     src/edit/move_script.cpp
+    src/edit/python_package.cpp
     src/edit/reindent.cpp
+    src/edit/stagings.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp

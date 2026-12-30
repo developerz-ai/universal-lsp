@@ -4,12 +4,19 @@
 // The new files come first, then each file that names them is written, and the old files go last:
 // in between both are there, and every import finds one of them. When a file cannot be written,
 // those before it go back and the new files with them. Where one of them cannot, or the process is
-// killed half way, both stay, and the same call again goes on from there, for a new file that
-// already holds the text it is to hold is taken as done. Nothing is ever overwritten.
+// killed half way, both stay, and the same call again goes on from there. Nothing is ever
+// overwritten.
 //
-// An old file goes in one place (move_files.cpp, take_away) and by one proof: with it out of its
-// directory, the new one is still there, is another file, and holds the text that was planned.
-// Paths prove nothing: two of them may be one file by a link, a mount or another spelling.
+// A file whose text stays is not copied: it gets its new name beside the old one, by a hard link.
+// So a process that has it open goes on writing to it, and its other names, times, owner and
+// attributes are what they were. Where a file can have no second name (FAT, a file of somebody
+// else's), it is renamed when the old files go. On another file system it is a copy, as it is for
+// `mv`, and MoveOutcome::copied says so. One whose text changes is a new file, as with every edit.
+//
+// An old name goes in one place (move_entries.cpp, take_away) and by one proof: with it out of its
+// directory, the new one is still there, and is the same file, or another one that holds the text
+// that was planned. Paths prove nothing: two of them may be one entry by a link, a mount or another
+// spelling.
 #ifndef ULSP_ENGINE_EDIT_MOVE_FILES_HPP
 #define ULSP_ENGINE_EDIT_MOVE_FILES_HPP
 
@@ -27,10 +34,13 @@ namespace ulsp::edit {
 struct FileMove {
     std::filesystem::path from;
     std::filesystem::path to;
-    std::string before;               // what the move was planned on
+    /// What the move was planned on; nullopt: nothing in it, and it may be written to meanwhile.
+    std::optional<std::string> before;
     std::optional<std::string> after; // what the new file is to hold; nullopt: the same
 
-    const std::string& text() const noexcept { return after ? *after : before; }
+    const std::optional<std::string>& text() const noexcept { return after ? after : before; }
+
+    bool changes() const { return after && after != before; }
 };
 
 /// A directory that goes with what is in it, if that is nothing too.
@@ -71,6 +81,11 @@ struct MoveOutcome {
     /// What was to go and stays: an old file that somebody saved since, or whose new one is not
     /// proven to be there. Beside its old path is one that a newer file came in the place of.
     std::vector<Left> left;
+    /// The moves whose new file was there before, as it was to be: of a call that was stopped, or
+    /// somebody's.
+    std::vector<std::size_t> there;
+    /// The moves to another file system: who has such a file open writes to the old one.
+    std::vector<std::size_t> copied;
 };
 
 /// Moves files below `root`, with their access rules, and makes `edits`. Directories that are not
@@ -95,6 +110,12 @@ Resumed finish_move(const std::filesystem::path& root, const std::filesystem::pa
 
 /// Whether `name` is that of a directory in which an edit is staged: no part of the workspace.
 bool is_staging(const std::filesystem::path& name);
+
+/// Removes those of `stagings`, such directories below `root`, that a process which is dead now had
+/// made, and in which nothing is but what it had replaced or was to write. The others are returned,
+/// but for those of a process at work: what is in one may be the only copy of a save.
+std::vector<std::filesystem::path> clear_stopped(const std::filesystem::path& root,
+                                                 std::span<const std::filesystem::path> stagings);
 
 } // namespace ulsp::edit
 

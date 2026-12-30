@@ -7,7 +7,7 @@ target_include_directories(engine_atomic_write_test PRIVATE ${PROJECT_SOURCE_DIR
 
 # Files that move, with the edits of who names them.
 ulsp_add_test(engine_move_files_test
-    SOURCES move_files_test.cpp
+    SOURCES move_files_test.cpp move_open_files_test.cpp
     LINK    ulsp::index)
 
 # What an edit does to the definitions it is not about (edit::harm): texts alone.

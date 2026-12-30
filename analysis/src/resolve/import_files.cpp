@@ -17,6 +17,10 @@ bool is_angled(const extract::FileFacts& facts, std::uint32_t row) {
     return std::ranges::binary_search(facts.cpp->angled, row);
 }
 
+bool is_relative(const extract::FileFacts& facts, std::uint32_t row) {
+    return (facts.imports.conditional[row] & extract::Imports::kRelative) != 0;
+}
+
 bool of_pythons_library(std::string_view module) {
     return of_the_library(module);
 }
@@ -52,6 +56,7 @@ std::vector<std::string> ImportFiles::named(const ImportText& text) const {
                                        .spec = text.spec,
                                        .bound = text.taken,
                                        .angled = text.angled,
+                                       .relative = text.relative,
                                        .facts = text.facts},
                                       *ws_);
     std::vector<std::string> out;

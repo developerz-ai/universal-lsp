@@ -836,31 +836,39 @@ rename to src/desk/till.ts
   new place a path does. An import that still leads there (`./till` for `till.ts` that became
   `till/index.ts`) is left alone. One that says the new path already, and led nowhere, is listed.
   Where a bare name becomes a path, it has its ending if Node wants one there (`module` or
-  `moduleResolution` is `node16` or later, an `.mjs`), or the file's other paths have theirs.
+  `moduleResolution` is `node16` or later, an `.mjs`, a `.js` of a package with `"type": "module"`), or
+  the file's other paths have theirs. A name of `exports` or `imports` has one if it had one before.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
   `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
   own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
-  `require` and `require_relative`, **PHP** `require` and `include`, **Lua** `require`, **Sass** (a
-  module keeps its name with `as`), **CSS** and **HTML**.
+  `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
+  `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
+  `require`, **Sass** (a module keeps its name with `as`), **CSS** and **HTML**.
 - **What the moved file imports** is written from its new place, a file that is not indexed too
-  (`./logo.svg`).
+  (`./logo.svg`, `__DIR__ . "/../vendor/autoload.php"`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
   `patch("app.till.open")`, `import_module(".till", __package__)`, a list in `CMakeLists.txt`, a page, a
-  symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`).
+  symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`), a path that is made when it
+  runs and may be of it (``import(`./locales/${l}.js`)``).
 - **What the moved file names by its old place** and is no import is listed too, and not changed:
   `vi.mock("./dep")`, `new URL("./dep.ts", import.meta.url)`, `require.resolve`, a page's `src` and
-  `href`. Only what is there from the old place, and is not from the new one.
+  `href`, and what is put behind its directory (`__dirname + "/data.txt"`, `dirname(__DIR__) . "/a.php"`).
+  Only what is there from the old place, and is not from the new one.
 - **An import that nothing here can place** may be of what moves: an alias of a bundler, `paths` of a
   tsconfig by another name, Python below a source root. When all of its path but the alias is the
   end of the moved file's (`@/till` for `src/till.ts`), it stops the move, as an import that no
   spelling keeps does, and `keep` gets past it. One word (`import debug from "debug"` beside a
   `debug.js`) is listed only. A package that a package.json or `node_modules` has is neither.
-- **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do: an import of either leads to
-  the declarations. Alone they are refused.
+- **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do and `till.pyi` beside `till.py`:
+  a type checker reads the declarations for the file. Alone they are refused.
+- **A file that the index left out for a long line** (an icon, a bundle) is read for the move, and its
+  imports follow. One that nobody can read (binary, its extraction failed) and that has the name in it
+  is listed under `not read, and may import it`.
 - **A directory** goes with all that is in it, up to 5,000 files and 64 MiB, empty directories too, each
   with its mode. With a symbolic link or a repository in it, it is refused. The answer names the
-  directory and how many files are in it, not each.
+  directory and how many files are in it, not each. Into a directory that is there, it goes beside what
+  is in it, and the answer says that it was there.
 - **An answer has an end** (24,000 characters): of many files the first are shown with their diffs, 30
   more by name and number of edits, and the rest as a number. The summary counts them all, and what is
   left to decide always has its room.
@@ -869,8 +877,12 @@ Refused, with the reason and nothing written:
 
 - an import that no spelling keeps for certain (`keep` says that you edit it yourself; `allow_heuristic`
   says nothing here), files that are not indexed yet, and one that changed since it was;
-- a file at the new path, a path outside the workspace, a directory on the way that is a link, and two
-  paths that are one file (a hard link);
+- a file at the new path (one with the same text, or another name of the same file, counts as done: the
+  answer says `there before`), a path outside the workspace, a directory on the way that is a link, and
+  two names of one file whose text has to change;
+- an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
+  or a page, whose paths are URLs, and `\` anywhere. And one that names the moved file so already
+  (`./a%20b.js`, `./till.js#top`);
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
   one of Python's own library (`time.py`);
 - an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
@@ -881,23 +893,39 @@ Refused, with the reason and nothing written:
   composer.json's PSR-4 rules or Zeitwerk load by its path. The answer says what else has to change.
 
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
-anything is written. On the disk the new file comes first, then who imports it, and the old one goes
-last. When a file cannot be written, those before it go back and the new files go. A call that is killed
+anything is written. On the disk the new name comes first, then who imports it, and the old one goes
+last. When a file cannot be written, those before it go back and the new names go. A call that is killed
 half way, or one of whose files cannot go back, leaves both, every import finds one of them, and the
-same call goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
-the new one is read once more, and has to be another file with the planned text; else the old one goes
-back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
-the same call finishes the file or puts it back, and clears what was staged and is written again. Those
-that hold an old text stay, for that may be the one copy of a save. No index sees such a directory.
-`git` sees the rename by the content, and nothing is added to its index.
+same call goes on from there.
+
+- **A file whose text stays is the same file under its new name** (a hard link, then the old name goes):
+  a process that has it open, a database or a log, goes on writing to it, and its other names, times,
+  owner and attributes stay. Where the file system has no links, or refuses this one, it is renamed at
+  the end, never onto a file that is there. On another file system it is a copy, and the answer says so:
+  what a process that has the old one open writes from then on is in neither.
+- **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
+- **An old name goes by way of a `.ulsp-tmp-*` directory** beside it. While it is there the new one is
+  read once more, and has to be that same file, or another with the planned text; else the old one goes
+  back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
+  the same call finishes the file or puts it back, and clears what a dead process had staged. A directory
+  that holds an old text stays, for that may be the one copy of a save, and the answer names it. No index
+  sees such a directory.
+- `git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
 where it is. Where the disk keeps the old spelling, the answer says so.
 
-Not seen: that git ignores the new place, where the index does not look; that a script finds a module
-only because both stand in the workspace's root; and what imports or names the path in a file that the
-index leaves out (ignored, generated, over 4 MiB, a kind that no plugin reads). In such a file that goes
-with its directory, paths to what stays are not listed either.
+Not seen, and so to be looked at:
+
+- what imports or names the path in a file that the index leaves out: ignored, over 4 MiB, a kind that no
+  plugin reads (`.txt`, `.ini`, a `justfile`). Every answer says so in one line. In such a file that goes
+  with its directory, paths to what stays are not listed either;
+- a path with an escape of the language in it (`"./t\u0069ll"`): nothing says what it names;
+- that git ignores the new place, where the index does not look, and that a script finds a module only
+  because both stand in the workspace's root;
+- another process that moves the same files at that moment. Neither takes a file from the other: one of
+  them finds its target taken, or its new file gone, puts it back, and says what is left. They do not wait
+  for each other, so the imports may be of the one and the file of the other: ask again.
 
 ### Routes
 

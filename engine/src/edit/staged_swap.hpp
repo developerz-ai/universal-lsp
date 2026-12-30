@@ -42,6 +42,14 @@ enum class Swap : std::uint8_t {
     drifted,     // the target is no longer the kind of file it was
 };
 
+/// What came of giving a file another name.
+enum class Link : std::uint8_t {
+    made,
+    taken,  // something has the name
+    across, // it would be on another file system
+    none,   // the file can have no other here: FAT, or somebody else's (fs.protected_hardlinks)
+};
+
 /// Which file it is, its size and when it was last written. Not what it holds:
 /// a write time can be set back.
 using Held = std::array<std::uint64_t, 5>;

@@ -1024,7 +1024,8 @@ count as changed.
   and of TypeScript every file that a tsconfig or a package.json says for that one import).
   Whoever looked through such an importer (`export * from './case'`) waits for none of its files:
   it is told by the names that the statement handed on before and those that it hands on now
-  (`shown_names`), also when the importer is saved in the same batch.
+  (`shown_names`), also when the importer is saved in the same batch. A Lua file that adds functions
+  to the table that its `require` gave it hands on that table's name (`added_to`).
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer

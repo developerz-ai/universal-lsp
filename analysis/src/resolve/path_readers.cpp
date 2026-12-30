@@ -3,6 +3,7 @@
 #include "definition_readers.hpp"
 #include "imports.hpp"
 #include "invalidation.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "provided_as.hpp"
 #include "python_exports.hpp"
@@ -52,10 +53,12 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
         return true; // a path in its code asks for files as an import does
     }
     const bool told = python || DefinitionReaders::of(ws, record.language);
+    // Lua: the functions that it adds to a table of another file, whoever has that from there.
+    const bool hands_on = record.reexports || !added_to(facts).empty();
     // Given in this batch: `record.imports` is still what the text before it said, or nothing.
     const bool given = !python && (record.imports.size() != facts.imports.size() ||
                                    ws.edited.files().contains(waiting));
-    if (given && (record.imports.empty() || !(told || record.reexports))) {
+    if (given && (record.imports.empty() || !(told || hands_on))) {
         return true; // it resolves again, and nobody looked through it
     }
     // A test, of the file that came or went. Its imports may say more, to others.
@@ -87,8 +90,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     FlatSet<Sid> consulted;
     std::vector<std::string> named_stems;
     std::vector<FileId> led_to; // before, by an import that hands on all of them
-    for (std::uint32_t i = 0; i < facts.imports.size() && (record.reexports || told || !moved);
-         ++i) {
+    for (std::uint32_t i = 0; i < facts.imports.size() && (hands_on || told || !moved); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         auto spelled = import_stems(spec);
         std::ranges::move(entry_stems(record.language, path, spec, ws),
@@ -145,7 +147,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
             }
         }
     }
-    if (record.reexports && !moved_specs.empty()) {
+    if (hands_on && !moved_specs.empty()) {
         // By the names that it has from there now, and had: nobody waits for a file that another
         // one names.
         FlatSet<Sid> reexported;

@@ -19,7 +19,7 @@ FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada1
 # static libgcc the link needs; binutils supplies objcopy/strip. mimalloc is for the compiler
 # and the linker themselves, below ("insecure": without the guard pages, in a container that is
 # thrown away): musl's has one lock for all threads, and the link runs one on every core.
-RUN apk add --no-cache binutils clang cmake g++ linux-headers lld llvm mimalloc2-insecure \
+RUN apk add --no-cache binutils clang cmake compiler-rt g++ linux-headers lld llvm mimalloc2-insecure \
     musl-dev samurai
 
 # Functions that came out the same, the copies of templates above all, are in the binary once;
@@ -44,11 +44,13 @@ COPY packaging/launchd packaging/launchd
 
 # The commit a crash file names (docs/engine/crash-reports.md).
 ARG ULSP_COMMIT=unknown
+# `generate`: the binary that writes a profile (docs/engine/releasing.md#the-profile).
+ARG ULSP_PROFILE=use
 
 # The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds. Nothing of the
 # preloaded allocator is in what comes out: the binary is the same bytes without it.
 RUN --mount=type=cache,target=/root/.cache/CPM \
-    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" \
+    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" "-DULSP_PROFILE=$ULSP_PROFILE" \
  && LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2 cmake --build --preset release-static
 
 # Split the symbols out, strip the binary, and leave a debuglink so gdb finds

@@ -7,6 +7,12 @@
 # someone else's machine, not a build error here.
 option(ULSP_RELEASE_STATIC "Baseline -march, debug info and a static link: the release binary" OFF)
 
+# What the compiler is told of how the program runs: which branches are taken, which functions are
+# hot (docs/engine/releasing.md#the-profile). A function that changed since the profile was taken is
+# compiled as if there were none: an old profile makes nothing wrong, only less fast.
+set(ULSP_PROFILE "use" CACHE STRING "The profile of the release binary: use, generate or off")
+set_property(CACHE ULSP_PROFILE PROPERTY STRINGS use generate off)
+
 if(ULSP_RELEASE_STATIC)
     string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _ulsp_arch)
     if(CMAKE_OSX_ARCHITECTURES)
@@ -30,6 +36,22 @@ if(ULSP_RELEASE_STATIC)
     # eighth of the build.
     add_compile_options(-march=${_ulsp_march} -gline-tables-only)
     add_link_options(-g)
+
+    string(TOLOWER "${CMAKE_SYSTEM_NAME}" _ulsp_system)
+    set(_ulsp_profile "${CMAKE_CURRENT_LIST_DIR}/profiles/${_ulsp_system}.tar.xz")
+    if(NOT ULSP_PROFILE MATCHES "^(use|generate|off)$")
+        message(FATAL_ERROR "ULSP_PROFILE is '${ULSP_PROFILE}': say use, generate or off.")
+    elseif(ULSP_PROFILE STREQUAL "generate")
+        # Atomic: files are read on every core, and a count that is lost is another binary.
+        add_compile_options(-fprofile-generate -fprofile-update=atomic)
+        add_link_options(-fprofile-generate)
+    elseif(ULSP_PROFILE STREQUAL "use" AND EXISTS "${_ulsp_profile}")
+        file(ARCHIVE_EXTRACT INPUT "${_ulsp_profile}" DESTINATION "${CMAKE_BINARY_DIR}/profile")
+        add_compile_options("-fprofile-use=${CMAKE_BINARY_DIR}/profile/${_ulsp_system}.profdata"
+                            -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled
+                            -Wno-backend-plugin)
+        message(STATUS "Release profile: ${_ulsp_profile}")
+    endif()
 
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         # Fully static. The release build links musl (docker/release.Dockerfile), so

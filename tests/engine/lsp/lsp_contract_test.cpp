@@ -266,6 +266,12 @@ TEST_P(LspCapabilities, EachOneAnnouncedAnswers) {
              EXPECT_FALSE(range.result().require("data").elements().empty());
          }},
         {"codeLensProvider", [&] { answered("textDocument/codeLens", document()); }},
+        {"diagnosticProvider",
+         [&] {
+             const auto report = answered("textDocument/diagnostic", document());
+             EXPECT_EQ(report.result().require("kind").as_string(), "full");
+             EXPECT_TRUE(report.result().require("items").elements().empty());
+         }},
         {"documentLinkProvider",
          [&] {
              const auto links = request("textDocument/documentLink", document());

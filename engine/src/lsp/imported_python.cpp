@@ -224,12 +224,36 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     return out;
 }
 
-std::optional<std::vector<Symbol>> python_imported(Service& service, const DocView& view,
-                                                   const Cursor& cursor,
+std::vector<std::uint32_t> python_files(const Context& ctx, const FileFacts& facts) {
+    const auto& imports = facts.imports;
+    std::vector<std::uint32_t> out(imports.size(), kNone);
+    if (!ctx.snap || !ctx.file) {
+        return out;
+    }
+    Modules modules(*ctx.snap, *ctx.file, facts);
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto spec = facts.str(imports.spec[i]);
+        const bool package = spec.find_first_not_of('.') == std::string_view::npos;
+        if (package && imports.bound_count[i] == 1) {
+            const auto name = facts.str(imports.exported_names[imports.first_bound[i]]);
+            const auto its = python_taken(modules, *ctx.file, i, name);
+            if (its.defs.empty() && its.modules.size() == 1) {
+                out[i] = its.modules.front();
+                continue;
+            }
+        }
+        if (const auto files = modules.called(*ctx.file, spec); !files.empty()) {
+            out[i] = files.front();
+        }
+    }
+    return out;
+}
+
+std::optional<std::vector<Symbol>> python_imported(Service& service, const Context& ctx,
+                                                   const DocView& view, const Cursor& cursor,
                                                    const std::stop_token& stop) {
     const auto tree = view.tree();
     const auto name = tree ? name_at(tree, cursor.begin, cursor.end) : TSNode{};
-    const Context ctx = context_of(service, view, stop);
     if (ts_node_is_null(name) || !ctx.snap || !ctx.folder || !ctx.file) {
         return std::nullopt;
     }

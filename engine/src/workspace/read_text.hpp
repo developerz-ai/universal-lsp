@@ -15,6 +15,14 @@
 
 namespace ulsp::workspace {
 
+/// Whether the index would leave `path` out for its size: whoever reads a file of a workspace for a
+/// request asks first, for what is in a clone may be of any.
+inline bool over_index_limit(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    return !ec && size > max_index_bytes;
+}
+
 /// nullopt when `path` does not exist; its contents otherwise. A file that
 /// exists but cannot be read throws the `IoError` from `core::MappedFile`.
 inline std::optional<std::string> read_text_if_exists(const std::filesystem::path& path) {

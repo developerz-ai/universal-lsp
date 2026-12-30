@@ -139,7 +139,7 @@ void Dispatcher::handle(const std::shared_ptr<const JsonDoc>& doc, const JsonVal
     const JsonValue method_field = message.field("method");
     if (!method_field.present()) {
         if (id && (message.field("result").present() || message.field("error").present())) {
-            // A response to a server-to-client request; this server sends none yet.
+            // What the client says to `ask`: nobody waits for it.
             log_.log(core::LogLevel::debug, "ignored a response from the client", to_string(*id));
             reply.skip();
             return;
@@ -156,7 +156,10 @@ void Dispatcher::handle(const std::shared_ptr<const JsonDoc>& doc, const JsonVal
                "\"id\" must be an integer or a string");
         return;
     }
-    const JsonValue params = message.field("params");
+    JsonValue params = message.field("params");
+    if (params.is_null()) {
+        params = JsonValue{}; // some clients write out what they do not send
+    }
     if (params.present() && !params.is_object() && !params.is_array()) {
         reject(reply, id, ErrorCode::invalid_request, "\"params\" must be an object or an array");
         return;
@@ -465,6 +468,15 @@ void Dispatcher::notify(std::string_view method, MutDoc& doc, MutVal params) con
     doc.set(message, "jsonrpc", doc.string("2.0"));
     doc.set(message, "method", doc.string(method));
     doc.set(message, "params", params);
+    sink_(doc.write(message));
+}
+
+void Dispatcher::ask(std::string_view method) {
+    MutDoc doc;
+    MutVal message = doc.object();
+    doc.set(message, "jsonrpc", doc.string("2.0"));
+    doc.set(message, "id", doc.integer(asked_.fetch_add(1) + 1));
+    doc.set(message, "method", doc.string(method));
     sink_(doc.write(message));
 }
 

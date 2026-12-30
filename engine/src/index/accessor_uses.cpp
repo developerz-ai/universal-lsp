@@ -31,25 +31,20 @@ using analysis::index::Row;
 
 namespace {
 
+/// A type's value, not one of its methods.
+bool is_property(NodeKind kind) {
+    return kind == NodeKind::field || kind == NodeKind::variable || kind == NodeKind::constant;
+}
+
 /// `name`, in a file of `language`, is an accessor of `target`, or the property it reads.
 bool accessor_name(const IndexSnapshot& snap, std::string_view language, std::string_view name,
                    Row target) {
     const auto& t = snap.symbols();
     const auto own = t.name(target);
-    const auto kind = t.kind[target];
-    const bool property =
-        kind == NodeKind::field || kind == NodeKind::variable || kind == NodeKind::constant;
-    if (name == own || language == t.language(target) ||
-        !(property || analysis::graph::callable(kind)) ||
-        !(property ? analysis::resolve::accessor_of(name, own)
-                   : analysis::resolve::accessor_of(own, name))) {
-        return false;
-    }
-    const auto* here = snap.languages().find(language);
-    const auto* there = snap.languages().find(t.language(target));
-    return here != nullptr && there != nullptr && here->family() == there->family() &&
-           here->rules().receivers.elsewhere.accessors != property &&
-           there->rules().receivers.elsewhere.accessors == property;
+    return name != own && language != t.language(target) && // most, before what costs more
+           (is_property(t.kind[target]) ? analysis::resolve::accessor_of(name, own)
+                                        : analysis::resolve::accessor_of(own, name)) &&
+           may_use_accessors(snap, language, target);
 }
 
 /// How many definitions a name has, looked up once: thousands of classes have a `getName`, and
@@ -118,6 +113,20 @@ std::string line_at(std::string_view text, std::uint32_t at) {
 }
 
 } // namespace
+
+bool may_use_accessors(const IndexSnapshot& snap, std::string_view language, Row target) {
+    const auto& t = snap.symbols();
+    const auto kind = t.kind[target];
+    const bool property = is_property(kind);
+    if (language == t.language(target) || !(property || analysis::graph::callable(kind))) {
+        return false;
+    }
+    const auto* here = snap.languages().find(language);
+    const auto* there = snap.languages().find(t.language(target));
+    return here != nullptr && there != nullptr && here->family() == there->family() &&
+           here->rules().receivers.elsewhere.accessors != property &&
+           there->rules().receivers.elsewhere.accessors == property;
+}
 
 std::vector<std::string> given_names(const IndexSnapshot& snap, Row row) {
     std::vector<std::string> out;

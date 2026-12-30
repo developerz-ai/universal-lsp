@@ -202,7 +202,7 @@ void check_local_rename(Service& service, const Symbol& symbol, const std::stop_
             continue;
         }
         if (!owners) {
-            owners.emplace(service, symbol.view, stop);
+            owners.emplace(service, symbol.view, context_of(service, *symbol.view, stop), stop);
         }
         if (!key_of_a_member(*owners, *symbol.view, u)) {
             const auto line = std::ranges::count(text.substr(0, u.position), '\n') + 1;

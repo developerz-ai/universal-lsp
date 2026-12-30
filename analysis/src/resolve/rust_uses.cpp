@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -173,9 +174,12 @@ std::vector<RustUse> read_rust_import(const extract::FileFacts& facts, std::uint
                         ? std::string{}
                         : std::string(facts.str(imports.bound_names[imports.first_bound[row]]));
         if (use.path != std::vector<std::string>{"self"}) {
-            use.path.insert(use.path.begin(), std::string{});
+            // Not by `insert`, in which GCC 13 sees a null pointer that is not there.
+            use.path.emplace_back();
+            std::ranges::rotate(use.path, std::prev(use.path.end()));
             if (places != nullptr) {
-                places->front().insert(places->front().begin(), 0);
+                places->front().push_back(0);
+                std::ranges::rotate(places->front(), std::prev(places->front().end()));
             }
         } else {
             use.path.front() = "crate";

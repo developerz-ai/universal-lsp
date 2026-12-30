@@ -13,6 +13,7 @@
 #include "records.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -217,8 +218,11 @@ std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t encl
         in_exports(files, name, RefContext::type); // walks there, where another module may have it
         const auto walk = ws_.export_walks.find(
             WalkAsked{.files = files, .name = consult(name), .at = extract::kNone});
-        const bool one = walk != ws_.export_walks.end() && walk->second.one_module();
-        files = one ? walk->second.modules : std::vector<FileId>{};
+        files.clear();
+        if (walk != ws_.export_walks.end() && walk->second.one_module()) {
+            // Not by `=`, in which GCC 13 sees a null pointer that is not there.
+            std::ranges::copy(walk->second.modules, std::back_inserter(files));
+        }
     };
     if (const auto item = exported_name(self_, rows.front(), *first);
         takes_default(self_.surface(), rows.front(), item)) {

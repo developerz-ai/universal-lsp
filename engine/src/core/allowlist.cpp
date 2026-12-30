@@ -58,6 +58,7 @@ constexpr auto requests = std::to_array<std::string_view>({
     "workspace/didChangeWatchedFiles",
     "workspace/didChangeWorkspaceFolders",
     "workspace/symbol",
+    "workspace/willRenameFiles",
     // MCP tools
     "changes_since",
     "edit_symbol",

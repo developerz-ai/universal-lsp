@@ -61,6 +61,10 @@ void advertise_navigation(rpc::MutDoc& out, rpc::MutVal capabilities);
 void register_rename(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_rename(rpc::MutDoc& out, rpc::MutVal capabilities);
 
+// file_renames.cpp: workspace/willRenameFiles.
+void register_file_renames(Service& service, rpc::Dispatcher& dispatcher);
+void advertise_file_renames(const Service& service, rpc::MutDoc& out, rpc::MutVal capabilities);
+
 // hierarchy.cpp: workspace/symbol, callHierarchy/*, typeHierarchy/*.
 void register_hierarchy(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_hierarchy(rpc::MutDoc& out, rpc::MutVal capabilities);

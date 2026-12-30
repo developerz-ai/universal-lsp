@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -110,16 +111,22 @@ void PythonQuoted::add(TSNode string) {
             places_.push_back({ts_node_start_byte(content), ts_node_end_byte(content)});
         }
         types_.push_back(type);
-        std::vector<TSNode> nodes{type};
+        // Each with where the types end in all that is around it: behind the first argument of
+        // `Annotated[Till, "text"]` there are none, however deep.
+        std::vector<std::pair<TSNode, std::uint32_t>> nodes{{type, ts_node_end_byte(type)}};
         while (!nodes.empty()) {
-            const auto node = nodes.back();
+            const auto [node, around] = nodes.back();
             nodes.pop_back();
-            const auto end = QuotedTypes::types_until(node, source_);
+            const auto end = std::min(around, QuotedTypes::types_until(node, source_));
             for (const TSNode child : parse::named_children(node)) {
                 if (ts_node_start_byte(child) >= end) {
                     break;
                 }
-                (type_of(child) == "string" ? strings : nodes).push_back(child);
+                if (type_of(child) == "string") {
+                    strings.push_back(child);
+                } else {
+                    nodes.emplace_back(child, end);
+                }
             }
         }
     }

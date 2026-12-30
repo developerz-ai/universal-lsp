@@ -126,11 +126,14 @@ TSNode QuotedTypes::in(TSNode string) {
     const auto end = ts_node_end_byte(*content);
     const auto before = begin - static_cast<std::uint32_t>(kBefore.size());
     std::ranges::copy(kBefore, shown_.begin() + before);
-    // The parser adds up what it has read: the content is at its place where `_:` ends there, also
-    // behind a quote that begins its line.
+    // The parser adds up what it has read, and never goes back: the content is at its place where
+    // `_:` ends there. Behind a quote that begins its line there is no room for that, so it stands
+    // on the line above.
     const auto point = ts_node_start_point(*content);
-    const TSPoint ahead{.row = point.row,
-                        .column = point.column - std::min<std::uint32_t>(point.column, 2)};
+    const auto room = static_cast<std::uint32_t>(kBefore.size());
+    const TSPoint ahead = point.column < room
+                              ? TSPoint{.row = point.row - 1, .column = 0}
+                              : TSPoint{.row = point.row, .column = point.column - room};
     const std::array ranges{
         TSRange{.start_point = ahead, .end_point = point, .start_byte = before, .end_byte = begin},
         TSRange{.start_point = point,

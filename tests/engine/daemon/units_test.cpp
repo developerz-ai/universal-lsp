@@ -113,9 +113,19 @@ TEST(EngineDaemonUnits, BulkOrderHandsOutEveryPendingFileOnceNearestFirst) {
 }
 
 TEST(EngineDaemonUnits, DefaultBudgetIsAQuarterOfRamCappedAtFourGiB) {
-    EXPECT_EQ(session::default_memory_budget(std::uint64_t{8} << 30), std::uint64_t{2} << 30);
-    EXPECT_EQ(session::default_memory_budget(std::uint64_t{64} << 30), std::uint64_t{4} << 30);
+    constexpr std::uint64_t gib = std::uint64_t{1} << 30;
+    EXPECT_EQ(session::default_memory_budget(8 * gib, std::nullopt), 2 * gib);
+    EXPECT_EQ(session::default_memory_budget(64 * gib, std::nullopt), 4 * gib);
     EXPECT_GT(session::memory_budget(nullptr), 0U);
+}
+
+// `docker run -m 1g` on a machine of 64 GiB: a budget of 4 GiB unloads nothing, and the kernel
+// ends the daemon, with every session in it, at one.
+TEST(EngineDaemonUnits, DefaultBudgetIsAtMostHalfOfWhatTheCgroupMayUse) {
+    constexpr std::uint64_t gib = std::uint64_t{1} << 30;
+    EXPECT_EQ(session::default_memory_budget(64 * gib, gib), gib / 2);
+    EXPECT_EQ(session::default_memory_budget(8 * gib, 6 * gib), 2 * gib) << "the RAM is less";
+    EXPECT_EQ(session::default_memory_budget(64 * gib, 32 * gib), 4 * gib);
 }
 
 TEST(EngineDaemonUnits, BudgetParsesBinaryUnitsAndRefusesGarbage) {

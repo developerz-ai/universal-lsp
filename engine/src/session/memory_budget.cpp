@@ -1,5 +1,6 @@
 #include "engine/session/memory_budget.hpp"
 
+#include "engine/core/cgroup.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/units.hpp"
 
@@ -31,7 +32,9 @@ constexpr std::uint64_t per_live_symbol = 800;
 
 } // namespace
 
-std::uint64_t default_memory_budget(std::uint64_t total_ram) noexcept {
+std::uint64_t
+default_memory_budget(std::uint64_t total_ram,
+                      [[maybe_unused]] std::optional<std::uint64_t> cgroup_limit) noexcept {
     return std::min(total_ram / 4, max_default_budget);
 }
 
@@ -57,7 +60,7 @@ std::uint64_t total_ram() {
 
 std::uint64_t memory_budget(const char* env_value) {
     return env_value != nullptr ? core::parse_size(env_value, "ULSP_MEMORY_BUDGET")
-                                : default_memory_budget(total_ram());
+                                : default_memory_budget(total_ram(), core::cgroup_memory_limit());
 }
 
 std::vector<std::size_t> choose_evictions(std::vector<EvictionCandidate> loaded,

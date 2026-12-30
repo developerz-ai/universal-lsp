@@ -22,7 +22,8 @@ namespace ulsp::session {
 inline constexpr std::uint64_t max_default_budget = std::uint64_t{4} << 30;
 
 /// min(total_ram / 4, 4 GiB).
-std::uint64_t default_memory_budget(std::uint64_t total_ram) noexcept;
+std::uint64_t default_memory_budget(std::uint64_t total_ram,
+                                    std::optional<std::uint64_t> cgroup_limit) noexcept;
 
 /// `ULSP_MEMORY_BUDGET` when set (`env_value`, a core::parse_size), else the default
 /// for this machine.

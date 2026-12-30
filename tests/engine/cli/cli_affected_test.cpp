@@ -240,6 +240,30 @@ TEST_F(CliAffected, ATestThatWasNotParsedIsListedWhereItWritesTheName) {
               "minified, its lines are too long for source");
 }
 
+// No word says that the barn is a door, and TypeScript asks for none.
+TEST_F(CliAffected, AClassOfTheShapeOfAnInterfaceIsRunByWhoCallsThat) {
+    spit(repo() / "src/door.ts", "export interface Door { swing(): number }\n"
+                                 "export function walk(door: Door) { return door.swing(); }\n");
+    spit(repo() / "src/barn.ts", "export class Barn {\n  swing() {\n    return 2;\n  }\n}\n");
+    spit(repo() / "test/walk.test.ts", "import { walk } from '../src/door';\n"
+                                       "import { barn } from './barns';\n"
+                                       "test('walks', () => { walk(barn()); });\n");
+    spit(repo() / "test/barn.test.ts", "import { Barn } from '../src/barn';\n"
+                                       "test('swings', () => { new Barn().swing(); });\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto asked = run({"relations", "Barn.swing"});
+    EXPECT_NE(
+        asked.out.find("unexplained: 1 user of Door.swing (src/door.ts:1), which it overrides "
+                       "by its shape, may call it\n"),
+        std::string::npos)
+        << asked.out;
+    const auto r = run({"affected", "--diff", "-"},
+                       "--- a/src/barn.ts\n+++ b/src/barn.ts\n@@ -3 +3 @@\n-    return 2;\n"
+                       "+    return 3;\n");
+    EXPECT_NE(r.out.find("test/barn.test.ts\n"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("test/walk.test.ts\n"), std::string::npos) << r.out;
+}
+
 TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
     for (int i = 0; i < 40; ++i) { // past the 32 candidates a reference may have
         const std::string n = std::to_string(i);

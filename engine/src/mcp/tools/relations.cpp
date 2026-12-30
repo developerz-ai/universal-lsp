@@ -285,6 +285,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     }
     pg.after = unexplained.size() + not_meant.size();
     std::string current;
+    const bool by_file = lines.size() > detail::by_file_from;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
         uncertain += r.uncertain ? 1U : 0U;
@@ -303,7 +304,9 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         const std::string line =
             (path == current ? "" : "\n" + path + "\n") + "  " + std::to_string(r.depth) + " " +
             relation(p.direction, r) + "  " +
-            (alone ? detail::node_line(snap, r.node) : render::guess_line(snap, nodes)) +
+            (!alone    ? render::guess_line(snap, nodes)
+             : by_file ? detail::node_in_file(snap, r.node)
+                       : detail::node_line(snap, r.node)) +
             render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") +
             used_at[i - pg.begin] + "\n";

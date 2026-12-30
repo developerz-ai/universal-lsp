@@ -8,6 +8,8 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <map>
 #include <utility>
 
@@ -24,7 +26,8 @@ void Workspace::rebuild_ignores() {
             continue;
         }
         const std::string dir = prefix_.substr(0, slash);
-        if (auto text = read_config_if_exists(git_->work_root / dir / ".gitignore")) {
+        if (auto text =
+                read_git_rules(git_->work_root, std::filesystem::path(dir) / ".gitignore")) {
             top = tree->adopt(
                 std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
         }
@@ -119,6 +122,11 @@ std::size_t Workspace::look_at_unwatched() {
     for (const std::string& dir : unwatched_) {
         debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
     }
+    if (knows_unlisted_) {
+        for (const std::string& dir : unlisted_) {
+            debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
+        }
+    }
     return unwatched_.size();
 }
 
@@ -127,6 +135,36 @@ void Workspace::forget_unwatched(std::string_view dir) {
     while (it != unwatched_.end() && it->starts_with(dir)) {
         it = unwatched_.erase(it);
     }
+}
+
+void Workspace::forget_unlisted(std::string_view dir) {
+    std::erase_if(unlisted_, [&](const std::string& each) { return each.starts_with(dir); });
+}
+
+const std::string* Workspace::unlisted_above(std::string_view path) const {
+    // None is below another: the last one not after `path` is the only one that can be above it.
+    const auto after = std::ranges::upper_bound(unlisted_, path);
+    const bool below = after != unlisted_.begin() && path.starts_with(*std::prev(after));
+    return below ? &*std::prev(after) : nullptr;
+}
+
+std::string_view Workspace::lost_events_advice() noexcept {
+#if defined(__linux__)
+    return "raise fs.inotify.max_queued_events, or exclude directories in ulsp.toml";
+#else
+    return "exclude directories in ulsp.toml so fewer are watched";
+#endif
+}
+
+void Workspace::lost_events(std::string what) {
+    ++status_.overflows;
+    lost_events_ = std::move(what) + ". If it recurs: " + std::string(lost_events_advice());
+    degrade(lost_events_);
+}
+
+void Workspace::degrade(std::string reason) {
+    status_.watch = WorkspaceStatus::Watch::degraded;
+    status_.degraded_reason = std::move(reason);
 }
 
 void Workspace::follow_coverage() {

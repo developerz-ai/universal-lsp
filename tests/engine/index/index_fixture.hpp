@@ -35,6 +35,18 @@ inline std::string slurp(const fs::path& file) {
     return out.str();
 }
 
+/// `git diff -U0` after line `line` of `path`, below `root`, became what it is.
+inline std::string line_diff(const fs::path& root, const std::string& path, int line) {
+    std::istringstream text(slurp(root / path));
+    std::string now;
+    for (int at = 0; at < line; ++at) {
+        std::getline(text, now);
+    }
+    const auto n = std::to_string(line);
+    return "--- a/" + path + "\n+++ b/" + path + "\n@@ -" + n + " +" + n + " @@\n-was\n+" + now +
+           "\n";
+}
+
 /// The system's, and `pass` lets time go by at once. A file changed in the seconds before it
 /// is indexed is one whose stat proves nothing (FileTable), and no program can make its change
 /// time older: `clock_.pass(1h)` makes the files of a test as old as those of a checkout.

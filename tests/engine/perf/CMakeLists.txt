@@ -29,4 +29,8 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(engine_steps_test ulsp_index)
     ulsp_count_steps(engine_steps_test ulsp_analysis)
     ulsp_count_steps(engine_steps_test vendor_tree_sitter)
+    ulsp_add_test(engine_config_steps_test
+        SOURCES config_steps_test.cpp
+        LINK    ulsp::engine)
+    ulsp_count_steps(engine_config_steps_test ulsp_engine)
 endif()

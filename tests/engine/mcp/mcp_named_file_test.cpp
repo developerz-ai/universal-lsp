@@ -1,0 +1,197 @@
+// `explore` asked about a file by its name: `hierarchy.cpp incomingCalls`. Where the answer is, is
+// said; what is asked of the file may stand in a string, which no definition is called.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <regex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using ulsp::test::spit;
+using ulsp::test::ToolCall;
+
+bool has(const ToolCall& r, std::string_view text) {
+    return r.text.find(text) != std::string::npos;
+}
+
+/// The first group of every match, each once, in the order of the text.
+std::vector<std::string> each(const std::string& text, const std::string& pattern) {
+    const std::regex re(pattern);
+    std::vector<std::string> out;
+    for (auto it = std::sregex_iterator(text.begin(), text.end(), re); it != std::sregex_iterator();
+         ++it) {
+        if (std::ranges::find(out, (*it)[1].str()) == out.end()) {
+            out.push_back((*it)[1].str());
+        }
+    }
+    return out;
+}
+
+/// The files whose source is shown.
+std::vector<std::string> shown(const ToolCall& r) {
+    return each(r.text, R"(\n\*\*`([^`]+)`\*\* — )");
+}
+
+/// The symbols the list of what was asked for names.
+std::vector<std::string> listed(const ToolCall& r) {
+    return each(r.text, R"(\n- `([^`]+)` \([^:)]+:\d+\) — )");
+}
+
+/// The files it names.
+std::vector<std::string> listed_files(const ToolCall& r) {
+    return each(r.text, R"(\n- `[^`]+` \(([^:)]+):\d+\) — )");
+}
+
+std::string first(const std::vector<std::string>& of) {
+    return of.empty() ? "" : of.front();
+}
+
+class EngineMcpNamedFile : public ulsp::test::McpFixture {
+protected:
+    ToolCall explore(const std::string& query, const std::string& more = "") {
+        return call("explore", R"({"query":")" + query + "\"" + more + "}");
+    }
+
+    /// A file whose functions are in a namespace, and one that is called like what is asked of it.
+    void write_hierarchy() {
+        spit(repo() / "server/hierarchy.cpp",
+             "#include \"dispatcher.hpp\"\n\nnamespace shop::lsp {\n\n"
+             "// The references of a file, all of them read.\n"
+             "int uses_in(const File& file) {\n    int uses = 0;\n"
+             "    for (const auto& reference : file.references) {\n        uses += reference.id;\n"
+             "    }\n    return uses;\n}\n\n"
+             "void register_hierarchy(Dispatcher& dispatcher) {\n"
+             "    dispatcher.add(\"callHierarchy/incomingCalls\", 1);\n"
+             "    dispatcher.add(\"callHierarchy/outgoingCalls\", 2);\n}\n\n}\n");
+        spit(repo() / "scripts/callers.ts",
+             "export function callersOf(file: string): string[] {\n  return [file];\n}\n\n"
+             "export function readCallers(file: string): string[] {\n  return "
+             "callersOf(file);\n}\n");
+        spit(repo() / "scripts/calls.ts", "import { callersOf } from './callers';\n\n"
+                                          "export function eachCaller(file: string): number {\n"
+                                          "  return callersOf(file).length;\n}\n");
+    }
+};
+
+// The question of a day's work: the file is known, the names in it are a protocol's.
+TEST_F(EngineMcpNamedFile, WhatAskedOfAFileStandsInAStringThereLeadsToIt) {
+    write_hierarchy();
+    start();
+    for (const std::string query :
+         {"who reads all references of a file for each caller: hierarchy.cpp incomingCalls "
+          "outgoingCalls",
+          "hierarchy.cpp incomingCalls", "server/hierarchy.cpp callHierarchy/incomingCalls"}) {
+        SCOPED_TRACE(query);
+        const auto r = explore(query, R"(,"budget_chars":8000)");
+        EXPECT_EQ(first(listed(r)), "shop::lsp::register_hierarchy") << r.text;
+        EXPECT_EQ(first(shown(r)), "server/hierarchy.cpp") << r.text;
+        EXPECT_TRUE(has(r, "\n15\t    dispatcher.add(\"callHierarchy/incomingCalls\", 1);"))
+            << r.text;
+        EXPECT_FALSE(has(r, "(scripts/callers.ts:")) << "a word of the question alone\n" << r.text;
+        EXPECT_FALSE(has(r, "no exact match")) << r.text;
+        EXPECT_TRUE(has(r, "incomingCalls\" (written at server/hierarchy.cpp:15)")) << r.text;
+    }
+}
+
+// What the question says in words is looked for in that file too, comments and strings with it.
+TEST_F(EngineMcpNamedFile, AQuestionAboutAFileIsAnsweredByItsText) {
+    std::string server = "MAX_CLIENTS = 3\n\n\n";
+    for (const std::string name : {"client_name", "client_age", "client_close", "client_limit"}) {
+        server += "def " + name + "(client):\n    return client." + name + "\n\n\n";
+    }
+    spit(repo() / "app/server.py",
+         server + "def accept(sock):\n    peer = sock.accept()\n    if peer.id > MAX_CLIENTS:\n"
+                  "        peer.send('max number of clients reached')\n        return None\n"
+                  "    return peer\n");
+    spit(repo() / "app/limits.py", "def max_number_reached(clients):\n    return clients\n");
+    start();
+    const auto r = explore("what happens in server.py when the max number of clients is reached");
+    EXPECT_EQ(first(listed(r)), "accept") << r.text;
+    EXPECT_TRUE(has(r, "'max number of clients reached'")) << r.text;
+}
+
+// The first forty lines of a long function say nothing of what stands at its line 90.
+TEST_F(EngineMcpNamedFile, ALongBodyIsShownAroundWhatIsAsked) {
+    std::string body = "def replconf(client, argv):\n    \"\"\"Sets an option.\"\"\"\n";
+    for (int i = 3; i < 120; ++i) {
+        body += i == 90 ? "    if argv[1] == 'getack':  # answered at once\n"
+                        : "    client.step(" + std::to_string(i) + ")\n";
+    }
+    spit(repo() / "app/replication.py", body + "    return client\n");
+    start();
+    for (const std::string query : {"what does replication.py do with GetAck_1 and getack",
+                                    "replication.py replconf getack"}) {
+        SCOPED_TRACE(query);
+        const auto r = explore(query);
+        EXPECT_TRUE(has(r, "\n1\tdef replconf(client, argv):\n")) << r.text;
+        EXPECT_TRUE(has(r, "\n90\t    if argv[1] == 'getack':")) << r.text;
+        EXPECT_TRUE(has(r, "\n94\t")) << "with some lines around it\n" << r.text;
+        EXPECT_FALSE(has(r, "\n60\t")) << r.text;
+        EXPECT_TRUE(has(r, "\n120\t    return client\n")) << r.text;
+    }
+    // Asked for by its name alone it begins at its start, as ever.
+    EXPECT_TRUE(has(explore("replconf"), "\n40\t"));
+}
+
+// A path is asked for what is in the file. That is not the namespace all of it is in.
+TEST_F(EngineMcpNamedFile, APathAloneIsAnsweredByWhatIsInTheFile) {
+    write_hierarchy();
+    start();
+    const auto r = explore("server/hierarchy.cpp");
+    EXPECT_EQ(listed_files(r), std::vector<std::string>{"server/hierarchy.cpp"}) << r.text;
+    EXPECT_TRUE(has(r, "- `shop::lsp::uses_in` (server/hierarchy.cpp:6)")) << r.text;
+    EXPECT_TRUE(has(r, "- `shop::lsp::register_hierarchy` (server/hierarchy.cpp:14)")) << r.text;
+    EXPECT_FALSE(has(r, "- `shop` (")) << "a namespace is nobody's question\n" << r.text;
+    EXPECT_TRUE(has(r, "\n6\tint uses_in(const File& file) {")) << r.text;
+}
+
+// A name beside a file that only uses it: the definition, and where the file has it.
+TEST_F(EngineMcpNamedFile, ANameFromElsewhereIsShownWhereTheFileUsesIt) {
+    spit(repo() / "lib/till.py", "def open_till():\n    return 1\n");
+    spit(repo() / "lib/desk.py", "from lib.till import open_till\n\n\ndef shut():\n    return 2\n"
+                                 "\n\ndef morning():\n    return open_till()\n");
+    start();
+    const auto r = explore("lib/desk.py open_till");
+    EXPECT_EQ(listed(r), (std::vector<std::string>{"open_till", "morning"})) << r.text;
+    EXPECT_EQ(shown(r), (std::vector<std::string>{"lib/till.py", "lib/desk.py"})) << r.text;
+}
+
+// There is nothing to rank in a file that defines nothing, and nothing else was asked for.
+TEST_F(EngineMcpNamedFile, AFileWithoutASymbolIsAnsweredForAlone) {
+    spit(repo() / "lib/index.js", "export * from './till.js';\nexport * from './desk.js';\n");
+    spit(repo() / "lib/till.js", "export function index() {\n  return 1;\n}\n");
+    spit(repo() / "lib/desk.js", "export function lib() {\n  return 1;\n}\n");
+    start();
+    for (const std::string query : {"lib/index.js", "what does lib/index.js export"}) {
+        SCOPED_TRACE(query);
+        const auto r = explore(query);
+        EXPECT_TRUE(has(r, "status: ok\nsummary: lib/index.js defines no symbol\n")) << r.text;
+        EXPECT_TRUE(has(r, "\n1\texport * from './till.js';\n2\t")) << r.text;
+        EXPECT_EQ(shown(r), std::vector<std::string>{"lib/index.js"}) << r.text;
+    }
+}
+
+// Every file of a library opens its module, and none of its lines answers a question.
+TEST_F(EngineMcpNamedFile, AModuleOfManyFilesIsNoAnswerWhereCodeIs) {
+    for (const std::string name : {"View", "Text", "Mail", "Cable"}) {
+        for (const std::string part : {"base", "log"}) {
+            spit(repo() / ("lib/" + name + "_" + part + ".rb"),
+                 "module Action" + name + "\n  class " + name + part +
+                     "\n    def run\n      1\n    end\n  end\nend\n");
+        }
+    }
+    spit(repo() / "lib/callbacks.rb", "class Callbacks\n  def skip_for(action)\n    only(action) "
+                                      "|| except(action)\n  end\nend\n");
+    start();
+    const auto r = explore("how does before_action decide to skip an action: only except");
+    EXPECT_EQ(first(listed(r)), "Callbacks::skip_for") << r.text;
+    EXPECT_FALSE(has(r, "- `ActionView` (")) << "it has no source to show\n" << r.text;
+    EXPECT_FALSE(has(r, "- `ActionMail` (")) << r.text;
+}
+
+} // namespace

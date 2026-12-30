@@ -341,12 +341,9 @@ Answer verb_impact(Session& s) {
     // What a diff deleted is in the index as it was saved.
     auto q = args.has("--diff") ? open(s) : ask(s);
     const auto depth = static_cast<std::uint32_t>(args.number("--depth"));
-    std::vector<std::uint32_t> seeds;
-    std::vector<std::string> unknown;
-    if (const auto diff = args.value("--diff")) {
-        seeds = indexer::with_every_place(
-            *q.snap, indexer::seeds_for_changes(*q.snap, read_diff(s, *diff), unknown));
-    }
+    const auto diff = args.value("--diff");
+    const auto changed = diff ? read_diff(s, *q.snap, *diff) : indexer::DiffSeeds{};
+    auto seeds = indexer::with_every_place(*q.snap, changed.nodes);
     // Every symbol a name may mean: too wide a blast radius is seen, a missed one is not.
     std::string several;
     for (std::size_t at = 0; at < args.positional.size(); ++at) {
@@ -379,8 +376,8 @@ Answer verb_impact(Session& s) {
     r.text += render::not_looked_for(unchecked, !zeroes.empty());
     s.doc().set(s.data(), "names_not_checked",
                 s.doc().integer(static_cast<std::int64_t>(unchecked)));
-    r.text += several;
-    return from(r, note_unknown(s, unknown));
+    r.text += several + note_taken_whole(s, changed.taken_whole);
+    return from(r, note_unknown(s, changed.unknown));
 }
 
 Answer verb_cycles(Session& s) {

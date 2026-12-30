@@ -8,17 +8,11 @@
 #include <string_view>
 
 namespace ulsp::mcp {
-namespace {
-
-/// A list longer than this is told by file: a hub's names each path dozens of times.
-constexpr std::size_t by_file_from = 20;
-
-} // namespace
 
 std::string file_lines(const indexer::IndexSnapshot& snap, const indexer::Impact& im,
                        std::size_t room) {
     const std::string head = "\nfiles (" + std::to_string(im.files.size()) + "):\n";
-    if (im.items.size() <= by_file_from) {
+    if (im.items.size() <= detail::by_file_from) {
         return head + some_of(im.files, room, "", [](const std::string& path) { return path; });
     }
     std::map<std::string_view, std::size_t> dependents;
@@ -37,7 +31,7 @@ std::string file_lines(const indexer::IndexSnapshot& snap, const indexer::Impact
 }
 
 Dependents::Dependents(const indexer::IndexSnapshot& snap, const indexer::Impact& im)
-    : snap_(snap), items_(im.items), by_file_(im.items.size() > by_file_from) {
+    : snap_(snap), items_(im.items), by_file_(im.items.size() > detail::by_file_from) {
     const auto guesses = std::ranges::stable_partition(
         items_, [](const indexer::ImpactItem& item) { return !item.heuristic; });
     certain_ = items_.size() - guesses.size();
@@ -61,15 +55,11 @@ std::string Dependents::line(std::size_t at, std::size_t begin) const {
     if (!by_file_) {
         return start + detail::node_line(snap_, item.node) + end;
     }
-    const auto v = indexer::view(snap_, item.node);
     const std::string head = at == begin || group(items_[at - 1]) != group(item)
-                                 ? v.path + " (" + std::to_string(count_.at(group(item))) + ")\n"
+                                 ? indexer::view(snap_, item.node).path + " (" +
+                                       std::to_string(count_.at(group(item))) + ")\n"
                                  : "";
-    return head + start +
-           (v.row ? v.kind + " " + v.name + " :" + std::to_string(v.line) + " " +
-                        indexer::symbol_handle(snap_, *v.row)
-                  : "file") +
-           end;
+    return head + start + detail::node_in_file(snap_, item.node) + end;
 }
 
 } // namespace ulsp::mcp

@@ -273,5 +273,27 @@ TEST_F(CliFirstMinutes, AnExportIsTextWhateverIsInTheFiles) {
     }
 }
 
+#if !defined(_WIN32)
+// What a container wrote into the checkout as another user, a disk with a bad sector: `init` said
+// how many files it had, that the index is fresh, and nothing of the directory it had not read.
+TEST_F(CliFirstMinutes, ADirectoryThatCannotBeReadIsNamed) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads every directory";
+    }
+    const auto shut = repo() / "shut";
+    fs::create_directories(shut);
+    spit(shut / "till.ts", "export function till() {}\n");
+    fs::permissions(shut, fs::perms::none);
+    const auto text = run({"init"});
+    const auto json = run({"sync", "--json"});
+    fs::permissions(shut, fs::perms::owner_all);
+    EXPECT_EQ(text.exit, Exit::ok);
+    EXPECT_TRUE(has(text.out, "note: shut/: cannot open directory 'shut/'")) << text.out;
+    const auto problems = json.json().root().require("data").require("problems").elements();
+    ASSERT_EQ(problems.size(), 1U) << json.out;
+    EXPECT_TRUE(has(problems.front().as_string(), "'shut/'")) << json.out;
+}
+#endif
+
 } // namespace
 } // namespace ulsp::test

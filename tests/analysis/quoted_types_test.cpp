@@ -43,6 +43,7 @@ TEST(QuotedTypes, HaveTheirNamesWhereTheyStand) {
     EXPECT_EQ(named("x: \"\"\"Till\"\"\"\n"), "Till@6");
     EXPECT_EQ(named("def f(x: \"A\", y: \"B\") -> \"C\": ...\n"), "A@10 B@18 C@26");
     EXPECT_EQ(named("def f(\n    x:\n\"A | B\"): ...\n"), "A@15 B@19");
+    EXPECT_EQ(named("x: list[ # A\n  \"A\", # B\n  \"B\" ]\nd[0]: \"C\"\n"), "A@16 B@27 C@39");
     EXPECT_EQ(named("# \u00e9\u00e9\r\nx: \"\u00c9t | Till\"\r\n"), "\u00c9t@12 Till@18");
 }
 
@@ -89,6 +90,7 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "x: f\"{'Till'}\"\n",
              "x: \"Till\" \"Till\"\n",
              "x: int = \"Till\"\n",
+             "type D = \"Till\"\n",
          }) {
         EXPECT_EQ(named(text).find("Till"), std::string::npos) << text;
     }

@@ -108,19 +108,6 @@ bool FileTables::has_at_top(std::string_view name) {
     return at_top_->contains(name);
 }
 
-bool FileTables::nested_module(std::string_view name) {
-    const auto& defs = facts_.defs;
-    if (!modules_) {
-        modules_.emplace();
-        for (std::uint32_t d = 0; d < defs.size(); ++d) {
-            if (defs.kind[d] == DefKind::module && defs.parent[d] != kNone) {
-                modules_->insert(facts_.str(defs.name[d]));
-            }
-        }
-    }
-    return modules_->contains(name);
-}
-
 const FileTables::Rows& FileTables::bases(std::uint32_t def) {
     const auto& refs = facts_.refs;
     if (!bases_) {

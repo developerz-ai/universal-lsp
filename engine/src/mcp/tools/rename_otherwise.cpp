@@ -9,11 +9,7 @@
 namespace ulsp::mcp::detail {
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
-                    std::uint32_t file, std::uint32_t begin, std::string_view name,
-                    std::string_view text) {
-    if (name.find('.') != std::string_view::npos && !text.substr(begin).starts_with(name)) {
-        return true;
-    }
+                    std::uint32_t file, std::uint32_t begin, std::string_view name) {
     return !snap.files()[file]->is_config() &&
            (shared.runs(file, begin, name) || shared.has(file, begin));
 }

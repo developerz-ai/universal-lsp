@@ -374,9 +374,9 @@ add_library(ulsp_index
     src/index/elixir_aliases.cpp
     src/index/elixir_files.cpp
     src/index/known_words.cpp
+    src/index/module_meanings.cpp
     src/index/module_places.cpp
     src/index/module_spellings.cpp
-    src/index/namespace_ends.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp

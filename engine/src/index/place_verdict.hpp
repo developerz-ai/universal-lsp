@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_PLACE_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_PLACE_VERDICT_HPP
 
+#include <cstddef>
 #include <cstdint>
 #include <string_view>
 
@@ -17,6 +18,21 @@ enum class NameVerdict : std::uint8_t {
     again,     // a definition that may be the symbol's too, or a use of that one
     taken,     // an import statement that takes it, proven, and no edge says so
     open,
+};
+
+/// What the certain and the guessed edges of a scope say of a name that its code writes, to who
+/// asks about the subject.
+struct ScopeReach {
+    bool subject = false;
+    bool listed = false;    // reference_sites() lists the place, by an edge of its scope
+    bool along = false;     // the subject by another definition (NameVerdict::along)
+    bool again = false;     // a definition that may be the subject's
+    bool guessed = false;   // edges to others that are not certain
+    bool unsure = false;    // any edge that is not certain
+    std::size_t others = 0; // by certain edges
+    std::size_t proven = 0; // the same, with the subject
+    std::size_t ways = 0;   // written_way() of its references
+    bool single = false;    // of one reference: what the index keeps of it by itself
 };
 
 /// What the function is called that a script's `module.exports = function make() {}` hands

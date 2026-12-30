@@ -1,5 +1,6 @@
 #include "index/elixir_files.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/core/error.hpp"
@@ -16,7 +17,6 @@
 
 namespace ulsp::indexer {
 
-using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
 using analysis::graph::NodeKind;
@@ -26,19 +26,6 @@ using analysis::index::SymbolTable;
 bool elixir_module(const SymbolTable& t, Row row) {
     return t.language(row) == "elixir" &&
            (t.kind[row] == NodeKind::module || t.kind[row] == NodeKind::interface);
-}
-
-bool module_name(std::string_view name, bool dots) {
-    bool first = true;
-    for (const char c : name) {
-        const bool upper = c >= 'A' && c <= 'Z';
-        const bool other = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-        if (first ? !upper : !(upper || other || (dots && c == '.'))) {
-            return false;
-        }
-        first = c == '.';
-    }
-    return !first;
 }
 
 RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
@@ -102,6 +89,40 @@ std::shared_ptr<const FileFacts> ElixirFiles::facts(const FileRecord& record,
     return std::make_shared<const FileFacts>(std::move(extracted.value()));
 }
 
+namespace {
+
+/// Adds what the statements of `file` bind that `wanted` is true of. `quoted`: whether what is
+/// in_a_body() at a byte of it is in a `quote`.
+template <class Wanted, class Quoted>
+void add_handed(std::uint32_t file, const FileFacts& facts, const ElixirAliases& aliases,
+                Wanted&& wanted, Quoted&& quoted, std::set<HandedAlias>& out) {
+    for (const auto& each : aliases.all()) {
+        if (each.statement == kNone || !wanted(each)) {
+            continue;
+        }
+        const bool macro = in_a_body(facts, each.statement) && quoted(each.statement);
+        out.insert({std::string(each.name), each.whole, each.given, macro ? file : kNone});
+    }
+}
+
+} // namespace
+
+std::vector<HandedAlias> handed_aliases(const IndexSnapshot& snap) {
+    std::set<HandedAlias> out;
+    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+        const auto& record = *snap.files()[file];
+        if (!ElixirFiles::holds_code(record)) {
+            continue;
+        }
+        const auto& facts = record.extracted->surface();
+        const bool quotes = analysis::extract::may_have(record.extracted->beside().words, "quote");
+        add_handed(
+            file, facts, ElixirAliases(facts, {}), [](const auto&) { return true; },
+            [&](std::uint32_t) { return quotes; }, out);
+    }
+    return {out.begin(), out.end()};
+}
+
 std::vector<HandedAlias> ElixirFiles::handed() const {
     std::set<HandedAlias> out;
     for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
@@ -111,20 +132,17 @@ std::vector<HandedAlias> ElixirFiles::handed() const {
         }
         const FileText text(scan_, record.path);
         const auto now = facts(record, text.view());
-        const ElixirAliases aliases(*now, text.view());
         std::optional<ModulePlaces> read; // for its quotes, once a statement may be in one
-        for (const auto& each : aliases.all()) {
-            if (each.statement == kNone || !within_module(subject_.whole, each.whole)) {
-                continue;
-            }
-            const auto around = analysis::extract::definition_at(*now, each.statement);
-            const auto kind = around == kNone ? DefKind::module : now->defs.kind[around];
-            if (!read && (kind == DefKind::macro || kind == DefKind::function)) {
-                read = places(record, text.view());
-            }
-            const bool quoted = read && read->quoted(each.statement);
-            out.insert({std::string(each.name), each.whole, each.given, quoted ? file : kNone});
-        }
+        add_handed(
+            file, *now, ElixirAliases(*now, text.view()),
+            [&](const auto& each) { return within_module(subject_.whole, each.whole); },
+            [&](std::uint32_t at) {
+                if (!read) {
+                    read = places(record, text.view());
+                }
+                return read->quoted(at);
+            },
+            out);
     }
     return {out.begin(), out.end()};
 }

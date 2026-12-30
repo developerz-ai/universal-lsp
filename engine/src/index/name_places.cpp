@@ -6,6 +6,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <numeric>
 
 namespace ulsp::indexer {
@@ -315,10 +316,13 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     switch (place.kind) {
     case Place::Kind::text:
         return NameVerdict::explained;
-    case Place::Kind::other_name: // the one token `Shop.Desk.Braces` of Elixir names three modules
+    case Place::Kind::other_name: { // the one token `Shop.Desk.Braces` of Elixir names three
+                                    // modules
+        ParseBudget paid(std::numeric_limits<std::size_t>::max());
         return subject.language == "elixir" && !subject.member && module_written(subject.name)
-                   ? by_module_path(subject, begin)
+                   ? by_module(subject, end, paid).value_or(NameVerdict::open)
                    : NameVerdict::explained;
+    }
     case Place::Kind::quoted:
         return NameVerdict::quoted;
     case Place::Kind::local:

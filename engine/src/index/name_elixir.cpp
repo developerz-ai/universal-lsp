@@ -1,31 +1,19 @@
 // What an Elixir module is named for: `Till.open(1)`, and the key of a struct, `%Till{cash: 1}`
 // and the `till.cash` of a value that a pattern proved to be one. Whose it is, the module's whole
 // name says, which `alias` gives. Of a value nothing proves, any struct may be meant.
-#include "analysis/graph/vocabulary.hpp"
+#include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
 
-#include <algorithm>
+#include <memory>
 
 namespace ulsp::indexer {
 
-using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
-using analysis::extract::kNone;
 using analysis::extract::RefContext;
-
-namespace {
-
-constexpr std::string_view own_module = "__MODULE__";
-
-std::string_view first_segment(std::string_view module) {
-    return module.substr(0, module.find('.'));
-}
-
-} // namespace
 
 bool module_written(std::string_view text) {
     return (!text.empty() && text.front() >= 'A' && text.front() <= 'Z') ||
-           first_segment(text) == own_module;
+           text.substr(0, text.find('.')) == "__MODULE__";
 }
 
 bool elixir_key(const FileFacts& facts, std::uint32_t ref) {
@@ -40,40 +28,13 @@ std::string_view struct_written(const FileFacts& facts, std::uint32_t ref) {
     return !type.empty() ? type : module_written(receiver) ? receiver : std::string_view{};
 }
 
-std::string FileNames::module_named(std::string_view written, std::uint32_t at) const {
-    const auto& defs = facts_->defs;
-    const auto first = first_segment(written);
-    const auto rest = std::string(written.substr(first.size()));
-    if (first == own_module) {
-        auto around = enclosing(at);
-        while (around != kNone && defs.kind[around] != DefKind::module) {
-            // In a macro's `quote` it is the module the macro is used in.
-            around = defs.kind[around] == DefKind::macro ? kNone : defs.parent[around];
-        }
-        return around == kNone ? std::string{}
-                               : std::string(facts_->str(defs.qualified_name[around])) + rest;
+ModuleMeanings& FileNames::modules() const {
+    if (!modules_) {
+        modules_ = std::make_shared<ModuleMeanings>(
+            snap_, file_, *facts_, text_,
+            [this]() -> const std::vector<HandedAlias>& { return words_.aliases_handed(); });
     }
-    // A module inside another is called by its last name there.
-    if (tables().nested_module(first)) {
-        return {};
-    }
-    const auto& imports = facts_->imports;
-    const auto bound = [&](std::string_view name) {
-        std::vector<std::string_view> out;
-        for (const auto row : binding(name, at)) {
-            out.push_back(facts_->str(imports.spec[row]));
-        }
-        return out;
-    };
-    const auto specs = bound(first);
-    if (specs.empty()) {
-        return std::string(written);
-    }
-    const auto spec = specs.front();
-    const auto outer = first_segment(spec);
-    const bool plain = std::ranges::all_of(specs, [&](auto each) { return each == spec; }) &&
-                       outer != own_module && (spec == first || bound(outer).empty());
-    return plain ? std::string(spec) + rest : std::string{};
+    return *modules_;
 }
 
 std::optional<std::uint32_t> FileNames::import_of_key(std::uint32_t begin,
@@ -110,9 +71,10 @@ std::optional<SiteMeaning> FileNames::elixir_meaning(const NameSubject& subject,
                             !module_written(facts_->str(refs.receiver[ref])))) {
         return std::nullopt; // no function a module is named for
     }
-    const auto whole =
-        written.empty() ? std::string{} : module_named(written, refs.range[ref].bytes.begin);
-    if (whole.empty() || subject.qualified.size() <= subject.name.size()) {
+    bool sure = !written.empty();
+    const auto whole = modules().aliases().whole(written, refs.range[ref].bytes.begin, &sure);
+    if (!sure || whole.starts_with(ElixirAliases::unknown) ||
+        subject.qualified.size() <= subject.name.size()) {
         return SiteMeaning::open;
     }
     const auto module = std::string_view(subject.qualified)

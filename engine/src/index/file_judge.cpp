@@ -79,7 +79,7 @@ private:
         const NameSubject& subject = *asked;
         const bool attribute = name == subject.attribute;
         const bool run = !attribute && name != subject.name; // one of run_words()
-        if (run && (proven || !own_)) {
+        if (run && (!own_ || (proven && subject.member))) {
             return; // the class has a method of that name itself
         }
         if (names.unread() ? attribute : names.is_attribute(subject, begin) != attribute) {
@@ -89,6 +89,10 @@ private:
         const auto told = names.in_time(std::optional(NameVerdict::open), [&] {
             if (run) {
                 return names.by_run(subject, begin, j_.budget_);
+            }
+            // Told beside a use too, which writes the name that this gives and not the module's.
+            if (j_.scan_.imports_told && names.by_directive(subject, end) == NameVerdict::taken) {
+                return std::optional(NameVerdict::taken);
             }
             auto by_facts = names.by_facts(subject, begin);
             if (!by_facts && j_.scan_.imports_told && names.told_by_a_use(subject, begin, end)) {

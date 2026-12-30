@@ -40,8 +40,6 @@ public:
     bool declares(std::string_view name);
     /// Whether a function, a value or a class at the top of the file is.
     bool has_at_top(std::string_view name);
-    /// Whether a module inside another is.
-    bool nested_module(std::string_view name);
     /// The references by which definition `def` names its bases.
     const Rows& bases(std::uint32_t def);
     /// holds_module() (index/name_syntax.hpp) of the file's text.
@@ -59,7 +57,6 @@ private:
     std::optional<analysis::FlatMap<std::string_view, Rows>> bindings_;
     std::optional<std::set<std::string_view>> declared_;
     std::optional<std::set<std::string_view>> at_top_;
-    std::optional<std::set<std::string_view>> modules_;
     std::optional<analysis::FlatMap<std::uint32_t, Rows>> bases_;
     std::map<std::string, bool, std::less<>> loads_;
     std::map<std::pair<std::uint32_t, std::string>, bool> given_;

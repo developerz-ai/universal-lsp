@@ -50,6 +50,7 @@ ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_
                 .limit = scan.limit,
                 .again = scan.again,
                 .imports_told = scan.imports_told,
+                .modules_told = scan.modules_told,
                 .strings_count = scan.strings_count} {}
 
 void ResumedScan::begin(std::string_view group) {

@@ -154,6 +154,7 @@ indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::o
     const std::size_t placed = own ? own->uses().size() : 0;
     auto scan = name_scan(service, symbol, uses_named + placed, stop);
     scan.again = true;
+    scan.modules_told = true; // module_edits()
     auto uses = indexer::family_uses(*symbol.snap, family, scan);
     std::erase_if(uses.unexplained, [&](const indexer::NameUse& use) {
         const auto uri = service.uri_for(*symbol.folder, symbol.snap->files()[use.file]->path);

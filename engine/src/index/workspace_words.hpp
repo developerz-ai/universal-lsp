@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 
 namespace ulsp::indexer {
 
+struct HandedAlias;
 struct PathWords;
 
 /// The languages whose files can spell each other's names, by the name of the
@@ -47,6 +49,9 @@ public:
     /// of those files, comments too (module_values.cpp). From any thread.
     bool hands_on(std::uint32_t file);
 
+    /// handed_aliases() (elixir_files.hpp) of the workspace. From any thread.
+    const std::vector<HandedAlias>& aliases_handed();
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
@@ -63,6 +68,8 @@ private:
     const PathWords* paths_ = nullptr; // the snapshot's
     std::mutex handed_mutex_;
     std::map<std::uint32_t, bool> handed_on_; // by file
+    core::Once aliases_read_;
+    std::shared_ptr<const std::vector<HandedAlias>> aliases_;
 };
 
 } // namespace ulsp::indexer

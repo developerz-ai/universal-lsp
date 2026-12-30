@@ -285,7 +285,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             if (!subjects[i]->attribute.empty()) {
                 spellings.push_back(subjects[i]->attribute);
             }
-            if (!pass.abroad) {
+            const bool told =
+                scan.modules_told && !subjects[i]->member && subjects[i]->language == "elixir";
+            if (!pass.abroad && !told) {
                 std::ranges::copy(run_words(snap, *subjects[i]), std::back_inserter(spellings));
             }
             return spellings;

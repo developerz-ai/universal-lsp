@@ -19,10 +19,13 @@ namespace ulsp::mcp::detail {
 
 /// Puts them into `found` when `node` is a module: they say what stands there, whatever an edge or
 /// the text has said of the place. But for the lines that `keep` has, those that no edit of the
-/// name says go to `otherwise`, and those where the new name is something else already to `hidden`.
-/// False when the text of a file with one is null.
+/// name says go to `otherwise`, with what names a namespace by its end (`Desk\Till`, index/
+/// name_modules.cpp), and those where the new name is something else already to `hidden`.
+/// `searched`: the search for the name came to its end; where the time cut that short nothing is
+/// written, and nothing read here. Once it did, all of them are read, whatever that takes: the
+/// others alone would break the code. False when the text of a file with one is null.
 bool spell_modules(const ToolEnv& env, const RenameParams& params, std::uint32_t node,
-                   const TextOf& text, SitesByPlace& found,
+                   bool searched, const TextOf& text, SitesByPlace& found,
                    std::vector<indexer::NameUse>& otherwise, std::vector<indexer::NameUse>& hidden);
 
 /// Where the new name is something else, and what to do then; "" for none.

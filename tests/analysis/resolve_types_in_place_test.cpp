@@ -1,6 +1,7 @@
 // TypeScript's types that no name says: `{ scene: Scene }` where it is written, `App["scene"]`,
 // `ReturnType<typeof make>`. Their members are definitions (`create.scene`), and a value of one
 // has them and the types they have (types/unnamed_types.hpp, resolve/in_place.hpp).
+#include "analysis/extract/type_hints.hpp"
 #include "one_save.hpp"
 #include "override_edges.hpp"
 
@@ -76,6 +77,18 @@ std::string used(const Files& files, const std::string& to) {
         found = guess && found != "certain" ? "candidate" : "certain";
     }
     return found;
+}
+
+// A path stands behind the place, and its names may have digits.
+TEST(PlaceOfAType, IsReadNoFurtherThanItsNumbers) {
+    for (const std::string behind : {"", " scene2()", " 7", ">"}) {
+        const auto after = extract::in_place("{}:+9:16" + behind);
+        EXPECT_EQ(after.from, 9) << behind;
+        EXPECT_EQ(after.length, 16U) << behind;
+        const auto before = extract::in_place(extract::spelled_in_place(-300, 7) + behind);
+        EXPECT_EQ(before.from, -300) << behind;
+        EXPECT_EQ(before.length, 7U) << behind;
+    }
 }
 
 class InPlace : public ::testing::TestWithParam<Use> {};

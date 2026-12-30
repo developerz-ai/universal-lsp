@@ -1,16 +1,17 @@
 #include "engine/edit/move_files.hpp"
 
+#include "edit/move_entries.hpp"
 #include "engine/core/beneath.hpp"
-#include "engine/core/move_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <optional>
-#include <ranges>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -18,120 +19,25 @@ namespace ulsp::edit {
 namespace {
 
 namespace fs = std::filesystem;
-using Problem = ReplaceOutcome::Problem;
-
-bool is_there(const fs::path& path) {
-    std::error_code ec;
-    return fs::exists(fs::symlink_status(path, ec));
-}
-
-/// `Till.ts` and `till.ts` on a disk where those are one name.
-bool other_case(const fs::path& from, const fs::path& to) {
-    const auto low = [](const fs::path& path) {
-        auto text = core::path_to_utf8(path);
-        std::ranges::transform(text, text.begin(), [](char c) {
-            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-        });
-        return text;
-    };
-    std::error_code ec;
-    if (from == to || low(from) != low(to) || !fs::equivalent(from, to, ec) || ec) {
-        return false;
-    }
-    // Two links to one file are two entries, and moving one onto the other does nothing.
-    int entries = 0;
-    for (fs::directory_iterator each(to.parent_path(), ec), end; !ec && each != end;
-         each.increment(ec)) {
-        entries += low(each->path().filename()) == low(to.filename()) ? 1 : 0;
-    }
-    return entries == 1;
-}
-
-/// The directories made for the new files; gone again, while empty, unless they are kept.
-class NewDirectories {
-public:
-    NewDirectories() = default;
-
-    ~NewDirectories() {
-        for (const auto& path : made_ | std::views::reverse) {
-            std::error_code ignored; // somebody put something in it
-            fs::remove(path, ignored);
-        }
-    }
-
-    NewDirectories(const NewDirectories&) = delete;
-    NewDirectories& operator=(const NewDirectories&) = delete;
-    NewDirectories(NewDirectories&&) = delete;
-    NewDirectories& operator=(NewDirectories&&) = delete;
-
-    /// Makes what is missing between `root` and the entry `to`.
-    void make_for(const fs::path& root, const fs::path& to) {
-        fs::path at = root;
-        for (const auto& part : to.lexically_relative(root).parent_path()) {
-            const auto next = at / part;
-            std::error_code ec;
-            const auto kind = fs::symlink_status(next, ec).type();
-            if (kind == fs::file_type::not_found) {
-                ec.clear();
-                if (fs::create_directory(next, ec)) {
-                    made_.push_back(next);
-                }
-            } else if (kind != fs::file_type::directory) {
-                throw core::IoError("edit::move_files",
-                                    core::path_text(next) +
-                                        (kind == fs::file_type::symlink
-                                             ? " is a symbolic link, which leads elsewhere"
-                                             : " is no directory"),
-                                    "name a place that is reached by directories alone");
-            }
-            if (ec) {
-                detail::cannot("create", next, ec.value(), detail::space_fix);
-            }
-            at = next;
-        }
-    }
-
-    void keep() noexcept { made_.clear(); }
-
-private:
-    std::vector<fs::path> made_;
-};
-
-/// Removes `path` if it holds `text`. It is taken aside first and read there, so that a save made
-/// meanwhile is seen, and goes back. Where the file is that stays; nullopt: it is gone.
-std::optional<fs::path> take_away(const fs::path& path, std::string_view text,
-                                  const ReplaceFault& fault = {}) {
-    try {
-        detail::AsideFile aside(path);
-        if (aside.take()) {
-            return is_there(path) ? std::optional(path) : std::nullopt;
-        }
-        bool ours = false;
-        try {
-            if (fault) {
-                fault(path);
-            }
-            ours = workspace::read_text_if_exists(aside.path()) == text;
-        } catch (const core::Error&) { // it goes back, whatever it is
-            ours = false;
-        }
-        if (ours && aside.remove()) {
-            return std::nullopt;
-        }
-        return aside.put_back() ? path : aside.path();
-    } catch (const core::Error&) { // nothing can be made beside it: it stays where it is
-        return is_there(path) ? std::optional(path) : std::nullopt;
-    }
-}
+using detail::Target;
 
 class Moving {
 public:
     Moving(const fs::path& root, std::span<const FileMove> moves,
-           std::span<const Replacement> edits, const ReplaceFault& fault)
+           std::span<const Replacement> edits, std::span<const DirectoryMove> directories,
+           const ReplaceFault& fault)
         : root_(root), moves_(moves), edits_(edits.begin(), edits.end()), fault_(fault),
-          staged_(moves.size()), cased_(moves.size()), placed_(moves.size()) {}
+          directories_(root, directories), old_directories_(directories), staged_(moves.size()),
+          cased_(moves.size()), placed_(moves.size()) {}
 
-    MoveOutcome run(std::span<const fs::path> emptied) {
+    MoveOutcome run() {
+        clear();
+        for (std::size_t i = 0; i < moves_.size(); ++i) {
+            if (const auto id = detail::file_id(moves_[i].from)) {
+                old_files_.insert(*id);
+            }
+        }
+        attempt(0, [&] { directories_.make(); });
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             attempt(i, [&] { stage(i); });
         }
@@ -151,7 +57,7 @@ public:
             take_back();
             return std::move(out_);
         }
-        directories_.keep();
+        directories_.keep(out_.left);
         out_.moved = true;
         out_.written = written.written;
         if (auto& failed = written.failed) {
@@ -162,17 +68,15 @@ public:
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
             if (cased_[i]) {
-                if (core::move_file(move.from, move.to)) {
-                    out_.left.push_back(move.from);
-                }
-            } else if (auto stays = take_away(move.from, move.before, fault_)) {
-                out_.left.push_back(std::move(*stays));
+                continue;
+            }
+            if (auto left = detail::take_away(root_, {move.from, move.before},
+                                              {move.to, move.text()}, fault_)) {
+                out_.left.push_back(std::move(*left));
             }
         }
-        for (const auto& path : emptied) {
-            std::error_code ignored; // it is not empty: what is in it is not ours
-            fs::remove(path, ignored);
-        }
+        respell();
+        directories_.leave(out_.left);
         return std::move(out_);
     }
 
@@ -184,6 +88,24 @@ private:
         } catch (const core::Error& e) {
             out_.blocked.push_back({i, e.problem(), e.fix()});
         }
+    }
+
+    /// What the same call had staged when it was killed.
+    void clear() const {
+        std::map<fs::path, std::vector<std::string_view>> known;
+        for (const auto& each : old_directories_) {
+            known[each.from];
+        }
+        for (const auto& move : moves_) {
+            known[move.from.parent_path()].push_back(move.before);
+            known[move.to.parent_path()].push_back(move.text());
+        }
+        for (const auto& edit : edits_) {
+            auto& texts = known[edit.path.parent_path()];
+            texts.push_back(edit.before);
+            texts.push_back(edit.after);
+        }
+        detail::clear_staged(root_, known);
     }
 
     void stage(std::size_t i) {
@@ -202,28 +124,34 @@ private:
                  "make the same call again", true});
             return;
         }
-        if (other_case(move.from, move.to)) {
+        auto target = detail::target_of(root_, move);
+        switch (target.is) {
+        case Target::Is::in_the_way:
+            out_.blocked.push_back(
+                {i, std::move(target.problem.problem), std::move(target.problem.fix)});
+            return;
+        case Target::Is::respelled:
             cased_[i] = true; // one entry, which is renamed at the end
             if (move.before != move.text()) {
                 edits_.push_back({move.from, move.before, move.text()});
             }
             return;
-        }
-        if (is_there(move.to)) {
-            if (is_taken(move)) {
-                taken(i);
+        case Target::Is::done:
+            // Of two that go one after the other's place, each would take the other for its new
+            // one.
+            if (const auto id = detail::file_id(move.to); id && old_files_.contains(*id)) {
+                out_.blocked.push_back(
+                    {i,
+                     core::path_text(move.to.lexically_relative(root_)) + " is to be moved itself",
+                     "move them one after the other"});
             }
-            return; // an earlier call was stopped behind this one
+            return;
+        case Target::Is::nothing:
+            break;
         }
-        directories_.make_for(root_, move.to);
+        directories_.make_for(move.to);
         staged_[i] =
             std::make_unique<detail::StagedFile>(move.to, move.text(), fs::canonical(move.from));
-    }
-
-    void taken(std::size_t i) {
-        out_.blocked.push_back(
-            {i, core::path_text(moves_[i].to) + " is there already, and nothing is overwritten",
-             "name another path, or move what is there away first"});
     }
 
     void place(std::size_t i) {
@@ -234,19 +162,40 @@ private:
             fault_(moves_[i].to);
         }
         if (!staged_[i]->place()) {
-            taken(i);
+            out_.blocked.push_back(
+                {i, core::path_text(moves_[i].to) + " is there already, and nothing is overwritten",
+                 "name another path, or move what is there away first"});
             return;
         }
         placed_[i] = true;
         staged_[i].reset();
     }
 
-    /// The new files go, but for one that somebody wrote to since.
+    /// The new files go, but for one that somebody wrote to since, or whose old one is not there.
     void take_back() {
         staged_.clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
-            if (placed_[i] && take_away(moves_[i].to, moves_[i].text())) {
-                directories_.keep();
+            const auto& move = moves_[i];
+            if (placed_[i]) {
+                static_cast<void>(
+                    detail::take_away(root_, {move.to, move.text()}, {move.from, move.before}));
+            }
+        }
+    }
+
+    /// Each name once, a directory's for all that is in it.
+    void respell() {
+        std::map<fs::path, fs::path> names;
+        for (std::size_t i = 0; i < moves_.size(); ++i) {
+            if (cased_[i]) {
+                for (auto& name : detail::respellings(root_, moves_[i].from, moves_[i].to)) {
+                    names.emplace(std::move(name.from), std::move(name.to));
+                }
+            }
+        }
+        for (const auto& [from, to] : names) { // a directory before what is in it
+            if (auto why = detail::respell({from, to}); !why.empty()) {
+                out_.left.push_back({from, std::move(why)});
             }
         }
     }
@@ -256,7 +205,9 @@ private:
     std::vector<Replacement> edits_;
     const ReplaceFault& fault_;
     MoveOutcome out_;
-    NewDirectories directories_; // gone after what was staged in them
+    detail::MovedDirectories directories_; // gone after what was staged in them
+    std::span<const DirectoryMove> old_directories_;
+    std::set<detail::FileId> old_files_;
     std::vector<std::unique_ptr<detail::StagedFile>> staged_;
     std::vector<bool> cased_;
     std::vector<bool> placed_;
@@ -264,17 +215,16 @@ private:
 
 } // namespace
 
-bool is_taken(const FileMove& move) {
-    std::error_code ec;
-    return is_there(move.to) && !other_case(move.from, move.to) &&
-           (fs::symlink_status(move.to, ec).type() != fs::file_type::regular ||
-            workspace::read_text_if_exists(move.to) != move.text());
+std::optional<MoveProblem> in_the_way(const std::filesystem::path& root, const FileMove& move) {
+    auto target = detail::target_of(root, move);
+    return target.is == Target::Is::in_the_way ? std::optional(std::move(target.problem))
+                                               : std::nullopt;
 }
 
-MoveOutcome move_files(const fs::path& root, std::span<const FileMove> moves,
-                       std::span<const Replacement> edits, std::span<const fs::path> emptied,
-                       const ReplaceFault& fault) {
-    return Moving(root, moves, edits, fault).run(emptied);
+MoveOutcome move_files(const std::filesystem::path& root, std::span<const FileMove> moves,
+                       std::span<const Replacement> edits,
+                       std::span<const DirectoryMove> directories, const ReplaceFault& fault) {
+    return Moving(root, moves, edits, directories, fault).run();
 }
 
 } // namespace ulsp::edit

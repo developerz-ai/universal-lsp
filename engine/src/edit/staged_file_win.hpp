@@ -24,6 +24,29 @@
 
 namespace ulsp::edit::detail {
 
+/// Nothing, with the last error set, when it cannot be read.
+inline std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& path) {
+    const auto file = core::own_handle(::CreateFileW(
+        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        nullptr));
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!file || ::GetFileInformationByHandle(file.get(), &info) == 0) {
+        return std::nullopt;
+    }
+    return info;
+}
+
+/// Which file `path` is, of a link the link itself; nullopt: none.
+inline std::optional<FileId> file_id(const fs::path& path) {
+    const auto info = information(path);
+    if (!info) {
+        return std::nullopt;
+    }
+    return FileId{info->dwVolumeSerialNumber,
+                  std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow};
+}
+
 /// Moves a file to where nothing may be; Windows says that something is by one of two errors.
 inline std::error_code move_new(const fs::path& from, const fs::path& to) {
     return core::when_free([&]() -> std::error_code {
@@ -38,8 +61,9 @@ inline std::error_code move_new(const fs::path& from, const fs::path& to) {
 /// there, and what a crash leaves is known by its name.
 class AsideFile {
 public:
-    explicit AsideFile(const fs::path& path)
-        : from_(path), dir_(fs::absolute(path).parent_path(), ".ulsp-tmp-"),
+    /// `tag` says something of what is held, for whoever finds it after a crash.
+    AsideFile(const fs::path& path, const std::string& tag)
+        : from_(path), dir_(fs::absolute(path).parent_path(), staging_prefix + tag),
           held_(dir_.path() / path.filename()) {}
 
     const fs::path& path() const noexcept { return held_; }
@@ -79,7 +103,7 @@ public:
     StagedFile(const fs::path& target, std::string_view text,
                const std::optional<fs::path>& original)
         : target_(target), link_(fs::is_symlink(target)),
-          dir_(fs::absolute(target).parent_path(), ".ulsp-tmp-"), held_(dir_.path() / "new"),
+          dir_(fs::absolute(target).parent_path(), staging_prefix), held_(dir_.path() / "new"),
           free_(dir_.path() / "old") {
         core::NewFile out(held_);
         out.write(text);
@@ -150,18 +174,14 @@ public:
     bool has_staged_access() const { return true; }
 
     Held held() const {
-        const auto file = core::own_handle(::CreateFileW(
-            held_.c_str(), FILE_READ_ATTRIBUTES,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-        BY_HANDLE_FILE_INFORMATION info{};
-        if (!file || ::GetFileInformationByHandle(file.get(), &info) == 0) {
+        const auto info = information(held_);
+        if (!info) {
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
-        return {info.dwVolumeSerialNumber,
-                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow,
-                std::uint64_t{info.nFileSizeHigh} << 32U | info.nFileSizeLow,
-                info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
+        return {info->dwVolumeSerialNumber,
+                std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow,
+                std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
+                info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
     }
 
     void keep() noexcept {

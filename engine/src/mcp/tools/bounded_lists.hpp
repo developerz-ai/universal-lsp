@@ -14,15 +14,17 @@ namespace ulsp::mcp::detail {
 
 constexpr std::size_t most_listed = 30;
 
-/// `line(i)` of the first of `count`, and the number of the others.
+/// `line(i)` of the first `most` of `count`, and the number of the others, with `more` that nobody
+/// has the line of.
 template <class Line>
-std::string first_of(std::size_t count, const Line& line) {
+std::string first_of(std::size_t count, const Line& line, std::size_t most = most_listed,
+                     std::size_t more = 0) {
     std::string out;
-    for (std::size_t i = 0; i < std::min(count, most_listed); ++i) {
+    for (std::size_t i = 0; i < std::min(count, most); ++i) {
         out += line(i);
     }
-    return count > most_listed ? out + "- +" + std::to_string(count - most_listed) + " more\n"
-                               : out;
+    more += count > most ? count - most : 0;
+    return more != 0 ? out + "- +" + std::to_string(more) + " more\n" : out;
 }
 
 /// The diffs of many files: whole ones while there is room, then names, then a number.

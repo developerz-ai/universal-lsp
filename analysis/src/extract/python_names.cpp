@@ -350,8 +350,8 @@ std::vector<std::pair<std::string_view, std::string>> names_bound_again(const Fi
         while (last != at && !last->by.sure) {
             --last;
         }
-        std::string how;
         auto passed = last->by.sure ? stars_above(last->by.end) : 0;
+        std::string how = passed != 0 ? "*" : ""; // what stands further up finds one of them
         const auto pass_stars = [&](std::uint32_t to) {
             const auto above = stars_above(to);
             how += above == passed ? "" : " *" + std::to_string(above - passed);

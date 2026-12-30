@@ -83,10 +83,22 @@ try {
 }
 Write-Host "install.ps1: installed $installed to $bin\ulsp.exe"
 
-$userPath = [string][Environment]::GetEnvironmentVariable('Path', 'User')
-$onPath = ($userPath -split ';') -contains $bin
+# As it is written, `%USERPROFILE%\bin` and all, and written back as the kind it was. [Environment]
+# gives it expanded and writes plain text: every %VAR% in it would be gone for good.
+$userPath = ''
+$kind = 'ExpandString'
+$registry = 'HKCU:\Environment'
+if ($env:OS -eq 'Windows_NT') {
+  $key = Get-Item -LiteralPath $registry
+  $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  if ($key.GetValueNames() -contains 'Path') { $kind = [string]$key.GetValueKind('Path') }
+}
+$onPath = ($userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }) -contains $bin
 if (-not $onPath -and $AddToPath) {
-  [Environment]::SetEnvironmentVariable('Path', (($userPath.TrimEnd(';'), $bin) -join ';').TrimStart(';'), 'User')
+  $added = (($userPath.TrimEnd(';'), $bin) -join ';').TrimStart(';')
+  Set-ItemProperty -LiteralPath $registry -Name Path -Value $added -Type $kind
+  # Removes nothing, and tells what runs, as every change made through it does, to read them again.
+  [Environment]::SetEnvironmentVariable('ulsp-install-' + [Guid]::NewGuid(), [NullString]::Value, 'User')
   Write-Host "install.ps1: added $bin to your user PATH; open a new terminal to use ulsp"
 } elseif (-not $onPath) {
   Write-Host "install.ps1: $bin is not on your PATH; re-run with -AddToPath, or add it yourself"

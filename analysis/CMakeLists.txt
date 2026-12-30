@@ -183,6 +183,7 @@ add_library(ulsp_analysis
     src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp
     src/resolve/included_text.cpp
     src/resolve/inherited_types.cpp

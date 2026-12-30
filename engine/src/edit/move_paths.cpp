@@ -223,6 +223,11 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
                     continue;
                 }
                 auto said = separated(path.substr(0, path.size() - suffix.size()));
+                if (const auto at = said.size() - name_of(said).size(); // Sass finds the partial
+                    import.was.language == "scss" && said.substr(at).starts_with('_') &&
+                    !name_of(spec).starts_with('_')) {
+                    said.erase(at, 1);
+                }
                 if (relative) {
                     said = dotted_like(spec, std::move(said), import.was.language);
                 }

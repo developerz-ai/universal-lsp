@@ -105,9 +105,11 @@ void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
                     const analysis::extract::FileFacts* facts, std::vector<PathMention>& out);
 
 /// Fills in MovePlan::mentions.
-void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-                   const Layouts& layouts, const MoveRequest& request,
-                   const std::function<bool()>& expired, MovePlan& plan);
+void find_mentions(
+    const indexer::IndexSnapshot& snap, const std::filesystem::path& root, const Layouts& layouts,
+    const MoveRequest& request,
+    const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
+    const std::function<bool()>& expired, MovePlan& plan);
 
 /// Whether the package whose `__init__.py` is `file` binds `name` to something of its own, which is
 /// taken from there, and no module is looked for. Not where it takes the module of that name

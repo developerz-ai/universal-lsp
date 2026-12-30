@@ -93,6 +93,9 @@ public:
     void read(std::string_view path, std::string_view text,
               const analysis::extract::FileFacts* facts) {
         std::set<std::size_t> told; // lines, each once
+        if (facts != nullptr && import_style(facts->language) == ImportStyle::script) {
+            read_templates(path, text, told);
+        }
         for (const auto& subject : subjects_) {
             for (auto at = text.find(subject.word); at != std::string_view::npos;
                  at = text.find(subject.word, at + 1)) {
@@ -129,6 +132,32 @@ public:
     }
 
 private:
+    /// `./locales/${name}.js`: one of the files that it may mean moves.
+    void read_templates(std::string_view path, std::string_view text, std::set<std::size_t>& told) {
+        for (auto at = text.find("/${"); at != std::string_view::npos;
+             at = text.find("/${", at + 1)) {
+            auto begin = at;
+            while (begin != 0 && path_char(text[begin - 1])) {
+                --begin;
+            }
+            const auto close = text.find('}', at);
+            const auto end = text.find_first_of("`\n", at);
+            if (!text.substr(0, begin).ends_with('`') || end == std::string_view::npos ||
+                text[end] != '`' || close > end) {
+                continue;
+            }
+            const auto directory = joined(directory_of(path), text.substr(begin, at - begin));
+            const auto behind = text.substr(close + 1, end - close - 1);
+            const auto line = text.rfind('\n', begin) + 1; // npos + 1 is 0
+            const bool may_be = std::ranges::any_of(subjects_, [&](const Subject& subject) {
+                return directory == directory_of(subject.path) && subject.path.ends_with(behind);
+            });
+            if (may_be && told.insert(line).second) {
+                tell(path, text, line);
+            }
+        }
+    }
+
     /// An import, which the plan has judged, or code. `app.till.open()` of Python too, but for a
     /// file that says `import app` alone: it has the module by what the package imports.
     static bool known(const analysis::extract::FileFacts& facts, std::string_view token,
@@ -218,19 +247,27 @@ bool find_links(const std::filesystem::path& root, const std::vector<PathMove>& 
 
 } // namespace
 
-void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
-                   const Layouts& layouts, const MoveRequest& request,
-                   const std::function<bool()>& expired, MovePlan& plan) {
+void find_mentions(
+    const indexer::IndexSnapshot& snap, const std::filesystem::path& root, const Layouts& layouts,
+    const MoveRequest& request,
+    const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
+    const std::function<bool()>& expired, MovePlan& plan) {
     std::vector<Subject> subjects;
     for (const auto& move : request.moves) {
         const bool file = snap.file_index(move.from).has_value();
         subjects.push_back(
             file ? subject_of(move.from)
                  : Subject{move.from, move.from, std::string(name_of(move.from)), {}});
+        if (file && move.from.ends_with(".scss") && name_of(move.from).starts_with('_')) {
+            auto partial = subjects.back(); // which is said without its `_`
+            partial.word.erase(0, 1);
+            partial.bare.erase(partial.bare.size() - name_of(partial.bare).size(), 1);
+            subjects.push_back(std::move(partial));
+        }
     }
     Search search(layouts, std::move(subjects), request.mentions, plan);
     const auto files = snap.files();
-    for (std::size_t f = 0; f < files.size(); ++f) {
+    for (std::uint32_t f = 0; f < files.size(); ++f) {
         if (expired && expired()) {
             plan.unsearched += files.size() - f;
             plan.links_unread = true;
@@ -244,7 +281,7 @@ void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::pa
         try {
             if (const auto text =
                     workspace::read_text_beneath(root, core::path_from_utf8(file.path))) {
-                search.read(file.path, *text, &file.extracted->surface());
+                search.read(file.path, *text, &facts(f));
             }
         } catch (const core::Error&) { // it cannot be read, which is told as one not searched
             ++plan.unsearched;

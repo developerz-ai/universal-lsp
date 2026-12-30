@@ -5,6 +5,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/edit/definition_guard.hpp"
+#include "engine/index/unread_files.hpp"
 #include "index/index_layout.hpp"
 
 #include <algorithm>
@@ -90,7 +91,7 @@ public:
                    moves_,
                    [this](std::string_view path) -> const FileFacts* {
                        const auto file = snap_.file_index(path);
-                       return file && !snap_.files()[*file]->is_config() ? &sources_.facts(*file)
+                       return file && !snap_.files()[*file]->is_config() ? &facts_of(*file)
                                                                          : nullptr;
                    }},
           names_(filled(), root, layouts_, request), leads_(layouts_, root, names_),
@@ -98,10 +99,13 @@ public:
 
     MovePlan run() {
         const auto& files = snap_.files();
+        if (!read_unread()) {
+            return std::move(out_);
+        }
         for (std::uint32_t f = 0; f < files.size(); ++f) {
             if (!files[f]->is_config() && now(files[f]->path) != files[f]->path) {
                 out_.refusal =
-                    place_refusal(sources_.facts(f), files[f]->path, now(files[f]->path), layouts_);
+                    place_refusal(facts_of(f), files[f]->path, now(files[f]->path), layouts_);
                 if (out_.refusal) {
                     return std::move(out_);
                 }
@@ -116,7 +120,7 @@ public:
             if (files[f]->is_config() || style == ImportStyle::none) {
                 continue;
             }
-            const auto stale = leads_.stale_in(sources_.facts(f), files[f]->path, style);
+            const auto stale = leads_.stale_in(facts_of(f), files[f]->path, style);
             if (!stale.empty() && !edit(f, stale, style)) {
                 out_.drifted = f;
                 break;
@@ -126,7 +130,10 @@ public:
             own_paths();
         }
         if (!out_.drifted && out_.unread == 0 && request_.mentions != 0) {
-            find_mentions(snap_, root_, layouts_, request_, sources_.enough_told, out_);
+            find_mentions(
+                snap_, root_, layouts_, request_,
+                [this](std::uint32_t f) -> const FileFacts& { return facts_of(f); },
+                sources_.enough_told, out_);
         }
         return std::move(out_);
     }
@@ -156,6 +163,65 @@ private:
 
     std::string now(std::string_view path) const { return path_after(moves_, path); }
 
+    const FileFacts& facts_of(std::uint32_t file) const {
+        const auto here = read_here_.find(file);
+        return here == read_here_.end() ? sources_.facts(file) : here->second;
+    }
+
+    /// What a text that imports something that moves has in it, but for one that says it by a name
+    /// of a package or an alias.
+    std::vector<std::string> words() const {
+        std::vector<std::string> out;
+        for (const auto& move : moves_) {
+            auto name = name_of(move.from);
+            if (snap_.file_index(move.from)) {
+                name = name.substr(0, name.rfind('.'));
+                const bool of_directory = name == "index" || name == "__init__" || name == "_index";
+                name = of_directory ? name_of(directory_of(move.from)) : name;
+                name.remove_prefix(name.starts_with('_') ? 1 : 0); // a partial of Sass
+            }
+            out.emplace_back(name);
+        }
+        return out;
+    }
+
+    /// Reads the files that move, or may import what does, and that the index left out for a line
+    /// that is too long: a bundle, or a source with an icon in it. Their runtime reads them all the
+    /// same. Those that are left out for something else are told. False: the plan is at its end.
+    bool read_unread() {
+        const auto& files = snap_.files();
+        const auto named = words();
+        for (std::uint32_t f = 0; f < files.size(); ++f) {
+            const auto& file = *files[f];
+            if (file.is_config() || import_style(file.language()) == ImportStyle::none ||
+                indexer::why_unread(file).empty()) {
+                continue;
+            }
+            if (sources_.expired && sources_.expired()) {
+                out_.unread = files.size() - f;
+                return false;
+            }
+            const auto text = sources_.text(f);
+            if (!text) {
+                out_.drifted = f;
+                return false;
+            }
+            if (now(file.path) == file.path &&
+                std::ranges::none_of(named, [&](const std::string& name) {
+                    return text->find(name) != std::string::npos;
+                })) {
+                continue;
+            }
+            if (file.extracted->facts().skip != analysis::extract::SkipReason::minified) {
+                out_.not_read.push_back({file.path, 0, indexer::why_unread(file)});
+                continue;
+            }
+            const auto* language = snap_.languages().find(file.language());
+            read_here_.emplace(f, read_definitions(snap_.languages(), *language, *text).facts);
+        }
+        return true;
+    }
+
     void own_paths() {
         const auto& files = snap_.files();
         for (std::uint32_t f = 0; f < files.size(); ++f) {
@@ -170,7 +236,7 @@ private:
             if (file.is_config()) {
                 find_own_paths(layouts_, root_, file.path, file.config, nullptr, out_.own);
             } else if (const auto text = sources_.text(f)) {
-                find_own_paths(layouts_, root_, file.path, *text, &sources_.facts(f), out_.own);
+                find_own_paths(layouts_, root_, file.path, *text, &facts_of(f), out_.own);
             } else {
                 out_.drifted = f;
                 return;
@@ -295,6 +361,7 @@ private:
     const MoveRequest& request_;
     const std::vector<PathMove>& moves_;
     const MoveSources& sources_;
+    std::map<std::uint32_t, FileFacts> read_here_;
     ProjectConfig project_;
     ProjectConfig project_after_;
     ImportFiles before_;

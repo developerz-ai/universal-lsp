@@ -133,7 +133,7 @@ private:
                 static_cast<void>(keeps(import));
             }
         }
-        for (const auto* each : {&plan_.own, &plan_.mentions}) {
+        for (const auto* each : {&plan_.own, &plan_.mentions, &plan_.not_read}) {
             for (const auto& mention : *each) {
                 static_cast<void>(asked_.keep.covers(mention.path, mention.line));
             }

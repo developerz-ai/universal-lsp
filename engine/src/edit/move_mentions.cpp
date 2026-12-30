@@ -2,6 +2,7 @@
 // build file lists, a page links to.
 #include "edit/move_leads.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/edit/move_files.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
@@ -174,8 +175,9 @@ private:
     MovePlan& plan_;
 };
 
-/// The symbolic links of the workspace that lead to what moves. git keeps such a link as it is, and
-/// the index has none, so the disk is asked. False: the time was up.
+/// The symbolic links of the workspace that lead to what moves, and the directories of a write that
+/// was stopped. git keeps such a link as it is, and the index has neither, so the disk is asked.
+/// False: the time was up.
 bool find_links(const std::filesystem::path& root, const std::vector<PathMove>& moves,
                 const std::function<bool()>& expired, MovePlan& plan) {
     namespace fs = std::filesystem;
@@ -189,6 +191,9 @@ bool find_links(const std::filesystem::path& root, const std::vector<PathMove>& 
             const auto name = core::path_to_utf8(each->path().filename());
             if (name == ".git" || name == "node_modules") {
                 each.disable_recursion_pending(); // whoever fills those makes the link again
+            } else if (is_staging(each->path().filename())) {
+                each.disable_recursion_pending();
+                plan.stagings.push_back(core::path_to_utf8(each->path().lexically_relative(root)));
             }
             if (expired && expired()) {
                 return false;

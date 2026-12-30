@@ -6,6 +6,7 @@
 #if !defined(_WIN32)
 #include "engine/core/handles.hpp"
 #include "file_access_posix.hpp"
+#include "file_names_posix.hpp"
 #include "staged_swap.hpp"
 
 #include <fcntl.h>
@@ -38,16 +39,6 @@ namespace ulsp::edit::detail {
 inline std::string random_staging_name(const std::string& tag = {}) {
     std::random_device random;
     return staging_prefix + tag + std::to_string(random());
-}
-
-/// Which file `path` is, of a link the link itself; nullopt: none.
-inline std::optional<FileId> file_id(const fs::path& path) {
-    struct stat info {};
-
-    if (::lstat(path.c_str(), &info) != 0) {
-        return std::nullopt;
-    }
-    return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
 }
 
 /// Refuses a file that this account may not write: to swap another in its place asks its directory
@@ -183,30 +174,6 @@ private:
     bool kept_ = false;
 };
 
-/// Moves an entry to where nothing may be; each path is relative to the directory before it.
-inline std::error_code move_new(int from, const char* old_name, int to, const char* new_name) {
-#if defined(__linux__)
-    int refused =
-        static_cast<int>(::syscall(SYS_renameat2, from, old_name, to, new_name, RENAME_NOREPLACE));
-#elif defined(__APPLE__)
-    int refused = ::renameatx_np(from, old_name, to, new_name, RENAME_EXCL);
-#else
-    int refused = -1;
-    errno = ENOSYS;
-#endif
-    if (refused != 0 && (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP)) {
-        refused = ::linkat(from, old_name, to, new_name, 0);
-        if (refused == 0) {
-            ::unlinkat(from, old_name, 0); // two names of one file: the other is what counts
-        }
-    }
-    return refused == 0 ? std::error_code{} : std::error_code{errno, std::system_category()};
-}
-
-inline std::error_code move_new(const fs::path& from, const fs::path& to) {
-    return move_new(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str());
-}
-
 /// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
 /// there, and what a crash leaves is known by its name.
 class AsideFile {
@@ -229,7 +196,8 @@ public:
     /// Whether it is gone for good.
     bool remove() {
         const auto here = dir_.open();
-        return here.dir.valid() && ::unlinkat(here.dir.get(), name_.c_str(), 0) == 0;
+        return here.dir.valid() &&
+               (::unlinkat(here.dir.get(), name_.c_str(), 0) == 0 || errno == ENOENT);
     }
 
     /// Back to its place, unless something else is there: then it stays here.
@@ -249,14 +217,14 @@ private:
 };
 
 /// The target's new text, in its staging directory under the target's own name.
-/// `original` is the file whose access rules it takes, none for a new one.
+/// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile.
 class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
-               const std::optional<fs::path>& original)
+               const std::optional<fs::path>& original, const std::string& tag = {})
         : target_(target), name_(target.filename().string()),
           dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
-               [] { return random_staging_name(); }) {
+               [&tag] { return random_staging_name(tag); }) {
         const auto here = open();
         link_ = link_text(here.parent.get());
         if (original) {

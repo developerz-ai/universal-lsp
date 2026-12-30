@@ -47,6 +47,24 @@ inline std::optional<FileId> file_id(const fs::path& path) {
                   std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow};
 }
 
+/// Whether another name than `path` leads to the file too.
+inline bool has_other_name(const fs::path& path) {
+    const auto info = information(path);
+    return info && info->nNumberOfLinks > 1;
+}
+
+/// Whose staging directory it is, by its name.
+inline long own_process() {
+    return static_cast<long>(::GetCurrentProcessId());
+}
+
+inline bool runs(long process) {
+    const auto held =
+        core::own_handle(::OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(process)));
+    return held ? ::WaitForSingleObject(held.get(), 0) == WAIT_TIMEOUT
+                : ::GetLastError() == ERROR_ACCESS_DENIED;
+}
+
 /// Refuses a file that is marked read-only, and says so: a system call would name no more than the
 /// access it was denied.
 inline void require_writable(const fs::path& path) {
@@ -65,6 +83,31 @@ inline std::error_code move_new(const fs::path& from, const fs::path& to) {
         return {static_cast<int>(::GetLastError()), std::system_category()};
     });
 }
+
+/// Gives the file at `from` the name `to` as well. Throws IoError where no other way is better.
+inline Link link_new(const fs::path& from, const fs::path& to) {
+    if (::CreateHardLinkW(to.c_str(), from.c_str(), nullptr) != 0) {
+        return Link::made;
+    }
+    switch (const DWORD error = ::GetLastError()) {
+    case ERROR_ALREADY_EXISTS:
+    case ERROR_FILE_EXISTS:
+        return Link::taken;
+    case ERROR_NOT_SAME_DEVICE:
+        return Link::across;
+    case ERROR_INVALID_FUNCTION: // FAT, exFAT, some shares
+    case ERROR_NOT_SUPPORTED:
+    case ERROR_CALL_NOT_IMPLEMENTED:
+    case ERROR_TOO_MANY_LINKS:
+    case ERROR_ACCESS_DENIED:
+        return Link::none;
+    default:
+        cannot("create", to, static_cast<int>(error), space_fix);
+    }
+}
+
+/// Windows writes a name when it is made, or never says so.
+inline void settle_names(const fs::path& /*directory*/) {}
 
 /// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
 /// there, and what a crash leaves is known by its name.
@@ -86,7 +129,7 @@ public:
     /// Whether it is gone for good.
     bool remove() {
         std::error_code refused;
-        const bool gone = fs::remove(held_, refused);
+        const bool gone = fs::remove(held_, refused) || !refused;
         dir_.keep_contents(!gone);
         return gone;
     }
@@ -106,14 +149,14 @@ private:
 
 /// In an owner-only directory beside the target, which has room for two names:
 /// the file held here, and the free one that a swap moves the target's file to.
-/// `original` is the file whose access rules it takes, none for a new one.
+/// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile.
 class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
-               const std::optional<fs::path>& original)
+               const std::optional<fs::path>& original, const std::string& tag = {})
         : target_(target), link_(fs::is_symlink(target)),
-          dir_(fs::absolute(target).parent_path(), staging_prefix), held_(dir_.path() / "new"),
-          free_(dir_.path() / replaced_name) {
+          dir_(fs::absolute(target).parent_path(), staging_prefix + tag),
+          held_(dir_.path() / "new"), free_(dir_.path() / replaced_name) {
         core::NewFile out(held_);
         out.write(text);
         out.sync(); // before the swap takes the old text away

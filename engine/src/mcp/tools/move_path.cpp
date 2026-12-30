@@ -11,7 +11,6 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/move_notes.hpp"
 #include "mcp/tools/stopped_move.hpp"
-#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -20,6 +19,7 @@
 #include <map>
 #include <optional>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -52,6 +52,9 @@ public:
                 return std::move(*ended);
             }
         }
+        std::error_code ignored; // it is no directory then
+        merges_ = kind_on_disk(on_disk(move_.to)) == fs::file_type::directory &&
+                  !fs::equivalent(on_disk(move_.from), on_disk(move_.to), ignored);
         auto carried = carried_files(env_, move_, f);
         if (carried) {
             carried_ = std::move(*carried);
@@ -211,28 +214,26 @@ private:
         for (const auto& each : carried_.files) {
             const auto to = edit::path_after(carried_.moves, each.from);
             const auto its = edited.find(each.file);
-            edit::FileMove move{on_disk(each.from), on_disk(to), {}, std::nullopt};
+            edit::FileMove move{on_disk(each.from), on_disk(to), std::nullopt, std::nullopt};
             if (its != edited.end()) {
                 move.before = its->second->text;
                 move.after = text_after(each.file, *its->second);
                 if (!move.after) {
                     return false;
                 }
-                auto shown = edit::unified_diff(each.from, move.before, its->second->edits);
+                auto shown = edit::unified_diff(each.from, its->second->text, its->second->edits);
                 const auto old_name = "+++ b/" + each.from + "\n";
                 if (const auto at = shown.find(old_name); at != std::string::npos) {
                     shown.replace(at, old_name.size(), "+++ b/" + to + "\n");
                 }
                 diff.add(to, core::visible(shown), its->second->edits.size());
                 edited.erase(its);
-            } else {
-                auto text = each.file == indexer::kNoIndex ? raw_text(each.from, f)
-                                                           : fresh_text(env_, each.file, f);
-                if (!text) {
+            } else if (each.file != indexer::kNoIndex) {
+                move.before = fresh_text(env_, each.file, f);
+                if (!move.before) {
                     return false;
                 }
-                move.before = std::move(*text);
-            }
+            } // else nothing was planned on what is in it, and a process may be writing to it
             if (const auto way = edit::in_the_way(env_.root, move)) {
                 f = move_refused(way->problem, way->fix);
                 audit(env_, request_, "refused");
@@ -284,14 +285,7 @@ private:
             }
             f.status = "applied";
             f.summary = request_.target + ": " + what;
-            if (!done.left.empty()) {
-                f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
-                f.body += "still there (" + std::to_string(done.left.size()) + "):\n" +
-                          first_of(done.left.size(), [&](std::size_t i) {
-                              return "- " + below_root(env_, done.left[i].path) + "  " +
-                                     done.left[i].why + "\n";
-                          });
-            }
+            say_what_is_left(f, done, moves);
             f.next.push_back({"settle", {}});
         }
         if (look != 0) {
@@ -310,6 +304,9 @@ private:
         out += end;
         out += "rename to " + move_.to;
         out += end;
+        if (merges_) {
+            out += move_.to + "/ was there before: what is in it stays, beside what comes\n";
+        }
         if (!one) {
             const auto loose = static_cast<std::size_t>(
                 std::ranges::count(carried_.files, indexer::kNoIndex, &Carried::file));
@@ -321,12 +318,36 @@ private:
         return out;
     }
 
-    std::optional<std::string> raw_text(const std::string& path, render::Frame& f) const {
-        auto text = workspace::read_text_beneath(env_.root, core::path_from_utf8(path));
-        if (!text) {
-            f = move_refused(path + " is gone from disk", "ask again");
+    /// What a move that is made did not do as its plan says.
+    void say_what_is_left(render::Frame& f, const edit::MoveOutcome& done,
+                          const std::vector<edit::FileMove>& moves) const {
+        const auto list = [&](const std::string& what, std::size_t count, const auto& line) {
+            f.body +=
+                count == 0
+                    ? ""
+                    : what + " (" + std::to_string(count) + "):\n" +
+                          first_of(count, [&](std::size_t i) { return "- " + line(i) + "\n"; });
+        };
+        if (!done.left.empty()) {
+            f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
         }
-        return text;
+        list("still there", done.left.size(), [&](std::size_t i) {
+            return below_root(env_, done.left[i].path) + "  " + done.left[i].why;
+        });
+        list("there before, with the text it was to have, and the old one is gone",
+             done.there.size(),
+             [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
+        list("copied, for it is on another file system there: a process that has the old one open "
+             "goes on writing to that",
+             done.copied.size(),
+             [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
+        std::vector<fs::path> stagings;
+        for (const auto& path : plan_.stagings) {
+            stagings.push_back(on_disk(path));
+        }
+        const auto stopped = edit::clear_stopped(env_.root, stagings);
+        list("left by a call that was stopped: look what is in it, then remove it", stopped.size(),
+             [&](std::size_t i) { return below_root(env_, stopped[i]) + "/"; });
     }
 
     /// An apply that did not get to its end, with what was and what was not done.
@@ -371,6 +392,7 @@ private:
     WriteRequest request_;
     CarriedFiles carried_;
     edit::MovePlan plan_;
+    bool merges_ = false; // a directory goes where one is
 };
 
 } // namespace

@@ -105,8 +105,10 @@ struct MovePlan {
     std::size_t more_mentions = 0;
     /// Files not searched for them when the time was up.
     std::size_t unsearched = 0;
-    /// Not every directory was looked at for symbolic links to what moves.
+    /// Not every directory was looked at for symbolic links to what moves, and for these: the
+    /// directories that a write was staged in, of a call at work or of one that was stopped.
     bool links_unread = false;
+    std::vector<std::string> stagings;
     /// Set: nothing else here means anything.
     std::optional<MoveRefusal> refusal;
     /// A file whose text was not to be had; the same.

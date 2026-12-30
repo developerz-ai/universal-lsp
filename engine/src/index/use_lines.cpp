@@ -3,6 +3,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/file_refs.hpp"
 #include "index/file_text.hpp"
 #include "index/name_verdict.hpp"
 
@@ -10,6 +11,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,8 +21,9 @@ namespace {
 
 using analysis::extract::RefContext;
 
-/// Whether the scope of `sites` writes the name in more than one way.
-bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& sites) {
+/// Whether `user` writes the name in more than one way at `sites`, which are its own.
+bool written_apart(const IndexSnapshot& snap, std::uint32_t user,
+                   const std::vector<ReferenceSite>& sites, std::string_view name, FileRefs& read) {
     if (sites.size() < 2) {
         return false;
     }
@@ -28,9 +31,11 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
     for (const ReferenceSite& site : sites) {
         places.emplace(site.begin, site.end); // `a.load().load()`: two of them start in one place
     }
-    const auto& facts = snap.files()[sites.front().file]->extracted->facts();
+    const NodeRef& from = snap.graph().ref(user);
+    const auto scope = from.row == kNoIndex ? analysis::extract::kNone : snap.row_def(from.row);
+    const auto& facts = snap.files()[from.file]->extracted->facts();
     std::optional<WrittenWay> first;
-    for (std::uint32_t ref = 0; ref < facts.refs.size() && !places.empty(); ++ref) {
+    for (const auto ref : read.of_name(from.file, std::span(&scope, 1), name)) {
         const auto at = facts.refs.range[ref].bytes;
         if (places.erase({at.begin, at.end}) == 0) {
             continue;
@@ -49,7 +54,7 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
 class UseSites {
 public:
     UseSites(const IndexSnapshot& snap, const NameScan& scan, SymbolNodes together)
-        : snap_(snap), scan_(scan) {
+        : snap_(snap), scan_(scan), read_(snap) {
         for (const auto node : together) {
             const auto entity = snap.graph().entity(node);
             together_.insert(together_.end(), entity.begin(), entity.end());
@@ -63,10 +68,11 @@ public:
             return; // a file is imported, not named
         }
         use.named = true;
-        const std::string name(snap_.symbols().name(row));
+        std::string name(snap_.symbols().name(row));
         auto sites = named(edge, name);
         if (sites.empty() && name.ends_with('=')) { // Ruby's `x.level = 1` calls `level=`
-            sites = named(edge, name.substr(0, name.size() - 1));
+            name.pop_back();
+            sites = named(edge, name);
         }
         const bool imports = !sites.empty() && sites.front().import;
         if (imports) { // `go()` of `import { run as go }` says more, if the import is of it at all
@@ -79,7 +85,7 @@ public:
         std::vector<ReferenceSite> open(unproven.begin(), unproven.end());
         if (edge.proof == EdgeProof::guess) { // what is proven another edge says
             use.sites = std::move(open.empty() ? sites : open);
-            if (imports || written_apart(snap_, use.sites)) {
+            if (imports || written_apart(snap_, edge.user, use.sites, name, read_)) {
                 ask(use, name, use.sites);
             }
             return;
@@ -147,9 +153,9 @@ private:
 
     /// Where the user writes `name`; its imports, which stand for the whole file, for want of any
     /// other alone.
-    std::vector<ReferenceSite> named(const UseEdge& edge, std::string_view name) const {
+    std::vector<ReferenceSite> named(const UseEdge& edge, std::string_view name) {
         auto sites = sites_between(snap_, edge.user, snap_.graph().entity(edge.used), name,
-                                   edge.proof, together_);
+                                   edge.proof, together_, &read_);
         const bool used = std::ranges::any_of(sites, [](const auto& s) { return !s.import; });
         std::erase_if(sites, [&](const ReferenceSite& s) { return used && s.import; });
         return sites;
@@ -223,6 +229,7 @@ private:
 
     const IndexSnapshot& snap_;
     const NameScan& scan_;
+    FileRefs read_;
     std::vector<std::uint32_t> together_; // with what is one with each
     std::vector<Use> uses_;
     std::map<std::uint32_t, std::vector<SitePlace>> places_;        // asked about, by symbol

@@ -154,6 +154,8 @@ void WorkspaceHost::run(const std::stop_token& stop) {
                 lock.lock();
                 queue_cv_.wait_for(lock, stop, options_.tick, [this] { return !queue_.empty(); });
                 if (queue_.empty()) {
+                    lock.unlock();
+                    rest_pools(); // nobody asked for anything a whole tick long
                     continue;
                 }
             }
@@ -273,15 +275,22 @@ void WorkspaceHost::follow_lockfile() {
     publish_status();
 }
 
+void WorkspaceHost::rest_pools() {
+    if (!loaded_) {
+        return;
+    }
+    const bool ended = loaded_->pool->rest();
+    if (loaded_->bulk_pool->rest() || ended) {
+        core::release_thread_heap();
+    }
+}
+
 void WorkspaceHost::return_memory() {
     const std::uint64_t replaced = loaded_->index->replaced();
-    const bool whole = loaded_->index->complete();
-    if (const auto& last = loaded_->returned;
-        last && replaced - *last < return_memory_after && (loaded_->returned_whole || !whole)) {
+    if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
         return;
     }
     loaded_->returned = replaced;
-    loaded_->returned_whole = whole;
     loaded_->pool->release_free_heaps();
     loaded_->bulk_pool->release_free_heaps();
     core::release_thread_heap();

@@ -56,10 +56,6 @@ inline constexpr std::uint64_t max_index_bytes = std::uint64_t{4} << 20;
 /// UTF-16 text reads as binary, as it does to git.
 bool looks_binary(std::string_view contents) noexcept;
 
-/// Mean line length over 300 bytes across the file (minified JS/CSS, bundled output).
-/// An `@generated` banner alone is no such thing: that code calls and is called.
-bool looks_minified(std::string_view contents) noexcept;
-
 } // namespace ulsp::workspace
 
 #endif // ULSP_ENGINE_WORKSPACE_DEFAULTS_HPP

@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -44,9 +45,28 @@ enum class Priority : std::uint8_t { normal, background };
 namespace detail {
 
 struct QueuedTask {
-    std::packaged_task<void(std::stop_token)> run;
+    std::packaged_task<void(const std::stop_token&, const std::function<void()>&)> body;
     std::stop_source stop;
     std::uint64_t cost = 0;
+
+    /// `ran` is called when the work has returned or thrown, and before its handle says so.
+    void run(const std::function<void()>& ran = [] {}) { body(stop.get_token(), ran); }
+};
+
+/// Calls `call` on the way out, however the work ends.
+class AtEnd {
+public:
+    explicit AtEnd(const std::function<void()>& call) : call_(call) {}
+
+    ~AtEnd() { call_(); }
+
+    AtEnd(const AtEnd&) = delete;
+    AtEnd& operator=(const AtEnd&) = delete;
+    AtEnd(AtEnd&&) = delete;
+    AtEnd& operator=(AtEnd&&) = delete;
+
+private:
+    const std::function<void()>& call_;
 };
 
 TaskHandle handle_for(QueuedTask& task);
@@ -86,8 +106,10 @@ template <class F>
 QueuedTask make_task(F&& fn, std::uint64_t cost) {
     QueuedTask task;
     task.cost = cost;
-    task.run = std::packaged_task<void(std::stop_token)>(
-        [fn = std::forward<F>(fn)](const std::stop_token& stop) mutable {
+    task.body =
+        decltype(task.body)([fn = std::forward<F>(fn)](const std::stop_token& stop,
+                                                       const std::function<void()>& ran) mutable {
+            const AtEnd at_end(ran); // the handle is complete once this returned
             if (stop.stop_requested()) {
                 throw Cancelled("core::WorkerPool", "task cancelled before it started",
                                 "expected after TaskHandle::cancel() or pool shutdown");
@@ -97,10 +119,17 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     return task;
 }
 
-/// The background pool's queue and the threads that drain it, in LPT windows. The first starts
-/// with the lane. Whoever takes a task when all others work starts the next, up to `threads`, so
-/// one is always there for a task to come. They stay until `release_free_heaps`: a daemon has
-/// two pools for each workspace, which need all their threads to index it and one after that.
+/// The background pool's queue and the threads that drain it, in LPT windows. It has one from the
+/// start and always. Whoever pushes a task that no idle worker is left for starts another, up to
+/// `threads`; at `rest` all end but the one that worked last. One task after another starts none:
+/// a worker is idle before the handle of its task is complete, so who waited for that and pushes
+/// the next at once finds it.
+///
+/// A thread keeps what its first task built, an arena of 1 MiB, a parser, a Lua state: so a burst
+/// finds the workers of the one before, and what a pool holds with nothing to do is one of each.
+///
+/// A thread begins with the priority of who starts it, and cannot rise (Linux): nobody lowered may
+/// push to a lane of normal priority.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
@@ -126,9 +155,11 @@ public:
     /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent.
     void cancel();
 
-    /// Has every worker give its heap back, soon after; a busy one when it goes idle. The last
-    /// that is idle collects it, the others end.
+    /// Has every idle worker collect its own heap, soon after; a busy one does when it
+    /// goes idle.
     void release_free_heaps();
+
+    bool rest();
 
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;
@@ -140,22 +171,29 @@ private:
     void stop_running();
     /// `released`: the value of `release_` when the worker was started.
     void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
+    /// The worker of `slot` is done with its task.
+    void ran(std::size_t slot);
     std::optional<QueuedTask> pop_locked();
     /// The thread that ended and had its slot, if one did: to join once the lock is released.
     /// Throws IoError when the system gives no thread.
     std::jthread start_worker_locked();
-    /// For the worker that has a task now.
-    std::jthread keep_one_idle_locked();
+    /// The same, if a task waits that no idle worker is left for.
+    std::jthread start_if_short_locked();
 
     Priority priority_;
     /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
     int nice_;
     std::mutex mutex_;
-    /// Workers without a task, those that did not come to ask for one yet too.
+    /// Workers without a task, those too that did not come yet to ask for one.
     std::size_t idle_ = 0;
+    /// Whether a task ran since the last `rest`, and the slot of the worker that ran the last one.
+    bool worked_ = false;
+    std::size_t last_ = 0;
+    /// Every worker but that one is to end. Until the next push.
+    bool resting_ = false;
     std::condition_variable_any ready_;
     bool stopping_ = false;
-    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects, or ends.
+    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
     std::uint64_t release_ = 0;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;
@@ -190,6 +228,12 @@ public:
     /// freed of a sleeping worker's heap stays resident until its own allocator runs
     /// (core/heap.hpp). Returns at once.
     void release_free_heaps() { lane_.release_free_heaps(); }
+
+    /// For who owns the pool, again and again (WorkspaceHost at its ticks): once a call finds
+    /// nothing to do and that no task ran since the one before, every worker but one ends. True
+    /// when some have ended since: what their heaps held goes back to the system with another
+    /// thread's collection, and not before (core/heap.hpp).
+    bool rest() { return lane_.rest(); }
 
     /// True when called from one of this pool's workers.
     bool runs_on_this_thread() const noexcept { return lane_.owns_this_thread(); }

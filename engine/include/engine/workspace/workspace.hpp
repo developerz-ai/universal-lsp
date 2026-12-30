@@ -115,7 +115,8 @@ public:
     SettleResult settle(std::optional<Epoch> since = std::nullopt);
 
     /// Has the next commit list every directory that has no watch, and nothing else
-    /// again; how many there are. A watch it can have by then is taken.
+    /// again; how many there are. A watch it can have by then is taken. With them, uncounted,
+    /// those that could not be listed and have files in the table: no event says that they can.
     std::size_t look_at_unwatched();
 
     /// A client opened (`true`) or closed a file: its changes take the
@@ -185,6 +186,9 @@ private:
     void forget_left_out(std::string_view path);
     void walk_into(std::vector<WalkStart> starts, Scan& scan);
     void forget_unwatched(std::string_view dir);
+    void forget_unlisted(std::string_view dir);
+    /// The one of `unlisted_` that `path` is in, or is; nullptr: none.
+    const std::string* unlisted_above(std::string_view path) const;
     /// The watch limit was reached, or is no longer: what `status` says, and the rescans.
     void follow_coverage();
     void check_path(const std::string& path, Scan& scan);
@@ -236,6 +240,11 @@ private:
     SkipMap skipped_;
     /// Directories, with their '/', the watch limit left without a watch.
     std::set<std::string, std::less<>> unwatched_;
+    /// Directories, with their '/', that are there and could not be listed, or only in part: what
+    /// the table has of them stays, and nothing in them has ignore rules. Sorted, none below
+    /// another.
+    std::vector<std::string> unlisted_;
+    bool knows_unlisted_ = false; // the table has files of one of them
     WorkspaceStatus status_;
     std::string lost_events_;      // the last loss of events, "" for none
     std::optional<Clocks> clocks_; // as last looked at

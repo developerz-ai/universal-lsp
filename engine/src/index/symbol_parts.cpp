@@ -101,6 +101,14 @@ struct SymbolParts::Traits {
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;
         conditional = (modifiers & (modifier::conditional | modifier::given)) != 0;
+        // `#[cfg(unix)] mod sys { fn far() {} }`: what a module is built under holds for all in it.
+        for (auto up = facts.defs.parent[def];
+             language == "rust" && !conditional && up != analysis::extract::kNone;
+             up = facts.defs.parent[up]) {
+            conditional = (facts.defs.modifiers[up] & modifier::conditional) != 0;
+        }
+        dollar = language == "php" &&
+                 (t.kind[row] == NodeKind::field || t.kind[row] == NodeKind::variable);
         internal = facts.defs.visibility[def] == analysis::extract::Visibility::file;
         owned = indexer::owned(t, row);
         part = (modifiers & modifier::partial) != 0;
@@ -123,6 +131,7 @@ struct SymbolParts::Traits {
     bool kind_type = false;
     bool fixed = false; // `static`
     bool conditional = false;
+    bool dollar = false;   // PHP's `$kind`, which has nothing to do with the constant `kind`
     bool internal = false; // no other file can name it
     bool owned = false;
     bool part = false; // modifier::partial
@@ -136,12 +145,26 @@ namespace {
 /// Whether what two definitions define can be one thing.
 bool compatible(const auto& a, const auto& b) {
     const auto named = [](KindRole r) { return r != KindRole::section && r != KindRole::route; };
-    if (!named(a.role) || !named(b.role) ||
+    if (!named(a.role) || !named(b.role) || a.dollar != b.dollar ||
         (!scope(a.role) && !scope(b.role) && a.fixed != b.fixed)) {
         return false;
     }
     // TypeScript merges an interface with a class, a function with a namespace.
     return a.group == speech("typescript") || (a.role == b.role && a.kind_type == b.kind_type);
+}
+
+/// Whether one of the two files says the types of what the other has: `till.js` and `till.d.ts`.
+bool declares_other(std::string_view one, std::string_view other) {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 4> pairs{
+        {{".js", ".d.ts"}, {".jsx", ".d.ts"}, {".mjs", ".d.mts"}, {".cjs", ".d.cts"}}};
+    const auto says = [](std::string_view code, std::string_view types) {
+        return std::ranges::any_of(pairs, [&](const auto& pair) {
+            return code.ends_with(pair.first) && types.ends_with(pair.second) &&
+                   code.substr(0, code.size() - pair.first.size()) ==
+                       types.substr(0, types.size() - pair.second.size());
+        });
+    };
+    return says(one, other) || says(other, one);
 }
 
 /// Whether one qualified name means one thing in both files: what the plugin says of a name
@@ -189,10 +212,13 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
         !of_b.owned || !compatible(of_a, of_b)) {
         return Kin::none;
     }
+    const bool here = snap.row_file(a) == snap.row_file(b);
+    if (!here && of_a.group == speech("typescript") && declares_other(t.path(a), t.path(b))) {
+        return Kin::likely; // by whatever way the one hands out what the other declares
+    }
     if (of_a.given_to != of_b.given_to || of_a.given_to == analysis::extract::kUndecided) {
         return Kin::none;
     }
-    const bool here = snap.row_file(a) == snap.row_file(b);
     if (here ? of_a.internal != of_b.internal
              : of_a.internal || of_b.internal || !shared(snap, a, b, of_a)) {
         return Kin::none;

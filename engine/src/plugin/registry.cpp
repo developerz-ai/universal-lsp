@@ -15,7 +15,8 @@ std::uint64_t next_registry_id() {
     return next.fetch_add(1, std::memory_order_relaxed);
 }
 
-/// This thread's Lua state, loaded with the plugins of the registry it last served.
+/// This thread's Lua state, loaded with the plugins of the registry it last served that have
+/// callbacks. The others are data, read when the registry was made.
 struct ThreadPlugins {
     std::uint64_t registry = 0;
     std::unique_ptr<LuaState> state;
@@ -33,7 +34,9 @@ ThreadPlugins& bound_state(std::uint64_t registry, const Budget& budget,
     std::vector<std::vector<int>> refs;
     refs.reserve(plugins.size());
     for (const Plugin& p : plugins) {
-        refs.push_back(state->pin(p.source, p.origin + "/plugin.lua", p.callbacks));
+        refs.push_back(p.callbacks.empty()
+                           ? std::vector<int>{}
+                           : state->pin(p.source, p.origin + "/plugin.lua", p.callbacks));
     }
     current =
         ThreadPlugins{.registry = registry, .state = std::move(state), .refs = std::move(refs)};

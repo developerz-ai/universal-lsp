@@ -1,0 +1,58 @@
+// A unified diff as it is written: its files, and the lines of each hunk. Where those lines are in
+// the text that was indexed is another question (index/diff_lines.hpp).
+#ifndef ULSP_ENGINE_SRC_INDEX_UNIFIED_DIFF_HPP
+#define ULSP_ENGINE_SRC_INDEX_UNIFIED_DIFF_HPP
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// The mark of a line in a hunk, which says the side of the diff that has it.
+struct DiffMark {
+    static constexpr char both = ' ';
+    static constexpr char before = '-';
+    static constexpr char after = '+';
+};
+
+struct DiffLine {
+    char mark = DiffMark::both;
+    /// Without the mark and the '\n'. A '\r' is part of it.
+    std::string_view text;
+    /// False: `\ No newline at end of file`.
+    bool ended = true;
+};
+
+/// The lines of one side that a hunk is about, by its header.
+struct DiffSpan {
+    std::uint32_t first = 1; // 1-based; of no lines, the one after the place where they were
+    std::uint32_t count = 0;
+};
+
+struct DiffHunk {
+    DiffSpan before;
+    DiffSpan after;
+    std::vector<DiffLine> lines; // none: a header alone, which stands for all it covers
+};
+
+struct DiffFile {
+    /// Deleted, renamed, binary, or its mode alone changed.
+    bool whole = false;
+    /// A hunk has no numbers, or more lines than its header counts: some of it was not read.
+    bool torn = false;
+    std::vector<DiffHunk> hunks;
+};
+
+/// By path. The lines are views into the text that was read.
+using UnifiedDiff = std::map<std::string, DiffFile>;
+
+/// `git diff` output, any prefixes and quoting git is configured to give. Empty when `diff` holds
+/// no file: it is then no diff at all.
+UnifiedDiff parse_unified_diff(std::string_view diff);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_UNIFIED_DIFF_HPP

@@ -16,7 +16,7 @@ NameSyntax::NameSyntax(ReadPlaces& places, std::string_view path,
                        std::stop_token stop, analysis::extract::ProseMap prose)
     : places_(places), language_(language), languages_(languages), text_(text), content_(content),
       facts_(facts), stop_(std::move(stop)), prose_(std::move(prose)),
-      answers_(places_.answers(path, language, content)) {}
+      answers_(places_.answers(path, language, content)), tables_(facts, text) {}
 
 const SyntaxText& NameSyntax::parsed() {
     if (text_read_ == nullptr) {

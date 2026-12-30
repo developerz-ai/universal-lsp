@@ -1,11 +1,14 @@
 #include "lsp/rename_labels.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/definitions_around.hpp"
+#include "lsp/locals.hpp"
 #include "lsp/rename_callers.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -14,6 +17,7 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::DefinitionsAround;
 using analysis::extract::name_byte;
 using analysis::extract::names_type;
 using analysis::extract::Span;
@@ -23,16 +27,12 @@ using analysis::parse::LocalNames;
 /// The function or method that `variable` is a parameter of, the type whose constructor its
 /// head declares (Kotlin's `class Cart(size: Int)`), or kNone: a lambda's is not one of the
 /// function around it.
-std::uint32_t function_of(const FileFacts& facts, const LocalNames& names,
-                          const LocalNames::Variable& variable) {
-    std::uint32_t innermost = kNone;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        const auto range = facts.defs.range[d].bytes;
-        const auto kind = facts.defs.kind[d];
-        if ((analysis::extract::callable(kind) || names_type(kind)) &&
-            range.begin <= variable.position && variable.position < range.end) {
-            innermost = d;
-        }
+std::uint32_t function_of(const FileFacts& facts, const DefinitionsAround& around_place,
+                          const LocalNames& names, const LocalNames::Variable& variable) {
+    auto innermost = around_place.at(static_cast<std::uint32_t>(variable.position));
+    while (innermost != kNone && !analysis::extract::callable(facts.defs.kind[innermost]) &&
+           !names_type(facts.defs.kind[innermost])) {
+        innermost = facts.defs.parent[innermost];
     }
     if (innermost == kNone) {
         return kNone;
@@ -63,7 +63,8 @@ bool constructs(const FileFacts& facts, std::uint32_t def) {
 
 Function function_named(const FileFacts& facts, const Local& local) {
     Function out;
-    out.def = function_of(facts, *local.names, local.meant());
+    const DefinitionsAround around(facts.defs);
+    out.def = function_of(facts, around, *local.names, local.meant());
     if (out.def == kNone) {
         return out;
     }
@@ -82,7 +83,7 @@ Function function_named(const FileFacts& facts, const Local& local) {
             bare_name(variables[v].name) != bare_name(local.meant().name)) {
             continue;
         }
-        const auto other = function_of(facts, *local.names, variables[v]);
+        const auto other = function_of(facts, around, *local.names, variables[v]);
         if (other != kNone && other != out.def && type_of(other) == out.type &&
             ((constructs(facts, other) && out.constructs) ||
              facts.str(facts.defs.name[other]) == facts.str(facts.defs.name[out.def]))) {
@@ -215,23 +216,40 @@ Names names_here(const FileFacts& facts, const Names& called) {
 }
 
 /// The name at `at` is a variable of the file, not what a definition or an import calls so.
-bool holds_a_value(const FileFacts& facts, const LocalNames& names, std::uint32_t at) {
+bool holds_a_value(const FileFacts& facts, const DeclaredNames& declared, const LocalNames& names,
+                   std::uint32_t at) {
     const auto* use = names.at(at);
     if (use == nullptr || use->position != at || use->variable == LocalNames::kNoVariable) {
         return false;
     }
-    const auto declared = names.variables()[use->variable].position;
-    const auto covers = [&](Span span) { return span.begin <= declared && declared < span.end; };
+    const auto position = names.variables()[use->variable].position;
     const auto& defs = facts.defs;
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if ((analysis::extract::callable(defs.kind[d]) || names_type(defs.kind[d])) &&
-            covers(defs.name_range[d].bytes)) {
-            return false;
-        }
-    }
-    return std::ranges::none_of(facts.imports.range,
-                                [&](const auto& range) { return covers(range.bytes); });
+    return !declared.imports(position) &&
+           std::ranges::none_of(declared.at(position), [&](const auto& def) {
+               return analysis::extract::callable(defs.kind[def.second]) ||
+                      names_type(defs.kind[def.second]);
+           });
 }
+
+/// spells_one() of the text from where a call begins to each of its labels, one after the other:
+/// `Row(size=1).with(size=2).with(size=3)` is one call within another, and has ten thousand.
+class SpelledBefore {
+public:
+    bool operator()(const DocView& view, std::uint32_t begin, std::uint32_t label,
+                    const Names& called) {
+        const std::string_view text = view.text();
+        auto& [to, found] = read_.try_emplace({&view, begin}, begin, false).first->second;
+        if (label < to) {
+            return spells_one(text.substr(begin, label - begin), called);
+        }
+        found = found || spells_one(text.substr(to, label - to), called);
+        to = label;
+        return found;
+    }
+
+private:
+    std::map<std::pair<const DocView*, std::uint32_t>, std::pair<std::uint32_t, bool>> read_;
+};
 
 enum class Meaning : std::uint8_t { own, another, unproven };
 
@@ -272,6 +290,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         }
         return is_own(targets.front()) ? Meaning::own : Meaning::another;
     };
+    SpelledBefore spelled_before;
     const auto meaning = [&](const ViewPtr& view, const LocalNames& names, const Names& called,
                              const Call& call, std::uint32_t label) {
         const std::string_view text = view->text();
@@ -295,18 +314,18 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
             return !constant || function.heirs.contains(word_at(*type)) ? Meaning::unproven
                                                                         : Meaning::another;
         }
-        const bool may_be = (function.constructs && unnamed_call(word)) ||
-                            (function.type != kNone && word == "super") ||
-                            function.heirs.contains(word) ||
-                            // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
-                            // lambda have labels of their own, or none.
-                            (call.name && !table_token(facts.language).empty() &&
-                             holds_a_value(view->facts(stop), names, call.name->begin)) ||
-                            // `self.form_class(size=1)`
-                            (call.name && holds && call.name->begin > 0 &&
-                             text[call.name->begin - 1] == '.' && (*holds)(word)) ||
-                            // `partial(total, items=all)`, `total.delay(items=all)`
-                            spells_one(text.substr(call.begin, label - call.begin), called);
+        const bool may_be =
+            (function.constructs && unnamed_call(word)) ||
+            (function.type != kNone && word == "super") || function.heirs.contains(word) ||
+            // `kind(size=1)` of a parameter `kind`. A delegate, a closure and a
+            // lambda have labels of their own, or none.
+            (call.name && !table_token(facts.language).empty() &&
+             holds_a_value(view->facts(stop), view->declared(stop), names, call.name->begin)) ||
+            // `self.form_class(size=1)`
+            (call.name && holds && call.name->begin > 0 && text[call.name->begin - 1] == '.' &&
+             (*holds)(word)) ||
+            // `partial(total, items=all)`, `total.delay(items=all)`
+            spelled_before(*view, call.begin, label, called);
         return may_be ? Meaning::unproven : Meaning::another;
     };
 
@@ -352,9 +371,9 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
     for (const ViewPtr& view : views) {
         const auto* names = view->names(stop);
         const auto called = names_here(view->facts(stop), function.called);
-        const auto tables =
+        const auto given =
             names == nullptr ? std::vector<std::uint32_t>{} : tables_given(*view, facts.language);
-        for (const auto at : tables) {
+        for (const auto at : given) {
             const auto tree = view->tree();
             const auto call = call_around(
                 view->text(),

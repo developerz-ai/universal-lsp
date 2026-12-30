@@ -36,10 +36,10 @@ the behaviour changes, so that change updates it and this page.
   asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
   one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
   Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
-  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
-  both assign it below no class that does, or for a mixin that only reads it. Of these the first
-  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
-  `LspRenameSymmetry`.
+  (`indexer::attribute_above`). `side = 1` in the body of both classes is renamed so too
+  (`index/name_kin.hpp`), and `impact` does not reach it. Not so for two bases that both assign it
+  below no class that does, or for a mixin that only reads it: a rename does not tell of those.
+  Pinned: `PythonAttributes`, `LspRenameSymmetry`, `EngineMcpGivenAnew`.
 - **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
   `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
   93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
@@ -293,7 +293,11 @@ suite that pins it.
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
   in such a class is a guess; behind another base that is written out, the other's. The variable in
-  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it. A rename of a method of
+  `B` asks about those of `A` all the same (`index/base_names.hpp`), but not where the class's own
+  head has the call, `class A(make_base(B))`, nor for PHP's `class_alias()`.
+- **A Ruby class that a subclass declares anew** (`Files::Error`, `Yours::Error`): a rename of the one
+  asks about `self.class::Error`, which may read either, and does not name the other declaration.
 
 ## What overrides what
 
@@ -679,12 +683,16 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   where another file reopens it, a Rust `impl` or a Swift extension in another
   file than the type, and extension functions (`fun Store.size()`). Nothing is
   listed for a receiver whose type Tier 3 does not know and no declaration spells.
-  Nor behind a name that the file imports and, as it is saved, does not use yet (`new Shop().`
-  typed first, in TypeScript): what a name means is asked of the index.
   No fact says that Python's `self.repo = ...` makes a field, in a class with no base.
   Behind a call of a method that gives what a type of another file gives, `make() { return
   this.repo.find(); }` with an imported `Repo`, it lists the members of the first type, `Repo`, and
   not of what `find` returns. That one is wrong, and definition and references of it are right.
+- **In a buffer that is not saved, an import that was typed since is followed in TypeScript,
+  JavaScript and Python**, and in Java, Kotlin, Scala, C#, PHP and Elixir, whose imports say whole
+  names. In another language the hierarchies and completion have what it brings once it is saved, and
+  document links go by the imports that the saved text has too.
+- **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
+  value whose type no declaration spells. The jump at it offers what is called so.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method
@@ -707,6 +715,13 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
+  and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
+  unix as sys;`): the function of the name in the other one is another function, for all that is read
+  here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
+- **TypeScript, JavaScript: a declaration file that is not beside the code** (`types/till.d.ts` of
+  `lib/till.js`). Where it is, each of the two asks for the other.
 - **Rails: the table of a model**, and what else is named after it by convention: the directory of a
   module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
   sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)
@@ -910,9 +925,10 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 - **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
   submodule's, is not read: a committed `deps/` in there is left out and reported with no
   tracked file.
-- **Reported as `unparsed`, without a list**: minified files (a mean line over 300 bytes). They
-  are file nodes; what they call is not known. A file over 4 MiB is not indexed at all, and
-  `ulsp status` names it.
+- **Reported as `unparsed`**: minified files ([config.md](../engine/config.md#gitindex)) and JSON over
+  64 KiB. They are file nodes; what they call is not known. `ulsp status` names the first of them, and
+  an answer about one says so; a "0 callers" of what only a bundle calls does not. A file over 4 MiB is
+  not indexed at all, and `ulsp status` names it.
 
 ## Recall
 

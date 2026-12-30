@@ -382,6 +382,17 @@ std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
     return Exports(service, ctx, stop).resolve(ctx.relative, spec);
 }
 
+std::vector<std::uint32_t> module_files(Service& service, const Context& ctx,
+                                        std::span<const std::string_view> specs,
+                                        const std::stop_token& stop) {
+    Exports exports(service, ctx, stop); // which reads the configuration of the paths once
+    std::vector<std::uint32_t> out;
+    for (const auto spec : specs) {
+        out.push_back(exports.resolve(ctx.relative, spec).value_or(kNone));
+    }
+    return out;
+}
+
 std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::string_view spec,
                                    std::string path, const std::stop_token& stop) {
     return Exports(service, ctx, stop).find(spec, std::move(path));

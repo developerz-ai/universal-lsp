@@ -1,0 +1,114 @@
+// What a query asks of a file that it names, and which definitions of the file have it.
+#include "index/file_answers.hpp"
+#include "index_fixture.hpp"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using Words = std::vector<std::string>;
+using indexer::asked_text;
+using indexer::FileAnswers;
+
+const std::vector<std::string> kNoFile;
+
+TEST(AskedText, OfAQuestionWhatIsTypedAsCodeIsLookedForAsItIs) {
+    const std::vector<std::string> file{"hierarchy.cpp"};
+    const auto text = asked_text(
+        "who reads the clients of each caller: hierarchy.cpp:12 incomingCalls tokio-rt-worker "
+        "(callHierarchy/outgoingCalls)?",
+        file, true);
+    EXPECT_EQ(text.exact,
+              (Words{"incomingCalls", "tokio-rt-worker", "callHierarchy/outgoingCalls"}));
+    EXPECT_EQ(text.words, (Words{"read", "client", "caller"})) << "stems, and no English";
+}
+
+TEST(AskedText, OfNamesEachIsLookedForAsItIs) {
+    const std::vector<std::string> file{"lib/till.py"};
+    EXPECT_EQ(asked_text("./lib/till.py open Till", file, false).exact, (Words{"open", "Till"}));
+    EXPECT_EQ(asked_text("lib/till.py:open", file, false).exact, Words{"open"});
+    for (const std::string alone : {"lib/till.py", "lib/till.py:12", "lib/till.py:12-40", ""}) {
+        const auto text = asked_text(alone, file, false);
+        EXPECT_TRUE(text.exact.empty() && text.words.empty()) << alone;
+    }
+}
+
+TEST(AskedText, WhatIsInQuotesIsOnePhrase) {
+    const auto text = asked_text(R"(where is "no such till" said by `open till`)", kNoFile, true);
+    EXPECT_EQ(text.exact, (Words{"no such till", "open till"}));
+    // A quote that nothing closes is none.
+    EXPECT_TRUE(asked_text(R"(where is "no such till)", kNoFile, true).exact.empty());
+}
+
+class FileAnswersTest : public IndexFixture {
+protected:
+    void SetUp() override {
+        fs::remove_all(repo());
+        spit(repo() / "server.py", "LIMIT = 3\n\n\n"                                  // 1
+                                   "# Shuts when 'max_reached' is sent.\n"            // 4
+                                   "def shut(peer):\n    return peer\n\n\n"           // 5
+                                   "def accept(peer):\n    if peer.id > LIMIT:\n"     // 9
+                                   "        peer.send('max_reached: too many')\n"     // 11
+                                   "    return peer\n\n\n"                            // 12
+                                   "class Desk:\n    # The clerk counts the coins.\n" // 15
+                                   "    def clerk(self):\n        total = 1\n"        // 17
+                                   "        return total\n\n    def rest(self):\n"    // 19
+                                   "        return 2\n");                             // 22
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+    }
+
+    FileAnswers answers(const std::string& query) {
+        const std::vector<std::uint32_t> files{*snap_->file_index("server.py")};
+        return {*snap_, repo(), files, asked_text(query, kNoFile, true)};
+    }
+
+    Words names(const std::vector<FileAnswers::Answer>& answers) const {
+        Words out;
+        for (const auto& answer : answers) {
+            out.emplace_back(snap_->symbols().qualified_name(answer.row));
+        }
+        return out;
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+    indexer::SnapshotPtr snap_;
+};
+
+// A comment is of the definition under it, and what the code says counts for more.
+TEST_F(FileAnswersTest, TheCodeThatWritesANameComesBeforeTheCommentThatDoes) {
+    const auto text = answers("max_reached");
+    EXPECT_EQ(names(text.best(5)), (Words{"accept", "shut"}));
+    EXPECT_EQ(text.lines_of(text.best(5).front().row), std::vector<std::uint32_t>{11});
+    ASSERT_TRUE(text.first("max_reached"));
+    EXPECT_EQ(text.first("max_reached")->line, 4U);
+    EXPECT_FALSE(text.first("max"));
+}
+
+// A local is told of as its function, and a comment in a class as the method it is over.
+TEST_F(FileAnswersTest, WhatIsInAFunctionOrOverItIsTheFunctions) {
+    EXPECT_EQ(names(answers("where is the total").best(5)), Words{"Desk.clerk"});
+    EXPECT_EQ(names(answers("who counts the coins").best(5)), Words{"Desk.clerk"});
+    EXPECT_TRUE(answers("where are the flurbs").best(5).empty());
+}
+
+TEST_F(FileAnswersTest, ANameThatNoTextHasIsAskedForByItsWords) {
+    const auto text = answers("clerkRest");
+    EXPECT_EQ(names(text.best(5)).size(), 2U);
+    EXPECT_TRUE(text.says("clerkRest"));
+    EXPECT_FALSE(text.says("clerkFlurb"));
+}
+
+// Its lines are not those the index knows: nothing is said of whose they are.
+TEST_F(FileAnswersTest, AFileThatChangedSinceIsPassedOver) {
+    spit(repo() / "server.py", "def other():\n    return 'max_reached'\n");
+    const auto text = answers("max_reached");
+    EXPECT_TRUE(text.best(5).empty());
+    EXPECT_FALSE(text.first("max_reached"));
+}
+
+} // namespace
+} // namespace ulsp::test

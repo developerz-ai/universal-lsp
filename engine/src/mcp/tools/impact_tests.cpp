@@ -11,8 +11,8 @@
 namespace ulsp::mcp {
 
 TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds,
-                        const std::vector<std::string>& unknown, std::size_t offset,
-                        std::size_t limit) {
+                        const std::vector<std::string>& unknown, const std::string& told,
+                        std::size_t offset, std::size_t limit) {
     const auto& snap = *env.snap;
     TestsToRun out;
     indexer::AffectedAsk ask;
@@ -46,7 +46,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     } else if (const auto most = render::most_tests(tests); !most.empty()) {
         f.summary += "; " + most;
     }
-    f.body = "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
+    f.body = told + "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";
     auto page = detail::page(tests.files.size(), offset, limit);
     for (std::size_t i = page.begin; i < page.end; ++i) {

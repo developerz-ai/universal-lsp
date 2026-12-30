@@ -121,7 +121,8 @@ TEST_F(EngineMcpTools, ImpactOfHandles) {
 
 TEST_F(EngineMcpTools, ImpactOfADiff) {
     golden("tools/impact_diff.txt", "impact",
-           R"({"diff":"--- a/src/config.ts\n+++ b/src/config.ts\n@@ -7,1 +7,1 @@\n-x\n+y\n"})");
+           R"({"diff":"--- a/src/config.ts\n+++ b/src/config.ts\n@@ -7,1 +7,1 @@\n)"
+           R"(-  return null;\n+  return { path: \"\", verbose: false };\n"})");
 }
 
 TEST_F(EngineMcpTools, ImpactOfFileRanges) {
@@ -271,8 +272,9 @@ TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     EXPECT_FALSE(r.is_error) << r.text;
     EXPECT_NE(r.text.find("files_done: 10\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  failed: 0\n"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("  python: "), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find(" 0 failed, tier semantics\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("  python: 4 files, 5 symbols, tier semantics\n"), std::string::npos)
+        << "what there is none of is left out\n"
+        << r.text;
     EXPECT_NE(r.text.find("index: epoch "), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("watch: injected"), std::string::npos) << r.text;
 }

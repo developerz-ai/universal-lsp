@@ -72,7 +72,11 @@ std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEv
     const auto line = [&](const std::string& text) { out.append(indent).append(text) += "\n"; };
     for (std::size_t i = 0; i < std::min(tests.possible.size(), shown); ++i) {
         const auto& test = tests.possible[i];
-        line("possible: " + possible_test(snap, test) + std::string(because(test.clue)));
+        // The one reason that is longer than most paths is the reason for a whole list.
+        const bool said = i != 0 && test.clue == indexer::TestClue::instance &&
+                          tests.possible[i - 1].clue == test.clue;
+        line("possible: " + possible_test(snap, test) +
+             (said ? " (as above)" : std::string(because(test.clue))));
     }
     if (tests.possible.size() > shown) {
         line("+" + std::to_string(tests.possible.size() - shown) + " more possible");

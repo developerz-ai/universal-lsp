@@ -111,6 +111,20 @@ TEST(EngineStructural, APatternThatIsNotCodeIsANamedError) {
     EXPECT_THROW(StructuralPattern(lang("python"), "   "), PatternError);
 }
 
+// Half of a statement is what an agent types first: `except: pass`, `else { return $X }`.
+TEST(EngineStructural, APartOfAStatementIsToldToBringItsStatement) {
+    try {
+        const StructuralPattern pattern(lang("python"), "except Exception:\n    pass");
+        FAIL() << "accepted";
+    } catch (const PatternError& e) {
+        EXPECT_NE(e.fix().find("the statement around it"), std::string::npos) << e.fix();
+    }
+    EXPECT_EQ(find("python", "try:\n    $$$\nexcept Exception:\n    pass",
+                   "try:\n    a()\n    b()\nexcept Exception:\n    pass\n")
+                  .size(),
+              1U);
+}
+
 using ulsp::indexer::StructuralRuleSpec;
 
 StructuralRuleSpec inside(std::string pattern) {

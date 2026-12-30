@@ -205,6 +205,11 @@ the test of what loads it would be missed. A commit in a large application often
 changes a file that is not indexed (a lockfile), and its list is every test file with the key too.
 `--sure` is the short list then.
 
+The lines of a diff are looked for in the text that was indexed, whichever side of the diff that is:
+after `ulsp sync`, before it, or for a patch that is not applied. Of a file that does not have them
+every definition is taken as changed, and a line says so, of `affected` on stderr. The exit code stays,
+for the answer is about more than what changed and lacks nothing.
+
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
 

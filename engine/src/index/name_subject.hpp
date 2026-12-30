@@ -188,6 +188,9 @@ struct NameSubject {
     /// A constant or type declared in a type, reached both ways, or what a script gives an object:
     /// `kit.open = () => 1`.
     bool nested = false;
+    /// Who has an object of its owner may read one that a class built on that gives anew: a member,
+    /// and where a class's constants and types are attributes like any other those too.
+    bool inherited = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
@@ -259,10 +262,13 @@ bool told_by_labels(const IndexSnapshot& snap, analysis::index::Row a, analysis:
 bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
                        std::uint32_t at, std::span<const std::uint32_t> ours);
 
-/// The simple name of the type `row` is declared in, "" for none.
+/// The simple name of the type `row` is declared in, the enum of a member of its constant; "" for
+/// none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
 std::string_view last_part(std::string_view chain);
+/// `a.b::c` -> `a`.
+std::string_view first_part(std::string_view chain);
 /// `a::run<T*>` -> `a::run`: a specialization is a case of its template.
 std::string_view template_part(std::string_view qualified);
 /// The simple name of what a qualified name is declared in: `A.b.run` -> `b`.

@@ -88,6 +88,9 @@ struct Symbol {
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
     // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there.
     std::uint32_t module = kNone;
+    // Not certain, and nothing but the name speaks for it: no edge, no type, no place. A jump may
+    // offer it; nothing is said to call it.
+    bool namesake = false;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).
@@ -118,19 +121,14 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 bool out_of_sight(const Symbol& symbol, const DocView& view, const Cursor& cursor,
                   const std::stop_token& stop);
 
-/// The definitions the cursor means, best first.
+/// The definitions the cursor means, best first. Who asks at many places of one document asks with
+/// one Asked (asked.hpp).
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
 
 /// The same for a name that is no local, whatever local has its name.
 std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
                                         const std::stop_token& stop);
-
-/// The same for a name that an import says more of than the index does: in its statement, whatever
-/// is called so here, and where an alias alone has the name. A module is no definition: there it is
-/// nothing (imported.cpp).
-std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
-                                     const std::stop_token& stop);
 
 /// Same-name guesses answer at most this many definitions.
 inline constexpr std::size_t kMaxGuesses = 50;

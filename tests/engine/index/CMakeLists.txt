@@ -208,13 +208,20 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_symbol_spec_test
     LISTED_CASES
     SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
-            path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp
+            path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp file_answers_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_symbol_spec_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+ulsp_add_test(engine_file_refs_test
+    SOURCES file_refs_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_file_refs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_file_refs_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_ANALYSIS_FIXTURES="${PROJECT_SOURCE_DIR}/tests/analysis/fixtures")
+
 ulsp_add_test(engine_changed_seeds_test
-    SOURCES changed_seeds_test.cpp
+    SOURCES changed_seeds_test.cpp diff_lines_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_changed_seeds_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

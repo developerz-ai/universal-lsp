@@ -8,7 +8,9 @@
 
 #include "engine/index/index_snapshot.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <optional>
@@ -242,20 +244,31 @@ struct TestEvidence;
 
 Risk risk(const IndexSnapshot& snap, const Impact& impact, const TestEvidence& tests);
 
-/// Changed line ranges per path: new-side, 1-based, inclusive; {0, 0} is the
-/// whole file. Lines, not hunks: context lines did not change.
+/// Changed line ranges per path, in the text that was indexed: 1-based, inclusive; {0, 0} is
+/// the whole file.
 using LineRanges = std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>;
-
-/// `git diff` output, any prefixes and quoting git is configured to give. A
-/// deleted, renamed or binary file maps to {0, 0}; lines taken out to the ones
-/// around the gap. Empty when `diff` holds no file: it is then no diff at all.
-LineRanges parse_unified_diff(std::string_view diff);
 
 /// Seeds for changed lines: the innermost definition around each, and the file
 /// node for a line in none (top-level code). Paths not indexed are skipped
 /// and returned in `unknown`.
 std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const LineRanges& changes,
                                              std::vector<std::string>& unknown);
+
+/// What a unified diff changes.
+struct DiffSeeds {
+    std::size_t files = 0; // 0: it is no diff at all
+    std::vector<std::uint32_t> nodes;
+    std::vector<std::string> unknown; // files that are not indexed
+    /// Files whose text, as it was indexed, does not have the lines of the diff, or has them in
+    /// several places. Which definition changed nobody knows: `nodes` has every one of them.
+    std::vector<std::string> taken_whole;
+};
+
+/// seeds_for_changes() of `git diff` output, by its lines and not by their numbers alone, which may
+/// be those of another text (index/diff_lines.hpp). A deleted, renamed or binary file changed
+/// whole. `root`: where the files are.
+DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path& root,
+                         std::string_view diff);
 
 /// Seeds for whole files: the file node and every definition in it.
 std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,

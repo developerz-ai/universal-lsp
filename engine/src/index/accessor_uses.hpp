@@ -13,6 +13,11 @@
 
 namespace ulsp::indexer {
 
+/// Whether a file of `language` uses `target` by an accessor where it uses it by one at all:
+/// Java's `cart.getSize()` of Kotlin's property `size`, Kotlin's `user.name` of Java's `getName()`.
+bool may_use_accessors(const IndexSnapshot& snap, std::string_view language,
+                       analysis::index::Row target);
+
 /// The names that its declaration gives `row` there, Kotlin's `@JvmName("other")`. They stay
 /// what they are when it is renamed; an accessor's does not.
 std::vector<std::string> given_names(const IndexSnapshot& snap, analysis::index::Row row);

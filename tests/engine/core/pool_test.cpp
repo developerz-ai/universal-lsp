@@ -7,7 +7,6 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <array>
 #include <condition_variable>
 #include <future>
 #include <latch>
@@ -183,24 +182,23 @@ TEST(EnginePool, BackgroundThreadsRunTenNiceStepsLowerAtTheLowestBestEffortIoPri
     EXPECT_EQ(seen.ioprio, (2L << 13) | 7);
 }
 
-// A worker starts the next one, which begins with the priority of who starts it.
+// Who pushes starts the thread, which begins with that one's priority: here a lowered worker.
 TEST(EnginePool, ABackgroundThreadThatAnotherOneStartsIsNoLowerThanThat) {
     const int caller = this_thread_priority().nice;
-    ulsp::core::BackgroundPool pool(3, ulsp::core::Priority::background);
-    std::latch all(3); // one task on each worker
-    std::array<int, 3> seen{};
-    std::array<TaskHandle, 3> tasks;
-    for (std::size_t i = 0; i < tasks.size(); ++i) {
-        tasks.at(i) = pool.submit(0, [&, i](const std::stop_token&) {
-            all.arrive_and_wait();
-            seen.at(i) = this_thread_priority().nice;
-        });
-    }
-    for (const auto& task : tasks) {
-        task.wait();
-    }
-    const int lower = std::min(caller + 10, 19);
-    EXPECT_EQ(seen, (std::array{lower, lower, lower}));
+    ulsp::core::BackgroundPool pool(2, ulsp::core::Priority::background);
+    int first = 0;
+    int second = 0;
+    pool.submit(0,
+                [&](const std::stop_token&) {
+                    first = this_thread_priority().nice;
+                    pool.submit(
+                            0,
+                            [&](const std::stop_token&) { second = this_thread_priority().nice; })
+                        .wait(); // so another thread runs it
+                })
+        .wait();
+    EXPECT_EQ(first, std::min(caller + 10, 19));
+    EXPECT_EQ(second, first);
 }
 
 TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {

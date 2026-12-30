@@ -16,6 +16,8 @@
 
 namespace ulsp::indexer {
 
+class FileRefs; // index/file_refs.hpp
+
 struct ReferenceSite {
     std::uint32_t file = 0; // index into IndexSnapshot::files()
     std::uint32_t begin = 0;
@@ -85,11 +87,12 @@ EdgeProof proof_of(const QueryEdge& edge) noexcept;
 /// one symbol have, for an edge between the two. Certain where the resolver proved the place, to
 /// mean one of `used` or, as well as that, of `together`, what is asked about with it; what it
 /// proved to be another symbol is left out. The imports of the whole file too, and none of those
-/// is certain: what a statement takes no edge says.
+/// is certain: what a statement takes no edge says. `read`: as of reference_sites().
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
                                          EdgeProof edge,
-                                         std::span<const std::uint32_t> together = {});
+                                         std::span<const std::uint32_t> together = {},
+                                         FileRefs* read = nullptr);
 
 /// References named `name` inside any of `sources`, whatever they mean: those of a file are gone
 /// through once for all of them, and a file of tests has thousands.
@@ -99,9 +102,11 @@ void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> 
 /// Every reference site of dense node `node` (its definition excluded),
 /// sorted by file then offset, one per offset. None that is proven to mean another symbol.
 /// `together`: nodes that the answer is about as well (NameFamily::together), so that a site which
-/// means one of them, whichever, is certain.
+/// means one of them, whichever, is certain. `read`: what is asked of many symbols shares one, so
+/// that no file is gone through again for each; null: of one alone.
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const std::uint32_t> together = {});
+                                           std::span<const std::uint32_t> together = {},
+                                           FileRefs* read = nullptr);
 
 } // namespace ulsp::indexer
 

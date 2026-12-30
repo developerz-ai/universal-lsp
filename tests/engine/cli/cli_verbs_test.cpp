@@ -50,9 +50,8 @@ TEST_F(CliVerbs, SearchSymbolRelationsImpactGoldens) {
 }
 
 TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
-    const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"
-                             "--- a/src/config.ts\n+++ b/src/config.ts\n"
-                             "@@ -2,1 +2,1 @@\n-x\n+y\n";
+    const std::string diff =
+        "diff --git a/src/config.ts b/src/config.ts\n" + line_diff(repo(), "src/config.ts", 2);
     const auto impact = run({"impact", "--diff", "-"}, diff);
     EXPECT_EQ(impact.exit, Exit::ok);
     expect_golden("impact_diff.txt", impact.out);

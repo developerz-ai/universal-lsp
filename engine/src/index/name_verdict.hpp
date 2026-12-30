@@ -15,11 +15,13 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/python_files.hpp"
 #include "index/asked_name.hpp"
+#include "index/file_tables.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/named_files.hpp"
 #include "index/parse_budget.hpp"
+#include "index/place_verdict.hpp"
 #include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
@@ -44,37 +46,6 @@ struct RustTaken;
 namespace ulsp::indexer {
 
 class IndexedRust;
-
-enum class NameVerdict : std::uint8_t {
-    known,     // a reference the index lists, or the symbol's own definition
-    explained, // means something else
-    quoted,    // a string that spells it
-    along,     // the symbol by another definition: a constructor, or one more of its own
-    again,     // a definition that may be the symbol's too, or a use of that one
-    taken,     // an import statement that takes it, proven, and no edge says so
-    open,
-};
-
-/// What the function is called that a script's `module.exports = function make() {}` hands
-/// out, its name or none: `make` is a definition in it.
-inline constexpr std::string_view module_function = "exports";
-
-/// Whether `text` declares `name` as a type parameter: `<T: Shop>`, `where T: Shop`,
-/// `<T extends Shop>`, `template <class T>`, `T = TypeVar(...)`, Go's `[T Shop]`. What
-/// a type parameter has as members its text does not say.
-bool type_parameter(std::string_view text, std::string_view name);
-
-/// What a file has at its top level under the subject's name.
-enum class Has : std::uint8_t {
-    untold,
-    either, // the subject or another of the name, and nothing says which
-    subject,
-    another, // a definition of the name that is not the subject's
-};
-
-/// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
-/// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
-std::string_view taken_from(std::string_view spec, std::string_view bound);
 
 class FileNames {
 public:
@@ -176,6 +147,8 @@ private:
     bool as_indexed() const { return content_ == snap_.files()[file_]->content; }
 
     NameSyntax& syntax();
+    /// What the file has, by name and by place: of facts_, which was read.
+    FileTables& tables() const;
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
     // name_proven.cpp
@@ -221,6 +194,8 @@ private:
     /// means: what a framework runs for another word, or whom a `delegate :total` calls.
     bool unspelled(std::uint32_t ref) const;
 
+    bool reads_variable(const NameSubject& subject, std::uint32_t def) const;
+    bool given_anew(const NameSubject& subject, Row row) const;
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(std::uint32_t begin) const;
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);
@@ -286,6 +261,7 @@ private:
     /// PythonFiles::read_early() of reference `ref`; nothing in another language.
     std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    // name_members.cpp
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
     bool may_initialize(const NameSubject& subject, std::uint32_t begin);
@@ -406,8 +382,14 @@ private:
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
-    /// No value of the type `written` here has the subject as a member.
-    bool excludes(std::string_view written, const NameSubject& subject);
+    /// What the type `written` here, of a value, says of the member of it that is named so.
+    ByType by_type(std::string_view written, const NameSubject& subject);
+    /// Whether type `name`, one of this workspace, has a member of the subject's name, or a base
+    /// that is not here and may.
+    bool gives_one(std::string_view name, const NameSubject& subject) const;
+    /// Whether the module that has the subject is handed on as a value, whose members are then
+    /// read from anything.
+    bool handed_on_whole(const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
     /// Whether the subject is a method that others of its name may stand beside in a type: for
     /// other arguments, which nobody compares.
@@ -419,6 +401,9 @@ private:
     /// Whether the resolver leaves reference `ref`, a bare name of Kotlin, between the subject and
     /// a member of some class: `with(x) { open() }`, where nobody says what `x` is.
     bool or_a_member(const NameSubject& subject, std::uint32_t ref) const;
+    /// Whether what PHP writes before the name at `begin` says that it is no symbol of the
+    /// subject's kind: `->kind` is no constant, and `::kind` no property.
+    bool of_another_kind(const NameSubject& subject, std::uint32_t begin) const;
     /// Whether the labels of a Swift call at `begin` are none that the subject takes.
     bool other_labels(const NameSubject& subject, std::uint32_t begin);
     /// Whether `name` is Kotlin's `Companion`, or the `Factory` of a `companion object Factory`
@@ -429,6 +414,8 @@ private:
     /// Whether the file defines a value of the subject's name at its top: what stands there bare
     /// is that one, whatever is global besides.
     bool has_its_own(const NameSubject& subject) const;
+    /// The definition of facts_ that `row` is, kNone where it is none.
+    std::uint32_t def_of(Row row);
     /// Whether definition `row` is proven to be the subject's.
     bool ours(const NameSubject& subject, Row row) const;
     /// Whether the code at `begin` is a member's of the subject itself, of a type nested
@@ -451,6 +438,8 @@ private:
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
     std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
     std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
+    mutable std::unique_ptr<FileTables> tables_;                 // by tables()
+    std::map<Row, std::uint32_t> defs_of_;                       // def_of(), by row asked of
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes
@@ -489,7 +478,7 @@ private:
     std::optional<Guest> guest_; // what guest() said last
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
-    std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+    std::map<std::pair<const NameSubject*, std::string>, ByType> typed_;
     std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
     std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };

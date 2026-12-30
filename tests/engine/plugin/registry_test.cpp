@@ -113,6 +113,20 @@ TEST(EnginePluginRegistry, CommunityCallbackRunsThroughTheRegistry) {
     EXPECT_EQ(r.stats(toy).calls, 2U);
 }
 
+// One callback had each thread load every plugin there is: 22 million instructions and 1.4 MB for
+// the official ones, of which none has any.
+TEST(EnginePluginRegistry, AThreadLoadsThePluginsThatHaveCallbacksAlone) {
+    const Registry r =
+        test::registry_of({test::from_source("for i = 1, 100000 do end\n" + test::manifest("long")),
+                           test::from_source(test::with_callback("t", "return spec"))},
+                          {.load_instructions = 10'000});
+    const Plugin& p = r.plugins().back();
+    const std::vector<Value> args{std::string("a"), std::string("b")};
+    const auto result = r.call(p, test::first_callback(p), args);
+    ASSERT_TRUE(result.has_value()) << result.error().what();
+    EXPECT_EQ(std::get<std::string>(result.value()), "a");
+}
+
 TEST(EnginePluginRegistry, ForeignPluginOrSlotIsABug) {
     const Registry r(three_plugins());
     const Plugin stranger = load_plugin_dir(toy_dir, test::options());

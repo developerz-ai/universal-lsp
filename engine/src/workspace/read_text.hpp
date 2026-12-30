@@ -15,6 +15,14 @@
 
 namespace ulsp::workspace {
 
+/// Whether the index would leave `path` out for its size: whoever reads a file of a workspace for a
+/// request asks first, for what is in a clone may be of any.
+inline bool over_index_limit(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto size = std::filesystem::file_size(path, ec);
+    return !ec && size > max_index_bytes;
+}
+
 /// nullopt when `path` does not exist; its contents otherwise. A file that
 /// exists but cannot be read throws the `IoError` from `core::MappedFile`.
 inline std::optional<std::string> read_text_if_exists(const std::filesystem::path& path) {
@@ -37,6 +45,18 @@ inline std::optional<std::string> read_config_if_exists(const std::filesystem::p
                             "make it smaller; a configuration file is written by hand");
     }
     return read_text_if_exists(path);
+}
+
+/// The same for a file at `relative` to `root` that git reads its rules from (`.gitignore`,
+/// `.gitattributes`): none in a link, a directory or a pipe of that name, as git has it.
+inline std::optional<std::string> read_git_rules(const std::filesystem::path& root,
+                                                 const std::filesystem::path& relative) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(root / relative, ec);
+    if (!std::filesystem::is_regular_file(status) || !core::stays_beneath(root, relative)) {
+        return std::nullopt;
+    }
+    return read_config_if_exists(root / relative);
 }
 
 /// The same for ulsp's own files at `relative` to a workspace root, which an error

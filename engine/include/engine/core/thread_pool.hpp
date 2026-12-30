@@ -97,10 +97,15 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     return task;
 }
 
-/// The background pool's queue and the threads that drain it, in LPT windows. The first starts
-/// with the lane. Whoever takes a task when all others work starts the next, up to `threads`, so
-/// one is always there for a task to come. They stay until `release_free_heaps`: a daemon has
-/// two pools for each workspace, which need all their threads to index it and one after that.
+/// The background pool's queue and the threads that drain it, in LPT windows. It has one from the
+/// start and always. Whoever pushes a task that no idle worker is left for starts another, up to
+/// `threads`; once nothing waits and nobody works, all but one end. So one task after another
+/// starts none, nor does a walk whose queue is empty for a moment, and a pool at rest has one
+/// thread by this rule and not because somebody asked in time: a daemon has two pools for each
+/// workspace.
+///
+/// A thread begins with the priority of who starts it, and cannot rise (Linux): nobody lowered may
+/// push to a lane of normal priority.
 class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
@@ -126,8 +131,8 @@ public:
     /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent.
     void cancel();
 
-    /// Has every worker give its heap back, soon after; a busy one when it goes idle. The last
-    /// that is idle collects it, the others end.
+    /// Has every idle worker collect its own heap, soon after; a busy one does when it
+    /// goes idle.
     void release_free_heaps();
 
     /// True on one of this lane's worker threads.
@@ -144,18 +149,20 @@ private:
     /// The thread that ended and had its slot, if one did: to join once the lock is released.
     /// Throws IoError when the system gives no thread.
     std::jthread start_worker_locked();
-    /// For the worker that has a task now.
-    std::jthread keep_one_idle_locked();
+    /// The same, if a task waits that no idle worker is left for.
+    std::jthread start_if_short_locked();
+    /// Whether an idle worker is one too many: none has anything to do, and it is not the last.
+    bool one_too_many_locked() const noexcept;
 
     Priority priority_;
     /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
     int nice_;
     std::mutex mutex_;
-    /// Workers without a task, those that did not come to ask for one yet too.
+    /// Workers without a task, those too that did not come yet to ask for one.
     std::size_t idle_ = 0;
     std::condition_variable_any ready_;
     bool stopping_ = false;
-    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects, or ends.
+    /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
     std::uint64_t release_ = 0;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;

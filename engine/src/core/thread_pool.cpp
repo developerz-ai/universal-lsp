@@ -147,9 +147,8 @@ std::jthread Lane::start_worker_locked() {
     return ended;
 }
 
-std::jthread Lane::keep_one_idle_locked() {
-    --idle_;
-    if (idle_ != 0 || stopping_ || free_slots_.empty()) {
+std::jthread Lane::start_if_short_locked() {
+    if (fifo_.size() + window_.size() <= idle_ || free_slots_.empty()) {
         return {};
     }
     try {
@@ -159,6 +158,11 @@ std::jthread Lane::keep_one_idle_locked() {
         // next task tries again.
         return {};
     }
+}
+
+bool Lane::one_too_many_locked() const noexcept {
+    return idle_ > 1 && idle_ + free_slots_.size() == threads_.size() && fifo_.empty() &&
+           window_.empty();
 }
 
 Lane::~Lane() {
@@ -211,10 +215,12 @@ bool Lane::owns_this_thread() const noexcept {
 }
 
 void Lane::push(QueuedTask task) {
+    std::jthread ended; // joined once the lock is released
     {
         const std::scoped_lock lock(mutex_);
         if (!stopping_) {
             fifo_.push_back(std::move(task));
+            ended = start_if_short_locked();
             ready_.notify_one();
             return;
         }
@@ -245,15 +251,10 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
     bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
-        std::jthread ended;
         {
             std::unique_lock lock(mutex_);
-            if (idle_ > 1 && fifo_.empty() && window_.empty()) {
-                --idle_;
-                free_slots_.push_back(slot); // allocates nothing: all of them were in there
-                return;
-            }
-            if ((worked || released != release_) && fifo_.empty() && window_.empty()) {
+            if ((worked || released != release_) && fifo_.empty() && window_.empty() &&
+                !one_too_many_locked()) {
                 // Going idle: an idle thread runs no allocator code, so what its
                 // tasks freed would stay resident until it works again. Once per
                 // idle spell, or once asked — never a timer (zero idle wake-ups).
@@ -264,22 +265,31 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
                 lock.lock();
             }
             if (!ready_.wait(lock, stop, [&] {
-                    return !fifo_.empty() || !window_.empty() || released != release_;
+                    return !fifo_.empty() || !window_.empty() || released != release_ ||
+                           one_too_many_locked();
                 })) {
                 return;
+            }
+            if (one_too_many_locked()) {
+                --idle_;
+                free_slots_.push_back(slot); // allocates nothing: all of them were in there
+                return;                      // its heap goes with it
             }
             task = pop_locked();
             if (!task) {
                 continue; // asked to collect, or another worker took it before this one
             }
+            --idle_;
             running_[slot] = task->stop;
-            ended = keep_one_idle_locked();
         }
         task->run(task->stop.get_token());
         worked = true;
         const std::scoped_lock lock(mutex_);
         running_[slot] = std::stop_source{std::nostopstate};
         ++idle_;
+        if (one_too_many_locked()) {
+            ready_.notify_all();
+        }
     }
 }
 

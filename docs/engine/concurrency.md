@@ -30,8 +30,13 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
-A pool has as many threads as its tasks needed at once and one to spare, until the workspace is
-indexed: then it has one ([daemon.md](daemon.md#resource-footprint)).
+A pool has one thread at rest. A task that no idle worker is left for starts another, up to the
+size of the pool, and once none waits and none runs all but one end. No timer and no request is in
+that rule, so what a workspace holds at rest does not hang on when its last task came. A save is
+three to five tasks, each waited for before the next, and starts no thread. A walk or a batch of
+files starts them once and not for each directory: while any task runs, none ends.
+`engine_thread_limit_test` pins it; what it saves is in
+[daemon.md](daemon.md#resource-footprint).
 
 The first keeps one repository that indexes on every core from starving another's
 queries: `engine_pool_test` pins the priority, and

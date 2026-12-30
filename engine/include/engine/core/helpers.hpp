@@ -21,7 +21,7 @@ public:
 
     std::size_t threads() const noexcept { return threads_; }
 
-    /// How many threads beside the caller's are there now: as many as the longest list so far had
+    /// How many threads beside the caller's a list can have now: as many as the longest so far had
     /// work for. Each is started and joined for this question alone.
     std::size_t started() const noexcept { return pool_ ? pool_->size() : 0; }
 

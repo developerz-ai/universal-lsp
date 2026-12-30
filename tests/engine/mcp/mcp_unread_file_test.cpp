@@ -100,8 +100,16 @@ TEST_F(EngineMcpUnreadFile, WhatMayUseANameThereIsTold) {
     for (const std::string tool : {"relations", "explore"}) {
         const std::string key = tool == "explore" ? "query" : "handle";
         EXPECT_TRUE(has(call(tool, "{\"" + key + "\":\"calledWide\"}"), told)) << tool;
-        EXPECT_FALSE(has(call(tool, "{\"" + key + "\":\"called\"}"), "web/wide.js")) << tool;
     }
+    EXPECT_FALSE(has(call("relations", R"({"handle":"called"})"), "web/wide.js"));
+    // The search takes `calledWide` for a name like `called`, so the answer has a line about each.
+    const auto both = call("explore", R"({"query":"called"})").text;
+    const auto line_of = [&](const std::string& name) {
+        const auto at = both.find("- `" + name + "` (");
+        return at == std::string::npos ? std::string() : both.substr(at, both.find('\n', at) - at);
+    };
+    EXPECT_FALSE(line_of("called").empty()) << both;
+    EXPECT_EQ(line_of("called").find("web/wide.js"), std::string::npos) << both;
     const auto unused = call("map", R"({"mode":"unreferenced"})");
     EXPECT_TRUE(has(unused, "- function called (src/only.js:5)")) << unused.text;
     EXPECT_FALSE(has(unused, "function calledWide")) << unused.text;

@@ -205,6 +205,10 @@ const std::vector<Program> doubtful{
      "export function use(x) { const xs = [new Second()]; xs.push(x); xs[0].run(); }\n"},
     {"JavaScriptListExported", "a.js",
      "export const xs = [new Second()];\nexport function use() { xs[0].run(); }\n"},
+    // Another `return` says nothing of a name that is given no value.
+    {"JavaScriptNameWithoutAValue", "a.js",
+     "export function use(n) {\n  let api;\n  if (n) return api;\n  api.run();\n"
+     "  return new Second();\n}\n"},
     {"SwiftElement", "a.swift",
      "func use() {\n  var api = far[1]\n  api.run()\n  api = Second()\n}\n"},
 };

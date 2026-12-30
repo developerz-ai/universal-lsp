@@ -131,8 +131,7 @@ void Generator::return_value(TermId value, TSNode n) {
     }
 }
 
-TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
-                           bool method) {
+TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result) {
     solver_.enter();
     solver_.enter_function();
 
@@ -311,7 +310,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         *result = provides ? provided_.handed_on(handed, yielded, annotated) : out;
     }
     last_arity_ = counted;
-    return method ? solver_.method(params, out, type_params) : store_.function(params, out);
+    // Its own type parameters are others at each call: also at one above it, which is read before
+    // it can be generalized.
+    return solver_.method(params, out, type_params);
 }
 
 TermId Generator::declare_self(Sym klass) {

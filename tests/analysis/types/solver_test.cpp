@@ -328,6 +328,67 @@ TEST(TypesSolver, ShuffledConstraintOrderGivesTheSameResult) {
                             "independence";
 }
 
+// `if (n === 1) return x; if (n === 2) return y; return new Row();`, where nothing says what `x`
+// and `y` are: no Row, though the function gives one too.
+TEST(TypesSolver, WhatIsReturnedBesideAnotherIsNotOfItsType) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const std::vector<TermId> values{s.fresh_var(0), s.fresh_var(0), s.nominal(s.intern("Row"))};
+    const auto result = s.fresh_var(0);
+    solver.agree(values, result, here(), true);
+    solver.solve();
+    solver.finish();
+    EXPECT_EQ(show(s, solver, values[0]), "?");
+    EXPECT_EQ(show(s, solver, values[1]), "?");
+    EXPECT_EQ(show(s, solver, result), "?");
+}
+
+TEST(TypesSolver, TwoFunctionsThatGiveEachOthersValueGiveOneType) {
+    // `other` is a value of the second that nothing says: it learns nothing of the first's Row.
+    for (const bool other : {false, true}) {
+        TypeStore s;
+        Solver solver(s, kDefaultBudget);
+        const auto row = s.nominal(s.intern("Row"));
+        const auto first = s.fresh_var(0);
+        const auto second = s.fresh_var(0);
+        const auto unknown = s.fresh_var(0);
+        solver.agree(std::vector<TermId>{second, row}, first, here(), true);
+        solver.agree(std::vector<TermId>{first, other ? unknown : row}, second, here(), true);
+        solver.solve();
+        solver.finish();
+        EXPECT_EQ(show(s, solver, first), "Row");
+        EXPECT_EQ(show(s, solver, unknown), "?");
+    }
+}
+
+// `T` is another type for each caller, so no value says which, whatever comes first.
+TEST(TypesSolver, ATypeParameterIsNoneOfTheTypesItMeets) {
+    for (const auto& order : std::vector<std::vector<std::size_t>>{{0, 1}, {1, 0}}) {
+        TypeStore s;
+        Solver solver(s, kDefaultBudget);
+        const auto t = s.fresh_var(0);
+        const auto x = s.fresh_var(0);
+        const auto written = s.fresh_var(0);
+        solver.doubts().type_parameters.insert(s.term(t).name);
+        solver.add(eq(written, t));
+        const std::vector<Constraint> meets{eq(x, t), eq(x, s.nominal(s.intern("Row")))};
+        for (const auto i : order) {
+            solver.add(meets[i]);
+            solver.solve();
+        }
+        EXPECT_EQ(show(s, solver, t), "unknown");
+        EXPECT_EQ(show(s, solver, x), "unknown");
+    }
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto t = s.fresh_var(0);
+    solver.doubts().type_parameters.insert(s.term(t).name);
+    solver.add(flow(s.nominal(s.intern("Row")), t)); // `held: T`, and a Row is written there
+    solver.solve();
+    solver.finish();
+    EXPECT_EQ(show(s, solver, t), "?");
+}
+
 #if defined(ULSP_CORE_ASAN)
 constexpr std::size_t kStack = std::size_t{448} * 1024U; // redzones around every frame
 #else

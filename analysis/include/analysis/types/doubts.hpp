@@ -48,6 +48,9 @@ struct Doubts {
     bool declared_functions = false;
     /// A parameter -> the variable of the other function it met first, or kNoId for a type.
     FlatMap<VarId, VarId> wanted;
+    /// The type parameters that the file declares, and the roots of what is one: `T` is another
+    /// type for each caller, so no value in the body says which.
+    FlatSet<VarId> type_parameters;
     /// A polymorphic function as one use sees it -> as it was generalized.
     FlatMap<TermId, TermId> generalized;
     /// What the lists written out hold: `[Repo()]`. Anything, once the list is `handed` on:

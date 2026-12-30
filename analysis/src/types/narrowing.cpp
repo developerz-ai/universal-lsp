@@ -59,8 +59,10 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         }
         kept = same && t.kind == TermKind::nominal ? kept : value;
     }
-    const bool round = open != kNoId && (pending || kept != kNoId);
-    if (round && !(returned && told_)) {
+    // `result` is known before all it rests on where a function that gives this one says it.
+    const bool round = open != kNoId && (pending || kept != kNoId ||
+                                         (returned && store_.term(result).kind != TermKind::var));
+    if (round && c.member != kReturnedInTurn) {
         if (returned) {
             late_.push_back(index);
         }

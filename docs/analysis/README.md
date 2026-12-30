@@ -373,7 +373,11 @@ count as changed.
   the one type that all of them have. `if (x) return null; return this.row;` gives a row or null,
   `[]` beside `this.rows` a list of rows (`Solver::merged`), a Store beside another class nothing,
   and none of it says anything of `this.row`. Two functions that give what the other gives are asked
-  last, when nothing else can tell.
+  last, when nothing else can tell. A value that nothing says, `return x;` of a parameter, leaves the
+  result unknown, and is not of the type that stands beside it.
+- **What a type parameter is** (`Doubts::type_parameters`): another type for each caller, also for one
+  above the function (`Solver::method`). No value says which: what is written to `held: T` is only
+  checked, and `[this.held]` beside `[new Store()]` makes neither a Store.
 - **What a value is handed to** (`Solver::meet`): `const all: Low[] = rows()`, `log(this.rows)` with
   `log(x: any[])`. A type that is known in all its parts neither learns there nor loses anything,
   so `this.rows` stays a list of rows in every other method, and `all` one of `Low`. What a value

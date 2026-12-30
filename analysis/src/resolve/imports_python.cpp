@@ -279,6 +279,27 @@ PythonLead python_lead(std::string_view importer, const extract::FileFacts& fact
                 lookup);
 }
 
+bool python_package(const extract::FileFacts& facts, std::string_view importer,
+                    std::string_view name, const ModuleFileLookup& lookup,
+                    const std::function<bool(std::string_view)>& folder) {
+    if (before_any_file(name)) {
+        return false;
+    }
+    if (!python_lead(importer, facts, name, {}, lookup).places.empty()) {
+        return true;
+    }
+    const auto in = [&](std::string_view root) {
+        const auto path = paths::join(root, name);
+        return path && folder(*path);
+    };
+    for (auto root = paths::dirname(importer); !root.empty(); root = paths::dirname(root)) {
+        if (in(root)) {
+            return true;
+        }
+    }
+    return in("") || in("src");
+}
+
 std::vector<FileId> PythonLead::files() const {
     Files out;
     for (const auto& each : places) {

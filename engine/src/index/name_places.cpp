@@ -67,7 +67,12 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
 }
 
 bool FileNames::outside(std::string_view spec) {
-    return words_.outside(spec, language_->id());
+    const auto [known, fresh] = outside_.try_emplace(std::string(spec), false);
+    if (fresh) { // a file may use one library at ten thousand places
+        known->second = words_.outside(spec, language_->id()) &&
+                        !words_.lacks(snap_.files()[file_]->path, *facts_, spec);
+    }
+    return known->second;
 }
 
 const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool sure) {
@@ -89,7 +94,8 @@ const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool 
         }
         named = files_.of(facts_->str(imports.spec[import]), members);
     }
-    return named.empty() && !sure ? files_.all() : named;
+    // Python's own rule has said which: with none of them the module is not here.
+    return named.empty() && !sure && language_->id() != "python" ? files_.all() : named;
 }
 
 bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {

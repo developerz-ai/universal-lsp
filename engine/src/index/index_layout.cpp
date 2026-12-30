@@ -72,6 +72,9 @@ PathWords words_of(std::span<const RecordPtr> files, std::string_view group) {
         std::string above;
         for (std::size_t begin = 0; begin < path.size();) {
             const auto slash = std::min(path.find('/', begin), path.size());
+            if (group == "python" && slash != path.size()) {
+                out.folders.insert(PathWords::key(path.substr(0, slash)));
+            }
             const auto segment = path.substr(begin, slash - begin);
             const bool last = slash == path.size();
             std::string word = normalize(last ? segment.substr(0, segment.find('.')) : segment);

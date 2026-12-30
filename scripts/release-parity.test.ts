@@ -311,23 +311,7 @@ describe('release + image workflows', () => {
         holders[name as string] = [...new Set([...(holders[name as string] ?? []), id])];
       }
     }
-    expect(holders).toEqual({
-      ULSP_MINISIGN_KEY: ['sign'],
-      HOMEBREW_TAP_TOKEN: ['homebrew'],
-    });
-  });
-
-  it('optional channels skip with a notice when their token is absent, and run after the release', () => {
-    for (const [id, secret] of [['homebrew', 'HOMEBREW_TAP_TOKEN']] as const) {
-      const job = release[id] as Job;
-      expect(needsOf(job)).toContain('publish');
-      const [check, ...rest] = job.steps;
-      expect(check?.id).toBe('token');
-      expect(check?.run).toContain(`::notice::${secret} is not set`);
-      expect(check?.run).toContain('present=false');
-      expect(rest.length).toBeGreaterThan(0);
-      for (const step of rest) expect(step.if).toBe("steps.token.outputs.present == 'true'");
-    }
+    expect(holders).toEqual({ ULSP_MINISIGN_KEY: ['sign'] });
   });
 
   it('npm publishes by trusted publishing: OIDC in the npm-publish environment, no token', () => {
@@ -373,7 +357,6 @@ describe('release + image workflows', () => {
     const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
     expect(run).toContain('assets+=(manifests/*/*)');
     expect(needsOf(release.manifests)).toEqual(['sign']);
-    expect(needsOf(release.homebrew)).toContain('manifests');
   });
 
   const imageSteps = (release.image as Job).steps;

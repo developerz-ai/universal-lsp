@@ -255,7 +255,7 @@ esac
   });
 
   // `gh release edit --draft=false` can take effect and lose its answer. That run is red, and
-  // npm, Homebrew and `latest` wait for the re-run, which finds the release public.
+  // npm and the image wait for the re-run, which finds the release public.
   it('is done when the public release holds the very assets of this run', async () => {
     const { code, calls } = await run('v1.2.3', 'published', 'x');
     expect(code).toBe(0);

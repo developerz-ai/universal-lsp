@@ -102,7 +102,7 @@ describe('release.yml', () => {
           JSON.stringify(job).includes('secrets.'),
       )
       .map(([id]) => id);
-    expect(writes).toEqual(['sign', 'publish', 'npm', 'mcp-registry', 'homebrew', 'image']);
+    expect(writes).toEqual(['sign', 'publish', 'npm', 'mcp-registry', 'image']);
     for (const id of writes)
       expect({ id, after: id === 'sign' || before(id).has('sign') }).toEqual({ id, after: true });
     // Their `!cancelled()` takes GitHub's own "all of `needs` are green" away: they say it again.

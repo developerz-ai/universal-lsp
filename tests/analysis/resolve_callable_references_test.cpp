@@ -44,6 +44,23 @@ TEST(ColonsBeforeAName, AreToldOfJavaAndKotlin) {
     EXPECT_EQ(colons_before_size("php", "<?php\nfunction a() { return Till::$size; }\n"), ".");
 }
 
+TEST(ColonsBeforeAName, AreToldBehindACommentToo) {
+    EXPECT_EQ(colons_before_size("java",
+                                 "class U {\n"
+                                 "  Object a() { return (Runnable) this:: /* its own */ size; }\n"
+                                 "  Object b() { return (Runnable) this:: // its own\n"
+                                 "      size; }\n"
+                                 "  Object c() { return (Runnable) this::<Integer>size; }\n"
+                                 "  Object d() { return this. /* its own */ size; }\n"
+                                 "  Object e(int a) { return a > /* the */ size; }\n}\n"),
+              "::::::..");
+    EXPECT_EQ(colons_before_size("kotlin", "class U {\n    fun a() = this:: /* its own */ size\n"
+                                           "    fun b() = listOf(1).map(:: /* the */ size)\n"
+                                           "    fun c() = this. /* its own */ size\n"
+                                           "    fun d() = 1 > /* the */ size\n}\n"),
+              "::::..");
+}
+
 const std::string kHelper = "package p\nfun helper(x: Int): Int = x\n"
                             "class Store(val n: Int) { fun grow(x: Int): Int = x }\n";
 const std::string kOther = "package q\nclass Other {\n    fun helper(x: Int): Int = x\n"

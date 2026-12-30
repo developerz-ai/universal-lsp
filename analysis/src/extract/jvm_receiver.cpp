@@ -1,5 +1,6 @@
 #include "jvm_receiver.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "text_scan.hpp"
 
@@ -30,7 +31,29 @@ bool bare_reference(TSNode name) {
 }
 
 bool behind_colons(std::string_view source, TSNode name) {
-    return source.substr(0, skip_back(source, ts_node_start_byte(name), space)).ends_with("::");
+    const auto begin = ts_node_start_byte(name);
+    const auto before = skip_back(source, begin, space);
+    const auto text = source.substr(0, before);
+    if (text.ends_with("::")) {
+        return true;
+    }
+    // `this:: /* its own */ size`, `this::<Integer>size`: the tree says it, asked of these alone.
+    constexpr std::uint32_t kMost = 16; // such a reference has few parts
+    const auto whole = text.ends_with('>') || comment_between(source, before, begin)
+                           ? parse::parent_of(name)
+                           : TSNode{};
+    if (ts_node_is_null(whole) || ts_node_child_count(whole) > kMost) {
+        return false;
+    }
+    for (const TSNode part : parse::children(whole)) {
+        if (ts_node_eq(part, name)) {
+            break;
+        }
+        if (std::string_view(ts_node_type(part)) == "::") {
+            return true;
+        }
+    }
+    return false;
 }
 
 Receiver jvm_receiver_before(std::string_view source, TSNode of, MemberSyntax syntax, bool kotlin) {

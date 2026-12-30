@@ -76,7 +76,7 @@ TEST_F(EngineUpdateRollback, WhatAKilledOneLeftGoesWithTheNextAndWithAnUpdate) {
 }
 
 TEST_F(EngineUpdateRollback, TheCommandToDoItByHandIsOfWordsWhateverThePath) {
-    const fs::path target = fs::path("/home/o'brien") / "ulsp";
+    const fs::path target = fs::path("/opt/o'brien") / "ulsp";
     const std::string previous = ulsp::update::previous_path(target).string();
 #if defined(_WIN32)
     EXPECT_EQ(ulsp::update::put_back_by_hand(target),
@@ -84,7 +84,7 @@ TEST_F(EngineUpdateRollback, TheCommandToDoItByHandIsOfWordsWhateverThePath) {
                   ulsp::core::powershell_word(target.string()));
 #else
     EXPECT_EQ(ulsp::update::put_back_by_hand(target),
-              R"(mv '/home/o'\''brien/.ulsp.previous' '/home/o'\''brien/ulsp')");
+              R"(mv '/opt/o'\''brien/.ulsp.previous' '/opt/o'\''brien/ulsp')");
 #endif
 }
 

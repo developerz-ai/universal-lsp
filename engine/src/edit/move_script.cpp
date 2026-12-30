@@ -54,7 +54,13 @@ std::vector<std::string> bodies(std::string_view spec, std::string_view target,
     const auto name = name_of(spec);
     const auto extension = extension_of(name_of(now));
     if (extension.empty()) {
-        return {std::string(now)}; // `App.vue`, `theme.css`
+        constexpr std::string_view json = ".json";      // which Node's `require` finds without it
+        std::vector<std::string> out{std::string(now)}; // `App.vue`, `theme.css`
+        if (now.ends_with(json) && target.ends_with(json) &&
+            name.find('.') == std::string_view::npos) {
+            out.insert(out.begin(), std::string(without(now, json)));
+        }
+        return out;
     }
     const auto stem = without(now, extension);
     const auto said = extension_of(name);
@@ -180,8 +186,10 @@ bool is_closed(const PackageJson& package, std::string_view called) {
 /// Whether a path in this file has its ending written, as Node asks for one: by the tsconfig, by
 /// the kind of module it is, or as its neighbours do.
 bool writes_endings(const StaleImport& import, const ProjectConfig& config) {
+    const auto* package = config.package_around(import.importer);
     if (config.takes_whole_paths(import.importer) || import.importer.ends_with(".mjs") ||
-        import.importer.ends_with(".mts")) {
+        import.importer.ends_with(".mts") ||
+        (import.importer.ends_with(".js") && package != nullptr && package->modules)) {
         return true;
     }
     const auto* facts = import.was.facts;
@@ -192,32 +200,58 @@ bool writes_endings(const StaleImport& import, const ProjectConfig& config) {
            });
 }
 
-/// By a name of `exports`, or of `imports`, of the package.
+/// What the `*` of `target`, where a name of the package in `dir` leads, is for the file at `now`
+/// or what is built from it. Behind a `*` with an ending, `./dist/*.d.ts`, the file has none more.
+/// One without is Node's whole path, and to a bundler one that it may add an ending to.
+std::vector<std::string> stars(std::string_view target, std::string_view dir,
+                               std::string_view now) {
+    const auto extension = extension_of(now);
+    const auto stem = without(now, extension);
+    const auto bare = without(target, extension_of(target));
+    const auto source = source_of(target, dir);
+    std::vector<std::string> out;
+    const auto take = [&](std::string_view pattern, std::string_view path) {
+        if (const auto part = starred(pattern, path);
+            part && std::ranges::find(out, *part) == out.end()) {
+            out.emplace_back(*part);
+        }
+    };
+    take(target, now);
+    if (bare.size() == target.size()) {
+        take(source, std::string(stem) + std::string(built(extension)));
+    }
+    take(bare, stem);
+    take(source, stem);
+    return out;
+}
+
+/// By a name of `exports`, or of `imports`, of the package: first those with an ending, or without
+/// one, as `spec` is.
 void add_named(const std::vector<analysis::resolve::PackageName>& names, const PackageJson& package,
-               std::string_view prefix, std::string_view now, std::vector<std::string>& out) {
-    const auto stem = without(now, extension_of(now));
+               std::string_view prefix, std::string_view spec, std::string_view now,
+               std::vector<std::string>& out) {
+    std::vector<std::string> found;
     for (const auto& name : names) {
         for (const auto& value : name.values) {
             if (value.kind != PackageValue::Kind::file || value.path.empty()) {
                 continue;
             }
-            const auto bare = without(value.path, extension_of(value.path));
-            for (const auto& target :
-                 {value.path, std::string(bare), source_of(value.path, package.dir)}) {
-                for (const auto path : {now, stem}) {
-                    if (const auto part = starred(target, path)) {
-                        const auto called = fill(name.name, *part);
-                        if (is_closed(package, called)) {
-                            continue;
-                        }
-                        add(out, prefix.empty() ? called // `#till`
-                                 : called == "."
-                                     ? std::string(prefix)
-                                     : std::string(prefix) + called.substr(1)); // `./till`
-                    }
+            for (const auto& star : stars(value.path, package.dir, now)) {
+                const auto called = fill(name.name, star);
+                if (!is_closed(package, called)) {
+                    add(found, prefix.empty() ? called // `#till`
+                               : called == "."
+                                   ? std::string(prefix)
+                                   : std::string(prefix) + called.substr(1)); // `./till`
                 }
             }
         }
+    }
+    const auto ended = [](std::string_view path) { return !extension_of(name_of(path)).empty(); };
+    std::ranges::stable_partition(
+        found, [&](const std::string& each) { return ended(each) == ended(spec); });
+    for (auto& each : found) {
+        add(out, std::move(each));
     }
 }
 
@@ -265,7 +299,7 @@ std::vector<std::string> script_spellings(const StaleImport& import, const Layou
     const auto project = config.import_rules_for(import.importer);
     if (spec.starts_with('#')) {
         if (const auto* own = config.package_around(import.importer)) {
-            add_named(own->imports, *own, {}, import.now, out);
+            add_named(own->imports, *own, {}, spec, import.now, out);
         }
     }
     add_aliases(project, spec, said, out);
@@ -280,7 +314,7 @@ std::vector<std::string> script_spellings(const StaleImport& import, const Layou
     }
     const auto* package = spec.starts_with('#') ? nullptr : config.package_named(package_of(spec));
     if (package != nullptr) {
-        add_named(package->exports, *package, package->name, import.now, out);
+        add_named(package->exports, *package, package->name, spec, import.now, out);
         const auto below = package->dir.empty() ? 0 : package->dir.size() + 1;
         const bool open = package->exports.empty() &&
                           std::ranges::none_of(package->closed, [](const std::string& name) {
@@ -296,10 +330,18 @@ std::vector<std::string> script_spellings(const StaleImport& import, const Layou
             return out;
         }
     }
-    // What a name stood for without an ending has one as a path.
-    add_relative(
-        import.importer,
-        writes_endings(import, config) ? bodies("./_.js", import.target, import.now) : said, out);
+    if (!writes_endings(import, config)) {
+        add_relative(import.importer, said, out);
+        return out;
+    }
+    // What a name stood for without an ending has one as a path: that of the file itself in a file
+    // that nothing is built from.
+    auto whole = bodies("./_.js", import.target, import.now);
+    if (import.importer.ends_with(".js") || import.importer.ends_with(".mjs")) {
+        std::ranges::stable_partition(whole,
+                                      [&](const std::string& body) { return body == import.now; });
+    }
+    add_relative(import.importer, whole, out);
     return out;
 }
 

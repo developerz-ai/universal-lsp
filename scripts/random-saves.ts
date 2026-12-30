@@ -6,10 +6,10 @@
  *
  *   bun run scripts/random-saves.ts [--part <index>/<total>]
  *
- * tests/analysis/random_saves_test.cpp widens its ranges of seeds when ULSP_RANDOM_SAVES=deep is
- * set where its program starts. So the program itself is run, a gtest shard for each worker: ctest
- * lists the tests of a build that had no such variable. One that has no more tests with it than
- * without would pass here and prove nothing: that is refused.
+ * tests/analysis/random_saves_test.cpp takes more seeds in each of its tests when
+ * ULSP_RANDOM_SAVES=deep is set, and prints how many (random_seeds.hpp). The program itself is run, a
+ * gtest shard for each worker. A shard in which no test took more would pass here and prove nothing:
+ * that is refused.
  */
 import { existsSync } from 'node:fs';
 
@@ -27,38 +27,30 @@ const VARIABLE = 'ULSP_RANDOM_SAVES';
 
 /** Runs the part of the tests that `program` has with the variable set; returns the exit code. */
 export async function randomSaves(program: string, part: Shard, workers: number): Promise<number> {
-  const start = (seeds: string, argv: string[], env: Record<string, string> = {}) =>
-    run([program, ...argv], REPO_ROOT, { ...process.env, ...env, [VARIABLE]: seeds });
-  const tests = async (seeds: string) => {
-    const listed = await start(seeds, ['--gtest_list_tests']);
-    if (listed.code !== 0)
-      throw new Error(`${program} --gtest_list_tests exited ${listed.code}: ${listed.stderr}`);
-    return listed.stdout.split('\n').filter((line) => line.startsWith('  ')).length;
-  };
-  const [suite, all] = [await tests(''), await tests('deep')];
-  if (all <= suite) {
-    fail(
-      `${VARIABLE}=deep gives ${program} ${all} tests, and without it it has ${suite}: nothing here ` +
-        'is more than the suite has run. Fix: tests/analysis/random_saves_test.cpp has to read it ' +
-        'where it makes its ranges of seeds',
-    );
-    return 1;
-  }
-
   const total = part.total * workers;
-  step(`${all} tests, where the suite has ${suite}; part ${part.index}/${part.total} of them`);
+  step(`part ${part.index}/${part.total}, in ${workers} shards`);
   const codes = await Promise.all(
     Array.from({ length: workers }, async (_, worker) => {
       const index = (part.index - 1) * workers + worker;
-      const result = await start('deep', ['--gtest_brief=1'], {
+      const result = await run([program, '--gtest_brief=1'], REPO_ROOT, {
+        ...process.env,
+        [VARIABLE]: 'deep',
         GTEST_TOTAL_SHARDS: String(total),
         GTEST_SHARD_INDEX: String(index),
       });
-      if (result.code === 0) ok(`shard ${index + 1}/${total}`);
-      else {
+      const shard = `shard ${index + 1}/${total}`;
+      const more = [...result.stdout.matchAll(/^\[ SEEDS {4}\] (\d+) more$/gm)];
+      const seeds = more.reduce((sum, [, count]) => sum + Number(count), 0);
+      if (result.code !== 0) {
         console.error(`${result.stdout}${result.stderr}`.trimEnd());
-        fail(`shard ${index + 1}/${total} exited ${result.code}`);
-      }
+        fail(`${shard} exited ${result.code}`);
+      } else if (seeds === 0) {
+        fail(
+          `${shard}: no test took a seed more for ${VARIABLE}=deep, so this proves nothing. ` +
+            'Fix: tests/analysis/random_seeds.hpp has to widen the ranges, and say by how many',
+        );
+        return 1;
+      } else ok(`${shard}: ${seeds} seeds more than the suite has`);
       return result.code;
     }),
   );

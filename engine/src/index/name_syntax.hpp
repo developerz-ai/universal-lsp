@@ -11,6 +11,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/file_tables.hpp"
 #include "index/module_objects.hpp"
 #include "index/syntax_answers.hpp"
 #include "index/syntax_text.hpp"
@@ -22,6 +23,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,6 +48,15 @@ bool holds_module(std::string_view text, std::string_view name);
 /// "new" where it goes unsaid. Nothing for any other place. Kotlin, C#, PHP: the names of
 /// Swift's and Ruby's labels are nodes of their own, and Python's are references.
 std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
+
+/// The member that a clause of C# or PHP names with nothing before it (name_clauses.cpp), with the
+/// type it is of as `receiver` where the clause says it. Nothing for any other place.
+std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
+                                           std::string_view language);
+
+/// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
+/// reads.
+bool projected(std::string_view text, TSNode name);
 
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
@@ -124,6 +135,10 @@ public:
     /// `default` for the module's own value, nothing where it is not or by its own name.
     std::optional<std::string> exported_as(std::uint32_t begin, std::uint32_t end);
 
+    /// Whether hand_out() may say something of the name there, as far as what stands before it
+    /// tells: most places are calls.
+    bool may_hand_out(std::uint32_t begin, std::uint32_t end);
+
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
@@ -182,6 +197,9 @@ private:
     std::shared_ptr<SyntaxAnswers> answers_;
     std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
     std::map<const Tree*, syntax::ModuleVariables> modules_;
+    FileTables tables_;
+    /// Whether a scope of a tree has `global run`, by the name.
+    std::map<std::tuple<const Tree*, std::size_t, std::string>, bool> outer_;
 };
 
 } // namespace ulsp::indexer

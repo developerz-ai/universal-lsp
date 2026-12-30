@@ -15,6 +15,7 @@ set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # One a line, by name: what two branches add meets in no line.
 set(_suites
     agent
+    base_names
     budget
     call_sites
     conformance
@@ -26,6 +27,7 @@ set(_suites
     federation
     framework_rename
     fresh
+    given_anew
     guesses
     handed_out_rename
     hostile
@@ -44,6 +46,7 @@ set(_suites
     overrides
     paging
     passed_over
+    presumed
     qualified_rename
     rails_rename
     rank_lower
@@ -58,8 +61,10 @@ set(_suites
     tools
     type_rename
     unfinished
+    unsaid_owner
     verdicts
     whole_answers
+    wide_rename
     write
     write_guard
     zero
@@ -73,6 +78,7 @@ foreach(suite IN LISTS _suites)
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_wide_rename_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_qualified_rename_test PRIVATE
     ${PROJECT_SOURCE_DIR}/engine/src)

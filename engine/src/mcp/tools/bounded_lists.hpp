@@ -27,7 +27,12 @@ std::string first_of(std::size_t count, const Line& line, std::size_t most = mos
     return more != 0 ? out + "- +" + std::to_string(more) + " more\n" : out;
 }
 
-/// The diffs of many files: whole ones while there is room, then names, then a number.
+/// `notes` in `room` characters: of each of its lists (lines that begin with `- `) fewer are left,
+/// and the number of the others, until it fits. What a list is of and how to go on is never cut.
+std::string within(const std::string& notes, std::size_t room);
+
+/// The diffs of many files: whole ones while there is room, then names, then a number. Of a first
+/// one that is longer than all the room, its first lines.
 class BoundedDiff {
 public:
     explicit BoundedDiff(std::size_t room) : room_(room) {}
@@ -36,6 +41,16 @@ public:
         if (files_ == 0 && diffs_.size() + diff.size() <= room_) {
             diffs_ += diff;
             return;
+        }
+        if (files_ == 0 && diffs_.empty() && room_ >= worth_showing) {
+            const auto end = diff.rfind('\n', room_ - 1) + 1; // 0 for a line longer than that
+            const auto rest =
+                std::count(diff.begin() + static_cast<std::ptrdiff_t>(end), diff.end(), '\n');
+            if (end != 0) {
+                diffs_ = diff.substr(0, end) + "[not shown, for want of room: " +
+                         core::counted(static_cast<std::size_t>(rest), "line") + " of this diff]\n";
+                return;
+            }
         }
         edits_ += edits;
         if (++files_ <= most_listed) {
@@ -54,6 +69,8 @@ public:
     }
 
 private:
+    static constexpr std::size_t worth_showing = 500;
+
     std::size_t room_;
     std::string diffs_;
     std::string names_;

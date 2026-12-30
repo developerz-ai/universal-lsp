@@ -16,6 +16,8 @@
 
 namespace ulsp::indexer {
 
+class WrittenRefs;
+
 struct ReferenceSite {
     std::uint32_t file = 0; // index into IndexSnapshot::files()
     std::uint32_t begin = 0;
@@ -89,7 +91,8 @@ EdgeProof proof_of(const QueryEdge& edge) noexcept;
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
                                          EdgeProof edge,
-                                         std::span<const std::uint32_t> together = {});
+                                         std::span<const std::uint32_t> together = {},
+                                         WrittenRefs* written = nullptr);
 
 /// References named `name` inside any of `sources`, whatever they mean: those of a file are gone
 /// through once for all of them, and a file of tests has thousands.
@@ -99,9 +102,11 @@ void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> 
 /// Every reference site of dense node `node` (its definition excluded),
 /// sorted by file then offset, one per offset. None that is proven to mean another symbol.
 /// `together`: nodes that the answer is about as well (NameFamily::together), so that a site which
-/// means one of them, whichever, is certain.
+/// means one of them, whichever, is certain. `written`: what who asks of many symbols shares, here
+/// and in sites_between().
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const std::uint32_t> together = {});
+                                           std::span<const std::uint32_t> together = {},
+                                           WrittenRefs* written = nullptr);
 
 } // namespace ulsp::indexer
 

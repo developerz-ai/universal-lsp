@@ -92,7 +92,7 @@ std::string place_of(const indexer::IndexSnapshot& snap, const OpenImport& each)
 std::string move_notes(const indexer::IndexSnapshot& snap, const edit::MovePlan& plan,
                        const std::vector<const OpenImport*>& open) {
     constexpr std::size_t long_enough = 14'000; // of the 24,000 characters of an answer
-    constexpr std::size_t few = 8;
+    constexpr std::size_t few = 8; // not `within`: an import that stops the move has two lines
     auto out = written(snap, plan, open, most_listed);
     return out.size() <= long_enough ? out : written(snap, plan, open, few);
 }

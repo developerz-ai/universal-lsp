@@ -634,6 +634,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a variable that is called as a class and is of another one (`T box;` beside `struct box`): the
   grammar reads `class API Box;` as such a variable, which means the class. Pinned:
   `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
+- **C: a variable that only a macro or C23's `auto` declares is not known.** After
+  `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
+  taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
+  `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
 - **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
   an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
   in the file, and a member of its parameter is a guess, from the file.
@@ -669,6 +673,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   certain. Parts of C# have the same type parameters: `Till<T>` is no part of `Till`, and one that has
   a primary constructor as well, `partial class Till<T>(int n)`, is taken for none of the others.
   Pinned: `Namesakes`, `PartsOfAClass`, `resolve_namesake_classes_test.cpp`, `TypeCounts`.
+- **C#: `Till` and `Till<T>` are told apart behind a `:` alone.** No fact says how many types a name is
+  given. `class Till<T> : Till` is built on the other one, for no class is its own base; where there is
+  a third, `Till<K, V>`, that base is a guess. In the body of `Till<T>` a `Till` is taken for the
+  class itself, wrongly, and in another file it is a guess at each. Pinned: `BuiltOnANamesake`,
+  `NamesakeBases`, `resolve_namesake_classes_test.cpp`.
 - **Swift outside of a package.** Where no `Package.swift` says which files are one module, as in a
   project of Xcode, a class named in another file is most likely the one of that name and no more: an
   `extends` edge is a guess. What such a base has beside a method of the class makes a call of both

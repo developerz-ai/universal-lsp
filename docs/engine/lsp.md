@@ -102,7 +102,7 @@ result claims. The same table says which that is (`Claims`), for each method, an
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
 | finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
-| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                   | `RequestFailed` (-32803), found or not                                                                         |
+| is read as all there is                                          | `references`, `implementation`, `rename`, `willRenameFiles`, the calls and types of a hierarchy, `ulsp/impact`                                                | `RequestFailed` (-32803), found or not                                                                         |
 
 The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
 not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
@@ -158,6 +158,7 @@ one that no other client uses is unloaded after the grace period.
 | L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
 | L3   | `documentHighlight`                                         | the uses of a local; else the name's occurrences in the document that mean no local; definitions and writes `Write`, uses `Read`                                                                                                                                                               |
 | L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
+| L3   | `workspace/willRenameFiles`                                 | the edits that keep the imports on a file or folder an editor is about to move, or null; see below                                                                                                                                                                                             |
 | L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder                                                                                                                                                                                                                          |
 | L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges; items carry `data` to re-find them in a newer snapshot                                                                                                                                                                            |
 | L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
@@ -170,6 +171,13 @@ A C or C++ function, or a C++ class, declared in a header and defined once is on
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.
+
+**A file that moves** has the plan of the MCP tool `rename`, over the open buffers
+([mcp.md](mcp.md#moving-a-file)). File filters ask for it: the languages whose imports name files,
+and every folder. The editor moves the files itself, whatever is answered, so a
+`window/showMessage` says what is not followed: an import that no spelling keeps, a file whose
+place says what it declares, a move from one workspace folder to another. Places that write the
+path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the
@@ -258,19 +266,20 @@ editor no method of a class with a framework's base could be renamed.
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                              |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`              |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                             |
-| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace              |
+| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`                          |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, takenWhole, total, truncated, deeper, uncertain}` |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                                         |
+| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace                          |
 
 A field marked `?` in a result is left out when there is nothing to say: a folder that has no
 index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
 
 `tests` of `ulsp/impact` empty is "none found", never "none": `testsKnown` (`proven`, `possible`,
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
-[`--json`](cli-json.md#impact) does.
+[`--json`](cli-json.md#impact) does. `takenWhole` names the files that do not have the lines of `diff`,
+as they were indexed: every definition of them is taken as changed.
 
 `ulsp/impact` and `ulsp/explore` answer from one folder: `folder` (its URI), else the first. A
 `textDocument` names its own. What another folder lacks takes nothing from the answer.

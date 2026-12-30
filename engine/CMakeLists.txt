@@ -43,6 +43,7 @@ add_library(ulsp_engine
     src/cli/help.cpp
     src/core/arena.cpp
     src/core/cancel.cpp
+    src/core/cgroup.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
     src/core/file_identity.cpp
@@ -320,6 +321,13 @@ add_library(ulsp_index
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
     src/edit/definition_guard.cpp
+    src/edit/move_files.cpp
+    src/edit/move_mentions.cpp
+    src/edit/move_paths.cpp
+    src/edit/move_plan.cpp
+    src/edit/move_python.cpp
+    src/edit/move_refusals.cpp
+    src/edit/move_script.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -338,22 +346,28 @@ add_library(ulsp_index
     src/index/changed_seeds.cpp
     src/index/container_uses.cpp
     src/index/def_shape.cpp
+    src/index/diff_lines.cpp
     src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
+    src/index/explore_walk.cpp
+    src/index/file_answers.cpp
     src/index/twin_files.cpp
+    src/index/unified_diff.cpp
     src/index/unread_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/file_judge.cpp
+    src/index/file_tables.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
     src/index/asked_arity.cpp
+    src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/graph_packing.cpp
@@ -374,12 +388,17 @@ add_library(ulsp_index
     src/index/name_pages.cpp
     src/index/handed_out.cpp
     src/index/module_objects.cpp
+    src/index/module_values.cpp
     src/index/name_family.cpp
+    src/index/name_kin.cpp
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp
     src/index/name_runs.cpp
     src/index/name_bindings.cpp
+    src/index/name_clauses.cpp
+    src/index/name_definition.cpp
+    src/index/name_members.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_proven.cpp
@@ -445,11 +464,13 @@ add_library(ulsp_index
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
     src/index/workspace_words.cpp
+    src/index/written_refs.cpp
     src/lsp/assist.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
+    src/lsp/file_renames.cpp
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
@@ -481,13 +502,16 @@ add_library(ulsp_index
     src/lsp/types.cpp
     src/lsp/unsaved.cpp
     src/lsp/wire.cpp
+    src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp
+    src/mcp/tools/bounded_lists.cpp
     src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
     src/mcp/tools/explore.cpp
     src/mcp/tools/explore_blast.cpp
+    src/mcp/tools/explore_files.cpp
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
@@ -500,9 +524,11 @@ add_library(ulsp_index
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_otherwise.cpp
+    src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
+    src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp

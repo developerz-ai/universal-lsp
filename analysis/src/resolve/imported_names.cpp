@@ -8,7 +8,6 @@
 #include "lookup.hpp"
 #include "one_of.hpp"
 #include "paths.hpp"
-#include "python_scopes.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
 
@@ -85,37 +84,6 @@ std::uint32_t Lookup::place(std::uint32_t enclosing) const {
     }
     const auto around = facts_.defs.range[enclosing].bytes;
     return at_ >= around.begin && at_ < around.end ? at_ : around.begin;
-}
-
-/// `class C: from a import f` is seen in the body of C, not in its functions nor in
-/// the classes nested in it.
-static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
-                            std::uint32_t enclosing) {
-    return python_class_skipped(defs, enclosing, [&](std::uint32_t p) {
-        const auto around = defs.range[p].bytes;
-        return around.begin < import.begin && import.end <= around.end;
-    });
-}
-
-std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
-                                                       std::vector<std::uint32_t>& held) const {
-    if (self_.scoped_imports.empty()) {
-        return self_.imports_by_name.find(name);
-    }
-    extract::Span innermost;
-    self_.scoped_imports.around(name, place(enclosing), [&](const auto& entry) {
-        const extract::Span span{entry.begin, entry.end};
-        if (!held.empty() && span != innermost) {
-            return false;
-        }
-        if (self_.language != "python" || !hidden_in_class(facts_.defs, span, enclosing)) {
-            innermost = span;
-            held.push_back(entry.row);
-        }
-        return true;
-    });
-    std::ranges::reverse(held);
-    return held;
 }
 
 Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,

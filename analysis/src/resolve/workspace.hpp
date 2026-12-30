@@ -117,6 +117,10 @@ struct Workspace {
     ReverseNames reverse;
     /// By saved file: its part is in the tables (join()).
     std::vector<bool> joined;
+    /// By file: the others with a keyword label of a parameter there. `Till(limit=3)` has an edge
+    /// to the class alone, and its label names one of the constructor's: no edge says who reads
+    /// that.
+    FlatMap<FileId, FlatSet<FileId>> labelled;
 
     /// Which saved files are joined when, beside those that were at the start.
     struct Joins {

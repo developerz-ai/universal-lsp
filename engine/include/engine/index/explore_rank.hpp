@@ -2,7 +2,8 @@
 // (agents send natural language as often as names), lexical seeds from those
 // terms, then a random walk with restart over the dependency graph from the
 // seeds so the symbols around the named ones rank too (codegraph's RWR
-// seeded from lexical hits). Pure over one snapshot.
+// seeded from lexical hits). Over one snapshot; of a file that the query names
+// the text is read too (engine/src/index/file_answers.hpp).
 #ifndef ULSP_ENGINE_INDEX_EXPLORE_RANK_HPP
 #define ULSP_ENGINE_INDEX_EXPLORE_RANK_HPP
 
@@ -10,6 +11,7 @@
 #include "engine/index/twin_files.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,6 +35,9 @@ struct QueryTerm {
 /// to their name or path.
 std::vector<QueryTerm> query_terms(std::string_view query);
 
+/// A definition of more lines than this is shown in parts.
+inline constexpr std::uint32_t whole_body_lines = 60;
+
 struct RankedSymbol {
     Row row = 0;
     double score = 0;
@@ -42,6 +47,9 @@ struct RankedSymbol {
     /// A heading, a snippet of a document or a config key (analysis::index::beside_code):
     /// shown after the code that answers.
     bool beside = false;
+    /// 1-based, ascending: where it writes what the query asks for beside its name. A long body
+    /// is shown around them.
+    std::vector<std::uint32_t> lines{};
 };
 
 struct ExploreRanking {
@@ -49,6 +57,19 @@ struct ExploreRanking {
     std::vector<QueryTerm> terms;
     /// Terms that matched nothing exactly (`search` may still have hits).
     std::vector<std::string> unmatched;
+
+    /// A name or a path that no symbol has, in the text of a file the query names.
+    struct Written {
+        std::string what;
+        std::uint32_t file = 0;
+        std::uint32_t line = 0; // 1-based, the first one
+    };
+
+    /// Those are in no other list of what was not found.
+    std::vector<Written> written;
+    /// The files that a path in the query names, ascending. Where there are some and no `symbols`,
+    /// none of them defines any, and nothing else was asked for.
+    std::vector<std::uint32_t> files;
     /// The query asks in words: `pool` in it is what it is about, not a name.
     bool question = false;
     /// Words asked for that nothing here is called or says (SymbolSearch::unknown).
@@ -61,9 +82,10 @@ struct ExploreRanking {
     std::vector<TwinFile> twins;
 };
 
-/// At most `limit` symbols, best first, named ones ahead of walked ones.
-ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view query,
-                                std::size_t limit);
+/// At most `limit` symbols, best first, named ones ahead of walked ones. `root`: where the files
+/// of `snap` are, for the text of those that the query names.
+ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem::path& root,
+                                std::string_view query, std::size_t limit);
 
 } // namespace ulsp::indexer
 

@@ -54,7 +54,6 @@ constexpr std::array<std::string_view, 10> guesses = {
 constexpr std::array<std::string_view, 4> copies = {"vendor/", "third_party/", "external/",
                                                     "extern/"};
 
-constexpr std::size_t minified_mean_line = 300;
 constexpr std::size_t binary_window = 8000;
 
 } // namespace
@@ -125,12 +124,6 @@ std::vector<std::string> gitattributes_excludes(std::string_view text) {
 
 bool looks_binary(std::string_view contents) noexcept {
     return contents.substr(0, binary_window).find('\0') != std::string_view::npos;
-}
-
-bool looks_minified(std::string_view contents) noexcept {
-    const auto newlines =
-        static_cast<std::size_t>(std::count(contents.begin(), contents.end(), '\n'));
-    return contents.size() / (newlines + 1) > minified_mean_line;
 }
 
 } // namespace ulsp::workspace

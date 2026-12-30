@@ -34,7 +34,7 @@ foreach(line
     [=[{"jsonrpc":"2.0","method":"notifications/initialized"}]=]
     [=[{"jsonrpc":"2.0","id":2,"method":"tools/list"}]=]
     [=[{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"explore","arguments":{"query":"open_store"}}}]=]
-    [=[{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"impact","arguments":{"diff":"--- a/pkg/store.py\n+++ b/pkg/store.py\n@@ -7,1 +7,1 @@\n-x\n+y\n","depth":5}}}]=]
+    [=[{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"impact","arguments":{"diff":"--- a/pkg/store.py\n+++ b/pkg/store.py\n@@ -7,1 +7,1 @@\n-    return Store()\n+    return Store(1)\n","depth":5}}}]=]
     [=[{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"explore","arguments":{"query":7}}}]=]
     [=[{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nope","arguments":{}}}]=])
     file(APPEND "${input}" "${line}\n")

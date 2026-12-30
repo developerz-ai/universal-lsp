@@ -83,7 +83,8 @@ protected:
 void CliJson::index_commands() {
     const std::string snapshot = (scratch_.path() / "baseline").string();
     fs::create_directories(repo() / "node_modules");
-    spit(repo() / "node_modules/lib.js", "x = 1\n"); // `left_out`
+    spit(repo() / "node_modules/lib.js", "x = 1\n");                         // `left_out`
+    spit(repo() / "web/app.js", "let all='" + std::string(8000, 'x') + "'"); // `unparsed_files`
     answers("init", {"init"});
     answers("index", {"index", "--rebuild"});
     answers("index snapshot", {"index", "snapshot", snapshot});

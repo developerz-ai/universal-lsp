@@ -1,5 +1,5 @@
 // Every indexed file, column-wise (SoA): path, stat, XXH3-128 content
-// hash, language override, flags. `FileId` is the row; ids are never reused —
+// hash, language override. `FileId` is the row; ids are never reused —
 // a removed file leaves a tombstone — and a rename keeps its id.
 //
 // Change detection is git's: a stat fast path (size, mtime, change time, inode
@@ -32,15 +32,8 @@
 
 namespace ulsp::workspace {
 
-enum FileFlag : std::uint8_t {
-    file_deleted = 1U << 0,   // a tombstone
-    file_node_only = 1U << 1, // too large to parse, or minified
-    // 1U << 2 is reserved: caches of 0.x store it for a setting that is gone.
-};
-
 struct Content {
     core::Hash128 hash;
-    bool minified = false; // workspace/defaults.hpp `looks_minified`
     /// `looks_binary`: not hashed (`hash` is zero) and never entered in a table.
     bool binary = false;
 };
@@ -66,7 +59,6 @@ struct ObservedFile {
     std::string path;
     FileStat stat;
     Content content;
-    std::uint8_t flags = 0;    // file_node_only
     std::string_view language; // config override, "" for none
 };
 
@@ -77,8 +69,7 @@ struct StoredFile {
     FileStat stat;
     core::Hash128 hash;
     std::int64_t verified_ns = 0;
-    std::uint8_t flags = 0; // never file_deleted
-    std::string language;   // config override, "" for none
+    std::string language; // config override, "" for none
 };
 
 struct Renamed {
@@ -171,13 +162,12 @@ public:
 
     core::Hash128 hash(core::FileId f) const { return hashes_.at(f.value()); }
 
-    std::uint8_t flags(core::FileId f) const { return flags_.at(f.value()); }
-
     std::string_view language(core::FileId f) const {
         return languages_.at(language_.at(f.value()));
     }
 
-    bool live(core::FileId f) const { return (flags(f) & file_deleted) == 0; }
+    /// False for a tombstone.
+    bool live(core::FileId f) const { return live_.at(f.value()); }
 
     std::int64_t verified_ns(core::FileId f) const { return verified_ns_.at(f.value()); }
 
@@ -204,7 +194,7 @@ private:
     std::vector<std::int64_t> verified_ns_;
     std::set<std::pair<std::int64_t, core::FileId>> waiting_; // `take_due`: by when touched
     std::vector<std::uint16_t> language_;
-    std::vector<std::uint8_t> flags_;
+    std::vector<bool> live_;
     std::vector<std::string> languages_{""}; // index 0: no override
     std::unordered_map<std::string, core::FileId, PathHash, std::equal_to<>> index_;
 };

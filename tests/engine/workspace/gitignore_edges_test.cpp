@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <string>
+
 namespace {
 
 using ulsp::workspace::wildmatch;
@@ -15,6 +17,21 @@ TEST(EngineGitignoreEdges, AStarRunThatIsAWholeSegmentCrossesDirectories) {
     EXPECT_FALSE(wildmatch("p/***", "p"));
     EXPECT_FALSE(wildmatch("a***b", "a/b")) << "not a whole segment: a plain *";
     EXPECT_TRUE(wildmatch("a***b", "axb"));
+}
+
+// A pattern is as long as its author likes, and the matcher calls itself for a `**/`.
+TEST(EngineGitignoreEdges, ARunOfWholeSegmentsIsOne) {
+    EXPECT_TRUE(wildmatch("**/**/x", "x"));
+    EXPECT_TRUE(wildmatch("a/**/***/x", "a/b/c/x"));
+    EXPECT_FALSE(wildmatch("a/**/**", "a")) << "the last of them asks for a file";
+    EXPECT_TRUE(wildmatch("a/**/**", "a/b"));
+    EXPECT_TRUE(wildmatch("**/**b/x", "ab/x")) << "the second is no whole segment";
+    std::string run;
+    for (int i = 0; i < 200'000; ++i) {
+        run += i % 2 == 0 ? "**/" : "***/";
+    }
+    EXPECT_TRUE(wildmatch(run + "x", "a/b/x"));
+    EXPECT_FALSE(wildmatch(run + "x", "a/b/y"));
 }
 
 TEST(EngineGitignoreEdges, BracketQuirksFollowGit) {

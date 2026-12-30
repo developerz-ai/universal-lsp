@@ -12,6 +12,7 @@
 #include <array>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -195,7 +196,8 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
                 .original = {},
                 .implicit_binding = {}};
     }
-    return resolve_with_rules(request, files, *language);
+    auto found = resolve_with_rules(request, files, *language);
+    return lang == "scss" ? detail::or_partial(std::move(found), request, files) : found;
 }
 
 ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std::string_view path,
@@ -232,8 +234,8 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
         consulted.insert(ws.strings.intern(spec));
         consulted.insert(ws.strings.intern(spec.substr(spec.rfind('.') + 1)));
     }
-    if (rules_of(ws, language).receivers.unseen_names == extract::UnseenNames::package &&
-        imp.wildcard) {
+    const auto unseen = rules_of(ws, language).receivers.unseen_names;
+    if (unseen == extract::UnseenNames::package && imp.wildcard) {
         auto owner = spec.substr(0, spec.size() - 2);
         if (owner.starts_with("static ")) {
             owner.remove_prefix(7);
@@ -242,7 +244,7 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
         }
         consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
     }
-    if (language == "java" && spec.starts_with("static ") && !imp.wildcard) {
+    if (unseen == extract::UnseenNames::package && spec.starts_with("static ") && !imp.wildcard) {
         const auto owner = spec.substr(7, spec.rfind('.') - 7);
         consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
     }

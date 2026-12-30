@@ -2,8 +2,8 @@
  * Which test binaries hold a test that `ctest -R <regex>` selects, read from the
  * sources: `bin/dev test private_dir` should not build sixty suites to run one.
  * Every ctest name is `<target>.` plus the gtest name (tests/CMakeLists.txt), and
- * a TEST macro spells the rest. What cannot be read that way — a regex in a
- * dialect of its own, a test that is not gtest — answers `all`, never a guess.
+ * a TEST macro spells the rest. What cannot be read that way, a test that is not
+ * gtest, answers `all`, never a guess.
  */
 import { alternativesOf } from './ctest-list.ts';
 
@@ -121,22 +121,14 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
   return names;
 }
 
-/** CMake's regex and JavaScript's agree on these; anything else is not evaluated here. */
-const SHARED_SYNTAX = /^(?:[^\\({[]|\\[.+*?^$|()[\]\\]|\((?!\?)|\[(?!:)[^\\[]*\])*$/;
-
+/** `regex` is one that ctest and JavaScript read alike: `unreadable` in ctest-regex.ts has said so. */
 export function selectTargets(
   regex: string,
   suites: Suite[],
   plainTests: string[],
   params: Params,
 ): Selection {
-  if (!SHARED_SYNTAX.test(regex)) return { kind: 'all', reason: 'CMake-only regex syntax' };
-  let pattern: RegExp;
-  try {
-    pattern = new RegExp(regex);
-  } catch {
-    return { kind: 'all', reason: 'not a regex JavaScript can read' };
-  }
+  const pattern = new RegExp(regex);
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
   const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));

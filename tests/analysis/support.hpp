@@ -9,7 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -25,9 +27,15 @@ inline const parse::Language& language(std::string_view id) {
     return *lang;
 }
 
+/// Whatever the text looks like. The default policy turns most of what a suite makes up away as
+/// minified, before the extractor sees it.
+inline constexpr extract::SkipPolicy kParseAnything{
+    .max_bytes = std::numeric_limits<std::size_t>::max(), .read_minified = true};
+
 inline extract::FileFacts
 extract(std::string_view id, std::string_view text,
-        const parse::LanguageRegistry& registry = parse::LanguageRegistry::builtin()) {
+        const parse::LanguageRegistry& registry = parse::LanguageRegistry::builtin(),
+        const extract::SkipPolicy& skip = {}) {
     const core::ArenaScope scope;
     const auto* lang = registry.find(id);
     if (lang == nullptr) {
@@ -35,7 +43,8 @@ extract(std::string_view id, std::string_view text,
                                    "check the id");
     }
     auto facts = extract::extract_file_facts(
-        *lang, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+        *lang, text,
+        {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = skip});
     return std::move(facts).value();
 }
 

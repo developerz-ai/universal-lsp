@@ -1,6 +1,6 @@
 #include "mcp/tools/rename_family.hpp"
 
-#include "engine/index/queries.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -41,11 +41,16 @@ std::string method_of(const indexer::IndexSnapshot& snap, const indexer::NameFam
 
 } // namespace
 
-std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
-    return family.nodes.size() < 2
-               ? std::string()
-               : list("renamed with it, one overrides the other", family.nodes.size() - 1,
-                      [&](std::size_t i) { return node_line(snap, family.nodes[i + 1]); });
+std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
+                            std::size_t proven) {
+    const auto lines = [&](std::string_view title, std::size_t from, std::size_t to) {
+        return from >= to ? std::string() : list(title, to - from, [&](std::size_t i) {
+            return node_line(snap, family.nodes[from + i]);
+        });
+    };
+    return lines("renamed with it, one overrides the other", 1, proven) +
+           lines("renamed with it and with all their uses, though not proven to be the same",
+                 proven, family.nodes.size());
 }
 
 std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
@@ -85,6 +90,21 @@ std::string outside_reason(const indexer::IndexSnapshot& snap, const indexer::Na
                : base_of(snap, family.outside.front()) + ", is not indexed and " +
                      (family.outside.front().said ? "declares " : "may declare ") +
                      method_of(snap, family);
+}
+
+bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit) {
+    const auto& snap = *env.snap;
+    auto nodes = snap.graph().entity(snap.row_node(rows.front()));
+    const auto known = [&](indexer::Row r) {
+        return std::ranges::find(nodes, snap.row_node(r)) != nodes.end();
+    };
+    if (!std::ranges::all_of(rows, known)) {
+        for (const auto& part :
+             indexer::other_parts(snap, rows.front(), name_scan(env, scan_limit))) {
+            nodes.push_back(snap.row_node(part.row));
+        }
+    }
+    return std::ranges::all_of(rows, known);
 }
 
 } // namespace ulsp::mcp::detail

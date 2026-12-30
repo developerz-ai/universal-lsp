@@ -36,10 +36,10 @@ the behaviour changes, so that change updates it and this page.
   asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
   one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
   Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
-  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
-  both assign it below no class that does, or for a mixin that only reads it. Of these the first
-  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
-  `LspRenameSymmetry`.
+  (`indexer::attribute_above`). `side = 1` in the body of both classes is renamed so too
+  (`index/name_kin.hpp`), and `impact` does not reach it. Not so for two bases that both assign it
+  below no class that does, or for a mixin that only reads it: a rename does not tell of those.
+  Pinned: `PythonAttributes`, `LspRenameSymmetry`, `EngineMcpGivenAnew`.
 - **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
   `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
   93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
@@ -290,7 +290,11 @@ brackets are those of three folders of VS Code, unless another project is named.
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
   in such a class is a guess; behind another base that is written out, the other's. The variable in
-  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it. A rename of a method of
+  `B` asks about those of `A` all the same (`index/base_names.hpp`), but not where the class's own
+  head has the call, `class A(make_base(B))`, nor for PHP's `class_alias()`.
+- **A Ruby class that a subclass declares anew** (`Files::Error`, `Yours::Error`): a rename of the one
+  asks about `self.class::Error`, which may read either, and does not name the other declaration.
 
 ## What overrides what
 
@@ -519,8 +523,6 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
-- **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
-  plugin can declare: what is used through it is a candidate or an unexplained use.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
@@ -708,6 +710,13 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
+  and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
+  unix as sys;`): the function of the name in the other one is another function, for all that is read
+  here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
+- **TypeScript, JavaScript: a declaration file that is not beside the code** (`types/till.d.ts` of
+  `lib/till.js`). Where it is, each of the two asks for the other.
 - **Rails: the table of a model**, and what else is named after it by convention: the directory of a
   module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
   sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)
@@ -931,9 +940,10 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 - **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
   submodule's, is not read: a committed `deps/` in there is left out and reported with no
   tracked file.
-- **Reported as `unparsed`, without a list**: minified files (a mean line over 300 bytes). They
-  are file nodes; what they call is not known. A file over 4 MiB is not indexed at all, and
-  `ulsp status` names it.
+- **Reported as `unparsed`**: minified files ([config.md](../engine/config.md#gitindex)) and JSON over
+  64 KiB. They are file nodes; what they call is not known. `ulsp status` names the first of them, and
+  an answer about one says so; a "0 callers" of what only a bundle calls does not. A file over 4 MiB is
+  not indexed at all, and `ulsp status` names it.
 
 ## Recall
 

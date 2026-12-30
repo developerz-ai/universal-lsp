@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -89,6 +90,25 @@ std::string most_tests(const indexer::AffectedTests& tests) {
     }
     return std::to_string(listed) + " of all " + std::to_string(tests.known) +
            " test files are selected";
+}
+
+std::string taken_whole(const std::vector<std::string>& files) {
+    constexpr std::size_t named = 3;
+    if (files.empty()) {
+        return {};
+    }
+    const std::string head = "the lines of the diff are not those of ";
+    if (files.size() == 1) {
+        return head + files.front() +
+               " as it is indexed: every definition of it is taken as changed";
+    }
+    std::string some;
+    for (const auto& file : std::span(files).first(std::min(files.size(), named))) {
+        some += (some.empty() ? "" : ", ") + file;
+    }
+    return head + core::counted(files.size(), "file") + " as they are indexed (" + some +
+           (files.size() > named ? ", ..." : "") +
+           "): every definition of them is taken as changed";
 }
 
 } // namespace ulsp::render

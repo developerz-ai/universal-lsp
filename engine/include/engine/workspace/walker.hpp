@@ -83,6 +83,9 @@ struct WalkResult {
     std::vector<WalkedFile> files; // sorted by path
     std::vector<std::string> dirs; // workspace-relative, trailing '/', the starts included; sorted
     std::vector<WalkProblem> problems;
+    /// The directories of `problems` that could not be listed, or only in part: a file below one
+    /// that is not in `files` may be there all the same.
+    std::vector<std::string> unlisted;
     /// Every entry met whose verdict was `left_out`, workspace-relative; a directory with
     /// a trailing '/'.
     std::vector<std::string> left_out;

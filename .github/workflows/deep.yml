@@ -1,0 +1,149 @@
+name: Deep checks
+
+# The checks before a release that are too slow for a pull request: half-typed code, Python's own
+# word on its names, an index after a pull, SCIP ground truth, the oldest GCC, a soak, the thread
+# check, shuffled tests, random saves and the fuzzers. What each job runs is scripts/lib/deep.ts,
+# `bin/check --deep --group <job>`, and this file names none of them.
+#
+# Before the release PR is merged: gh workflow run deep.yml --ref main. release-please.yml starts it
+# at each engine tag too, and release.yml signs nothing before the check "Deep checks" is green
+# there: at once, when main's run was green on the same code (scripts/release/deep-plan.ts), and in
+# about an hour when nobody ran it.
+#
+# It reads, holds no secret and saves no cache: main's hold only what ci.yml made there.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time for a commit, and none cancelled: the second finds the first one's verdict.
+concurrency:
+  group: deep-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  CPM_SOURCE_CACHE: ~/.cache/CPM # restored from ci.yml's entry, never saved here
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000 # as in ci.yml
+  GIT_HTTP_LOW_SPEED_TIME: 30
+
+jobs:
+  plan:
+    name: What is left to check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+      proven: ${{ steps.plan.outputs.proven }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # deep-plan.ts reads the commits under this one.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - id: plan
+        name: The groups, or the run that proved this code
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bun run scripts/release/deep-plan.ts --sha "$SHA"
+
+  group:
+    name: ${{ matrix.title }}
+    needs: plan
+    if: needs.plan.outputs.proven == ''
+    strategy:
+      # A red one says nothing of the others, and each of them takes up to an hour to ask again.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cc == 'gcc' && 'g++' || 'clang++' }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
+      CCACHE_MAXSIZE: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install toolchain
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -ra more <<< "$PACKAGES"
+          scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-deep" ninja-build ccache mold "${more[@]}"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - if: matrix.cache != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-${{ matrix.cache }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.cache }}-
+      # The steps configure this tree again and keep the flag, without which nothing in the cache
+      # is a hit (scripts/ci-lanes.test.ts).
+      - name: Configure as the lane that filled the cache
+        if: matrix.preset != ''
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: cmake --preset "$PRESET" -DULSP_DEBUG_INFO=OFF
+      # The one that scripts/deep-tools.ts asks for, whatever the image has as its default.
+      - name: Java 21
+        if: matrix.group == 'scip'
+        run: |
+          echo "JAVA_HOME=${JAVA_HOME_21_X64:?the runner image has no JDK 21}" >> "$GITHUB_ENV"
+          echo "${JAVA_HOME_21_X64}/bin" >> "$GITHUB_PATH"
+      - name: Run the group
+        env:
+          GROUP: ${{ matrix.group }}
+        run: bin/check --deep --group "$GROUP"
+      # Also of a job that ran out of time. What a fuzzer found is in no other place.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: deep-${{ matrix.group }}
+          path: |
+            tmp/check/
+            tmp/qa/
+            tmp/fuzz/crashes/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # What release.yml waits for (DEEP_CHECK in scripts/release/ci-passed.ts). It always says
+  # something: of a run that was cancelled too, or a release would wait two hours to hear nothing.
+  deep:
+    name: Deep checks
+    needs: [plan, group]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every group is green, or was on the same code
+        env:
+          PLAN: ${{ needs.plan.result }}
+          PROVEN: ${{ needs.plan.outputs.proven }}
+          CHECKS: ${{ needs.group.result }}
+        run: |
+          set -euo pipefail
+          case "${PLAN}/${CHECKS}/${PROVEN:+proven}" in
+            success/success/) echo "every group is green" ;;
+            success/skipped/proven) echo "::notice::the deep checks passed on ${PROVEN}, which is the same code" ;;
+            *)
+              echo "::error::the plan ended ${PLAN} and the groups ${CHECKS}: no proof for a release. A flake or a lost runner: gh run rerun ${GITHUB_RUN_ID} --failed. A defect: fix it on main and start this workflow there again."
+              exit 1
+              ;;
+          esac

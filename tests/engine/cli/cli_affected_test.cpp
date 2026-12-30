@@ -35,9 +35,8 @@ protected:
 // `main` whose file loads this one, which a test may start. `sure` has the importer for a line
 // at the top, and for a field of an interface (line 11) who calls the function that writes it.
 TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
-    for (const std::string line : {"1", "5", "11"}) {
-        const std::string diff =
-            "--- a/src/config.ts\n+++ b/src/config.ts\n@@ -" + line + " +" + line + " @@\n-x\n+y\n";
+    for (const int line : {1, 5, 11}) {
+        const std::string diff = line_diff(repo(), "src/config.ts", line);
         const auto by_diff = run({"affected", "--diff", "-"}, diff);
         EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
         EXPECT_EQ(by_diff.out, every_) << "line " << line;
@@ -169,11 +168,9 @@ TEST_F(CliAffected, AChangedOverrideIsReachedThroughWhatItOverrides) {
     spit(repo() / "test/drive.test.ts", "import { drive } from '../src/drive';\n"
                                         "test('drives', () => {\n  drive(null);\n});\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto changed = [](const std::string& line) {
-        return "--- a/src/fake.ts\n+++ b/src/fake.ts\n@@ -" + line + " +" + line + " @@\n-x\n+y\n";
-    };
-    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("3")).out, "test/drive.test.ts\n");
-    EXPECT_EQ(run({"affected", "--diff", "-"}, changed("4")).out, "") << "nothing runs that one";
+    const auto changed = [&](int line) { return line_diff(repo(), "src/fake.ts", line); };
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed(3)).out, "test/drive.test.ts\n");
+    EXPECT_EQ(run({"affected", "--diff", "-"}, changed(4)).out, "") << "nothing runs that one";
     const auto impact = run({"impact", "Fake.step"});
     EXPECT_NE(impact.out.find("  overrides Port.step (src/port.ts:2): a call of that may run this "
                               "one\n"),

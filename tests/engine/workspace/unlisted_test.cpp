@@ -1,0 +1,127 @@
+// "Could not look" is not "is not there": what is known of a directory stays while it cannot be
+// listed, whatever comes to the workspace meanwhile, and is looked at again once it can be. At a
+// limit of open files that is every directory, and the files in it can be read again a moment
+// later.
+#include "../core/temp_dir.hpp"
+#include "engine/workspace/workspace.hpp"
+#include "fake_watcher.hpp"
+
+#include <gtest/gtest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+using namespace ulsp::workspace;
+using Paths = std::vector<std::string>;
+
+/// Its files can be read by their names, and it says none.
+constexpr auto unlisted = fs::perms::owner_exec | fs::perms::owner_write;
+
+class EngineUnlisted : public testing::Test {
+protected:
+    void SetUp() override {
+        if (::geteuid() == 0) {
+            GTEST_SKIP() << "root reads every directory";
+        }
+        clock_.advance(std::chrono::hours(24 * 365 * 100)); // no file is of this moment
+        fs::create_directories(at("shut/in"));
+        dir_.write("a.c", "a");
+        dir_.write("shut/b.c", "b");
+        dir_.write("shut/in/c.c", "c");
+    }
+
+    void TearDown() override {
+        std::error_code gone;
+        fs::permissions(dir_.path(), fs::perms::owner_all, gone);
+        fs::permissions(at("shut"), fs::perms::owner_all, gone);
+    }
+
+    fs::path at(const std::string& path) const { return dir_.path() / path; }
+
+    Workspace open() {
+        return Workspace(dir_.path(), pool_, clock_, ulsp::test::fake_watcher(kernel_),
+                         GitEnv{at("no-home"), {}});
+    }
+
+    ulsp::test::TempDir dir_;
+    ulsp::core::BackgroundPool pool_{2};
+    ulsp::core::FakeClock clock_;
+    ulsp::test::FakeKernel kernel_;
+};
+
+// After a walk that could not list it nothing has the ignore rules of what is in there, and a file
+// without them reads as an ignored one: the next save took it out of the index.
+TEST_F(EngineUnlisted, ASaveInItIsNotTheEndOfTheFile) {
+    Workspace ws = open();
+    for (const std::string where : {"shut", ""}) {
+        SCOPED_TRACE(where);
+        fs::permissions(at(where), unlisted);
+        kernel_.subtree("");
+        EXPECT_EQ(ws.settle().changed, Paths{});
+        kernel_.path("shut/b.c");
+        kernel_.path("shut/in/c.c");
+        kernel_.subtree("shut/in/");
+        EXPECT_EQ(ws.settle().changed, Paths{});
+        EXPECT_EQ(ws.files().live_count(), 3U);
+        EXPECT_FALSE(ws.status().problems.empty());
+
+        fs::permissions(at(where), fs::perms::owner_all);
+        dir_.write("shut/b.c", "saved, " + where);
+        kernel_.path("shut/b.c");
+        EXPECT_EQ(ws.settle().changed, Paths{"shut/b.c"});
+        EXPECT_TRUE(ws.status().problems.empty());
+    }
+}
+
+// Two levels below one that may not be entered the system does not say "no such file", and that
+// was heard. A file saved a moment ago is always looked at once more.
+TEST_F(EngineUnlisted, WhatIsBelowOneThatMayNotBeEnteredIsNotGone) {
+    Workspace ws = open();
+    fs::permissions(at("shut"), fs::perms::none);
+    kernel_.path("shut/b.c");
+    kernel_.path("shut/in/c.c");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    kernel_.subtree("shut/in/");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_EQ(ws.files().live_count(), 3U);
+
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    fs::remove_all(at("shut/in"));
+    kernel_.path("shut/in/c.c");
+    EXPECT_EQ(ws.settle().changed, Paths{"shut/in/c.c"}) << "this one is gone";
+}
+
+// No event says that a directory can be listed again, so a client that waits for the index asks.
+TEST_F(EngineUnlisted, OneOfWhichSomethingIsKnownIsLookedAtAgainWhenAClientSettles) {
+    Workspace ws = open();
+    fs::permissions(at("shut"), fs::perms::none);
+    kernel_.subtree("");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    dir_.write("shut/b.c", "saved while nobody saw it");
+    EXPECT_EQ(ws.look_at_unwatched(), 0U) << "it has a watch";
+    EXPECT_EQ(ws.settle().changed, Paths{"shut/b.c"});
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+
+// The data of a database in a volume, say: it was never listed, and costs a request nothing.
+TEST_F(EngineUnlisted, OneOfWhichNothingIsKnownIsLeftToTheNextWalk) {
+    fs::permissions(at("shut"), fs::perms::none);
+    Workspace ws = open();
+    EXPECT_EQ(ws.files().live_count(), 1U);
+    kernel_.listed.clear();
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_EQ(kernel_.listed, Paths{});
+}
+
+} // namespace
+#endif

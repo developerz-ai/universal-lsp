@@ -96,15 +96,15 @@ runs only on bytes whose checksum is already verified.
 
 **Channels.** Every channel ships the same signed tarball contents:
 
-| Channel               | Shape                                                                                       | Updated by                   |
-| --------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
-| GitHub release        | `ulsp-<target>.tar.gz`, `ulsp-windows-x64.zip`, `SHA256SUMS`, `.minisig`, cosign bundle     | `ulsp self-update`           |
-| `install.sh` / `.ps1` | release assets; download + sha256-check a release archive into `~/.local/bin` (no sudo)     | `ulsp self-update`           |
-| npm                   | `@developerz.ai/ulsp` + one optional package per platform holding the binary                | `npm i -g` / `npx -y`        |
-| Homebrew              | a formula over the release tarballs, pushed to the organisation's `homebrew-tap` repository | `brew upgrade`               |
-| Scoop, winget         | manifests over `ulsp-windows-x64.zip`, generated per release and attached to it             | `scoop update` / `winget`    |
-| deb, rpm              | `nfpm` packages of the release binary, attached to the release (and so in `SHA256SUMS`)     | the distro's package manager |
-| GHCR image            | `scratch` + binary ([releasing.md](../../engine/releasing.md))                              | a new tag                    |
+| Channel               | Shape                                                                                      | Updated by                   |
+| --------------------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
+| GitHub release        | `ulsp-<target>.tar.gz`, `ulsp-windows-x64.zip`, `SHA256SUMS`, `.minisig`, cosign bundle    | `ulsp self-update`           |
+| `install.sh` / `.ps1` | release assets; download + sha256-check a release archive into `~/.local/bin` (no sudo)    | `ulsp self-update`           |
+| npm                   | `@developerz.ai/ulsp` + one optional package per platform holding the binary               | `npm i -g` / `npx -y`        |
+| Homebrew              | a formula over the release tarballs, which the `homebrew-tap` repository fetches by itself | `brew upgrade`               |
+| Scoop, winget         | manifests over `ulsp-windows-x64.zip`, generated per release and attached to it            | `scoop update` / `winget`    |
+| deb, rpm              | `nfpm` packages of the release binary, attached to the release (and so in `SHA256SUMS`)    | the distro's package manager |
+| GHCR image            | `scratch` + binary ([releasing.md](../../engine/releasing.md))                             | a new tag                    |
 
 ## Consequences
 
@@ -120,9 +120,9 @@ runs only on bytes whose checksum is already verified.
   embedded "just in case".
 - Package-managed users update through their manager; `self-update` tells them
   how instead of fighting it.
-- A release cannot ship unsigned: `sign` fails without `ULSP_MINISIGN_KEY`. The
-  npm and Homebrew jobs skip with a notice when their tokens are absent — those
-  channels are optional, the signature is not.
+- A release cannot ship unsigned: `sign` fails without `ULSP_MINISIGN_KEY`. npm is
+  published by trusted publishing and the Homebrew tap reads our release page, so no
+  other channel has a key that could be absent or expire.
 
 ## Alternatives rejected
 

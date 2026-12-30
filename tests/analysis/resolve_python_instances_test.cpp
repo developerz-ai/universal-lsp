@@ -86,7 +86,7 @@ INSTANTIATE_TEST_SUITE_P(
              "candidate", "Tall.go", "Other.run"),
         uses("an attribute that a third file writes", kBox,
              "from db import Box\n\n\ndef go(box: Box):\n    box.store.run()\n\n\n"
-             "def put(box, other):\n    box.store = other\n",
+             "def put(box: Box, other):\n    box.store = other\n",
              "candidate"),
         uses("two of them", kImports + "store = Store()\nstore = Other()\n",
              "from db import store\n\n\ndef go():\n    store.run()\n", "candidate"),

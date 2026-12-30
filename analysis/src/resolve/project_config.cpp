@@ -29,6 +29,14 @@ std::string_view str(yyjson_val* v) {
                             : std::string_view{};
 }
 
+std::string lower(std::string_view text) {
+    std::string out(text);
+    std::ranges::transform(out, out.begin(), [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return out;
+}
+
 // tsconfig.json is JSONC: comments and trailing commas are legal there.
 Doc parse_json(std::string_view content) {
     // yyjson only reads the buffer when YYJSON_READ_INSITU is not set.
@@ -171,6 +179,14 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             ts.base_url = relativize(dir, base_url);
             ts.has_base_url = true;
         }
+        const auto own = lower(str(yyjson_obj_get(opts, "moduleResolution")));
+        const auto resolution = own.empty() ? lower(str(yyjson_obj_get(opts, "module"))) : own;
+        ts.has_resolution = !resolution.empty();
+        ts.whole_paths = resolution == "nodenext" || resolution.starts_with("node1") ||
+                         resolution.starts_with("node2");
+        if (resolution == "node10") {
+            ts.whole_paths = false;
+        }
         const std::string& from = ts.has_base_url ? ts.base_url : dir;
         yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
         ts.has_conditions = conditions != nullptr;
@@ -211,6 +227,9 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
             if (any) {
                 names.push_back({.name = std::string(name), .values = std::move(values)});
+            } else if (std::ranges::find(values, PackageValue::Kind::unread, &PackageValue::kind) ==
+                       values.end()) {
+                pkg.closed.emplace_back(name);
             }
         };
         yyjson_val* exports = yyjson_obj_get(root, "exports");
@@ -223,7 +242,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 add(pkg.exports, str(key), package_values(yyjson_obj_iter_get_val(key)));
             }
         }
-        if (!subpaths) {
+        if (!subpaths && exports != nullptr && !yyjson_is_null(exports)) { // null: as if absent
             add(pkg.exports, ".", package_values(exports));
         }
         most_specific_first(pkg.exports);
@@ -316,6 +335,23 @@ ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
             said.extends.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(said.extends));
     }
     return out;
+}
+
+bool ProjectConfig::takes_whole_paths(std::string_view file) const {
+    std::string_view dir = paths::dirname(file);
+    auto at = tsconfigs_.find(dir);
+    while (at == tsconfigs_.end() && !dir.empty()) {
+        dir = paths::dirname(dir);
+        at = tsconfigs_.find(dir);
+    }
+    for (int depth = 0; depth <= 8 && at != tsconfigs_.end(); ++depth) { // `extends`, bounded
+        if (at->second.has_resolution) {
+            return at->second.whole_paths;
+        }
+        const auto& next = at->second.extends;
+        at = next.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(next));
+    }
+    return false;
 }
 
 const PackageJson* ProjectConfig::package_named(std::string_view name) const {

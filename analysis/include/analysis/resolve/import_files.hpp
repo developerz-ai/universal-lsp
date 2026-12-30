@@ -45,6 +45,13 @@ std::vector<std::string_view> taken_names(const extract::FileFacts& facts, std::
 /// Whether import `row` is C's `#include <...>`.
 bool is_angled(const extract::FileFacts& facts, std::uint32_t row);
 
+/// Whether `module` is one of Python's own library (`time`), which an import of that name means
+/// wherever it is found first.
+bool of_pythons_library(std::string_view module);
+
+/// Whether `<spec>` is a header that the system has, by its name.
+bool of_the_system(std::string_view spec);
+
 class ImportFiles {
 public:
     /// `languages` outlives it.

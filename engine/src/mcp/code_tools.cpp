@@ -70,6 +70,8 @@ session::Demand demand_of(const ToolArgs& args) {
     if (call.field("trace").present()) {
         demand.trace = call.field("trace").as_string();
     }
+    const auto apply = call.field("apply"); // of every tool that writes, and of no other
+    demand.everywhere = apply.present() && !apply.is_null() && apply.as_bool();
     return demand;
 }
 

@@ -32,7 +32,9 @@ enum class How : std::uint8_t {
 
 class Walk {
 public:
-    Walk(PythonModules& modules, PythonBound& out) : modules_(modules), out_(out) {}
+    /// `from`: see python_bound().
+    Walk(PythonModules& modules, PythonBound& out, std::uint32_t from = kNone)
+        : modules_(modules), out_(out), from_(from) {}
 
     /// What `file` has by `name` for code that runs at `at`. `more`: something stands above in one
     /// of those that ask, so whether this one binds the name for sure matters.
@@ -62,34 +64,38 @@ public:
         const bool with_module = extract::runs_with_module(facts, row);
         auto spec = facts.str(facts.imports.spec[row]);
         out_.open.emplace_back(file, row);
-        std::vector<FileId> from;
+        PythonModules::Called from;
         if (const auto cut = spec.rfind('.'); !item.empty()) {
-            from = modules_.named(file, row);
+            from = modules_.lead(file, row);
         } else if (cut == std::string_view::npos) {
-            const auto module = modules_.named(file, row);
-            out_.unseen = out_.unseen || module.empty();
-            add(module);
+            const auto module = modules_.lead(file, row);
+            out_.unseen = out_.unseen || module.outside;
+            add(module.modules);
             return;
         } else { // `import a.b as c` gives what `a` has by `b`
             item = spec.substr(cut + 1);
             spec = spec.substr(0, cut);
-            from = modules_.called(file, spec);
+            from = modules_.lead(file, spec);
         }
         auto has = Binds::no;
-        for (const auto each : from) {
+        for (const auto each : from.modules) {
             has = std::max(has, read(file, each, item, with_module ? begin(facts, row) : kNone));
         }
-        if (has == Binds::surely) {
+        out_.unseen = out_.unseen || (from.outside && !from.modules.empty());
+        if (has == Binds::surely && from.modules.size() == 1) {
             return;
         }
-        std::vector<FileId> beside; // of a folder with no `__init__.py`
-        if (from.empty() || !modules_.is_package(from.front())) {
+        PythonModules::Called beside; // of a folder with no `__init__.py`
+        const auto package = [&](FileId each) { return modules_.is_package(each); };
+        if (from.modules.empty() || !std::ranges::all_of(from.modules, package)) {
             const std::string joint = spec.ends_with('.') ? "" : ".";
-            beside = modules_.called(file, std::string(spec) + joint + std::string(item));
+            beside = modules_.lead(file, std::string(spec) + joint + std::string(item));
         }
-        add(beside);
-        if (has == Binds::no && beside.empty()) {
-            (from.empty() ? out_.unseen : out_.valued) = true;
+        add(beside.modules);
+        if (!beside.modules.empty()) {
+            out_.unseen = out_.unseen || beside.outside;
+        } else if (has == Binds::no) {
+            (from.outside ? out_.unseen : out_.valued) = true;
         }
     }
 
@@ -131,11 +137,16 @@ private:
                 all.push_back({.by = By::file,
                                .row = i,
                                .end = with_module ? facts.imports.range[i].bytes.end : kNone,
-                               .sure = with_module && facts.imports.range[i].start_col == 0});
+                               .sure = with_module && facts.imports.range[i].start_col == 0,
+                               .begin = facts.imports.range[i].bytes.begin,
+                               .column = facts.imports.range[i].start_col});
             }
         }
         std::erase_if(all, [at](const TopBinding& b) { return b.end != kNone && b.end > at; });
         extract::in_order(all);
+        if (from_ != kNone && depth_ == 1) {
+            modules_.arms(file, name).leave(all, from_);
+        }
         auto has = Binds::no;
         const bool holds = // else each value is the one variable's
             std::ranges::any_of(all, [](const auto& b) { return b.by == By::definition; });
@@ -246,13 +257,13 @@ private:
     Binds star(FileId file, const extract::FileFacts& facts, std::uint32_t row,
                std::string_view name, bool more) {
         out_.open.emplace_back(file, row);
-        const auto from = modules_.named(file, row);
-        if (from.empty()) {
-            out_.unseen = true;
+        const auto from = modules_.lead(file, row);
+        out_.unseen = out_.unseen || from.outside;
+        if (from.modules.empty()) {
             return Binds::maybe;
         }
         auto has = Binds::no;
-        for (const auto each : from) {
+        for (const auto each : from.modules) {
             if (modules_.facts(each) == nullptr) {
                 out_.valued = true;
                 has = std::max(has, Binds::maybe);
@@ -268,9 +279,10 @@ private:
             const auto all = modules_.bindings(each, name);
             const auto named = [](const TopBinding& b) { return b.by != By::star; };
             if (listed == Listed::no) {
-                // Before it is read to its end it has no list, and gives all that it has.
-                if (std::ranges::any_of(all, named) &&
-                    half_way(file, each, name, How::star, more)) {
+                // Before it is read to its end it has no list, and gives all that it has, the files
+                // of the package too that ran by then.
+                if ((std::ranges::any_of(all, named) || !modules_.beside(each, name).empty()) &&
+                    half_way(file, each, name, How::star, more, list_of(each))) {
                     has = std::max(has, Binds::maybe);
                 }
                 continue;
@@ -292,7 +304,7 @@ private:
             }
             has = std::max(has, binds);
         }
-        return has;
+        return from.outside || from.modules.size() > 1 ? Binds::maybe : has;
     }
 
     /// What the `__all__` of `file` says of the name, whichever that is: a star below its own list
@@ -335,10 +347,19 @@ private:
         return differs(all) || (!all.empty() && !modules_.beside(file, name).empty());
     }
 
-    /// Whether `file` may take `name` from `other` before that is read to its end, and what it
-    /// has of it then.
-    bool half_way(FileId file, FileId other, std::string_view name, How how, bool more) {
-        const auto halts = modules_.halts(other, file, name);
+    /// Where the plain `__all__` of `file` stands.
+    std::uint32_t list_of(FileId file) {
+        const auto all = modules_.bindings(file, "__all__");
+        const auto own = std::ranges::find_if(all, [](auto& b) { return b.by != By::star; });
+        return own == all.end() ? kNone : own->end;
+    }
+
+    /// Whether `file` may take `name` from `other` before that is read as far as `until`, or to its
+    /// end, and what it has of it then.
+    bool half_way(FileId file, FileId other, std::string_view name, How how, bool more,
+                  std::uint32_t until = kNone) {
+        auto halts = modules_.halts(other, file, name);
+        std::erase_if(halts, [until](std::uint32_t halt) { return halt >= until; });
         if (halts.empty()) {
             return false;
         }
@@ -362,8 +383,9 @@ private:
         const auto spec = facts.str(facts.imports.spec[row]);
         const auto first = spec.substr(0, spec.find('.'));
         out_.open.emplace_back(file, row);
-        if (const auto package = modules_.called(file, first); !package.empty()) {
-            add(package);
+        if (const auto package = modules_.lead(file, first); !package.modules.empty()) {
+            add(package.modules);
+            out_.unseen = out_.unseen || package.outside;
         } else if (modules_.named(file, row).empty()) {
             out_.unseen = true;
         } else if (folders_.emplace(first).second) {
@@ -386,6 +408,7 @@ private:
     std::map<std::pair<FileId, std::string>, std::pair<bool, bool>> defined_;
     std::map<FileId, bool> given_a_list_;
     std::set<std::string, std::less<>> folders_;
+    std::uint32_t from_;
     std::uint32_t led_back_ = 0; // how often somebody was asked again
     int depth_ = 0;
 };
@@ -411,9 +434,9 @@ bool differs(const std::vector<TopBinding>& all) {
 }
 
 PythonBound python_bound(PythonModules& modules, std::span<const FileId> files,
-                         std::string_view name, std::uint32_t at) {
+                         std::string_view name, std::uint32_t at, std::uint32_t from) {
     PythonBound out;
-    Walk walk(modules, out);
+    Walk walk(modules, out, from);
     const auto how = at == kNone ? How::taken : How::here;
     for (const auto file : files) {
         out.sure = walk.of(file, name, at, how, false) == Binds::surely || out.sure;

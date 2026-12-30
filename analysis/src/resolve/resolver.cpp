@@ -255,6 +255,7 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     ws_->clear_answers();
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
+    ws_->edited.clear();
     if (anybody_asked()) {
         dependents_of_circles(*ws_, dirty);
     }
@@ -398,6 +399,13 @@ std::span<const ProvenRef> Resolver::proven_refs(FileId file) const {
         throw not_live("resolve::Resolver::proven_refs", file);
     }
     return ws_->records[file].proven_refs;
+}
+
+std::span<const std::uint32_t> Resolver::trusted_refs(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::trusted_refs", file);
+    }
+    return ws_->records[file].trusted_refs;
 }
 
 } // namespace ulsp::analysis::resolve

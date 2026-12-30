@@ -5,6 +5,10 @@
 // in between both are there, and every import finds one of them. A process that is killed half way
 // leaves that state, and the same call again goes on from it, for a new file that already holds
 // the text it is to hold is taken as done. Nothing is ever overwritten.
+//
+// An old file goes in one place (move_files.cpp, take_away) and by one proof: with it out of its
+// directory, the new one is still there, is another file, and holds the text that was planned.
+// Paths prove nothing: two of them may be one file by a link, a mount or another spelling.
 #ifndef ULSP_ENGINE_EDIT_MOVE_FILES_HPP
 #define ULSP_ENGINE_EDIT_MOVE_FILES_HPP
 
@@ -28,9 +32,21 @@ struct FileMove {
     const std::string& text() const noexcept { return after ? *after : before; }
 };
 
-/// Whether something else than the new file is where it is to be. Not the old one itself, on a disk
-/// where the two differ in case alone and are one.
-bool is_taken(const FileMove& move);
+/// A directory that goes with what is in it, if that is nothing too.
+struct DirectoryMove {
+    std::filesystem::path from;
+    std::filesystem::path to;
+};
+
+struct MoveProblem {
+    std::string problem;
+    std::string fix;
+};
+
+/// What is where `move` goes, or on the way there, and keeps it from being made. Not the new file
+/// of an earlier call that was stopped, nor the old one itself on a disk where the two paths are
+/// spellings of one.
+std::optional<MoveProblem> in_the_way(const std::filesystem::path& root, const FileMove& move);
 
 struct MoveOutcome {
     /// What cannot be done, found before anything was: everything is as it was. `file` is an index
@@ -43,19 +59,39 @@ struct MoveOutcome {
     /// The edit that failed after others were written (ReplaceOutcome::failed). The old files are
     /// still there, for who was not written needs them.
     std::optional<ReplaceOutcome::Problem> failed;
-    /// Old files that stay: somebody saved them since, or they cannot be removed. Beside its old
-    /// path is one that a newer file came in the place of.
-    std::vector<std::filesystem::path> left;
+
+    struct Left {
+        std::filesystem::path path;
+        std::string why;
+    };
+
+    /// What was to go and stays: an old file that somebody saved since, or whose new one is not
+    /// proven to be there. Beside its old path is one that a newer file came in the place of.
+    std::vector<Left> left;
 };
 
 /// Moves files below `root`, with their access rules, and makes `edits`. Directories that are not
-/// there are made, and `emptied`, the deepest first, removed where nothing is left in them. A
-/// directory on the way that is a link is refused: it leads elsewhere. `fault` as in
-/// replace_files, before each new file is put in place, and with each old one out of its place.
+/// there are made; `directories`, the deepest first, with the mode they have, and the old ones are
+/// removed where nothing is left in them. `fault` as in replace_files, before each new file is put
+/// in place, and with each old one out of its place. What an earlier call that was killed had
+/// staged of the same texts is removed.
 MoveOutcome move_files(const std::filesystem::path& root, std::span<const FileMove> moves,
                        std::span<const Replacement> edits,
-                       std::span<const std::filesystem::path> emptied = {},
+                       std::span<const DirectoryMove> directories = {},
                        const ReplaceFault& fault = {});
+
+/// What a call that was killed with old files out of their places has left.
+struct Resumed {
+    std::size_t finished = 0;                // the new file is proven: the old one is gone
+    std::vector<std::filesystem::path> back; // it is not, or not any more: back in its place
+};
+
+/// Looks for such files of `from`, a file or a directory that was to go to `to`.
+Resumed finish_move(const std::filesystem::path& root, const std::filesystem::path& from,
+                    const std::filesystem::path& to);
+
+/// Whether `name` is that of a directory in which an edit is staged: no part of the workspace.
+bool is_staging(const std::filesystem::path& name);
 
 } // namespace ulsp::edit
 

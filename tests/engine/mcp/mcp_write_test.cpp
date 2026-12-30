@@ -97,11 +97,21 @@ TEST_F(EngineMcpWrite, InsertAndDeleteKeepWholeLines) {
         << del.text;
 }
 
-TEST_F(EngineMcpWrite, ADriftedFileIsRefused) {
+// No event told of the save. A preview is of what is known, and says that this is not on the disk
+// any more; a write asks the disk first.
+TEST_F(EngineMcpWrite, ADriftedFileIsRefusedInAPreviewAndTakenInForAWrite) {
     ulsp::test::spit(repo() / "pkg/store.py", "# moved\n" + slurp(repo() / "pkg/store.py"));
-    const auto r = call("edit_symbol", R"({"handle":"open_store","op":"delete","apply":true})");
+    const std::string edit =
+        R"({"handle":"open_store","op":"replace_body","text":"def open_store():\n    return Store()  # shared")";
+    const auto r = call("edit_symbol", edit + "}");
     EXPECT_NE(r.text.find("status: refused"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("changed on disk since it was indexed"), std::string::npos) << r.text;
+    const auto applied = call("edit_symbol", edit + R"(,"apply":true})");
+    EXPECT_NE(applied.text.find("status: applied"), std::string::npos) << applied.text;
+    const auto now = slurp(repo() / "pkg/store.py");
+    EXPECT_TRUE(now.starts_with("# moved\nclass Store:\n")) << now;
+    EXPECT_NE(now.find("def open_store():\n    return Store()  # shared\n"), std::string::npos)
+        << now;
 }
 
 TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {

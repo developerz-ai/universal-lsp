@@ -22,7 +22,7 @@ protected:
 
     void read(FileId file, std::string_view name) {
         const TableReads::For noted(reads_, file);
-        reads_.note(names_.intern(name));
+        reads_.note(names_.intern(name), "by_name");
     }
 
     void check(FileId file, std::vector<Sid> consulted) {
@@ -41,7 +41,7 @@ TEST_F(TableReadsTest, ANameThatWasReadAndNotAskedForThrows) {
         check(1, {open});
         FAIL() << "nobody would tell the file of a `close` that comes";
     } catch (const core::InvariantError& e) {
-        EXPECT_NE(e.problem().find("'till.rb' looked 'close' up"), std::string::npos)
+        EXPECT_NE(e.problem().find("'till.rb' looked 'close' up in by_name"), std::string::npos)
             << e.problem();
     }
 }
@@ -57,7 +57,8 @@ TEST_F(TableReadsTest, AWholeNameIsAskedForByItsLastPart) {
 
 TEST_F(TableReadsTest, WhatAnotherFileReadOrNobodyIsNoneOfIts) {
     read(2, "close");
-    reads_.note(names_.intern("add")); // between two files: who is told of a change is looked up
+    // Between two files: who is told of a change is looked up.
+    reads_.note(names_.intern("add"), "by_name");
     EXPECT_NO_THROW(check(1, {}));
     reads_.drop(2);
     EXPECT_NO_THROW(check(2, {}));

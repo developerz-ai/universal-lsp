@@ -7,8 +7,10 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -20,15 +22,80 @@
 namespace {
 
 namespace fs = std::filesystem;
+using ulsp::edit::DirectoryMove;
 using ulsp::edit::FileMove;
 using ulsp::edit::move_files;
+using ulsp::edit::MoveOutcome;
 using ulsp::edit::Replacement;
 using ulsp::test::entries;
 using ulsp::test::slurp;
 using ulsp::test::TempDir;
 
+/// How many files have each text. What a link leads to is counted where it is.
+using Census = std::map<std::string, std::ptrdiff_t>;
+
 class EngineMoveFiles : public ::testing::Test {
 protected:
+    Census census() const {
+        Census out;
+        for (const auto& each : fs::recursive_directory_iterator(dir_.path())) {
+            if (fs::is_regular_file(each.symlink_status())) {
+                ++out[slurp(each.path())];
+            }
+        }
+        return out;
+    }
+
+    /// edit::move_files, after which the disk has each text as often as the outcome says: no test
+    /// of a move can lose a file unseen. What `fault` does to the disk is its own.
+    MoveOutcome moved(const std::vector<FileMove>& moves, const std::vector<Replacement>& edits,
+                      const std::vector<DirectoryMove>& directories = {},
+                      const ulsp::edit::ReplaceFault& fault = {}) {
+        auto due = census();
+        const auto add = [](Census& to, const Census& what, std::ptrdiff_t sign) {
+            for (const auto& [text, count] : what) {
+                to[text] += sign * count;
+            }
+        };
+        std::vector<bool> twice; // the new file is there from an earlier call
+        for (const auto& move : moves) {
+            std::error_code ec;
+            twice.push_back(fs::exists(move.to) && !fs::equivalent(move.from, move.to, ec));
+        }
+        ulsp::edit::ReplaceFault counted;
+        if (fault) {
+            counted = [&](const fs::path& path) {
+                add(due, census(), -1);
+                try {
+                    fault(path);
+                } catch (...) {
+                    add(due, census(), 1);
+                    throw;
+                }
+                add(due, census(), 1);
+            };
+        }
+        auto out = move_files(dir_.path(), moves, edits, directories, counted);
+        if (out.moved) {
+            const bool done = !out.failed;
+            for (std::size_t i = 0; i < moves.size(); ++i) {
+                const bool stays = std::ranges::any_of(out.left, [&](const auto& left) {
+                    return left.path.filename() == moves[i].from.filename();
+                });
+                due[moves[i].text()] += twice[i] ? 0 : 1;
+                due[moves[i].before] -= done && !stays ? 1 : 0;
+            }
+            for (std::size_t i = 0; i < std::min(out.written, edits.size()); ++i) {
+                --due[edits[i].before];
+                ++due[edits[i].after];
+            }
+        }
+        auto is = census();
+        std::erase_if(due, [](const auto& each) { return each.second == 0; });
+        EXPECT_EQ(is, due) << "a text is gone, or there once too often";
+        return out;
+    }
+
     void SetUp() override {
         dir_.write("util.ts", "import './log'\n");
         dir_.write("a.ts", "import './util'\n");
@@ -69,7 +136,7 @@ TEST_F(EngineMoveFiles, MovesAndWritesThemAll) {
 #if !defined(_WIN32)
     ASSERT_EQ(::chmod(at("util.ts").c_str(), 0750), 0);
 #endif
-    const auto out = move_files(dir_.path(), moves(), edits());
+    const auto out = moved(moves(), edits());
     EXPECT_TRUE(out.moved);
     EXPECT_TRUE(out.blocked.empty());
     EXPECT_FALSE(out.failed);
@@ -84,7 +151,7 @@ TEST_F(EngineMoveFiles, MovesAndWritesThemAll) {
 TEST_F(EngineMoveFiles, WhatIsThereIsNotOverwritten) {
     fs::create_directories(at("lib/deep"));
     std::ofstream(at("lib/deep/util.ts")) << "somebody's";
-    const auto out = move_files(dir_.path(), moves(), edits());
+    const auto out = moved(moves(), edits());
     EXPECT_FALSE(out.moved);
     ASSERT_EQ(out.blocked.size(), 1U);
     EXPECT_NE(out.blocked[0].problem.find("is there already"), std::string::npos);
@@ -95,7 +162,7 @@ TEST_F(EngineMoveFiles, WhatIsThereIsNotOverwritten) {
 
 // Two moves at once: the other one puts its file there behind our look.
 TEST_F(EngineMoveFiles, NorWhatComesWhileItIsStaged) {
-    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+    const auto out = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("lib/deep/util.ts")) {
             std::ofstream(path) << "somebody's";
         }
@@ -111,7 +178,7 @@ TEST_F(EngineMoveFiles, AFileThatChangedStopsItBeforeAnythingIsDone) {
     for (const std::string changed : {"util.ts", "b.ts"}) {
         const auto was = slurp(at(changed));
         std::ofstream(at(changed)) << "saved";
-        const auto out = move_files(dir_.path(), moves(), edits());
+        const auto out = moved(moves(), edits());
         EXPECT_FALSE(out.moved) << changed;
         ASSERT_EQ(out.blocked.size(), 1U) << changed;
         EXPECT_TRUE(out.blocked[0].drifted) << changed;
@@ -122,7 +189,7 @@ TEST_F(EngineMoveFiles, AFileThatChangedStopsItBeforeAnythingIsDone) {
 }
 
 TEST_F(EngineMoveFiles, StoppedHalfWayBothAreThereAndTheSameCallGoesOn) {
-    const auto stopped = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+    const auto stopped = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("b.ts")) {
             throw ulsp::core::IoError("test", "the disk is full", "make room");
         }
@@ -136,21 +203,22 @@ TEST_F(EngineMoveFiles, StoppedHalfWayBothAreThereAndTheSameCallGoesOn) {
 
     auto rest = edits();
     rest.erase(rest.begin()); // what a new plan has: a.ts leads to the new file
-    const auto done = move_files(dir_.path(), moves(), rest);
+    const auto done = moved(moves(), rest);
     EXPECT_TRUE(done.moved);
     EXPECT_FALSE(done.failed);
     expect_moved();
 }
 
 TEST_F(EngineMoveFiles, ASaveOfTheOldFileMeanwhileStays) {
-    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+    const auto out = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("b.ts")) {
             ulsp::test::save_by_rename(at("util.ts"), "saved");
         }
     });
     EXPECT_TRUE(out.moved);
     ASSERT_EQ(out.left.size(), 1U);
-    EXPECT_EQ(out.left[0], at("util.ts"));
+    EXPECT_EQ(out.left[0].path, at("util.ts"));
+    EXPECT_EQ(out.left[0].why, "it was saved since");
     EXPECT_EQ(slurp(at("util.ts")), "saved");
     EXPECT_EQ(slurp(at("lib/deep/util.ts")), "import '../../log'\n");
 }
@@ -159,7 +227,7 @@ TEST_F(EngineMoveFiles, ASaveOfTheOldFileMeanwhileStays) {
 // and leaves a copy in a directory of a name that no walk enters (workspace/defaults.cpp).
 TEST_F(EngineMoveFiles, AnOldFileGoesByWayOfAStagingDirectory) {
     std::vector<fs::path> aside;
-    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+    const auto out = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path != at("util.ts")) {
             return;
         }
@@ -180,13 +248,15 @@ TEST_F(EngineMoveFiles, AnOldFileGoesByWayOfAStagingDirectory) {
 }
 
 TEST_F(EngineMoveFiles, AnOldFileThatCannotBeReadAgainGoesBack) {
-    const auto out = move_files(dir_.path(), moves(), edits(), {}, [&](const fs::path& path) {
+    const auto out = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("util.ts")) {
             throw ulsp::core::IoError("test", "the disk is gone", "none");
         }
     });
     EXPECT_TRUE(out.moved);
-    EXPECT_EQ(out.left, std::vector<fs::path>{at("util.ts")});
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].path, at("util.ts"));
+    EXPECT_EQ(out.left[0].why, "the disk is gone");
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
     EXPECT_EQ(entries(dir_), 4); // a.ts, b.ts, lib, util.ts
 }
@@ -195,36 +265,94 @@ TEST_F(EngineMoveFiles, AFileThatStaysAsItIs) {
     dir_.write("art.bin", "x");
     dir_.write("there.bin", "y");
     const std::vector<FileMove> onto{{at("art.bin"), at("there.bin"), "x", std::nullopt}};
-    EXPECT_EQ(move_files(dir_.path(), onto, {}).blocked.size(), 1U);
+    EXPECT_EQ(moved(onto, {}).blocked.size(), 1U);
     EXPECT_EQ(slurp(at("there.bin")), "y");
     dir_.write("there.bin", "x"); // what a call that was stopped has put there
-    EXPECT_TRUE(move_files(dir_.path(), onto, {}).moved);
+    EXPECT_TRUE(moved(onto, {}).moved);
     EXPECT_EQ(slurp(at("there.bin")), "x");
     EXPECT_FALSE(fs::exists(at("art.bin")));
 }
 
+#if !defined(_WIN32)
+// Between the check and the removal the new directory became a link to the old one.
+TEST_F(EngineMoveFiles, ALinkThatComesInThePlaceOfTheNewDirectory) {
+    const std::vector<FileMove> one{{at("a.ts"), at("lib/a.ts"), "import './util'\n", {}}};
+    const auto out = moved(one, {}, {}, [&](const fs::path& path) {
+        if (path == at("a.ts")) { // the old file is out of its place
+            fs::remove_all(at("lib"));
+            fs::create_directory_symlink(".", at("lib"));
+        }
+    });
+    EXPECT_TRUE(out.moved);
+    EXPECT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(slurp(at("a.ts")), "import './util'\n");
+}
+#endif
+
 TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {
     dir_.write("old/deep/x.ts", "x");
+    fs::create_directories(at("old/empty"));
     const std::vector<FileMove> one{{at("old/deep/x.ts"), at("new/deep/x.ts"), "x", "x"}};
-    const std::vector<fs::path> emptied{at("old/deep"), at("old")};
-    EXPECT_TRUE(move_files(dir_.path(), one, {}, emptied).moved);
+    const std::vector<DirectoryMove> all{{at("old/deep"), at("new/deep")},
+                                         {at("old/empty"), at("new/empty")},
+                                         {at("old"), at("new")}};
+    EXPECT_TRUE(moved(one, {}, all).moved);
     EXPECT_FALSE(fs::exists(at("old")));
     EXPECT_EQ(slurp(at("new/deep/x.ts")), "x");
+    EXPECT_TRUE(fs::is_directory(at("new/empty")));
 
-    // What nobody listed is not ours to remove.
+    // What nobody listed is not ours to remove, and is said.
     const std::vector<FileMove> back{{at("new/deep/x.ts"), at("old/deep/x.ts"), "x", "x"}};
     dir_.write("new/made-since", "y");
-    EXPECT_TRUE(
-        move_files(dir_.path(), back, {}, std::vector<fs::path>{at("new/deep"), at("new")}).moved);
+    const auto out = moved(back, {}, {{at("new/deep"), at("old/deep")}, {at("new"), at("old")}});
     EXPECT_FALSE(fs::exists(at("new/deep")));
     EXPECT_EQ(slurp(at("new/made-since")), "y");
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].path, at("new"));
+}
+
+// Nothing says after a kill what was planned but the name of the directory that the old file is in.
+TEST_F(EngineMoveFiles, ACallKilledWithAnOldFileOutOfItsPlace) {
+    const auto killed = [&](const std::string& new_text) {
+        fs::path aside;
+        const auto kept = at("kept");
+        // The directory as it is at that moment, for a process that is killed does nothing more.
+        static_cast<void>(moved(moves(), edits(), {}, [&](const fs::path& path) {
+            if (path == at("util.ts")) {
+                for (const auto& each : fs::directory_iterator(dir_.path())) {
+                    if (ulsp::edit::is_staging(each.path().filename())) {
+                        aside = each.path();
+                        fs::copy(each.path(), kept, fs::copy_options::recursive);
+                    }
+                }
+            }
+        }));
+        EXPECT_FALSE(aside.empty());
+        fs::rename(kept, aside);
+        if (!new_text.empty()) {
+            dir_.write("lib/deep/util.ts", new_text);
+        }
+    };
+    killed("");
+    auto resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/deep/util.ts"));
+    EXPECT_EQ(resumed.finished, 1U);
+    EXPECT_TRUE(resumed.back.empty());
+    expect_moved(); // and the directory it was in is gone
+
+    fs::remove_all(at("lib"));
+    SetUp();
+    killed("somebody wrote to the new file since");
+    resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/deep/util.ts"));
+    EXPECT_EQ(resumed.finished, 0U);
+    EXPECT_EQ(resumed.back, std::vector<fs::path>{at("util.ts")});
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
 }
 
 // Elsewhere `Util.ts` is another file than `util.ts`, and this is a move like any other.
 TEST_F(EngineMoveFiles, AnotherCaseOfTheName) {
     const std::vector<FileMove> one{
         {at("util.ts"), at("Util.ts"), "import './log'\n", "import './log'\n"}};
-    const auto out = move_files(dir_.path(), one, {});
+    const auto out = moved(one, {});
     EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);
     std::vector<std::string> names;
     for (const auto& each : fs::directory_iterator(dir_.path())) {

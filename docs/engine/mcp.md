@@ -254,6 +254,13 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
+**With `apply: true` the disk is asked, not the watcher alone**
+([how, and what it costs](filesystem-changes.md#a-call-that-writes-asks-the-disk)): the edit is planned
+on every file as it is, one saved a moment ago too. When that is not what the preview of the same call
+showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
+same call then writes it. Lines that moved, another use listed or a longer `keep` are no such change;
+another edit is. An `apply` with no preview before it writes what it plans.
+
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
@@ -594,6 +601,13 @@ them and decides:
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
 
+A write asks more than an answer does. In Python `self.gate.shut()` of a Box that gives itself a
+`Gate()` is certain, and `relations` lists it so, though another file has `box.gate = other` of a
+`box` that nobody tells the class of ([analysis/README.md](../analysis/README.md), "What an object
+is given"). A `rename` of any `shut` that is a method lists that use as a question, and so does an
+`edit_symbol` that takes one away (`engine/src/index/trusted_sites.hpp`). An editor's rename is
+refused, of a parameter too that such a call names (`self.gate.shut(hard=1)`).
+
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
 to go on: `settle`, or the same call, which goes on from there. A name with more than 5,000
@@ -704,10 +718,13 @@ rename to src/desk/till.ts
 
 - **Both are paths from the workspace's root**, or absolute in it. `src/desk/` with its slash is
   "into that directory". A bare `desk.ts` for a file in `src/` is asked about, for it may be meant
-  beside it. A name without a `/` that is a directory's and a symbol's is the symbol's.
+  beside it. One word (`inc`) is a directory or a file of the root, unless a symbol is called so too:
+  then it is asked about, with the call for either (`./inc`, or the symbol's `#handle`).
 - **The style stays**: quotes, an extension or none, relative or an alias. Where no alias leads to the
   new place a path does. An import that still leads there (`./till` for `till.ts` that became
   `till/index.ts`) is left alone. One that says the new path already, and led nowhere, is listed.
+  Where a bare name becomes a path, it has its ending if Node wants one there (`module` or
+  `moduleResolution` is `node16` or later, an `.mjs`), or the file's other paths have theirs.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
   `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
@@ -717,10 +734,21 @@ rename to src/desk/till.ts
 - **What the moved file imports** is written from its new place, a file that is not indexed too
   (`./logo.svg`).
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
-  `patch("app.till.open")`, a list in `CMakeLists.txt`, a page.
-- **A directory** goes with all that is in it, up to 5,000 files and 64 MiB. With a symbolic link or a
-  repository in it, it is refused. The answer names the directory and how many files are in it, not
-  each.
+  `patch("app.till.open")`, `import_module(".till", __package__)`, a list in `CMakeLists.txt`, a page, a
+  symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`).
+- **What the moved file names by its old place** and is no import is listed too, and not changed:
+  `vi.mock("./dep")`, `new URL("./dep.ts", import.meta.url)`, `require.resolve`, a page's `src` and
+  `href`. Only what is there from the old place, and is not from the new one.
+- **An import that nothing here can place** may be of what moves: an alias of a bundler, `paths` of a
+  tsconfig by another name, Python below a source root. When all of its path but the alias is the
+  end of the moved file's (`@/till` for `src/till.ts`), it stops the move, as an import that no
+  spelling keeps does, and `keep` gets past it. One word (`import debug from "debug"` beside a
+  `debug.js`) is listed only. A package that a package.json or `node_modules` has is neither.
+- **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do: an import of either leads to
+  the declarations. Alone they are refused.
+- **A directory** goes with all that is in it, up to 5,000 files and 64 MiB, empty directories too, each
+  with its mode. With a symbolic link or a repository in it, it is refused. The answer names the
+  directory and how many files are in it, not each.
 - **An answer has an end** (24,000 characters): of many files the first are shown with their diffs, 30
   more by name and number of edits, and the rest as a number. The summary counts them all, and what is
   left to decide always has its room.
@@ -729,7 +757,13 @@ Refused, with the reason and nothing written:
 
 - an import that no spelling keeps for certain (`keep` says that you edit it yourself; `allow_heuristic`
   says nothing here), files that are not indexed yet, and one that changed since it was;
-- a file at the new path, a path outside the workspace, a directory on the way that is a link;
+- a file at the new path, a path outside the workspace, a directory on the way that is a link, and two
+  paths that are one file (a hard link);
+- a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
+  one of Python's own library (`time.py`);
+- an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
+  says the new one it is right as it is. Where a compile command names the directories, a header in
+  `include/` is found there only if that is one of them;
 - a file whose place says what it declares: Java, Kotlin, Scala, a Go file that leaves its package or
   its builds, Rust, C#, Swift, Elixir, Erlang, Haskell, Elm, Clojure, OCaml, and a class that
   composer.json's PSR-4 rules or Zeitwerk load by its path. The answer says what else has to change.
@@ -737,12 +771,20 @@ Refused, with the reason and nothing written:
 Every edited text is read again as the index will read it, and has to lead to the moved file, before
 anything is written. On the disk the new file comes first, then who imports it, and the old one goes
 last: a call that is stopped half way leaves both, every import finds one of them, and the same call
-goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it, where it is read
-once more. A process killed at that moment leaves the copy there, which no index sees and nobody
-removes. `git` sees the rename by the content; nothing is staged.
+goes on from there. An old file goes by way of a `.ulsp-tmp-*` directory beside it. While it is there
+the new one is read once more, and has to be another file with the planned text; else the old one goes
+back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
+the same call finishes the file or puts it back, and clears what was staged and is written again. One
+that holds an old text stays, for it may be the one copy of a save. No index sees such a directory.
+`git` sees the rename by the content, and nothing is added to its index.
 
-Not seen: that git ignores the new place, where the index does not look; and that a script finds a
-module only because both stand in the workspace's root.
+A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
+where it is. Where the disk keeps the old spelling, the answer says so.
+
+Not seen: that git ignores the new place, where the index does not look; that a script finds a module
+only because both stand in the workspace's root; and what imports or names the path in a file that the
+index leaves out (ignored, generated, over 4 MiB, a kind that no plugin reads). In such a file that goes
+with its directory, paths to what stays are not listed either.
 
 ### Routes
 

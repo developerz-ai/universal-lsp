@@ -3,13 +3,16 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_NAME_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_NAME_HPP
 
+#include "analysis/extract/python_arms.hpp"
 #include "analysis/extract/python_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -40,6 +43,14 @@ struct PythonName {
     bool only_defined = false;
     /// The module has another by the name once it is read further.
     bool again = false;
+    /// Several statements bind it, and one of them is in an arm of an `if` or a `try`
+    /// (extract::PythonArms): code in an arm may have less of it.
+    bool in_arms = false;
+    /// The ends of those that an annotation finds which stands above another
+    /// (extract::kReadBetween).
+    std::vector<std::uint32_t> between;
+    /// python_rows() of a crowd, by what the use is.
+    std::map<extract::RefContext, std::vector<std::uint32_t>> looked_through;
     /// binding_of() it, once somebody asked for that.
     std::optional<Sid> binding;
 
@@ -63,6 +74,15 @@ using PythonNameTable =
 
 /// Of the module `file`. Good until the answers of the batch are cleared.
 PythonName& python_name(Workspace& ws, FileId file, Sid name);
+
+/// The definitions of the name in `file` that a use of it may mean, in order. Of more than are
+/// looked through those of the module that are too many to be listed are left out, or a file that
+/// uses the name as often as it binds it would go through all of them each time.
+std::span<const std::uint32_t> python_rows(Workspace& ws, FileId file, Sid name,
+                                           extract::RefContext context);
+
+/// The arms at the top of `file`, for the same batch.
+const extract::PythonArms& python_arms(Workspace& ws, FileId file);
 
 /// The interned binding_of() a name of the module `file`.
 Sid python_binding(Workspace& ws, FileId file, Sid name);

@@ -32,6 +32,9 @@ struct FileRecord;
 struct Outcome;
 struct Workspace;
 
+/// `module` is a name of Python's own library, the modules that 3.12 to 3.14 dropped among them.
+bool of_the_library(std::string_view module);
+
 struct ImportRequest {
     std::string_view language;
     std::string_view importer;
@@ -104,6 +107,7 @@ ImportResolution resolve_swift(const ImportRequest& r, FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
+ImportResolution resolve_python(const ImportRequest& r, const FileSet& files);
 /// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
 /// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
 bool system_header(std::string_view spec);

@@ -82,7 +82,7 @@ static bool hidden_in_class(const extract::Defs& defs, extract::Span import,
 std::span<const std::uint32_t> Lookup::imports_in_view(Sid name, std::uint32_t enclosing,
                                                        std::vector<std::uint32_t>& held) const {
     if (file_ != ws_.asking && self_.language != "python") {
-        ws_.names.reads.note(name);
+        ws_.names.reads.note(name, "imports_in_view");
     }
     if (self_.scoped_imports.empty()) {
         return self_.imports_by_name.find(name);

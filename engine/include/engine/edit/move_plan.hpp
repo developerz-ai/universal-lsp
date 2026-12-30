@@ -34,6 +34,10 @@ struct PathMove {
 /// Where `path` is after `moves`.
 std::string path_after(const std::vector<PathMove>& moves, std::string_view path);
 
+/// `src/till.d.ts` for `src/till.js`, which TypeScript reads for it where it is there; empty for
+/// what is no plain script.
+std::string declarations_of(std::string_view path);
+
 /// Whether an import of `language` names a file, so that a move of one is planned here.
 bool imports_files(std::string_view language) noexcept;
 
@@ -75,7 +79,7 @@ struct OpenImport {
 /// file's list, a page. Nothing is edited there, for what it is only its reader knows.
 struct PathMention {
     std::string path;
-    std::uint32_t line = 0; // 1-based
+    std::uint32_t line = 0; // 1-based; 0: the path is a symbolic link, and `code` says where to
     std::string code;
 };
 
@@ -91,10 +95,18 @@ struct MovePlan {
     /// Imports that name nothing now and what moves then: they were written ahead of it. `why` is
     /// empty, and nothing is to be done.
     std::vector<OpenImport> ahead;
+    /// Imports of one word that nothing here can place, and that what moves is called: a package's
+    /// as often as not. `why` is empty.
+    std::vector<OpenImport> may_be;
+    /// The strings of the files that move which name something from the old place, and not from the
+    /// new one.
+    std::vector<PathMention> own;
     std::vector<PathMention> mentions;
     std::size_t more_mentions = 0;
     /// Files not searched for them when the time was up.
     std::size_t unsearched = 0;
+    /// Not every directory was looked at for symbolic links to what moves.
+    bool links_unread = false;
     /// Set: nothing else here means anything.
     std::optional<MoveRefusal> refusal;
     /// A file whose text was not to be had; the same.

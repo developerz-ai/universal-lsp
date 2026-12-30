@@ -21,6 +21,18 @@ inline bool name_char(char c) {
            u >= 0x80U;
 }
 
+/// Whether every part of `path` is a name that an import can write.
+inline bool importable(std::string_view path) {
+    char before = '/';
+    for (const char c : path) {
+        if ((c != '/' && !name_char(c)) || (before == '/' && c >= '0' && c <= '9')) {
+            return false;
+        }
+        before = c;
+    }
+    return true;
+}
+
 /// `f` or `f as g`.
 struct ImportItem {
     analysis::extract::Span whole;

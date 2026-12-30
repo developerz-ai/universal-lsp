@@ -20,7 +20,8 @@ struct RenameSite {
     std::uint32_t file = 0;
     std::uint32_t begin = 0;
     std::uint32_t line = 0; // 1-based
-    enum class Kind : std::uint8_t { proven, candidate, unexplained, definition };
+    /// `trusted`: indexer::trusted_sites().
+    enum class Kind : std::uint8_t { proven, candidate, trusted, unexplained, definition };
     Kind kind = Kind::proven;
     std::string code;
     /// What stands there where that is not the name: `Audit` of C#'s `[Audit]`.

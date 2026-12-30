@@ -77,6 +77,36 @@ TEST_F(EngineMcpShortAttribute, IsLeftWhereAnAliasIsCalledSo) {
         << done;
 }
 
+// Two of one name on a method: `[Audit]` is the one of its own namespace.
+TEST_F(EngineMcpShortAttribute, IsLeftWhereItIsAnotherOfTheName) {
+    const auto use = [](const std::string& name) {
+        return "using Trail = Shop." + name +
+               ";\nnamespace Web;\nclass A {\n  [Trail]\n  [Audit]\n  object F() {\n"
+               "    return new Shop." +
+               name + "();\n  }\n}\n";
+    };
+    spit(repo() / "Audit.cs", kAudit);
+    spit(repo() / "Web.cs", "namespace Web;\npublic class AuditAttribute : System.Attribute { }\n");
+    spit(repo() / "Use.cs", use("AuditAttribute"));
+    start();
+    const auto done = renamed("TraceAttribute");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "Use.cs"), use("TraceAttribute")) << done;
+}
+
+// The method makes one, which says nothing of what stands above it.
+TEST_F(EngineMcpShortAttribute, IsAskedAboutBesideAProvenUse) {
+    const std::string use = "namespace Desk;\nclass A {\n  [Audit]\n  object F() {\n"
+                            "    return new Shop.AuditAttribute();\n  }\n}\n";
+    spit(repo() / "Audit.cs", kAudit);
+    spit(repo() / "Use.cs", use);
+    start();
+    const auto done = renamed("TraceAttribute");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("\n- Use.cs:3  [Audit]\n"), std::string::npos) << done;
+    EXPECT_EQ(slurp(repo() / "Use.cs"), use);
+}
+
 TEST_F(EngineMcpShortAttribute, IsNotDeletedWhereItIsInUse) {
     spit(repo() / "Audit.cs", kAudit);
     spit(repo() / "Use.cs", "using Shop;\n[Audit]\nclass A { }\n");

@@ -122,8 +122,8 @@ struct Refs {
     /// to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
     /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
-    /// (kTypesWritten). Of a read behind_colons(), in Python and of a type kReadThere, kReadLate.
-    /// Of a base of ECMAScript base_is_value(), of a read there checked_against().
+    /// (kTypesWritten). Of a read behind_colons() and checked_against(), in Python and of a type
+    /// kReadThere, kReadLate, elsewhere of one heads_own_block(). Of a base base_is_value().
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const {

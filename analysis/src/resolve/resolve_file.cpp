@@ -174,6 +174,15 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
     }
 }
 
+/// Whether definition `scope` has the base that a reference in it names. No type of the file has
+/// `Shop` of Rust's `impl Shop for u32` or Swift's `extension Int: Shop`, nor `Till` of `export
+/// default class extends Till {}`, and in Rust no module and no function has one: there it is a use
+/// of the name as any other.
+bool has_a_base(const extract::FileFacts& facts, std::uint32_t scope) {
+    return scope != kNone &&
+           (facts.language != "rust" || extract::names_type(facts.defs.kind[scope]));
+}
+
 } // namespace
 
 void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
@@ -259,14 +268,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             // Ruby's `x.level = v` calls `level=`.
             auto kind = rec.calls_setter(facts, r) ? EdgeKind::calls
                                                    : graph::edge_kind(facts.refs.context[r]);
-            if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
-                if (rec.language != "ruby") {
-                    // Outside any type it is Rust's bare `impl Foo`: no base, but as proven a use
-                    // of the name as the `impl Default for Foo` beside it.
-                    proven.add(r, lookup.resolve(r));
-                    continue;
-                }
-                kind = EdgeKind::references; // the includer has no name: the file names the module
+            if (kind == EdgeKind::extends && !has_a_base(facts, facts.refs.enclosing[r])) {
+                kind = EdgeKind::references;
             }
             if (!kind) {
                 continue;

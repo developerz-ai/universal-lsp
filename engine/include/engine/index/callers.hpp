@@ -15,12 +15,15 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 namespace ulsp::indexer {
+
+class OwnBlocks; // index/own_blocks.hpp
 
 /// The type callable `row` is a member of, wherever it stands: the one its declaration is
 /// in (`int Gate::run() {}`), else the one its qualified name names, in its own file
@@ -103,11 +106,19 @@ std::vector<QueryEdge> used_by(const IndexSnapshot& snap, std::span<const std::u
 class UsesWalk {
 public:
     /// `snap` must outlive it.
-    explicit UsesWalk(const IndexSnapshot& snap)
-        : snap_(snap), constructors_(snap), given_(snap.graph().set_count(), 0) {}
+    explicit UsesWalk(const IndexSnapshot& snap);
+    ~UsesWalk();
+    UsesWalk(const UsesWalk&) = delete;
+    UsesWalk& operator=(const UsesWalk&) = delete;
+    UsesWalk(UsesWalk&&) = delete;
+    UsesWalk& operator=(UsesWalk&&) = delete;
 
     /// `walks`: the bits of those that ask.
     std::vector<QueryEdge> uses_of(std::uint32_t node, std::uint64_t walks = 1);
+
+    /// Of those the ones that a change of `node` reaches. `impl Till {}` beside `struct Till` is a
+    /// part of it that its file names: who loads that file for something else has no part in Till.
+    std::vector<QueryEdge> users_of(std::uint32_t node, std::uint64_t walks = 1);
 
 private:
     /// Adds to `out` the edges of those `sets` that `walks` have not had.
@@ -116,6 +127,7 @@ private:
 
     const IndexSnapshot& snap_;
     Constructors constructors_;
+    std::unique_ptr<OwnBlocks> blocks_;
     std::vector<std::uint64_t> given_;                         // by set, to which walks
     std::unordered_map<std::uint32_t, std::uint64_t> through_; // the same by overridden method
 };

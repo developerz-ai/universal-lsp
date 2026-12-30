@@ -47,7 +47,9 @@ def module Shop.Ship @38:1-53:4 name@38:11-38:20 sig="defmodule Shop.Ship do"
   def function Shop.Ship.run @42:3-42:40 name@42:7-42:10 sig="def run(item, _opts), do: {:ok, item}"
   def function Shop.Ship.attach @44:3-50:6 name@44:7-44:13 sig="def attach do"
   def function Shop.Ship.on_event @52:3-52:36 name@52:7-52:15 sig="def on_event(_, _, _, _), do: :ok"
-ref inherit Shop.Size @16:9-16:18
+ref type Shop.Size @16:9-16:18
+ref type List @16:26-16:30 own_block
+ref type Map @16:32-16:35 own_block
 ref read Enum @17:22-17:26 in=Shop.Size.List.of
 ref read Enum @17:22-17:26 in=Shop.Size.Map.of
 ref call count @17:27-17:32 in=Shop.Size.List.of recv=Enum passes=1
@@ -76,6 +78,7 @@ import "Shop.Step" @39:3-39:16 in @924-1259
 import "Shop.Pack" @40:3-40:18 names=Pack in @940-1259
 
 ## edges
+callbacks.ex -references[resolved]-> callbacks.ex:Shop.Size
 callbacks.ex:Shop.Pack -extends[resolved]-> callbacks.ex:Shop.Step
 callbacks.ex:Shop.Pack.name -overrides[resolved]-> callbacks.ex:Shop.Step.name
 callbacks.ex:Shop.Pack.run -calls[resolved]-> callbacks.ex:Shop.Size.of

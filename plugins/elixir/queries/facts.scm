@@ -292,6 +292,14 @@
     (#not-any-of? @_k "alias" "import" "require" "use" "defmodule" "defprotocol" "defimpl")
   (arguments (alias) @name)) @reference.type
 (call target: (dot) (arguments (alias) @name)) @reference.type
+; `defimpl Shop, for: Till`, `for: [Till, Desk]`: the modules that it gives the protocol.
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments
+    (keywords
+      (pair
+        key: (keyword) @_f (#eq? @_f "for: ")
+        value: [(alias) @name (list (alias) @name)])))) @reference.type
 ; The module a function is called of: `Till.open(1)`, `Desk.Till.open(1)`, `&Till.open/1`.
 (call target: (dot left: (alias) @name right: (identifier))) @reference.read
 ; `defdelegate f(x), to: Repo`: a read, because the hints take `to: Repo` after a

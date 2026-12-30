@@ -429,6 +429,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
+- **The head of a block that adds to a type, where no plugin says it is one**: Dart's `extension X on
+  Till`, GraphQL's `extend type Till`, Clojure's `extend-type Till`, and C++'s `template <> struct
+  Till<int>`. A rename of `Till` is refused and names them. Rust, Swift, Go, Kotlin and Elixir have
+  theirs.
 - **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
   name of a C function is listed as a possible use, and one that writes it for something of its own
   is too, but for what that file or its imports define. Not found: a name the other language makes

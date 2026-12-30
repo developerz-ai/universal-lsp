@@ -29,7 +29,7 @@ ref import get @1:21-1:24 recv=routing
 ref import Router @1:26-1:32
 ref import env @2:10-2:13 recv=std
 ref type String @6:11-6:17 in=User::name
-ref inherit User @9:6-9:10
+ref type User @9:6-9:10 own_block
 ref type Self @10:28-10:32 in=User::new
 ref instantiate User @11:9-11:13 in=User::new
 ref write id @11:16-11:18 in=User::new recv=User
@@ -64,6 +64,7 @@ literal env_var "PORT" @29:25-29:31
 literal env_var "CARGO_PKG_VERSION" @30:22-30:41
 
 ## edges
+main.rs -references[resolved]-> main.rs:User
 main.rs:GET /health -calls[resolved]-> main.rs:health
 main.rs:GET /users/:id -calls[resolved]-> main.rs:show_user
 main.rs:User::new -instantiates[resolved]-> main.rs:User

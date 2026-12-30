@@ -66,6 +66,7 @@ literal env_var "SHOP_REGION" @39:22-39:35
 
 ## edges
 Accounts.hs -references[resolved]-> Accounts.hs:Account
+Accounts.hs -references[resolved]-> Accounts.hs:Describable
 Accounts.hs -references[resolved]-> Accounts.hs:Directory
 Accounts.hs -references[resolved]-> Accounts.hs:Region
 Accounts.hs:Directory -references[resolved]-> Accounts.hs:Account

@@ -19,12 +19,12 @@ ref import Read @2:21-2:25
 ref import BaseShape @3:29-3:38
 ref decorate derive @8:3-8:9
 ref read Debug @8:10-8:15 guarded
-ref inherit Circle @17:6-17:12
+ref type Circle @17:6-17:12 own_block
 ref type Self @18:32-18:36 in=Circle::new
 ref instantiate Circle @19:9-19:15 in=Circle::new
 ref write radius @19:18-19:24 in=Circle::new recv=Circle
 ref inherit Area @23:6-23:10 in=Circle
-ref type Circle @23:15-23:21
+ref type Circle @23:15-23:21 own_block
 ref read PI @25:9-25:11 in=Circle::area
 ref read radius @25:19-25:25 in=Circle::area recv=self rtype=Circle
 ref read radius @25:33-25:39 in=Circle::area recv=self rtype=Circle
@@ -44,7 +44,7 @@ ref instantiate Socket @38:9-38:15 in=connect
 ref write fd @38:18-38:20 in=connect recv=Socket
 ref call len @38:27-38:30 in=connect recv=addr
 ref macro cfg_unix @45:5-45:13
-ref inherit Socket @46:14-46:20
+ref type Socket @46:14-46:20 own_block
 ref read fd @48:22-48:24 in=Socket::raw recv=self rtype=Socket
 ref decorate test @57:7-57:11 in=tests
 ref macro assert @59:9-59:15 in=tests::area_is_positive

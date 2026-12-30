@@ -578,7 +578,9 @@ the strongest: each place that spells the name was read and is something else, a
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
 about the source that a rule leaves out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
-example in Markdown is there to be read. It is still a reading of the
+example in Markdown is there to be read. A type's own blocks (`impl Till {}`, `extension Till {}`)
+name it and do not use it: `relations` lists them, `unreferenced` has a type with nothing else, and
+`impact` tells of the one in another file alone. It is still a reading of the
 code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
 `operator==`, the end of a scope a destructor, `till[0]` Python's `__getitem__`. Which one is not worked
 out, so the answer says that nothing looked for it, `unreferenced` leaves it out and `rename` refuses.

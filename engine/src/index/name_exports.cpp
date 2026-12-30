@@ -59,6 +59,18 @@ bool encloses(std::string_view type) {
            type.find("class") != std::string_view::npos || type == "program" || type == "chunk";
 }
 
+/// Whether nobody takes what the call at bytes [begin, end) gives, `require('./store');` or `await
+/// import('./store');`: it is there for what the module runs.
+bool only_runs(NameSyntax& syntax, std::string_view text, std::uint32_t begin, std::uint32_t end) {
+    constexpr std::string_view await = "await";
+    const auto last = text.substr(0, begin).find_last_not_of(" \t\r\n") + 1; // npos + 1 is 0
+    if (text.substr(0, last).ends_with(await)) {
+        begin = static_cast<std::uint32_t>(last - await.size());
+    }
+    const auto above = syntax.node(begin, end).above;
+    return above == "expression_statement" || above == "chunk" || above == "block"; // Lua has two
+}
+
 } // namespace
 
 syntax::ModuleVariables& NameSyntax::module_of(const Tree& tree) {
@@ -340,9 +352,11 @@ std::vector<std::uint32_t> FileNames::imports_of(std::uint32_t file,
         const auto code = text_.substr(at.begin, at.end - at.begin);
         bool takes = false;
         if (imports.bound_count[i] == 0) {
-            // `import './store'` only runs it, `export * from './store'` leaves the
-            // default out, and `import('./store').then(...)` can use all of it.
-            const bool runs = code.starts_with("import") && !code.starts_with("import(");
+            // `import './store'` and `require('./store');` only run it, `export * from
+            // './store'` leaves the default out, and `import('./store').then(...)` can use all.
+            const bool runs =
+                (code.starts_with("import") && !code.starts_with("import(")) ||
+                (imports.reexport[i] == 0 && only_runs(syntax(), text_, at.begin, at.end));
             takes =
                 imports.reexport[i] != 0
                     ? std::ranges::any_of(names, [](const auto& n) { return n != whole_module; })

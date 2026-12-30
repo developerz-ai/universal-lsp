@@ -3,6 +3,7 @@
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/tests.hpp"
@@ -347,6 +348,9 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
         (im.uncertain == 0 ? ""
                            : ", +" + core::counted(im.uncertain, "uncertain dependent") +
                                  " (--allow-heuristic follows them)");
+    for (const auto& file : indexer::unread_among(snap, im.seeds)) {
+        r.summary += "; " + file.path + " was not read: " + file.reason;
+    }
     r.text = r.summary + "\n" +
              changed_lines(snap, changed, "  changed  ",
                            [&](std::uint32_t node) { return node_line(snap, node); });

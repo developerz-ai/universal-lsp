@@ -9,7 +9,9 @@
 // question was about.
 //
 // `list: "tests"` answers with the test files to run instead (mcp/tools/impact_tests.hpp).
+#include "engine/core/count.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/index/whole_sets.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
@@ -184,6 +186,12 @@ std::string reached(const ToolEnv& env, std::span<const std::vector<std::uint32_
                                          said ? "" : R"(the same call with "list":"tests")");
     unproven = add_unexplained(env, changed, im, cap / 8, out);
     out += file_lines(*env.snap, im, cap / 12);
+    if (const auto unread = indexer::unread_among(*env.snap, im.seeds); !unread.empty()) {
+        out += "not read (" + std::to_string(unread.size()) + "):\n" +
+               some_of(unread, cap / 12, "", [](const indexer::UnreadFile& file) {
+                   return file.path + ": " + file.reason;
+               });
+    }
     if (!unknown.empty()) {
         out += "not indexed (" + std::to_string(unknown.size()) + "):\n" +
                some_of(unknown, cap / 12, "", as_it_is);
@@ -302,6 +310,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     f.body += p.offset ? "" : render::whole_set_note(im);
     const std::size_t listed = pg.end - pg.begin;
+    const std::size_t unread = indexer::unread_among(snap, im.seeds).size();
     std::optional<render::Call> rest;
     if (const auto cursor = pg.next_cursor) {
         if (!im.cut) { // else the list is another one the next time
@@ -328,6 +337,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         (unproven == 0
              ? ""
              : "; uses of " + std::to_string(unproven) + " changed names no edge explains") +
+        (unread == 0 ? ""
+                     : "; " + core::counted(unread, "changed file") +
+                           (unread == 1 ? " was" : " were") + " not read") +
         (unknown.empty() ? ""
                          : "; " + std::to_string(unknown.size()) + " not indexed: " +
                                unknown.front() + (unknown.size() > 1 ? ", …" : ""));

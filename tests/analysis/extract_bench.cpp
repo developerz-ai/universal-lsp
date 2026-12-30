@@ -64,9 +64,7 @@ double measure(const parse::Language& language, const std::string& source) {
                                                  {.registry = nullptr,
                                                   .stop = {},
                                                   .scratch = scope.resource(),
-                                                  .skip = {.max_bytes = source.size(),
-                                                           .minified_line_bytes = 1000,
-                                                           .minified_average_line = 200}});
+                                                  .skip = {.max_bytes = source.size()}});
         const auto ticks = std::clock() - start;
         (void)facts.value();
         best = std::max(best, megabytes_per_second(source.size(), ticks));

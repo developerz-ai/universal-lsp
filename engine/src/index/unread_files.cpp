@@ -5,6 +5,7 @@
 #include <set>
 #include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -48,13 +49,31 @@ std::string why_unread(const FileRecord& record) {
     case SkipReason::minified:
         return "minified, its lines are too long for source";
     case SkipReason::too_large:
-        return "too large to parse";
+        return extracted.summary().language == "json" ? "JSON over 64 KiB, taken for data"
+                                                      : "too large to parse";
     case SkipReason::binary:
         return "binary";
     case SkipReason::none:
         break;
     }
     return "not parsed";
+}
+
+std::vector<UnreadFile> unread_among(const IndexSnapshot& snap,
+                                     std::span<const std::uint32_t> nodes) {
+    std::map<std::string, std::string> found;
+    for (const auto node : nodes) {
+        const auto& record = *snap.files()[snap.graph().ref(node).file];
+        if (auto why = why_unread(record); !why.empty()) {
+            found.emplace(record.path, std::move(why));
+        }
+    }
+    std::vector<UnreadFile> out;
+    out.reserve(found.size());
+    for (auto& [path, reason] : found) {
+        out.push_back({path, std::move(reason)});
+    }
+    return out;
 }
 
 std::vector<UnreadKind> unread_kinds(const workspace::FileTable& files,

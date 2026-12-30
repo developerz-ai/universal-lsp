@@ -307,11 +307,7 @@ void Workspace::commit(const watch::Batch& batch) {
         if (const auto it = skipped_.find(path); it != skipped_.end()) {
             drop_skip(it);
         }
-        std::uint8_t flags = 0;
-        if (reads[i].content->minified) {
-            flags |= file_node_only;
-        }
-        observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});
+        observed.push_back({path, stat, *reads[i].content, config_->language(git_path)});
     }
     report(std::move(problems));
 

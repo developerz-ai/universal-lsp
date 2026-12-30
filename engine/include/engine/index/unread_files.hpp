@@ -5,9 +5,11 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "engine/index/file_record.hpp"
+#include "engine/index/index_snapshot.hpp"
 #include "engine/workspace/file_table.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,6 +26,16 @@ bool holds_code(std::span<const RecordPtr> indexed,
 /// Why no symbol of `record`, a file in a language that ulsp reads, is in the index: `minified (its
 /// lines are too long for source)`. "" for one that was read, whatever it defines.
 std::string why_unread(const FileRecord& record);
+
+struct UnreadFile {
+    std::string path;
+    std::string reason;
+};
+
+/// The files of `nodes` that why_unread() says something of, by path. That nothing depends on what
+/// is in one is not known.
+std::vector<UnreadFile> unread_among(const IndexSnapshot& snap,
+                                     std::span<const std::uint32_t> nodes);
 
 struct UnreadKind {
     /// ".zig", or the name of a file that has no extension: "Justfile".

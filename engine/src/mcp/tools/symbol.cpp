@@ -4,6 +4,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/session/federation.hpp"
@@ -85,6 +86,11 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             f.status = "not_found";
             f.summary = "no indexed file \"" + p.file + "\"";
             f.next.push_back({"map", {{"mode", "\"file_tree\""}}});
+            return f;
+        }
+        const auto unread = indexer::why_unread(*snap.files()[*file]);
+        if (!unread.empty()) {
+            f.summary = p.file + " was not read: " + unread;
             return f;
         }
         f.summary = "outline of " + p.file + ": " +

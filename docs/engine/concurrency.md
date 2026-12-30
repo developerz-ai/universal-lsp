@@ -33,7 +33,10 @@ In the daemon each workspace has two pools of its own while it is loaded:
 A pool has one thread at rest. A task that no idle worker is left for starts another, up to the
 size of the pool, and once none waits and none runs all but one end. No timer and no request is in
 that rule, so what a workspace holds at rest does not hang on when its last task came. A save is
-three to five tasks, each waited for before the next, and starts no thread. A walk or a batch of
+three to five tasks, each waited for before the next, and starts no thread: a worker is idle before
+the handle of its task is complete. Only what a commit gives back (`core::Confined::run`) is there a
+moment earlier than its worker, so a task pushed in that moment may start a thread that ends at once,
+some 60,000 instructions. A walk or a batch of
 files starts them once and not for each directory: while any task runs, none ends.
 `engine_thread_limit_test` pins it; what it saves is in
 [daemon.md](daemon.md#resource-footprint).

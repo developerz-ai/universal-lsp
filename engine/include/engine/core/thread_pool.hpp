@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -44,9 +45,28 @@ enum class Priority : std::uint8_t { normal, background };
 namespace detail {
 
 struct QueuedTask {
-    std::packaged_task<void(std::stop_token)> run;
+    std::packaged_task<void(const std::stop_token&, const std::function<void()>&)> body;
     std::stop_source stop;
     std::uint64_t cost = 0;
+
+    /// `ran` is called when the work has returned or thrown, and before its handle says so.
+    void run(const std::function<void()>& ran = [] {}) { body(stop.get_token(), ran); }
+};
+
+/// Calls `call` on the way out, however the work ends.
+class AtEnd {
+public:
+    explicit AtEnd(const std::function<void()>& call) : call_(call) {}
+
+    ~AtEnd() { call_(); }
+
+    AtEnd(const AtEnd&) = delete;
+    AtEnd& operator=(const AtEnd&) = delete;
+    AtEnd(AtEnd&&) = delete;
+    AtEnd& operator=(AtEnd&&) = delete;
+
+private:
+    const std::function<void()>& call_;
 };
 
 TaskHandle handle_for(QueuedTask& task);
@@ -86,8 +106,10 @@ template <class F>
 QueuedTask make_task(F&& fn, std::uint64_t cost) {
     QueuedTask task;
     task.cost = cost;
-    task.run = std::packaged_task<void(std::stop_token)>(
-        [fn = std::forward<F>(fn)](const std::stop_token& stop) mutable {
+    task.body =
+        decltype(task.body)([fn = std::forward<F>(fn)](const std::stop_token& stop,
+                                                       const std::function<void()>& ran) mutable {
+            const AtEnd at_end(ran); // the handle is complete once this returned
             if (stop.stop_requested()) {
                 throw Cancelled("core::WorkerPool", "task cancelled before it started",
                                 "expected after TaskHandle::cancel() or pool shutdown");
@@ -102,7 +124,8 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
 /// `threads`; once nothing waits and nobody works, all but one end. So one task after another
 /// starts none, nor does a walk whose queue is empty for a moment, and a pool at rest has one
 /// thread by this rule and not because somebody asked in time: a daemon has two pools for each
-/// workspace.
+/// workspace. A worker is idle before the handle of its task is complete: who waited for that
+/// and pushes the next at once finds it.
 ///
 /// A thread begins with the priority of who starts it, and cannot rise (Linux): nobody lowered may
 /// push to a lane of normal priority.
@@ -145,6 +168,8 @@ private:
     void stop_running();
     /// `released`: the value of `release_` when the worker was started.
     void work(const std::stop_token& stop, std::size_t slot, std::uint64_t released);
+    /// The worker of `slot` is done with its task.
+    void ran(std::size_t slot);
     std::optional<QueuedTask> pop_locked();
     /// The thread that ended and had its slot, if one did: to join once the lock is released.
     /// Throws IoError when the system gives no thread.

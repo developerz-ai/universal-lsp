@@ -49,7 +49,7 @@ void TaskHandle::wait() const {
 namespace detail {
 
 TaskHandle handle_for(QueuedTask& task) {
-    return {task.stop, task.run.get_future().share()};
+    return {task.stop, task.body.get_future().share()};
 }
 
 namespace {
@@ -61,7 +61,7 @@ thread_local const Lane* current_lane = nullptr;
 void complete_cancelled(std::deque<QueuedTask>& tasks) {
     for (auto& task : tasks) {
         task.stop.request_stop();
-        task.run(task.stop.get_token());
+        task.run();
     }
     tasks.clear();
 }
@@ -228,7 +228,7 @@ void Lane::push(QueuedTask task) {
     // Completed here, not queued: the pusher may be this lane's only worker,
     // about to wait on the handle.
     task.stop.request_stop();
-    task.run(task.stop.get_token());
+    task.run();
 }
 
 std::optional<QueuedTask> Lane::pop_locked() {
@@ -282,15 +282,21 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
             --idle_;
             running_[slot] = task->stop;
         }
-        task->run(task->stop.get_token());
+        task->run([this, slot] { ran(slot); });
         worked = true;
+    }
+}
+
+void Lane::ran(std::size_t slot) {
+    {
         const std::scoped_lock lock(mutex_);
         running_[slot] = std::stop_source{std::nostopstate};
         ++idle_;
-        if (one_too_many_locked()) {
-            ready_.notify_all();
+        if (!one_too_many_locked()) {
+            return;
         }
     }
+    ready_.notify_all();
 }
 
 } // namespace detail

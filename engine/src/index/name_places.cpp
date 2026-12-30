@@ -291,8 +291,9 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
     case Place::Kind::label:
-        return subject.member && (self_word(place.receiver) || place.receiver == "new" ||
-                                  sets_fields(place.receiver) || related(place.receiver, subject))
+        return subject.member &&
+                       (self_word(place.receiver, language_->id()) || place.receiver == "new" ||
+                        sets_fields(place.receiver) || related(place.receiver, subject))
                    ? NameVerdict::open // Kotlin's `Till(val run: Int)` is both
                    : NameVerdict::explained;
     case Place::Kind::member:
@@ -332,8 +333,9 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
     if (place.kind != Place::Kind::member && place.kind != Place::Kind::path) {
         return false;
     }
-    if (self_word(place.receiver)) {
-        return in_its_type(subject, begin);
+    const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
+    if (self_word(place.receiver, spoken)) {
+        return !base_word(place.receiver, spoken) && in_its_type(subject, begin);
     }
     if (subject.member || subject.nested) {
         return place.receiver == subject.owner &&

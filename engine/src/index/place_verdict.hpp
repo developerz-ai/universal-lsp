@@ -47,8 +47,16 @@ enum class ByType : std::uint8_t {
 /// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
 std::string_view taken_from(std::string_view spec, std::string_view bound);
 
-/// The receivers that mean the object or type the code is in: `self`, `this`, `super`.
-bool self_word(std::string_view word);
+/// The receivers that mean the object or type the code is in, or what that is built on: `self`,
+/// `this`, `super`. C#'s `base` and PHP's `parent` are variables like any other elsewhere.
+bool self_word(std::string_view word, std::string_view language);
+
+/// Those of them that mean what the type is built on, and never that type: `super`, `parent`.
+bool base_word(std::string_view word, std::string_view language);
+
+/// A language whose functions are methods of the file or package they stand in: `till.open()` calls
+/// one, though nothing around it is a type.
+bool functions_are_methods(std::string_view language);
 
 } // namespace ulsp::indexer
 

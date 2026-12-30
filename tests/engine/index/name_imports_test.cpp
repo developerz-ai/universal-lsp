@@ -155,6 +155,29 @@ TEST_F(NameImports, AnAnnotationThatTwoPythonsReadApartIsOpen) {
     EXPECT_TRUE(found("kit.py:Till").contains("use.py:4")) << "asked about in a rename of either";
 }
 
+// `m` is `a` above and `b` below, `Till` a class of `a` and then one of the file.
+TEST_F(NameImports, SoIsOneBehindANameThatIsBoundTwice) {
+    const std::string till = "class Till:\n    class Kind:\n        pass\n";
+    const auto open = [&](const std::string& spec, const std::string& place) {
+        const auto its = sites(spec);
+        EXPECT_FALSE(its.contains(place)) << spec << " is proven at " << place;
+        EXPECT_TRUE(its.contains(place + "?") || found(spec).contains(place)) << spec << place;
+    };
+    load(
+        {{"a.py", till},
+         {"b.py", till},
+         {"use.py", "import a as m\n\n\ndef one(x: m.Till):\n    return 1\n\n\n"
+                    "def two(x: m.Till | None):\n    return m.Till()\n\n\nimport b as m\n"},
+         {"part.py", "from a import Till\n\n\ndef one(x: Till.Kind):\n    return 1\n\n\n" + till}});
+    for (const std::string spec : {"a.py:Till", "b.py:Till"}) {
+        open(spec, "use.py:4");
+        open(spec, "use.py:8");
+    }
+    open("a.py:Till.Kind", "part.py:4");
+    open("part.py:Till.Kind", "part.py:4");
+    EXPECT_TRUE(sites("b.py:Till").contains("use.py:9")) << "a function runs with all of it there";
+}
+
 TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEndWhereItSaysSo) {
     const auto told = [&](const std::string& head, const std::string& type) {
         load({{"kit.py", "class Till:\n    pass\n"},

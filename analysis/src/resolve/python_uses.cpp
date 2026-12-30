@@ -66,35 +66,49 @@ Outcome PythonUses::value(std::uint32_t ref) {
 Outcome PythonUses::annotated(Outcome o, std::uint32_t ref) {
     const auto& refs = in_.facts_.refs;
     const auto read = extract::annotation(in_.facts_, ref, in_.ws_.files.path(in_.file_));
-    if (read == extract::Annotation::none || refs.receiver[ref].length != 0) {
+    if (read == extract::Annotation::none) {
         return o;
     }
     const bool type = refs.context[ref] == RefContext::type;
-    const auto name = in_.ws_.strings.intern(in_.facts_.str(refs.name[ref]));
-    const auto& its = python_name(in_.ws_, in_.file_, name);
+    const auto name = in_.facts_.str(refs.name[ref]);
+    const auto receiver = in_.facts_.str(refs.receiver[ref]);
+    const bool bare = receiver.empty();
+    const auto first = in_.ws_.strings.intern(bare ? name : receiver.substr(0, receiver.find('.')));
+    const auto& its = python_name(in_.ws_, in_.file_, first);
     const auto& defs = in_.self_.surface().defs;
     const auto enclosing = scope_of(in_.facts_, ref);
     in_.at_ = refs.range[ref].bytes.begin;
     if (!its.again || its.crowded || o.kind == Outcome::Kind::over_cap ||
         extract::runs_at(in_.self_.surface(), in_.at_, enclosing) == extract::kNone ||
-        std::ranges::any_of(o.targets, [&](SymRef t) { // of a class around it
-            return t.file == in_.file_ && t.def != extract::kNone &&
-                   defs.parent[t.def] != extract::kNone;
-        })) {
+        (bare && std::ranges::any_of(o.targets, [&](SymRef t) { // of a class around it
+             return t.file == in_.file_ && t.def != extract::kNone &&
+                    defs.parent[t.def] != extract::kNone;
+         }))) {
         return o;
     }
-    const auto& there = statements(name, RefContext::inherit, enclosing);
-    const auto& late = statements(name, RefContext::type, enclosing);
-    if (there.defs == late.defs && there.guessed == late.guessed) { // a module is no type
+    const auto& there = statements(first, RefContext::inherit, enclosing);
+    const auto& late = statements(first, RefContext::type, enclosing);
+    const bool same = there.modules == late.modules && there.folders == late.folders;
+    if (there.defs == late.defs && there.guessed == late.guessed &&
+        (bare || same)) { // a module alone is no type
         return o;
     }
     const bool nothing = there.empty() && there.folders == 0 && !there.guessed;
-    auto other = in_.of_walk(type ? there : late, refs.context[ref]);
+    Outcome other;
+    if (bare) {
+        other = in_.of_walk(type ? there : late, refs.context[ref]);
+    } else {
+        in_.at_ = extract::kNone;
+        other = member({}, receiver, name, refs.context[ref], enclosing);
+    }
     if (!other.found()) {
         other.kind = Outcome::Kind::external;
     }
     if (nothing || read == extract::Annotation::late) {
         return type ? o : other;
+    }
+    if (o.certain() && other.targets == o.targets) { // `m.Till` of a module that hands on a's
+        return other;
     }
     other.targets.insert(other.targets.end(), o.targets.begin(), o.targets.end());
     auto either = Outcome::of(std::move(other.targets), graph::Provenance::resolved);

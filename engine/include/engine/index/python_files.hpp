@@ -25,10 +25,10 @@ public:
     std::string_view path(std::uint32_t file) override;
     std::optional<std::uint32_t> at(std::string_view path) override;
 
-    /// What the bare name of an annotation, reference `ref` of the file that asks, is where that
-    /// stands, if one Python looks it up there and another once the module is read
-    /// (extract::Annotation), and the module has another by it in the end. Nothing for any other
-    /// reference.
+    /// What an annotation, reference `ref` of the file that asks, names where it stands, if one
+    /// Python looks it up there and another once the module is read (extract::Annotation), and the
+    /// module has another by it in the end: `Till`, or `m.Till` of an `m` that is bound again.
+    /// Nothing for any other reference.
     std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     /// By which place of the file that asks the code at `at` finds its names bound, as
     /// extract::runs_at() has it, but by all of the module for an annotation. `ref`: the reference
@@ -37,6 +37,11 @@ public:
                           std::uint32_t enclosing);
 
 private:
+    /// What code at `place` has by `name` of what a name is bound to there. Of one that a class has
+    /// nothing is told: PythonBound::valued.
+    analysis::resolve::PythonBound attribute(const analysis::resolve::PythonBound& of,
+                                             std::string_view name, std::uint32_t place);
+
     const IndexSnapshot& snap_;
     std::uint32_t own_;
     const analysis::extract::FileFacts& facts_;

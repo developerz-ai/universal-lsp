@@ -11,7 +11,6 @@
 namespace ulsp::indexer {
 namespace {
 
-using Ranges = LineRanges::mapped_type;
 using Lines = std::vector<std::string_view>;
 
 /// One side of a diff, by the mark of the lines that it alone has.
@@ -121,11 +120,11 @@ private:
 };
 
 /// Adds what `hunk` changes of `side`, whose lines begin at line `first`.
-void add_changed(const DiffHunk& hunk, Side side, std::uint32_t first, Ranges& out) {
+void add_changed(const DiffHunk& hunk, Side side, std::uint32_t first, ChangedLines& out) {
     if (hunk.lines.empty()) { // a header alone: all it covers
         const auto count = span_of(hunk, side).count;
-        out.emplace_back(count == 0 ? std::max(first, 2U) - 1 : first,
-                         count == 0 ? first : first + count - 1);
+        out.ranges.emplace_back(count == 0 ? std::max(first, 2U) - 1 : first,
+                                count == 0 ? first : first + count - 1);
         return;
     }
     std::uint32_t line = first; // the next one of this side
@@ -134,14 +133,18 @@ void add_changed(const DiffHunk& hunk, Side side, std::uint32_t first, Ranges& o
     bool apart = false;         // the last of those is blank
     const auto end_run = [&] {
         if (here != 0) {
-            out.emplace_back(line - here, line - 1);
+            out.ranges.emplace_back(line - here, line - 1);
         }
         // What is only on the other side changes what is around it. Of more lines that went than
         // came some may have been a definition; of those to come nothing here can depend on one.
         // The next line is not touched where a blank one kept it apart.
         if (side == Side::after ? there > here : there != 0 && here == 0) {
-            const auto last = std::max(line, 2U) - 1;
-            out.emplace_back(last, apart ? last : line);
+            out.top = out.top || line == 1;
+            const std::uint32_t from = line == 1 ? 1 : line - 1;
+            const std::uint32_t to = apart ? line - 1 : line;
+            if (from <= to) {
+                out.ranges.emplace_back(from, to);
+            }
         }
         here = there = 0;
     };
@@ -160,8 +163,8 @@ void add_changed(const DiffHunk& hunk, Side side, std::uint32_t first, Ranges& o
     end_run();
 }
 
-Ranges at_its_numbers(const DiffFile& diff, Side side) {
-    Ranges out;
+ChangedLines at_its_numbers(const DiffFile& diff, Side side) {
+    ChangedLines out;
     for (const DiffHunk& hunk : diff.hunks) {
         add_changed(hunk, side, span_of(hunk, side).first, out);
     }
@@ -208,8 +211,8 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
 
 } // namespace
 
-std::optional<Ranges> changed_lines(const DiffFile& diff, std::string_view text,
-                                    const core::Hash128& indexed) {
+std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
+                                          const core::Hash128& indexed) {
     const auto changes = [](const DiffHunk& hunk) {
         return hunk.lines.empty() || std::ranges::any_of(hunk.lines, [](const DiffLine& line) {
                    return line.mark != DiffMark::both;
@@ -240,7 +243,7 @@ std::optional<Ranges> changed_lines(const DiffFile& diff, std::string_view text,
     if (before) {
         return at_its_numbers(diff, Side::before);
     }
-    Ranges out;
+    ChangedLines out;
     for (const DiffHunk& hunk : diff.hunks) {
         Side side = Side::after;
         auto place = lines.only_place(lines_of(hunk, side));

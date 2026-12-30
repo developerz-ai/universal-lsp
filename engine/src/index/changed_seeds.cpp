@@ -109,6 +109,7 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
     const auto files = parse_unified_diff(diff);
     out.files = files.size();
     LineRanges changes;
+    std::set<std::uint32_t> tops;
     for (const auto& [path, file] : files) {
         auto& ranges = changes[path]; // none: the whole file
         const auto indexed = snap.file_index(path);
@@ -119,13 +120,21 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
         const auto text = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
         auto lines = changed_lines(file, text ? text.value().view() : std::string_view{},
                                    snap.files()[*indexed]->content);
-        if (lines) {
-            ranges = std::move(*lines);
-        } else {
+        if (!lines) {
             out.taken_whole.push_back(path);
+            continue;
+        }
+        if (lines->top) {
+            tops.insert(snap.file_node(*indexed));
+        }
+        ranges = std::move(lines->ranges);
+        if (ranges.empty()) {
+            changes.erase(path); // the top of the file, and no line of it
         }
     }
-    out.nodes = seeds_for_changes(snap, changes, out.unknown);
+    const auto held = seeds_for_changes(snap, changes, out.unknown);
+    tops.insert(held.begin(), held.end());
+    out.nodes.assign(tops.begin(), tops.end());
     return out;
 }
 

@@ -27,7 +27,8 @@ std::optional<Ranges> changed(const std::string& hunks, std::string_view now,
     const auto text = kHead + hunks;
     const auto diff = parse_unified_diff(text);
     EXPECT_EQ(diff.size(), 1U);
-    return indexer::changed_lines(diff.at("x"), now, core::hash128(indexed.value_or(now)));
+    auto lines = indexer::changed_lines(diff.at("x"), now, core::hash128(indexed.value_or(now)));
+    return lines ? std::optional(std::move(lines->ranges)) : std::nullopt;
 }
 
 TEST(UnifiedDiff, AFileWithNoHunksChangedWhole) {
@@ -147,6 +148,28 @@ TEST(DiffLines, ThatStandElsewhereAreFoundInTheirOnlyPlace) {
     EXPECT_EQ(changed("@@ -40,2 +40,2 @@\n old\n-a\n+is\n", text), std::nullopt) << "past the end";
     // One hunk is where it says, and that proves nothing for it: the other one is not.
     EXPECT_EQ(changed("@@ -1 +1 @@\n-a\n+is\n@@ -40 +40 @@\n-old\n+is\n", text), std::nullopt);
+}
+
+// Above the first line there is no line to name. The first one itself changed where nothing blank
+// is between.
+TEST(DiffLines, ThatCameOrWentAboveTheFirstOneAreToldApart) {
+    const auto of = [](const std::string& hunk, const std::string& text) {
+        const auto diff = kHead + hunk;
+        return indexer::changed_lines(parse_unified_diff(diff).at("x"), text, core::hash128(text));
+    };
+    for (const std::string text : {"def\n", "import\n\ndef\n"}) {
+        const auto lines = of("@@ -1 +1,3 @@\n+import\n+\n def\n", text);
+        ASSERT_TRUE(lines);
+        EXPECT_EQ(lines->top, text == "def\n");
+        EXPECT_EQ(lines->ranges, (text == "def\n" ? Ranges{} : Ranges{{1, 2}}));
+    }
+    const auto beside = of("@@ -1 +1,2 @@\n+@cached\n def\n", "def\n");
+    ASSERT_TRUE(beside);
+    EXPECT_TRUE(beside->top);
+    EXPECT_EQ(beside->ranges, (Ranges{{1, 1}}));
+    const auto below = of("@@ -1 +1,2 @@\n def\n+more\n", "def\n");
+    ASSERT_TRUE(below);
+    EXPECT_FALSE(below->top);
 }
 
 TEST(DiffLines, WithoutAMarkSayNothing) {

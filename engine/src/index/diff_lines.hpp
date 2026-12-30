@@ -14,15 +14,21 @@
 
 namespace ulsp::indexer {
 
-/// The lines that `diff` changes, 1-based and inclusive, in the text of the hash `indexed`: `text`,
-/// which is the file as it is now, or what it was before `diff`. Lines, not hunks: context did not
-/// change. Of lines that are not there, those around the gap.
+struct ChangedLines {
+    /// 1-based and inclusive. Of lines that are not in the text, those around the gap.
+    LineRanges::mapped_type ranges;
+    /// Something came or went above the first line: code of the file, whatever stands on that line.
+    bool top = false;
+};
+
+/// What `diff` changes in the text of the hash `indexed`: `text`, which is the file as it is now,
+/// or what it was before `diff`. Lines, not hunks: context did not change.
 ///
 /// By the numbers of one side where all of its lines stand at them, else each hunk by the one place
 /// its lines have. nullopt: some have none, or several, or no line has a mark, and nobody knows
 /// what changed.
-std::optional<LineRanges::mapped_type> changed_lines(const DiffFile& diff, std::string_view text,
-                                                     const core::Hash128& indexed);
+std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
+                                          const core::Hash128& indexed);
 
 } // namespace ulsp::indexer
 

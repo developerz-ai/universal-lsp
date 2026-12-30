@@ -164,6 +164,10 @@ TEST_F(CliDiffLines, WhatComesAboveTheFirstLineIsOfTheFile) {
     EXPECT_EQ(changed(kFile + "@@ -1,2 +1,3 @@\n+@cached\n def one():\n     return 1\n"),
               "app.py one")
         << "no blank line keeps it from the definition";
+    EXPECT_EQ(changed(kFile + imports +
+                      "@@ -9,2 +12,3 @@ def two():\n def three():\n     return 3\n+three()\n"),
+              "app.py three")
+        << "the file once, whatever else of it changed";
     spit(repo() / "app.py", "import os\n\n\n" + kApp);
     EXPECT_EQ(changed(kFile + imports), "app.py") << "applied, not indexed";
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);

@@ -50,6 +50,11 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
 std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
                                            std::string_view language);
 
+/// What is called with `name` among what it is given, "" for a macro of Rust: NamePlace::given.
+/// Nothing for any other place.
+std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
+                                           std::string_view language);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
 bool projected(std::string_view text, TSNode name);
@@ -57,6 +62,10 @@ bool projected(std::string_view text, TSNode name);
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
 std::string_view last_token(std::string_view code, bool hash);
+
+/// Whether the name at `at`, not 0, is run on what a cascade of Dart is of: `till..run()`,
+/// `till?..run()`, and not the `...run` of a spread.
+bool cascaded(std::string_view text, std::size_t at);
 
 /// The calls whose labels are the fields of an object they are given, or ask for:
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.

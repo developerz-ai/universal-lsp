@@ -8,7 +8,8 @@
 // tree says: a wrapper by `extraction.wrappers`, a statement that is a definition's by
 // `@doc.attribute` (Elixir's `@spec`).
 //
-// No fact of a file: made when an edit asks (ExtractContext::extents), and cached nowhere.
+// No fact of a file: made for an edit, and for the hash of a definition's text (DefDigest::body),
+// and cached nowhere.
 #ifndef ULSP_ANALYSIS_EXTRACT_DEF_EXTENTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_DEF_EXTENTS_HPP
 
@@ -50,6 +51,9 @@ struct DefExtent {
 struct DefExtents {
     /// Asked: the row of FileFacts::defs to say `target` of; kNone: of none.
     std::uint32_t row = kNone;
+    /// Asked: the types of the file's values as well (Tier 3). An edit has no use for them, an
+    /// index that wants to know what stands before each definition has.
+    bool types = false;
     DefExtent target;
     /// Per row of FileFacts::defs: what stands before it that would mean another definition
     /// without it, in document order. None that the grammar has in the definition: C#'s

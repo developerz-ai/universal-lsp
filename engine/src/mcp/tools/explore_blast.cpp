@@ -175,8 +175,8 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& use
             out += (called ? ", " : "") + users.others.told("reference");
         }
         // One proven says nothing of the others. An import that takes it is one more of those.
-        if (!uses.unnamed() || !uses.complete || uses.through != uses.through_guessed ||
-            uses.overrides_unseen || uses.implicit) {
+        if (!uses.unnamed() || !uses.passed_over.empty() || !uses.complete ||
+            uses.through != uses.through_guessed || uses.overrides_unseen || uses.implicit) {
             out += "; unexplained: " +
                    said.unexplained(render::unexplained(snap, uses, user_files_shown));
         }

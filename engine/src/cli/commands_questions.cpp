@@ -102,7 +102,8 @@ std::vector<Command> question_commands() {
               git_range_flag("it would run git, and ulsp starts no process: pipe the diff, "
                              "`git diff A..B | ulsp impact --diff -`")}),
          .usage = "impact [symbol...] [--diff <file>]",
-         .verdict = "no such symbol, or a file of the diff is not indexed (named on stderr)",
+         .verdict = "no such symbol, or a file of the diff is not indexed (named on stderr), or "
+                    "the diff is cut short",
          .tool = "impact",
          .examples = {"ulsp impact parseConfig --depth 5", "git diff | ulsp impact --diff -"}},
         {.verb = "affected",
@@ -135,7 +136,7 @@ std::vector<Command> question_commands() {
                              "--diff -`")}),
          .verdict = "a test may be missing from the list, stderr says which: files changed since "
                     "the last sync, a cut by --limit or --depth, a changed test that is not "
-                    "indexed",
+                    "indexed, a diff that is cut short",
          .examples = {"git diff main... | ulsp affected --diff -",
                       "git diff --name-only main... | ulsp affected --stdin",
                       "git diff | ulsp affected --diff - --sure"}},

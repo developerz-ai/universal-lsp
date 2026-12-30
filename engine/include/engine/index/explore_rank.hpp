@@ -52,6 +52,14 @@ struct RankedSymbol {
     std::vector<std::uint32_t> lines{};
 };
 
+/// A file that a query names and the index has not.
+struct AbsentFile {
+    std::string path;  // as the query has it
+    std::string why{}; // workspace::why_left_out
+    /// Indexed files of that name in other places, or in another case; some.
+    std::vector<std::uint32_t> called{};
+};
+
 struct ExploreRanking {
     std::vector<RankedSymbol> symbols; // best first
     std::vector<QueryTerm> terms;
@@ -70,6 +78,9 @@ struct ExploreRanking {
     /// The files that a path in the query names, ascending. Where there are some and no `symbols`,
     /// none of them defines any, and nothing else was asked for.
     std::vector<std::uint32_t> files;
+    /// The files the query names that the index has not. Where there are some and no `symbols`, it
+    /// names nothing else that is here.
+    std::vector<AbsentFile> absent;
     /// The query asks in words: `pool` in it is what it is about, not a name.
     bool question = false;
     /// Words asked for that nothing here is called or says (SymbolSearch::unknown).

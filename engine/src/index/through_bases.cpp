@@ -16,13 +16,20 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
             out.overridden.push_back(beside);
         }
     }
+    const auto declared = out.overridden.size();
+    for (const auto asked : shapes_.stood_for(node)) {
+        if (std::ranges::find(out.overridden, asked) == out.overridden.end()) {
+            out.overridden.push_back(asked);
+        }
+    }
+    out.by_shape = out.overridden.size() - declared;
     if (!out.overridden.empty()) {
         const Users& users = users_of(out.overridden);
         const auto own = users.by_symbol.find(g.canonical(node));
         out.through = users.all - (own == users.by_symbol.end() ? 0 : own->second);
     }
     out.overrides_unseen =
-        out.overridden.empty() && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
+        declared == 0 && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
             const auto& ref = g.ref(twin);
             const auto& facts = snap_.files()[ref.file]->extracted->surface();
             const auto def = snap_.row_def(ref.row);

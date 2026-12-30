@@ -183,7 +183,8 @@ std::vector<NameUse> taken_names(const IndexSnapshot& snap, std::uint32_t node,
             const auto place = syntax.at(begin, end);
             const bool alone =
                 place.kind == NamePlace::Kind::plain || place.kind == NamePlace::Kind::local;
-            if (!alone || !place.receiver.empty() || declared.declares_member(begin)) {
+            const bool behind = !place.receiver.empty() && !place.given;
+            if (!alone || behind || declared.declares_member(begin)) {
                 continue;
             }
             const auto spoken = place.language == nullptr ? language->id() : place.language->id();

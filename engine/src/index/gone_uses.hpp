@@ -1,0 +1,42 @@
+// Who still writes the name of a definition that is gone (engine/index/gone.hpp). Nothing in the
+// index is about it, so a place is judged by what the file around it says: what the name is bound
+// to there, the package, the type that a member is read of. In doubt it is a use: the answer says
+// that it may be one, and a test that is left out is a red build nobody saw coming.
+//
+// Not index/name_verdict.hpp, which asks what a place means of a symbol that the index has: all it
+// goes by is edges to that one and to others of its name.
+#ifndef ULSP_ENGINE_SRC_INDEX_GONE_USES_HPP
+#define ULSP_ENGINE_SRC_INDEX_GONE_USES_HPP
+
+#include "engine/index/gone.hpp"
+#include "engine/index/index_snapshot.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// A definition that is gone, and what its file said of it.
+struct GoneName {
+    GoneDefinition told;
+    std::string name; // simple
+    std::string language;
+    std::string package;
+    /// The simple name of the type that it was a member of, of the module otherwise; "" for none.
+    std::string owner;
+    bool member = false;    // of a type or a module, by a value of it
+    bool file_only = false; // no other file could name it
+    bool provider = false;  // a framework gave its result to who takes its name (pytest)
+};
+
+/// Fills in GoneDefinition::uses of each. `expired` is polled before each file; whether it ended
+/// the search.
+bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
+               std::span<GoneName> names, const std::function<bool()>& expired);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_SRC_INDEX_GONE_USES_HPP

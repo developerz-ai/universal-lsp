@@ -33,6 +33,7 @@ namespace fs = std::filesystem;
 using ulsp::test::entries;
 using ulsp::test::save_by_rename;
 using ulsp::test::slurp;
+using ulsp::test::stopped_by;
 using ulsp::test::TempDir;
 using ulsp::test::three_files;
 
@@ -47,22 +48,22 @@ fs::path staged_beside(const fs::path& file) {
     return {};
 }
 
-// Once a file is replaced its staging name is free again, for anyone.
-TEST(EngineStaging, AFileMadeUnderAUsedStagingNameIsLeftAlone) {
+// The old file is what goes back when a later one cannot be replaced. Once all are, no name of the
+// staging is taken any more.
+TEST(EngineStaging, AnOldFileIsStagedUntilTheLastOneIsReplaced) {
     const TempDir dir;
     const auto files = three_files(dir);
     fs::path staged;
     const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
         if (path == files[0].path) {
             staged = staged_beside(path);
-        } else if (path == files[1].path) {
-            EXPECT_FALSE(fs::exists(staged)) << "the old file is gone once it is replaced";
-            std::ofstream(staged) << "theirs";
+            EXPECT_EQ(slurp(staged / "a.ts"), "new");
+        } else {
+            EXPECT_EQ(slurp(staged / "a.ts"), "old");
         }
     });
     EXPECT_EQ(out.written, 3U);
-    ASSERT_FALSE(staged.empty());
-    EXPECT_EQ(slurp(staged), "theirs");
+    EXPECT_EQ(entries(dir), 3);
 }
 
 // In a directory others may write, anyone can put their own in the place of a
@@ -73,7 +74,7 @@ TEST(EngineStaging, AStagingDirectorySomebodyReplacedIsNeitherPublishedNorRemove
     const auto files = three_files(dir);
     fs::path staged;
     const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-        if (path == files[0].path) {
+        if (path == files[0].path && staged.empty()) { // and not again when that one goes back
             staged = staged_beside(files[1].path);
             EXPECT_EQ(fs::status(staged).permissions(), fs::perms::owner_all);
             fs::rename(staged, dir.path() / "moved");
@@ -82,9 +83,10 @@ TEST(EngineStaging, AStagingDirectorySomebodyReplacedIsNeitherPublishedNorRemove
             std::ofstream(staged / "b.ts") << "theirs";
         }
     });
-    EXPECT_EQ(out.written, 1U);
-    ASSERT_TRUE(out.failed);
-    EXPECT_EQ(out.failed->file, 1U);
+    EXPECT_EQ(out.written, 0U);
+    ASSERT_EQ(out.blocked.size(), 1U);
+    EXPECT_EQ(out.blocked[0].file, 1U);
+    EXPECT_EQ(slurp(files[0].path), "old");
     EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_EQ(slurp(staged / "b.ts"), "theirs");
     EXPECT_EQ(entries(dir), 5) << "the three files, their directory, and the one they moved";
@@ -153,10 +155,10 @@ TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
             }
         });
         EXPECT_EQ(calls, seen ? 4 : 3);
-        ASSERT_TRUE(out.failed);
+        const auto* stopped = stopped_by(out);
+        ASSERT_NE(stopped, nullptr);
         const auto kept = staged_beside(files[0].path) / "a.ts";
-        EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
-            << out.failed->problem;
+        EXPECT_NE(stopped->problem.find(kept.string()), std::string::npos) << stopped->problem;
         const std::string other = first == First::untouched ? "first save" : again;
         EXPECT_EQ(slurp(files[0].path), seen ? other : "new");
         EXPECT_EQ(slurp(kept), seen ? "new" : other);
@@ -181,10 +183,10 @@ TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
         });
         EXPECT_EQ(calls, written ? 3 : 2);
         EXPECT_EQ(slurp(files[0].path), written ? "second save" : "first save");
-        ASSERT_TRUE(out.failed);
+        const auto* stopped = stopped_by(out);
+        ASSERT_NE(stopped, nullptr);
         const auto kept = staged_beside(files[0].path) / "a.ts";
-        EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
-            << out.failed->problem;
+        EXPECT_NE(stopped->problem.find(kept.string()), std::string::npos) << stopped->problem;
         EXPECT_EQ(slurp(kept), written ? "first save" : "new");
         if (!written) {
             EXPECT_EQ(fs::status(kept).permissions(), fs::perms{0600});
@@ -202,12 +204,13 @@ TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
     });
     EXPECT_EQ(saves, 4) << "the edit, and three times putting back";
     EXPECT_EQ(out.written, 0U);
-    ASSERT_TRUE(out.failed);
-    EXPECT_FALSE(out.failed->drifted);
+    const auto* stopped = stopped_by(out);
+    ASSERT_NE(stopped, nullptr);
+    EXPECT_FALSE(stopped->drifted);
     const auto kept = staged_beside(files[0].path);
     ASSERT_FALSE(kept.empty());
-    EXPECT_NE(out.failed->problem.find((kept / "a.ts").string()), std::string::npos)
-        << out.failed->problem;
+    EXPECT_NE(stopped->problem.find((kept / "a.ts").string()), std::string::npos)
+        << stopped->problem;
     // The last swap put back the third save and took out the fourth: putting that
     // one back would be a fourth round, with a fifth save to come.
     EXPECT_EQ(slurp(files[0].path), "3");
@@ -261,9 +264,10 @@ TEST(EngineStaging, AKilledEditLeavesWholeFilesAndARecognisableDirectory) {
     EXPECT_EQ(slurp(files[0].path), "new");
     EXPECT_EQ(slurp(files[1].path), "old");
     EXPECT_FALSE(staged_beside(files[1].path).empty());
+    EXPECT_EQ(slurp(staged_beside(files[0].path) / "a.ts"), "old");
     const std::vector<ulsp::edit::Replacement> again{files[1], files[2]};
     EXPECT_EQ(ulsp::edit::replace_files(again).written, 2U);
-    EXPECT_EQ(entries(dir), 5) << "the three files, and the two directories the crash left";
+    EXPECT_EQ(entries(dir), 6) << "the three files, and the three directories the crash left";
 }
 
 #if defined(__linux__)

@@ -1,5 +1,6 @@
 // What a member can mean by what stands before it: `x.run` and `x::run` whatever `x` is, and the
 // `self.run` of an object's own.
+#include "analysis/extract/python_names.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
 
@@ -58,6 +59,48 @@ bool self_word(std::string_view word, std::string_view language) {
            (word == "new.target" && is_script(language));
 }
 
+std::optional<NameVerdict> FileNames::of_a_module(const NameSubject& subject,
+                                                  std::string_view receiver, std::uint32_t begin) {
+    if (language_->id() != "elixir" || subject.member) {
+        return std::nullopt;
+    }
+    const auto root = first_part(receiver);
+    if (!module_written(root)) {
+        // A module is a value like any other, and what a struct has is read without the brackets.
+        return text_.substr(begin + subject.name.size()).starts_with('(')
+                   ? std::optional(NameVerdict::open)
+                   : std::nullopt;
+    }
+    if (!subject.given_out) {
+        return std::nullopt;
+    }
+    const auto rows = binding(root, begin);
+    const bool elsewhere = rows.empty()
+                               ? root != "__MODULE__" && outside(receiver)
+                               : std::ranges::all_of(rows, [&](std::uint32_t row) {
+                                     return outside(facts_->str(facts_->imports.spec[row]));
+                                 });
+    return elsewhere ? NameVerdict::explained : NameVerdict::open;
+}
+
+bool FileNames::names_a_value(std::string_view name, std::uint32_t at) {
+    using By = analysis::extract::TopBinding::By;
+    if (syntax().at(at, at + static_cast<std::uint32_t>(name.size())).kind == Place::Kind::local) {
+        return true;
+    }
+    // Python's `queue = pick(queue)` below the import. `except ImportError: queue = None` gives it
+    // nothing that has a member.
+    auto* const modules = python();
+    if (modules == nullptr) {
+        return false;
+    }
+    return std::ranges::any_of(modules->bindings(file_, name), [&](const auto& bound) {
+        const bool given = bound.by == By::variable || bound.by == By::value;
+        return given && bound.end != 0 &&
+               (bound.end == kNone || !text_.substr(0, bound.end).ends_with("None"));
+    });
+}
+
 /// `x.run`, `x::run`, whatever `x` is.
 NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                std::uint32_t begin) {
@@ -69,6 +112,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const auto kind = snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row];
     // Declared in a type.
     const bool any = subject.member || subject.nested || had_by_values(spoken.id(), kind);
+    if (const auto told = of_a_module(subject, place.receiver, begin)) {
+        return *told;
+    }
     if (place.receiver == "?") {
         return any || path                ? NameVerdict::open
                : handed_on_whole(subject) ? NameVerdict::presumed
@@ -99,10 +145,21 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     if (module_word(root)) {
         return NameVerdict::open;
     }
+    const auto at = static_cast<std::uint32_t>(root.data() - text_.data());
+    const auto end = at + static_cast<std::uint32_t>(root.size());
+    const auto a_value = [&] { return !path && names_a_value(root, at); }; // no path begins by one
     if (any && last != subject.owner && subject.namesake_in(last)) {
-        return NameVerdict::explained; // `Color.RED`: that type has its own
+        // `Color.RED`: that type has its own. In `till->cash` of C no type stands there, and a
+        // variable or a field may be called as one is.
+        const bool alone = root.size() == place.receiver.size();
+        const bool of_type = path || last.empty() ||
+                             (speech(language_->id()) != speech("c") &&
+                              (alone ? !a_value() : last.front() >= 'A' && last.front() <= 'Z'));
+        if (of_type) {
+            return NameVerdict::explained;
+        }
     }
-    if (const auto rows = binding(root, begin); !rows.empty()) {
+    if (const auto rows = binding(root, begin); !rows.empty() && !a_value()) {
         // `kit.box.size()`: that `kit` has a `size` of its own says nothing of what a box has.
         const bool of_a_value =
             any && is_script(language_->id()) && root.size() != place.receiver.size();
@@ -120,8 +177,6 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
          import_writes(root, subject))) {
         return NameVerdict::open;
     }
-    const auto at = static_cast<std::uint32_t>(root.data() - text_.data());
-    const auto end = at + static_cast<std::uint32_t>(root.size());
     const bool value = self_word(root, spoken.id()) ||
                        syntax().at(at, end).kind == Place::Kind::local || declares(root);
     if (!value && (brought_unseen(root, subject) || companion(root))) {
@@ -136,9 +191,10 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
             return NameVerdict::open; // gtest's `TestFixture::run()`: the macro declares it
         }
         // `console`, `string`: a language that has values of its own. In Rust and C a
-        // value nothing declares stands in a macro, which no tree describes.
+        // value nothing declares stands in a macro, which no tree describes, and where the plugin
+        // does not tell the variables (Julia's) it may be one.
         const bool own_values = !spoken.rules().receivers.implicit_self && spoken.id() != "rust" &&
-                                speech(spoken.id()) != "c";
+                                speech(spoken.id()) != "c" && !spoken.rules().locals_query.empty();
         if ((path || type_like || own_values) && outside(root)) {
             return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
         }

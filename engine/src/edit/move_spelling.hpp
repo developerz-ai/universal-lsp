@@ -83,6 +83,15 @@ std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& fac
                                          std::string_view from, std::string_view to,
                                          const Layouts& layouts);
 
+/// The line of `text`, the file at `path`, that begins at byte `line`.
+PathMention mention_at(std::string_view path, std::string_view text, std::size_t line);
+
+/// Adds the lines of the file at `path`, which moves, with a string that names something by its
+/// old place. `facts`: null for a config document.
+void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
+                    std::string_view path, std::string_view text,
+                    const analysis::extract::FileFacts* facts, std::vector<PathMention>& out);
+
 /// Fills in MovePlan::mentions.
 void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
                    const Layouts& layouts, const MoveRequest& request,

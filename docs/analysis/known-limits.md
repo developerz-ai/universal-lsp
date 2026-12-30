@@ -268,6 +268,11 @@ brackets are those of three folders of VS Code, unless another project is named.
   that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
   followed. Of all that a script may say is there, `declare const window: Desk` alone is a definition
   here: every `window` is that one then, and a guess. Pinned: `GlobalTypes`.
+- **A tsconfig by another name is not read.** The config of a directory is its `tsconfig.json` or
+  `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
+  `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
+  are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
+  and stops ([mcp.md](../engine/mcp.md#moving-a-file)).
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
 - **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an

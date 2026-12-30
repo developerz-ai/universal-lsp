@@ -42,6 +42,9 @@ std::string otherwise_reason(std::size_t count);
 /// not.
 std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row);
 
+/// What was not looked at, and how to go on: allow_heuristic does not pass it. "" for nothing.
+std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending);
+
 /// What a rename leaves as it is by its rules: the strings that spell the name, and the names that
 /// imports give it. "" for none.
 std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses);

@@ -1,11 +1,13 @@
 #include "index/workspace_words.hpp"
 
+#include "analysis/resolve/python_modules.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "index/index_layout.hpp"
 #include "index/name_subject.hpp"
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace ulsp::indexer {
 
@@ -48,13 +50,34 @@ bool WorkspaceWords::inside(const std::vector<std::string>& parts) const {
            (parts.size() == 1 || paths_->pairs.contains(PathWords::key(first + "/" + parts[1])));
 }
 
+const PathWords& WorkspaceWords::paths() {
+    read_.call([this] { paths_ = &snap_.layout().words(snap_.files(), speech_); });
+    return *paths_;
+}
+
+bool WorkspaceWords::lacks(std::string_view path, const analysis::extract::FileFacts& facts,
+                           std::string_view spec) {
+    const auto dot = spec.find('.');
+    if (facts.language != "python" || dot == 0 || dot == std::string_view::npos) {
+        return false; // of `import till` nothing says that there was one
+    }
+    const auto file = [this](std::string_view each) -> std::optional<std::uint32_t> {
+        const auto found = snap_.file_index(each);
+        return found && !snap_.files()[*found]->is_config() ? found : std::nullopt;
+    };
+    const auto folder = [this](std::string_view each) {
+        return paths().folders.contains(PathWords::key(each));
+    };
+    return analysis::resolve::python_package(facts, path, spec.substr(0, dot), file, folder);
+}
+
 bool WorkspaceWords::outside(std::string_view spec, std::string_view language) {
     if (spec.empty() || spec.starts_with('.') || spec.starts_with('/')) {
         return false;
     }
-    read_.call([this] { paths_ = &snap_.layout().words(snap_.files(), speech_); });
-    if (language == "go" && !paths_->go_modules.empty()) {
-        return std::ranges::none_of(paths_->go_modules, [&](const std::string& module) {
+    const auto& modules = paths().go_modules;
+    if (language == "go" && !modules.empty()) {
+        return std::ranges::none_of(modules, [&](const std::string& module) {
             return spec == module || (spec.starts_with(module) && spec[module.size()] == '/');
         });
     }

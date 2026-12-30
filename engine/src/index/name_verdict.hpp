@@ -466,6 +466,7 @@ private:
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    std::map<std::string, bool> outside_;
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;
     std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed

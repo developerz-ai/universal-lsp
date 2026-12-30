@@ -49,7 +49,7 @@ ulsp_add_test(analysis_file_facts_golden_test
 ulsp_add_test(analysis_file_facts_test
     SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
             nested_spans_test.cpp signatures_test.cpp half_typed_script_test.cpp test_titles_test.cpp
-            python_names_test.cpp
+            python_names_test.cpp quoted_types_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -236,6 +236,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_bound_test.cpp resolve_python_values_test.cpp
             resolve_python_lists_test.cpp resolve_python_annotations_test.cpp
             resolve_python_arms_test.cpp resolve_python_cls_test.cpp
+            resolve_python_quoted_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
             resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp

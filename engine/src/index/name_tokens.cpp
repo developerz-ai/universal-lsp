@@ -15,6 +15,8 @@ using analysis::extract::word_list;
 using analysis::extract::WordList;
 using analysis::parse::node_text;
 using analysis::parse::parent_of;
+using analysis::parse::QuotedTypes;
+using analysis::parse::type_of;
 
 namespace {
 
@@ -43,25 +45,55 @@ std::optional<NamePlace> in_a_word_list(TSNode node, std::string_view text, std:
                                         std::string_view name) {
     constexpr int elements = 3; // `string_content` in `bare_string` in `string_array`
     auto list = WordList::none;
+    TSNode part{}; // of the list: a word, or all of them
     for (int up = 0; up < elements && !ts_node_is_null(node); ++up, node = parent_of(node)) {
         list = word_list(node, text);
         if (list != WordList::none) {
             break;
         }
+        part = node;
     }
     if (list == WordList::none) {
         return std::nullopt;
     }
-    const auto apart = [&](std::size_t at) {
-        return at >= text.size() ||
-               std::string_view(" \t\r\n[](){}<>|").find(text[at]) != std::string_view::npos;
+    // What the list is written between may be any sign (`%i'run stop'`, `~w/run stop/a`), so the
+    // tree says where a word ends, not the text. `~w(run#{x} stop)` has no `run`.
+    const auto joined = [](TSNode beside) {
+        return !ts_node_is_null(beside) && type_of(beside) == "interpolation";
     };
-    const bool whole = begin > 0 && apart(begin - 1) && apart(begin + name.size());
+    const auto end = begin + name.size();
+    const bool whole =
+        !ts_node_is_null(part) &&
+        (begin == ts_node_start_byte(part) ? !joined(ts_node_prev_named_sibling(part))
+                                           : kBlank.find(text[begin - 1]) != kBlank.npos) &&
+        (end == ts_node_end_byte(part) ? !joined(ts_node_next_named_sibling(part))
+                                       : kBlank.find(text[end]) != kBlank.npos);
     return NamePlace{!whole                      ? NamePlace::Kind::text
                      : list == WordList::symbols ? NamePlace::Kind::plain
                                                  : NamePlace::Kind::quoted,
                      {},
                      false};
+}
+
+/// `run` of a type that Python has in quotes, `x: "kit.run | None"`: what it is without them, and
+/// no variable of a function, for the text is read in the module.
+std::optional<NamePlace> in_a_quoted_type(QuotedTypes& quoted, TSNode node, std::string_view text,
+                                          std::uint32_t begin, std::string_view name) {
+    const auto end = begin + static_cast<std::uint32_t>(name.size());
+    while (!ts_node_is_null(node) && type_of(node) == "string_content") { // one may be in another
+        const TSNode string = parent_of(node);
+        const TSNode type = QuotedTypes::expected(string, text) ? quoted.in(string) : TSNode{};
+        node = ts_node_is_null(type) ? type : ts_node_descendant_for_byte_range(type, begin, end);
+    }
+    if (ts_node_is_null(node) || type_of(node) != "identifier" ||
+        ts_node_start_byte(node) != begin || ts_node_end_byte(node) != end) {
+        return std::nullopt;
+    }
+    const TSNode path = parent_of(node); // `kit.run`
+    const TSNode of = type_of(path) == "attribute" ? ts_node_named_child(path, 0) : node;
+    const bool member = !ts_node_eq(of, node);
+    return NamePlace{member ? NamePlace::Kind::member : NamePlace::Kind::plain,
+                     member ? node_text(of, text) : std::string_view{}, false};
 }
 
 } // namespace
@@ -146,8 +178,14 @@ std::optional<std::string_view> labelled_call(std::string_view text, TSNode name
 
 std::optional<NamePlace> NameSyntax::read_by_a_string(const Tree& tree, TSNode node,
                                                       std::uint32_t begin, std::string_view name) {
-    if (tree.language->id() == "python" && listed_in_all(node, text_)) {
-        return NamePlace{NamePlace::Kind::plain, {}, false};
+    if (tree.language->id() == "python") {
+        if (listed_in_all(node, text_)) {
+            return NamePlace{NamePlace::Kind::plain, {}, false};
+        }
+        if (!quoted_) {
+            quoted_.emplace(text_);
+        }
+        return in_a_quoted_type(*quoted_, node, text_, begin, name);
     }
     if (const auto listed = in_a_word_list(node, text_, begin, name)) {
         return listed;

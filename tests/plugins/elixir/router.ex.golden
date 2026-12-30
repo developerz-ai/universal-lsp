@@ -89,6 +89,7 @@ ref call field @15:5-15:10 in=Shop.User passes=2
 ref call load @23:12-23:16 in=ShopWeb.UserController.show passes=1
 ref call json @24:5-24:9 in=ShopWeb.UserController.show passes=2
 ref call describe @24:16-24:24 in=ShopWeb.UserController.show passes=1
+ref read Shop.Repo @27:22-27:31 in=ShopWeb.UserController.load
 ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo passes=2
 ref type Shop.User @27:36-27:45 in=ShopWeb.UserController.load
 ref read name @29:33-29:37 in=ShopWeb.UserController.describe recv=user

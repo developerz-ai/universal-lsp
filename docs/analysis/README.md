@@ -537,6 +537,10 @@ count as changed.
     two classes has (`PythonUses::of_either_type`), for a file that calls such a function as well.
     The extraction says which names an annotation reads between two such statements
     (`extract::kReadBetween`): a star above the classes of a file changes nothing for the others.
+  - A type in quotes, `till: "Till | None"`, `list["Till"]`, means what its text does without them.
+    `parse::QuotedTypes` reads each by the grammar, where it stands in the file: the queries say of
+    its names what they say of any (`extract::PythonQuoted`), and the type engine reads the same
+    nodes. A string that is no type (`"a sentence"`) says nothing.
   - Two modules may import each other. A statement that leads back to the name that is asked for
     gives what the rest gives, and is not sure. Where one of the two may be read before the other is
     at its end, it finds what stood above by then (`PythonModules::halts`), which counts as well.
@@ -1020,7 +1024,8 @@ count as changed.
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
   import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
-  `__MODULE__` is the module it is written in, in a `defimpl` too.
+  `__MODULE__` is the module it is written in, in a `defimpl` too. `Desk.Till.open(1)` is a call of
+  the function and a read of the module, which nothing else may name whole.
 - **Elixir structs**: each key of `defstruct` and `defexception` is a `field` of its module.
   `%User{age: 1}` names one whole. `user.age` and `%{user | age: 1}` go by what `user` holds
   where the locals query says it is the one a pattern matched with a struct (`@binding`,

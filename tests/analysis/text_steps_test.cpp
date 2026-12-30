@@ -92,4 +92,27 @@ TEST(TextSteps, OneNameInEveryFunctionIsLookedForInItsOwn) {
     EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear);
 }
 
+/// Each string of Python that may be a type is looked for in the tree, and each that is one parsed.
+TEST(TextSteps, ATypeInQuotesIsReadOnce) {
+    struct Row {
+        std::string before;
+        std::string each;
+        std::string after;
+    };
+
+    for (const auto& [before, each, after] :
+         {Row{"", "def f%(x: \"A | B%\") -> \"list[A]\": ...\n", ""},
+          Row{"x: Callable[[", "\"A%\", ", "int], None]\n"}, Row{"x: Literal[", "\"a%\", ", "1]\n"},
+          Row{"x = {", "a%: \"b\", ", "}\n"}, Row{"", "x[\"a%\"] = d[\"b%\"]\n", ""}}) {
+        const auto cost = [&](int n) {
+            const auto text = before + repeated(n, each) + after;
+            return ulsp::test::steps_of([&] {
+                (void)test::extract("python", text, parse::LanguageRegistry::builtin(),
+                                    test::kParseAnything);
+            });
+        };
+        EXPECT_LE(ulsp::test::growth(cost, 60), ulsp::test::linear) << before << each;
+    }
+}
+
 } // namespace

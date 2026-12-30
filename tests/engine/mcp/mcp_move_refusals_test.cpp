@@ -156,6 +156,42 @@ TEST_F(EngineMcpMoveRefusals, AnImportThatNoSpellingKeeps) {
                kept.text);
 }
 
+// Whoever edits the imports first and then moves the file has said where it goes.
+TEST_F(EngineMcpMoveRefusals, AnImportThatIsWrittenAlreadyIsNoReason) {
+    begin({{"app/__init__.py", ""},
+           {"app/core/__init__.py", ""},
+           {"app/till.py", "def open():\n    return 1\n"},
+           {"main.py", "from app.core.till import open\n"},
+           {"src/util.ts", "export const a = 1\n"},
+           {"src/b.ts", "import { a } from './lib/util'\n"}});
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"app/till.py", "app/core/till.py"}, {"src/util.ts", "src/lib/util.ts"}}) {
+        const auto r = move(from, to, R"(,"apply":true)");
+        EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+        EXPECT_NE(r.text.find("1 file moved, 0 edits in 0 files"), std::string::npos) << r.text;
+    }
+}
+
+TEST_F(EngineMcpMoveRefusals, AFileThatWouldHideALibrary) {
+    begin({{"app/till.py", "def open():\n    return 1\n"}, {"main.py", "import requests\n"}});
+    const auto r = move("app/till.py", "./requests.py", R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("- main.py:1  import requests\n  it names no file of the workspace, and "
+                          "would name requests.py\n"),
+              std::string::npos)
+        << r.text;
+    expect_all(files_, r.text);
+}
+
+TEST_F(EngineMcpMoveRefusals, AHeaderThatWouldHideTheSystems) {
+    begin({{"src/types.h", "#pragma once\nint own();\n"},
+           {"src/main.c", "#include <sys/types.h>\nint main() { return 0; }\n"}});
+    const auto r = move("src/types.h", "include/sys/types.h", R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("- src/main.c:1  "), std::string::npos) << r.text;
+    expect_all(files_, r.text);
+}
+
 // A symbol is still what a name without a path says.
 TEST_F(EngineMcpMoveRefusals, ASymbolCalledWhatADirectoryIs) {
     begin({{"store/a.py", "def store():\n    return 1\n"}});

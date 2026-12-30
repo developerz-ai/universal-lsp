@@ -43,6 +43,7 @@ add_library(ulsp_engine
     src/cli/help.cpp
     src/core/arena.cpp
     src/core/cancel.cpp
+    src/core/cgroup.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
     src/core/file_identity.cpp

@@ -57,6 +57,11 @@ ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
     LINK    ulsp::analysis)
 
+# What a scanner keeps from one token to the next stays in the room it is given.
+ulsp_add_test(analysis_scanner_state_test
+    SOURCES scanner_state_test.cpp
+    LINK    ulsp::analysis)
+
 # The Python scanner's comment-run patch: upstream's trees, linear lookahead.
 ulsp_add_test(analysis_python_comment_run_test
     SOURCES python_comment_run_test.cpp
@@ -358,7 +363,7 @@ ulsp_add_test(analysis_hostile_text_test
 ulsp_add_test(analysis_robustness_test
     LISTED_CASES
     SOURCES robustness_test.cpp scope_walks_test.cpp time_limit_test.cpp project_config_test.cpp
-            resolve_deep_bases_test.cpp
+            resolve_deep_bases_test.cpp text_regex_test.cpp nested_text_test.cpp
     LINK    ulsp::analysis)
 # Patterns that start at the root run apart from the rest: same matches;
 # a leading run of siblings is read off the tree, not matched: same matches;

@@ -131,6 +131,7 @@ add_library(ulsp_analysis
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
+    src/parse/text_regex.cpp
     src/parse/time_limit.cpp
     src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp

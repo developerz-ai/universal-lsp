@@ -204,9 +204,9 @@ file again, and the first that fits comes after one that says how many are missi
   ([below](#idle-offload)).
 - **Grace and budget.** A workspace with no session is evicted after
   `ULSP_WORKSPACE_GRACE` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
-  `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
-  and drops its heap; its next request reloads warm from the cache. `status` reports
-  anonymous and mapped RSS apart.
+  `min(25 % RAM, half of the cgroup's memory limit, 4 GiB)`), the least recently used —
+  idle ones first — checkpoints and drops its heap; its next request reloads warm from the
+  cache. `status` reports anonymous and mapped RSS apart.
 
 ### Idle offload
 

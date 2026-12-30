@@ -159,7 +159,7 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"shop/__init__.py", "LIMIT = 3\n"},
                     {"shop/use.py", "import tools\nfrom shop import LIMIT\n" + kOpen}},
                    {{"shop/tools.py", kTools}},
-                   true},
+                   test::Save::Changes::waits},
         test::Save{"a file speaks of its package from now on",
                    {{"shop/__init__.py", "LIMIT = 3\n"},
                     {"shop/tools.py", kTools},

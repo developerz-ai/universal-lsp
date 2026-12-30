@@ -130,6 +130,10 @@ std::size_t Workspace::look_at_unwatched() {
     return unwatched_.size();
 }
 
+void Workspace::look_everywhere() {
+    debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
+}
+
 void Workspace::forget_unwatched(std::string_view dir) {
     auto it = unwatched_.lower_bound(dir);
     while (it != unwatched_.end() && it->starts_with(dir)) {

@@ -342,10 +342,14 @@ const std::vector<std::string>& WorkspaceHost::live_paths() {
 
 indexer::SnapshotPtr WorkspaceHost::demand(const Demand& demand, const std::stop_token& stop,
                                            const Looked& looked) {
+    const bool walks = !loaded_; // a load looks everywhere
     ensure_loaded();
     background_failed_ = false; // a request retries what the background gave up on
     follow_lockfile();
     auto& index = *loaded_->index;
+    if (demand.everywhere && !walks) {
+        index.look_everywhere();
+    }
     catch_up(looked);
     for (;;) {
         const std::uint64_t discards = index.discards();

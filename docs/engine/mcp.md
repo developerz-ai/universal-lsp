@@ -254,6 +254,13 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
+**With `apply: true` the disk is asked, not the watcher alone**
+([how, and what it costs](filesystem-changes.md#a-call-that-writes-asks-the-disk)): the edit is planned
+on every file as it is, one saved a moment ago too. When that is not what the preview of the same call
+showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
+same call then writes it. Lines that moved, another use listed or a longer `keep` are no such change;
+another edit is. An `apply` with no preview before it writes what it plans.
+
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):

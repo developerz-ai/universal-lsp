@@ -23,6 +23,40 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
+bool listed(std::string_view names, std::string_view module) {
+    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
+}
+
+} // namespace
+
+bool of_the_library(std::string_view module) {
+    return listed(
+        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
+        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
+        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
+        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
+        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
+        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
+        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
+        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
+        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
+        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
+        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
+        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
+        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
+        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
+        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
+        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
+        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
+        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
+        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
+        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
+        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ",
+        module);
+}
+
+namespace {
+
 using Files = std::vector<FileId>;
 
 /// A statement's module, whose files are looked for.
@@ -66,10 +100,6 @@ Files in(const Asked& asked, std::string_view folder) {
     return out;
 }
 
-bool listed(std::string_view names, std::string_view module) {
-    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
-}
-
 /// Python has it before it looks for any file: built in, or read as it starts. No time.py is ever
 /// what `import time` gives.
 bool before_any_file(std::string_view module) {
@@ -77,36 +107,6 @@ bool before_any_file(std::string_view module) {
                   "itertools marshal os posix posixpath site stat sys time zipimport ",
                   module);
 }
-
-} // namespace
-
-bool of_the_library(std::string_view module) {
-    return listed(
-        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
-        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
-        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
-        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
-        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
-        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
-        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
-        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
-        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
-        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
-        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
-        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
-        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
-        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
-        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
-        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
-        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
-        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
-        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
-        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
-        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ",
-        module);
-}
-
-namespace {
 
 bool is_package(const ModuleFileLookup& files, std::string_view dir) {
     return files(std::string(dir) + "/__init__.py").has_value();

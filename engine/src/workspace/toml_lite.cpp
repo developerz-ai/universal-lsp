@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <set>
 #include <system_error>
 #include <utility>
 
@@ -53,6 +54,7 @@ public:
                           "merge both [" + table_name + "] sections into one");
                 }
                 table = &it->second;
+                keys_.clear();
                 end_of_line(table_name);
                 continue;
             }
@@ -166,7 +168,7 @@ private:
         advance();
         skip_blank();
         Value value = parse_value(full);
-        if (table.find(key) != nullptr) {
+        if (!keys_.insert(key).second) {
             error("key '" + full + "' is set twice", "keep exactly one `" + key + " = ...`");
         }
         table.entries.emplace_back(std::move(key), Entry{std::move(value), key_line});
@@ -377,6 +379,7 @@ private:
     std::string_view source_;
     std::size_t pos_ = 0;
     unsigned line_ = 1;
+    std::set<std::string> keys_; // of the table that is read
 };
 
 } // namespace

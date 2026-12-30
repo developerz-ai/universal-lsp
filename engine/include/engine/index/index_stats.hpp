@@ -1,12 +1,13 @@
 // What a snapshot holds, counted once for every front-end that reports it
 // (`ulsp status --json`, the MCP `status` tool): files, symbols and edges,
 // per language how many files have parse errors, were not parsed (too large,
-// minified, binary) or failed extraction — and which failed, and why.
+// minified, binary) or failed extraction — and which, and why.
 #ifndef ULSP_ENGINE_INDEX_INDEX_STATS_HPP
 #define ULSP_ENGINE_INDEX_INDEX_STATS_HPP
 
 #include "analysis/parse/language_registry.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/unread_files.hpp"
 
 #include <cstddef>
 #include <map>
@@ -35,11 +36,6 @@ struct LanguageStats {
     std::size_t failed = 0;
 };
 
-struct FailedFile {
-    std::string path;
-    std::string reason;
-};
-
 struct IndexStats {
     std::size_t files = 0;
     std::size_t symbols = 0;
@@ -50,7 +46,9 @@ struct IndexStats {
     /// By language id; resolver config files (tsconfig.json, go.mod) under "config".
     std::map<std::string, LanguageStats> languages;
     /// Every failed file, by path.
-    std::vector<FailedFile> failures;
+    std::vector<UnreadFile> failures;
+    /// Every one not parsed on purpose, by path: first those of a language that has callers.
+    std::vector<UnreadFile> unread;
 };
 
 /// `registry`: what the files were extracted with; it outlives the result.

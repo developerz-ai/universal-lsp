@@ -68,7 +68,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
     std::size_t bytes = sizeof(std::uint32_t);
     for (const auto& f : files) {
         bytes += 2 * ByteWriter::longest_length + f.path.size() + f.language.size() +
-                 sizeof(f.stat) + sizeof(f.hash) + sizeof(f.verified_ns) + sizeof(f.flags);
+                 sizeof(f.stat) + sizeof(f.hash) + sizeof(f.verified_ns) + sizeof(std::uint8_t);
     }
     ByteWriter w;
     w.reserve(bytes);
@@ -78,7 +78,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
         w.pod(f.stat);
         w.pod(f.hash);
         w.pod(f.verified_ns);
-        w.u8(f.flags);
+        w.u8(0); // reserved: a mark on minified files, up to 1.6
         w.str(f.language);
     }
     return w.take();
@@ -92,7 +92,7 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
         f.stat = r.pod<workspace::FileStat>();
         f.hash = r.pod<core::Hash128>();
         f.verified_ns = r.pod<std::int64_t>();
-        f.flags = r.u8();
+        static_cast<void>(r.u8());
         f.language = std::string(r.str());
     }
     r.expect_done();

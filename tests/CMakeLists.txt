@@ -195,6 +195,17 @@ function(ulsp_count_steps name library)
         list(FILTER sources INCLUDE REGEX "\\.(c|cpp)$")
         list(FILTER sources EXCLUDE REGEX "/generated/[^/]+\\.cpp$") # a table, which does nothing
         list(TRANSFORM sources PREPEND "${dir}/" REGEX "^[^/]")
+        # What a source alone is compiled with (engine/src/crash/build.cpp has the commit so) is set
+        # in the library's directory, and holds in no other.
+        foreach(source IN LISTS sources)
+            foreach(property IN ITEMS COMPILE_DEFINITIONS COMPILE_FLAGS COMPILE_OPTIONS
+                    INCLUDE_DIRECTORIES SKIP_PRECOMPILE_HEADERS)
+                get_source_file_property(own "${source}" TARGET_DIRECTORY ${library} ${property})
+                if(own)
+                    set_property(SOURCE "${source}" PROPERTY ${property} "${own}")
+                endif()
+            endforeach()
+        endforeach()
         add_library(${counted} OBJECT ${sources})
         target_include_directories(${counted} PRIVATE
             $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)

@@ -161,6 +161,55 @@ std::string file_lines(const IndexSnapshot& snap, const std::vector<Site>& sites
     return out;
 }
 
+/// The guesses that a section has listed. One that may mean several of the symbols asked about
+/// would stand in the section of each.
+class ListedGuesses {
+public:
+    /// Takes those that a section before has off the lists: how many, by the section. A few are
+    /// listed again, for the line that names the other symbol is as long.
+    std::map<std::size_t, std::size_t> taken_off(std::vector<Site>& sites,
+                                                 std::vector<Site>& tests) const {
+        constexpr std::size_t few = 3;
+        std::map<std::size_t, std::size_t> out;
+        if (section_.empty()) {
+            return out;
+        }
+        for (const auto* list : {&sites, &tests}) {
+            for (const Site& site : *list) {
+                if (const auto section = section_of(site)) {
+                    ++out[*section];
+                }
+            }
+        }
+        std::erase_if(out, [](const auto& each) { return each.second < few; });
+        for (auto* list : {&sites, &tests}) {
+            std::erase_if(*list, [&](const Site& site) {
+                const auto section = section_of(site);
+                return section && out.contains(*section);
+            });
+        }
+        return out;
+    }
+
+    void add(std::size_t section, std::span<const Site> sites) {
+        for (const Site& site : sites) {
+            if (is_guess(site)) {
+                section_.try_emplace({site.file, site.line}, section);
+            }
+        }
+    }
+
+private:
+    static bool is_guess(const Site& site) { return !site.certain && !site.unread; }
+
+    std::optional<std::size_t> section_of(const Site& site) const {
+        const auto at = is_guess(site) ? section_.find({site.file, site.line}) : section_.end();
+        return at == section_.end() ? std::nullopt : std::optional(at->second);
+    }
+
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> section_; // by file and line
+};
+
 /// The last line of a list: whether it is all of them, and what else may be one.
 std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t total,
                       const indexer::NameUses& uses, AsAbove& said) {
@@ -221,7 +270,9 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     auto settled = indexer::settled_sites(snap, nodes, scan, false, together);
     const auto unexplained = indexer::unexplained_uses(snap, fronts, scan);
     AsAbove said;
-    std::size_t at = 0; // in `nodes`
+    ListedGuesses above;
+    std::vector<std::string> headed; // the symbol of each section, as its heading has it
+    std::size_t at = 0;              // in `nodes`
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n].row;
         const std::string shown_as(snap.symbols().qualified_name(row));
@@ -276,16 +327,19 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         const auto unread = counted([](const Site& s) { return s.unread; });
         const auto guessed = counted([](const Site& s) { return !s.certain && !s.unread; });
         const auto fits_all = fits_of_all(sites, tests);
+        const std::size_t total = sites.size() + tests.size();
+        const std::size_t in_tests = tests.size();
+        const auto under = above.taken_off(sites, tests);
         if (fits_all != 0) {
             for (auto* list : {&sites, &tests}) {
                 std::ranges::for_each(*list, [](Site& s) { s.fits = 0; });
             }
         }
         // Two symbols of one qualified name are told apart by where they are.
-        out += "**Uses of `" + shown_as + "`**" +
-               (alone ? "" : " at " + indexer::view(snap, fronts[n]).path) + " (" +
-               std::to_string(sites.size() + tests.size()) +
-               (tests.empty() ? "" : "; " + std::to_string(tests.size()) + " in tests") +
+        const std::string place = alone ? "" : " at " + indexer::view(snap, fronts[n]).path;
+        out.append("**Uses of `").append(shown_as).append("`**").append(place);
+        out += " (" + std::to_string(total) +
+               (in_tests == 0 ? "" : "; " + std::to_string(in_tests) + " in tests") +
                (guessed == 0 ? ""
                              : "; " + std::to_string(guessed) + " uncertain" +
                                    (fits_all == 0 ? "" : ", each" + among(fits_all).substr(1))) +
@@ -293,12 +347,20 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                             : "; " + std::to_string(unread) +
                                   " unchecked: their files are past what `explore` reads") +
                ")\n\n";
-        const std::size_t total = sites.size() + tests.size();
         std::size_t listed = total;
         const auto code = code_lines(snap, sources, sites, code_room);
         out += code ? *code : file_lines(snap, sites, "", listed);
-        out += file_lines(snap, tests, "tests: ", listed) +
-               how_whole(snap, listed, total, unexplained[n], said) + "\n";
+        out += file_lines(snap, tests, "tests: ", listed);
+        for (const auto& [section, guesses] : under) {
+            out += "- " + std::to_string(guesses) + " of the uncertain uses of ";
+            out.append(headed[section]).append(": each may mean this one too\n");
+        }
+        out += how_whole(snap, listed, total, unexplained[n], said) + "\n";
+        if (listed == total) { // else some of them stand nowhere
+            above.add(headed.size(), sites);
+            above.add(headed.size(), tests);
+        }
+        headed.push_back(std::string("`").append(shown_as).append("`").append(place));
     }
     return out;
 }

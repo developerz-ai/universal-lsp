@@ -29,12 +29,19 @@ void grows_with_its_input(const std::function<std::string(int)>& source,
     EXPECT_LE(ulsp::test::growth(cost, few), ulsp::test::linear);
 }
 
+/// With its long lines: a text that is passed over costs next to nothing, and shows no growth.
+void extract_as(std::string_view language, const std::string& text) {
+    const auto facts =
+        test::extract(language, text, parse::LanguageRegistry::builtin(), test::kParseAnything);
+    EXPECT_EQ(facts.skip, ulsp::analysis::extract::SkipReason::none);
+}
+
 void extract(const std::string& text) {
-    (void)test::extract("c", text);
+    extract_as("c", text);
 }
 
 void extract_cpp(const std::string& text) {
-    (void)test::extract("cpp", text);
+    extract_as("cpp", text);
 }
 
 void resolve(const std::string& text) {
@@ -79,13 +86,15 @@ TEST(CppSteps, AChainOfElifs) {
         resolve);
 }
 
+// The receiver of each is all of the path before it, as far as one is followed: 700, so that both
+// sizes are longer than that.
 TEST(CppSteps, APathOfDesignators) {
     grows_with_its_input(
         [](int n) {
             return "struct s { int a; };\nstruct s x = {" + repeated(n, [](int) { return ".a"; }) +
                    " = 1};\n";
         },
-        extract);
+        extract, 700);
 }
 
 // `return {.a = 1};` makes what the function around it returns, however deep it stands.

@@ -275,7 +275,8 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
     throw PatternError("the pattern `" + std::string(pattern) + "` does not parse as " +
                            std::string(language.id()),
                        "write valid " + std::string(language.id()) +
-                           " code, with $X for one node and $$$ for any run of nodes");
+                           " code, with $X for one node and $$$ for any run of nodes. A part of a "
+                           "statement (`except`, `else`, `case`) needs the statement around it");
 }
 
 StructuralPattern::~StructuralPattern() = default;

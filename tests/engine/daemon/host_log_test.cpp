@@ -102,6 +102,7 @@ TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryIsNotThere) {
 
 #if !defined(_WIN32)
 // The container runs as any user, and a project may be its owner's alone: "there is no file here".
+// A question about it is an error, for an index without a file would answer it.
 TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryMayNotBeRead) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root may read all of it";
@@ -110,13 +111,14 @@ TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryMayNotBeRead) {
     fs::permissions(repo(), fs::perms::none);
     {
         const session::Lease lease = registry.acquire(repo());
-        lease.host().settle({}, deadline);
+        EXPECT_THROW(static_cast<void>(lease.host().settle({}, deadline)), core::IoError);
         EXPECT_EQ(lease.host().status().problem,
                   "this user may not read the directory, so nothing in it is found "
                   "(fix: run ulsp, or its container, as a user who may)");
     }
     fs::permissions(repo(), fs::perms::owner_all);
     const session::Lease lease = registry.acquire(repo());
+    EXPECT_FALSE(lease.host().settle({}, deadline).timed_out) << "each question tries again";
     EXPECT_EQ(lease.host().status().problem, "");
 }
 

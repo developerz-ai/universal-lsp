@@ -269,6 +269,7 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     if (!index_.declarator_rows() && !rules_.bare_members) {
         return;
     }
+    FlatSet<Sym> methods;
     for (const auto m : members) {
         const auto* r = rule(m);
         // `Load(id)` for `this.Load(id)`: a method with a result, no
@@ -280,7 +281,8 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
                 declare(text(name), {.type = slot(solver_, klass, member, modified(m, r->modifier)),
                                      .annotated = true,
                                      .scheme = std::nullopt,
-                                     .arity = kNoId});
+                                     .arity = kNoId,
+                                     .several = !methods.insert(member).second});
             }
             continue;
         }

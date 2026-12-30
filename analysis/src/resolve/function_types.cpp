@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -302,6 +303,23 @@ std::optional<TypeIn> FunctionTypes::given(std::span<const SymRef> targets, cons
         out = type;
     }
     return out;
+}
+
+std::optional<TypeIn> FunctionTypes::given_bare(std::span<const SymRef> targets,
+                                                std::string_view name) {
+    std::vector<SymRef> all(targets.begin(), targets.end());
+    const auto nearest = targets.front();
+    if (in_.self_.language == "kotlin" && nearest.def != extract::kNone &&
+        extract::is_member(in_.rec(nearest.file).surface(), nearest.def)) {
+        const auto outside = in_.by_name(name, extract::RefContext::call, extract::kNone);
+        if (outside.kind == Outcome::Kind::external || outside.kind == Outcome::Kind::over_cap) {
+            return std::nullopt; // an import of what is not here, or too many to say
+        }
+        if (!outside.in_doubt) { // else what has the name, and is seen from here by nothing
+            all.insert(all.end(), outside.targets.begin(), outside.targets.end());
+        }
+    }
+    return given(all);
 }
 
 } // namespace ulsp::analysis::resolve

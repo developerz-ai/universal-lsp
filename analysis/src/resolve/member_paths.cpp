@@ -46,8 +46,10 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
         FunctionTypes functions(*this);
         if (!taker.empty() && (certain || callee.closed)) {
             at = functions.taken(callee.targets, parameter);
+        } else if (name.starts_with(extract::kProvidedType)) { // two of a name are no overloads
+            at = certain ? type_of(callee.targets.front()) : std::nullopt;
         } else if (certain || (taker.empty() && functions.overloads(callee))) {
-            at = functions.given(callee.targets);
+            at = functions.given_bare(callee.targets, name);
         }
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {

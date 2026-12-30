@@ -51,6 +51,16 @@ const MovedFiles kCases[] = {
      .after = {{"src/core/till.c", "#include \"desk.h\"\nint till_open(void) { return 1; }\n"},
                {"app/main.c", "#include \"desk.h\"\n#include <desk.h>\n"
                               "int main(void) { return till_open(); }\n"}}},
+    // `include` is where many keep their headers, and no compiler looks there by itself.
+    {.test = "AHeaderThatLeavesTheDirectoriesOfTheBuild",
+     .from = "src/core/till.h",
+     .to = "include/till.h",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Isrc/core -c app/main.c"}])"},
+               {"src/core/till.h", "int till_open(void);\n"},
+               {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
+     .after = {{"app/main.c", "#include \"../include/till.h\"\nint main(void) { return 0; }\n"}},
+     .back = false},
     {.test = "Ruby",
      .from = "lib/shop/till.rb",
      .to = "lib/shop/core/till.rb",

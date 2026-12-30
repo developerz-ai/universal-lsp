@@ -213,6 +213,25 @@ TEST_F(EngineMcpMoveTold, ARelativeModuleInAString) {
           {"- app/m.py:2  t = importlib.import_module(\".till\", __package__)\n"});
 }
 
+// The package brings it, and no import of this file says so.
+TEST_F(EngineMcpMoveTold, AModuleThatIsUsedThroughItsPackage) {
+    moves({{"app/__init__.py", "from .till import open\n"},
+           {"app/core/__init__.py", ""},
+           {"app/till.py", "def open():\n    return 1\n"},
+           {"by_name.py", "import app.till\n\napp.till.open()\n"},
+           {"main.py", "import app\n\napp.till.open()\n"}},
+          "app/till.py", "app/core/till.py", {"- main.py:3  app.till.open()\n"},
+          {"- by_name.py", "- main.py:1"});
+}
+
+TEST_F(EngineMcpMoveTold, AWordIsNoDirectoryUnlessItIsQuoted) {
+    moves({{"store/a.py", "VAL = 1\n"},
+           {"docs/use.md", "To store it is easy.\nIt is in `store`.\nLook at store/a.py first.\n"}},
+          "store", "shop",
+          {"- docs/use.md:2  It is in `store`.\n", "- docs/use.md:3  Look at store/a.py first.\n"},
+          {"- docs/use.md:1"});
+}
+
 // Its declarations are of it: who imports the one reads the other.
 TEST_F(EngineMcpMoveTold, TheDeclarationsOfAModuleGoAlong) {
     const auto told =

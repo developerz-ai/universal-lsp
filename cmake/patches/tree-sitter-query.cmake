@@ -12,7 +12,9 @@
 #    structural search (Ruby: 0.5 s of CPU, 0.1 s patched).
 # 3. A run looks whether a node concerns any pattern before it finds out about the node
 #    (query_walk.inc), finds the patterns that start at one in a table by its symbol, and looks
-#    once for the fields that several patterns say a node must not have.
+#    once for the fields that several patterns say a node must not have. The matches of one pattern
+#    from one node are compared with each other when one of them has moved, not at every node:
+#    twenty that wait for the value of `const a: A | B = ...` are 190 pairs at each type.
 #
 # All decide the same: query_analysis_test compares them with upstream's file, for shipped,
 # generated and rejected queries.
@@ -332,6 +334,7 @@ _ulsp_replace_query([=[
           if (state->dead) {
 ]=] [=[
         const uint32_t compared_count = self->states.size;
+        bool any_moved = false;
         for (unsigned j = 0; j < self->states.size; j++) {
           QueryState *state = array_get(&self->states, j);
           if (state->dead) {
@@ -351,6 +354,52 @@ _ulsp_replace_query([=[
           }
         }
         self->states_changed = self->states.size != compared_count;
+]=])
+# `compared`: the state is as it was when all of its pattern and node were compared with each other.
+# One that is deferred never is: whether it is finished is found out by comparing.
+_ulsp_replace_query([=[
+  bool needs_parent: 1;
+]=] [=[
+  bool needs_parent: 1;
+  bool compared: 1;
+]=])
+_ulsp_replace_query([=[
+        other_state->dead = true;
+]=] [=[
+        other_state->dead = true;
+        other_state->compared = false;
+]=])
+_ulsp_replace_query([=[
+          // Advance this state to the next step of its pattern.
+]=] [=[
+          // Advance this state to the next step of its pattern.
+          state->compared = false;
+]=])
+_ulsp_replace_query([=[
+          bool did_remove = false;
+          for (unsigned k = j + 1; k < self->states.size; k++) {
+]=] [=[
+          bool did_remove = false;
+          if (j == 0 || !query_state__same_start(state - 1, state)) {
+            any_moved = ts_query_cursor__any_moved(self, j);
+          }
+          for (unsigned k = j + 1; any_moved && k < self->states.size; k++) {
+]=])
+_ulsp_replace_query([=[
+              other_state->pattern_index != state->pattern_index
+            ) break;
+]=] [=[
+              other_state->pattern_index != state->pattern_index
+            ) break;
+            if (state->compared && other_state->compared) continue;
+]=])
+_ulsp_replace_query([=[
+            QueryStep *next_step = array_get(&self->query->steps, state->step_index);
+            if (next_step->depth == PATTERN_DONE_MARKER) {
+]=] [=[
+            QueryStep *next_step = array_get(&self->query->steps, state->step_index);
+            state->compared = next_step->depth != PATTERN_DONE_MARKER;
+            if (next_step->depth == PATTERN_DONE_MARKER) {
 ]=])
 # What else takes a state out: a match its caller removes, and one given up for a capture.
 _ulsp_replace_query([=[

@@ -125,6 +125,30 @@ TEST_F(CliAffectedEvery, AChangedTestTheIndexDoesNotHaveIsExitOne) {
     }
 }
 
+// What a link leads to is no file of the repository: git tells of the link, and of nothing below
+// one that is a directory. Its name says what it is, and nobody reads what is behind it.
+TEST_F(CliAffectedEvery, AChangedLinkIsJudgedByItsNameAlone) {
+    index(leaf());
+    const auto outside = scratch_.path() / "outside";
+    spit(outside / "test_out.py", "def test_out():\n    assert 1\n");
+    spit(outside / "secret", std::string("\x89PNG\0\0", 6));
+    std::error_code error;
+    fs::create_symlink(outside / "secret", repo() / "tests/test_link.py", error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    fs::create_symlink(outside / "test_out.py", repo() / "tests/linked.unheard");
+    fs::create_directory_symlink(outside, repo() / "tests/there");
+    // A picture is no test, and that it leads to one nobody knows who does not follow it.
+    for (const std::string link : {"tests/test_link.py", "tests/linked.unheard", "tests/there"}) {
+        EXPECT_EQ(field("tests_not_indexed", {link}), link + "\n");
+    }
+    EXPECT_EQ(field("tests_not_indexed", {"tests/there/test_out.py"}), "");
+}
+
 // Nothing printed is "run nothing", which here is not proven.
 TEST_F(CliAffectedEvery, AnEmptyListOfEveryTestIsExitOne) {
     index({{"pkg/leaf.py", "def leaf():\n    return 1\n"},

@@ -15,6 +15,7 @@ set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # One a line, by name: what two branches add meets in no line.
 set(_suites
     agent
+    base_names
     budget
     call_sites
     conformance
@@ -39,6 +40,7 @@ set(_suites
     overrides
     paging
     passed_over
+    presumed
     qualified_rename
     rails_rename
     rank_lower

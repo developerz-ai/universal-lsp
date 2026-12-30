@@ -27,6 +27,8 @@ protected:
              "class Box:\n    def __init__(self):\n        self.gate = Gate()\n\n"
              "    def use(self):\n        self.gate.shut()\n");
         spit(repo() / "pkg/fakes.py", "def fake(box, gate):\n    box.gate = gate\n");
+        spit(repo() / "pkg/fences.py", "class Fence:\n    def shut(self):\n        return 2\n\n"
+                                       "    def paint(self):\n        return 3\n");
         spit(repo() / "pkg/rooms.py",
              "class Door:\n    def latch(self):\n        return 1\n\n\n"
              "class Room:\n    def __init__(self):\n        self.door = Door()\n\n"
@@ -96,7 +98,8 @@ TEST_F(EngineMcpWriteGuard, RenameRefusesOnACandidateReference) {
     EXPECT_TRUE(has(allowed, "+    return store.fetch(\"k\")")) << allowed.text;
 }
 
-// Another file puts something else into the field, so whose `latch` it calls is not told.
+// Another file puts something else into the field, on an object of no known class. An edge counts
+// that for nothing; who writes is told of it.
 TEST_F(EngineMcpWriteGuard, RenameRefusesOnAFieldThatAnotherFileWrites) {
     const auto proven = call("rename", R"({"handle":"Door.latch","new_name":"bolt"})");
     EXPECT_TRUE(has(proven, "+        self.door.bolt()")) << proven.text;
@@ -107,6 +110,23 @@ TEST_F(EngineMcpWriteGuard, RenameRefusesOnAFieldThatAnotherFileWrites) {
     EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
     EXPECT_TRUE(has(r, "- pkg/boxes.py:11  self.gate.shut()")) << r.text;
     EXPECT_EQ(slurp(repo() / "pkg/boxes.py"), before);
+}
+
+// What it puts there may be a Fence as well.
+TEST_F(EngineMcpWriteGuard, AWriteOfAnotherOfTheNameAsksOfThatFieldToo) {
+    const std::string before = slurp(repo() / "pkg/fences.py");
+    const auto renamed =
+        call("rename", R"({"handle":"Fence.shut","new_name":"bolt","apply":true})");
+    EXPECT_TRUE(renamed.text.starts_with("status: refused\n")) << renamed.text;
+    EXPECT_TRUE(has(renamed, "- pkg/boxes.py:11  self.gate.shut()\n")) << renamed.text;
+    const auto cut = call("edit_symbol", R"({"handle":"Fence.shut","op":"delete","apply":true})");
+    EXPECT_TRUE(cut.text.starts_with("status: refused\n")) << cut.text;
+    EXPECT_TRUE(has(cut, "- pkg/boxes.py:11  self.gate.shut()  (uncertain)\n")) << cut.text;
+    EXPECT_EQ(slurp(repo() / "pkg/fences.py"), before);
+    const auto kept = call(
+        "rename",
+        R"({"handle":"Fence.shut","new_name":"bolt","keep":["pkg/boxes.py:11"],"apply":true})");
+    EXPECT_TRUE(kept.text.starts_with("status: applied\n")) << kept.text;
 }
 
 TEST_F(EngineMcpWriteGuard, ADeleteRefusesWhileTheNameIsUsed) {

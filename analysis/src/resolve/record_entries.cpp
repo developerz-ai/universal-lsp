@@ -14,22 +14,25 @@ namespace ulsp::analysis::resolve {
 using extract::kNone;
 
 /// What another file's lookup reads of `def` beside its name, kind and type: modifiers, whether
-/// it stands in a block, and whether a Rust module is a file.
+/// it stands in a block, and whether a Rust module is a file. All the modifiers but those listed
+/// here: one that is new is told of until somebody says that no other file reads it.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
-                                   m::abstract_ | m::override_ | m::getter;
-    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
+    // The first four no rule reads of another file. The rest is told elsewhere: what a module
+    // exports (FileRecord::kept), a `typedef` (c_names), on what an extension is called (Entry),
+    // the file that a `#[path]` names (rust_shown). `conditional` is Rust's alone.
+    constexpr std::uint32_t untold = m::async_ | m::const_ | m::implicit | m::mixin | m::exported |
+                                     m::conditional | m::typedef_ | m::receiver | m::relocated;
+    constexpr std::uint32_t untold_of_rust = untold & ~(m::conditional | m::exported);
     // Past every modifier, and in the 32 bits returned.
     static_assert(m::last + 1U < 32U);
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     constexpr std::uint32_t in_a_block = out_of_line; // of any other language
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
-    if (r.language != "rust") { // `given`: of a Python class (PythonUses::constructor)
-        return (modifiers & (read | m::rebinds | m::narrowed | m::given)) |
-               (r.surface().block_of(def).empty() ? 0U : in_a_block);
+    if (r.language != "rust") {
+        return (modifiers & ~untold) | (r.surface().block_of(def).empty() ? 0U : in_a_block);
     }
-    return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
+    return (modifiers & ~untold_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }
 
 /// What is around `def`, outermost last: a value for the kinds and visibilities.

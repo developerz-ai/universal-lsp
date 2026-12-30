@@ -1026,8 +1026,10 @@ count as changed.
   diffs the file's entries, and only files that consulted a changed name
   re-resolve — which also retries parked references. An entry (`Entry`,
   `resolve/records.hpp`) holds all that another file's lookup reads of a
-  definition: its names, kind and type, who sees it, its place among those of its
-  name and kind, and the kind and visibility of what is around it. **A rule that
+  definition: its names, kind and type, who sees it, its modifiers but for those that
+  `read_elsewhere` leaves out, its place among those of its
+  name and kind, the kind and visibility of what is around it, and of a Python attribute whether
+  the body of its class declares it or a method assigns it. **A rule that
   reads one thing more of a definition elsewhere adds it there**, or its answer
   stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
@@ -1072,8 +1074,11 @@ count as changed.
   the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
-  that one waits for. Every run is made on a graph extracted in place and on one
-  restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
+  that one waits for. What no edge says and a rename goes by is compared as well: the parameters
+  that keyword labels name, what is proven of single references and what is taken on trust. Every
+  run is made on a graph extracted in place and on one
+  restored as a daemon starts (`restored.hpp`), whose files keep what was saved of them until they
+  are resolved again. Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp` or
   `shown_saves_test.cpp`. `ULSP_RANDOM_SAVES=deep` gives the same tests thousands of seeds, for a
   release, and `ULSP_RANDOM_SAVES=1149,357` those alone (`random_seeds.hpp`).

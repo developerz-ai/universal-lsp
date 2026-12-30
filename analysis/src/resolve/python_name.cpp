@@ -1,6 +1,7 @@
 #include "python_name.hpp"
 
 #include "analysis/resolve/python_bound.hpp"
+#include "outcome.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
 #include "records.hpp"
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,8 +70,9 @@ bool postponed(Workspace& ws, const FileRecord& r) {
            });
 }
 
+constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
+
 PythonName named(Workspace& ws, FileId file, Sid sid) {
-    constexpr std::size_t most = std::size_t{4} * kCandidateCap; // as Lookup::global looks through
     const auto& r = ws.records[file];
     const auto& facts = r.surface();
     const auto path = ws.files.path(file);
@@ -100,6 +103,26 @@ PythonName& python_name(Workspace& ws, FileId file, Sid name) {
     return known != ws.python_names.end()
                ? known->second
                : ws.python_names.emplace(key, named(ws, file, name)).first->second;
+}
+
+std::span<const std::uint32_t> python_rows(Workspace& ws, FileId file, Sid name,
+                                           extract::RefContext context) {
+    const auto& r = ws.records[file];
+    const auto all = r.by_name.find(name);
+    if (all.size() <= most) {
+        return all;
+    }
+    const auto [known, fresh] = python_name(ws, file, name).looked_through.try_emplace(context);
+    if (fresh) {
+        const auto& defs = r.surface().defs;
+        std::size_t of_module = 0;
+        std::ranges::copy_if(all, std::back_inserter(known->second), [&](std::uint32_t row) {
+            ws.candidates_examined.step();
+            return defs.parent[row] != extract::kNone ||
+                   (accepts(context, defs.kind[row]) && of_module++ <= kCandidateCap);
+        });
+    }
+    return known->second;
 }
 
 Sid python_binding(Workspace& ws, FileId file, Sid name) {

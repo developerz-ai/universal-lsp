@@ -5,7 +5,7 @@
 #include "global_types.hpp"
 #include "lookup.hpp"
 #include "providers.hpp"
-#include "python_uses.hpp"
+#include "signatures.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -40,14 +40,15 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
     path.remove_prefix(std::min(end + 1, path.size()));
     std::optional<TypeIn> at;
     if (called || base.ends_with(')')) {
-        const auto [taker, parameter] = extract::taken(base);
-        const auto name = taker.empty() ? base.substr(0, base.find("()")) : taker;
-        const auto callee = callee_of(name, here.enclosing);
-        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
-        if (!taker.empty() && (certain || callee.closed)) {
-            at = FunctionTypes(*this).taken(callee.targets, parameter);
-        } else if (certain) {
-            at = PythonUses(*this).given_by(callee.targets.front());
+        const auto [taker, parameter, given] = extract::taken(base);
+        const auto callee =
+            callee_of(taker.empty() ? extract::called(base).name : taker, here.enclosing);
+        if (taker.empty()) {
+            at = Signatures(*this).given_bare(callee, base, here.enclosing);
+        } else if (callee.closed ||
+                   (callee.certain() && callee.provenance == Provenance::resolved)) {
+            at = FunctionTypes(*this).taken(Signatures(*this).meant(callee.targets, given),
+                                            parameter);
         }
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {

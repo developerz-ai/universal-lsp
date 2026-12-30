@@ -341,7 +341,8 @@ void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         }
     };
     const auto& arity = *facts.arity;
-    for (std::size_t i = 0; i < arity.shape.size(); ++i) { // none in other languages
+    const bool c = c_family(record.language); // else a shape says another thing (type_shape)
+    for (std::size_t i = 0; c && i < arity.shape.size(); ++i) {
         if ((arity.shape[i] & shape::body) != 0) {
             declared({file, arity.function[i]});
         }

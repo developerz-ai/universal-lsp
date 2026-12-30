@@ -175,7 +175,10 @@
 //                                         with the path)
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
-//                                         names are exported, not bound
+//                                         names are exported, not bound. Without a source: what
+//                                         others know the file's own names by, `open` of
+//                                         `export { make as open }`, `return` of the `return Till`
+//                                         that ends a file of Lua
 //   @import.project                       beside @import: the statement holds in
 //                                         every file of the project (C# `global
 //                                         using`, at a Rust crate's root `extern

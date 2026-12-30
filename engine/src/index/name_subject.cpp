@@ -3,6 +3,7 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/operator_names.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
@@ -121,14 +122,18 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     if (elixir_key(facts, ref)) {
         const auto module = struct_written(facts, ref);
-        return {module.empty() ? receiver : module, "key",
+        return {module.empty() ? receiver : module, std::string("key"),
                 module.empty() && receiver == "?" ? ref + 1 : 0};
     }
     // What a model calls an association (`author`) is no type.
     const bool typed =
         apart && facts.refs.context[ref] != analysis::extract::RefContext::association;
-    const auto type = typed ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
-    return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
+    // `find('a').run()` and `find(1).run()` are one way: where they mean two things the index says
+    // so of each (proven_ref).
+    auto type = typed ? analysis::extract::unpassed(facts.str(facts.refs.receiver_type[ref]))
+                      : std::string{};
+    const auto itself = apart && type.empty() && receiver == "?" ? ref + 1 : 0;
+    return {receiver, std::move(type), itself};
 }
 
 bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
@@ -393,6 +398,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         if (in_code && stays && kind != NodeKind::macro) {
             enclosing = parent;
         }
+    }
+    if ((kind == NodeKind::function || names_type(kind)) && !given &&
+        !facts.block_of(snap.row_def(row)).empty()) {
+        blocked = row;
     }
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:

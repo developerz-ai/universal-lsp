@@ -106,7 +106,7 @@ private:
 
 /// How a reference is written: its receiver, that one's type, and which reference it is
 /// where neither tells it from another.
-using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>;
+using WrittenWay = std::tuple<std::string_view, std::string, std::uint32_t>;
 
 /// An edge speaks for a scope, and for all it writes one way. `apart`: the scope may write
 /// the name where no edge says so (NameSubject::crowded, a guess), so a receiver of another
@@ -208,6 +208,8 @@ struct NameSubject {
     /// The function a function or type is declared in, and the only code that can name
     /// it: kNoRow for none, and where a nested one is visible outside (seen_outside).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where a block or a callback alone sees it (FileFacts::block_of).
+    analysis::index::Row blocked = analysis::index::SymbolTable::kNoRow;
     /// Itself, where it is of a program that a string of its file quotes
     /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
     analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;

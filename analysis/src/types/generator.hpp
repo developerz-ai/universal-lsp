@@ -62,6 +62,8 @@ private:
     TermId element_of(TermId subject, TSNode n, std::string_view step);
     /// The value of `n`, read for one of its elements: a list with a name stays its own.
     TermId read_list(TSNode n, int depth);
+    /// The value of `n`; of a name that no scope binds what the resolver says (scripts, Python).
+    TermId held_value(TSNode n, int depth);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
     /// has the `present` child after it, not null (Swift `if let a = x`).
     void condition_bindings(TSNode n, const NodeRule& r, int depth);
@@ -123,8 +125,6 @@ private:
     bool own_members() const;
     /// What a member is read of: a name nothing here declares may be a type.
     TermId receiver(TSNode n, int depth);
-    /// What a name with no type is given: Python's `kind = Store` may be a class elsewhere.
-    TermId given_value(TSNode value, int depth);
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);

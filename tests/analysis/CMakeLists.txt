@@ -169,11 +169,12 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
             import_files_test.cpp
-            resolve_quoted_programs_test.cpp
+            resolve_quoted_programs_test.cpp resolve_lua_modules_test.cpp
+            resolve_type_counts_test.cpp resolve_cpp_value_names_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
-            resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
@@ -190,7 +191,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_csharp_attributes_test.cpp
             resolve_member_access_test.cpp
-            resolve_swift_values_test.cpp
+            resolve_swift_values_test.cpp resolve_swift_labels_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
             resolve_own_initializer_test.cpp
@@ -215,13 +216,17 @@ ulsp_add_test(analysis_resolve_test
             resolve_package_exports_test.cpp resolve_block_items_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
-            resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_imported_chains_test.cpp resolve_imported_values_test.cpp
+            resolve_meanings_test.cpp resolve_type_guards_test.cpp
+            resolve_declared_constants_test.cpp
+            resolve_literals_test.cpp resolve_loaded_modules_test.cpp
             resolve_nested_types_test.cpp resolve_written_types_test.cpp
             resolve_callable_fields_test.cpp
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
             resolve_callbacks_test.cpp resolve_types_in_place_test.cpp resolve_global_types_test.cpp
             resolve_this_types_test.cpp resolve_flows_test.cpp resolve_own_methods_test.cpp
             members_apart_test.cpp resolve_kept_types_test.cpp
+            resolve_signatures_test.cpp
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp

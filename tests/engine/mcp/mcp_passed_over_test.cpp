@@ -158,15 +158,15 @@ class Big: Till {
           {"More.swift", "extension Big {\n  func open(_ s: String) {}\n}\n"}}},
         {"LabelsSwift", {{"Buffer.swift", R"(class Allocator {
   func <!buffer!>(string: String, limit: Int = 1) {}
-  func fill() { self.<~buffer~>(string: "x") }
+  func fill() { self.<<buffer>>(string: "x") }
 }
 extension Allocator {
   func buffer(capacity: Int) {}
   func buffer(_ bytes: Int..., last: Bool) {}
 }
 func use(a: Allocator) {
-  a.<~buffer~>(string: "x")
-  a.<~buffer~>(string: "x", limit: 2)
+  a.<<buffer>>(string: "x")
+  a.<<buffer>>(string: "x", limit: 2)
   a.buffer(capacity: 1)
   a.buffer(1, 2, last: true)
 }
@@ -176,12 +176,12 @@ func use(a: Allocator) {
 }
 class Big: Till {
   func <~open~>(by n: Int) {}
-  func go() { self.<~open~>(with: "x") }
-  func ho() { <~open~>(with: "x") }
+  func go() { self.<<open>>(with: "x") }
+  func ho() { <<open>>(with: "x") }
   func no() { self.open(by: 1) }
 }
 func f(b: Big, t: Till) {
-  b.<~open~>(with: "k")
+  b.<<open>>(with: "k")
   b.open(by: 2)
   t.<<open>>(with: "k")
 }

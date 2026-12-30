@@ -1,5 +1,6 @@
 // What says which of a base's methods one overrides (extract/signatures.hpp): its parameters
 // as spelled, C++'s words around its name, and the trait a Rust `impl` is of.
+#include "analysis/extract/type_hints.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -102,6 +103,60 @@ TEST(Signatures, TypeScriptSaysWhatAFunctionThatItTakesIsCalledWith) {
     };
     for (const auto& [text, wanted] : cases) {
         EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
+// What each of several signatures accepts, behind its parameters (extract/typescript_accepts.hpp):
+// of the only one nothing is told, and of the function behind them.
+TEST(Signatures, TypeScriptTellsWhatEachOfSeveralAccepts) {
+    const auto accepts = [](const std::string& text) {
+        const auto facts = test::extract("typescript", text);
+        std::string out;
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            const auto said = facts.called_with(d);
+            const auto at = said.find('#');
+            out += at == std::string_view::npos ? "-;" : std::string(said.substr(at + 1)) + ";";
+        }
+        return out;
+    };
+    const std::vector<Case> cases{
+        {"declare function f(a: string): void;", "-;"},
+        {"declare function f(): void;\ndeclare function f(a: string, b?: number): void;", ";s,?n;"},
+        {"function f(a: 'row' | 12 | true): void;\nfunction f(a) {}", "'row'|=|t;-;"},
+        {"declare function f(a: Row, b: any): void;\n// both\ndeclare function f(a: string[]): "
+         "void;",
+         ".,*;a;"},
+        {"declare function f(cb: (a: Row) => void): void;\ndeclare function f(cb: () => Row): "
+         "void;",
+         "c1;c;"},
+        {"declare function f(cb: (...a: any[]) => void): void;\ndeclare function f(a: null): void;",
+         "c99;u;"},
+        {"declare function f(...a: string[]): void;\ndeclare function f(...a: [Row]): void;",
+         "...s;...?;"},
+        {"declare function f<T>(a: T): void;\ndeclare function f<T>(a: T, b: T): void;", "*;.,.;"},
+        {"declare function f<T extends string>(a: T): void;\n"
+         "declare function f<T extends U, U extends T>(a: T): void;",
+         "s;.;"},
+        {"class A { f(this: A, a: object): void; f(a: 'a b'): void; f(a) {} }", "-;o;'';-;"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(accepts(text), wanted) << text;
+    }
+}
+
+// Who counts in how many ways a file writes a name does not count what each call passes.
+TEST(Signatures, AHintIsReadWithoutWhatItsCallsPass) {
+    const std::vector<Case> cases{
+        {"Shop find;'row';t()", "Shop find()"},
+        {"find;'a'|n", "find"},
+        {"on;'data';c1(1) '(0)", "on(1) '(0)"},
+        {"Row<find;'a'(),'await>", "Row<find(),'await>"},
+        {"held:rows,size;Shop find;s()", "held:rows,size;Shop find()"},
+        {"Shop find()", "Shop find()"},
+        {"", ""},
+    };
+    for (const auto& [hint, wanted] : cases) {
+        EXPECT_EQ(extract::unpassed(hint), wanted) << hint;
     }
 }
 

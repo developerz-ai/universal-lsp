@@ -354,6 +354,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             head.visibility = d.hidden ? Visibility::private_ : head.visibility;
         }
         head.modifiers |= special || implicit_.contains(d.name.id) ? modifier::implicit : 0U;
+        head.modifiers |= asked_for(f.language, d.node);
         const bool look = d.doc.empty() && !d.positional;
         if (look && span_key(d.node) != asked) {
             asked = span_key(d.node);
@@ -396,7 +397,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            const auto told = f.language != "ruby" ? std::string(rust_aliased(d.node, source_))
+            const auto told = f.language != "ruby" ? stated_type(f.language, d.node, source_)
                               : d.heading          ? factory_makes(d.node, source_)
                                           : made_by_block(d.node, source_, classes, factories);
             defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's
@@ -454,10 +455,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : script_blocks.around(d.node, outer));
-            const bool kotlin =
-                f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
             auto called =
-                kind == DefKind::method || script || kotlin
+                script || told_by_parameters(f.language, kind)
                     ? parameters_of(f.language, d.node, source_, defs.name_range.back().bytes.begin)
                     : std::string{};
             if (called.empty()) {
@@ -470,7 +469,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.parameters.push_back(intern(called));
             if (counted && (callable(kind) || record_component(d.node))) {
                 add_function(f.arity.edit(), static_cast<std::uint32_t>(defs.size() - 1), d.node,
-                             f.language == "csharp" && d.extension);
+                             {.language = f.language, .source = source_, .extension = d.extension});
             }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());

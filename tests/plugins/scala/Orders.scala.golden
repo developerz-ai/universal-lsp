@@ -23,7 +23,7 @@ L40 class OrderSuite
 language scala
 def module shop.orders @1:1-1:20 name@1:9-1:20 sig="package shop.orders"
 def interface Pricer @6:1-8:2 name@6:7-6:13 sig="trait Pricer"
-  def method Pricer.price @7:3-7:31 name@7:7-7:12 sig="def price(order: Order): Int"
+  def method Pricer.price @7:3-7:31 name@7:7-7:12 mods=abstract sig="def price(order: Order): Int"
 def enum Status @10:1-12:2 name@10:6-10:12 sig="enum Status"
   def enum_member Status.Open @11:8-11:12 name@11:8-11:12 sig="Open"
   def enum_member Status.Paid @11:14-11:18 name@11:14-11:18 sig="Paid"

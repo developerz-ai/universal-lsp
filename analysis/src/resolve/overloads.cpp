@@ -4,6 +4,8 @@
 #include "cpp_lookup.hpp"
 #include "imports.hpp"
 #include "overrides.hpp"
+#include "quoted_programs.hpp"
+#include "swift_labels.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,16 +46,6 @@ bool is_private(const FileRecord& there, std::uint32_t def) {
             defs.kind[owner] != DefKind::interface);
 }
 
-/// The languages where a class has several methods of a name, which the types of the arguments
-/// tell apart, and where a method of a class leaves those it inherits beside it. In C++ it hides
-/// them, but for a `using`. Swift tells them apart by the labels of the arguments first, which no
-/// call here has: only one that some call fits as well stands beside another (one_call_fits), and
-/// of the rest a rename asks (indexer::told_by_labels).
-bool overloads_by_type(std::string_view language) {
-    return language == "java" || language == "kotlin" || language == "csharp" ||
-           language == "cpp" || language == "swift";
-}
-
 std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     while (def != kNone && defs.parent[def] != kNone) {
         def = defs.parent[def];
@@ -61,7 +53,37 @@ std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
     return def;
 }
 
+/// Whether a call that writes `types`, or none, may mean function `def`, by how many that declares.
+bool types_fit(const FileRecord& there, std::uint32_t def, std::optional<std::uint8_t> types) {
+    namespace shape = extract::type_shape;
+    const auto& arity = *there.surface().arity;
+    const auto at = std::ranges::lower_bound(arity.function, def);
+    if (at == arity.function.end() || *at != def) {
+        return true; // not told, or no function
+    }
+    const auto row = static_cast<std::size_t>(at - arity.function.begin());
+    const auto declared = arity.shape.empty() ? std::uint8_t{0} : arity.shape[row];
+    if ((declared & shape::of_class) != 0) {
+        return true;
+    }
+    return types ? *types == (declared & shape::count) : (declared & shape::written) == 0;
+}
+
 } // namespace
+
+Call call_at(FileId file, const extract::FileFacts& facts, std::uint32_t ref) {
+    const auto told = facts.arity->passes(ref);
+    const auto more = facts.refs.context[ref] == RefContext::call ? facts.refs.mixin[ref] : 0U;
+    Call call{.passed = told ? told : facts.refs.passed(ref),
+              .types = std::nullopt,
+              .labels = swift_labels_of(facts, ref),
+              .file = file,
+              .from = scope_of(facts, ref)};
+    if ((more & extract::kTypesWritten) != 0) {
+        call.types = static_cast<std::uint8_t>(more & extract::type_shape::count);
+    }
+    return call;
+}
 
 std::optional<Counts> counts_of(const FileRecord& there, std::uint32_t def) {
     const auto& arity = *there.surface().arity;
@@ -84,7 +106,7 @@ bool takes_no_arguments(const FileRecord& there, std::uint32_t def) {
 
 bool Overloads::in_sight(SymRef target) const {
     const auto& there = in_.rec(target.file);
-    if (!is_private(there, target.def)) {
+    if (!is_private(there, target.def) || there.language == "swift") { // swift_sees() tells
         return true;
     }
     const auto& call = *in_.call_;
@@ -106,17 +128,24 @@ bool Overloads::in_sight(SymRef target) const {
 }
 
 Tri Overloads::takes(SymRef target) const {
-    if (in_.call_ == nullptr || target.def == kNone) {
+    if (untold_ || in_.call_ == nullptr || target.def == kNone) {
         return Tri::yes;
     }
     if (!in_sight(target)) {
         return Tri::no;
     }
     const auto& there = in_.rec(target.file);
+    if (there.language == "swift") {
+        return labels_fit(there, target.def, in_.call_->labels) ? Tri::yes : Tri::no;
+    }
     const auto passed = in_.call_->passed;
+    const bool another = there.language != in_.rec(in_.call_->file).language;
+    if (!another && extract::counts_types(there.language) &&
+        !types_fit(there, target.def, in_.call_->types)) {
+        return Tri::no;
+    }
     // Java calls what Kotlin's class file has: the receiver of an extension is an argument.
-    if (!passed ||
-        (there.language != in_.rec(in_.call_->file).language && there.language != "java")) {
+    if (!passed || (another && there.language != "java")) {
         return Tri::yes;
     }
     const auto counts = counts_of(there, target.def);
@@ -164,6 +193,12 @@ std::vector<SymRef> Overloads::set_aside(std::vector<SymRef>& found) const {
         return {};
     }
     return std::exchange(found, {});
+}
+
+void Overloads::prefer_taking(std::vector<SymRef>& found) const {
+    if (auto refused = set_aside(found); !refused.empty()) {
+        found = std::move(refused);
+    }
 }
 
 std::vector<SymRef> Overloads::above(const std::vector<SymRef>& own,
@@ -256,8 +291,14 @@ void Overloads::settle(Outcome& o) const {
     }
     const bool of_library = in_.call_->of_library && !o.certain();
     const auto extends = [&](SymRef t) {
-        const auto& defs = in_.rec(t.file).surface().defs;
-        return t.def != kNone && (defs.modifiers[t.def] & extract::modifier::receiver) != 0;
+        const auto& there = in_.rec(t.file);
+        const auto& defs = there.surface().defs;
+        // `extension View { func open() {} }` adds it to a class of the library.
+        const bool swift = there.language == "swift" && t.def != kNone &&
+                           defs.parent[t.def] == kNone &&
+                           extract::is_member(there.surface(), t.def);
+        return swift ||
+               (t.def != kNone && (defs.modifiers[t.def] & extract::modifier::receiver) != 0);
     };
     auto left = o.targets;
     std::erase_if(left,
@@ -316,7 +357,7 @@ bool Overloads::inherits(const Asked& of, SymRef member) const {
     if (package_only(there, member.def)) {
         return near && there.package == in_.rec(of.cls.file).package;
     }
-    if (there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
+    if (untold_ || there.surface().defs.visibility[member.def] != extract::Visibility::protected_ ||
         (there.language == "java" && near)) {
         return true;
     }
@@ -348,51 +389,26 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
         const auto& record = in_.rec(at.file);
         Lookup there(in_.ws_, at.file, record.surface(), in_.consulted_, in_.stems_);
         for (const auto row : record.bases.find(at.def)) {
-            const auto base = there.proven_base(row);
-            // One that is not here says nothing, and a C# class has no method of an interface's.
-            if (!base || (language == "csharp" && is_interface(*base) && !is_interface(cls)) ||
-                !asked.insert({base->file, base->def}).second) {
-                continue;
-            }
-            in_.ws_.candidates_examined.step(); // a class asked
-            classes.push_back(*base);
-            const auto members = in_.direct_members(*base, name, context, false);
-            for (const auto member : members) {
-                if (inherits(of, member) && stands_beside(member, found, members)) {
-                    found.push_back(member);
+            const auto proven = there.proven_base(row);
+            // One that is not here says nothing, one of Swift that most likely is stays a doubt.
+            const auto bases =
+                proven ? std::vector{*proven}
+                       : detail::swift_likely_bases(in_.ws_, at.file, row, in_.consulted_);
+            for (const auto base : bases) {
+                // A C# class has no method of an interface's.
+                if ((language == "csharp" && is_interface(base) && !is_interface(cls)) ||
+                    !asked.insert({base.file, base.def}).second) {
+                    continue;
+                }
+                in_.ws_.candidates_examined.step(); // a class asked
+                classes.push_back(base);
+                const auto members = in_.direct_members(base, name, context, false);
+                for (const auto member : members) {
+                    if (inherits(of, member) && stands_beside(member, found, members)) {
+                        found.push_back(member);
+                    }
                 }
             }
-        }
-    }
-}
-
-void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& found) const {
-    const auto& record = in_.rec(target.file);
-    const auto partial = [&](SymRef def) {
-        return (in_.rec(def.file).surface().defs.modifiers[def.def] & extract::modifier::partial) !=
-               0;
-    };
-    const bool swift = record.language == "swift"; // `extension Till`, in any file
-    // A `partial` method is one, declared here and written there.
-    if (!swift && (record.language != "csharp" || !partial(cls) || partial(target))) {
-        return;
-    }
-    for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
-        in_.ws_.candidates_examined.step();
-        if (e.ref == target || e.family != record.family || !in_.reachable(e)) {
-            continue;
-        }
-        const auto other = class_of(e.ref);
-        if (swift ? other != cls
-                  : !other || !partial(*other) || partial(e.ref) ||
-                        detail::csharp_kin(in_.ws_, target.file, e.ref.file) ==
-                            CSharpProjects::Kin::none) {
-            continue;
-        }
-        // `void IDoor.Open() {}` takes what the `Open()` of another part takes, and is not it.
-        if (stands_beside(e.ref, swift ? found : std::vector<SymRef>{}) &&
-            std::ranges::find(found, e.ref) == found.end()) {
-            found.push_back(e.ref);
         }
     }
 }
@@ -405,12 +421,6 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         in_.reading_ == Reading::value || (o.in_doubt && o.targets.size() > 1)) {
         return; // a guess by the name alone has them all
     }
-    const auto* language = in_.ws_.languages.find(in_.self_.language);
-    // Kotlin's `super(1)`: no class has the constructors of its base beside its own.
-    const auto makes = [&](std::string_view name) {
-        return language != nullptr &&
-               std::ranges::find(language->constructors(), name) != language->constructors().end();
-    };
     auto found = o.targets;
     for (const auto target : o.targets) {
         if (target.def == kNone) {
@@ -421,7 +431,7 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
         in_.consulted_.insert(name); // `start()` of an imported `open as start`
         if (!extract::callable(there.surface().defs.kind[target.def]) ||
             in_.ws_.names.by_name(name).size() <= found.size() || // nothing else is called that
-            makes(in_.ws_.strings.str(name))) {
+            constructs(in_.self_.language, name)) {
             continue;
         }
         if (const auto cls = class_of(target)) {
@@ -435,6 +445,13 @@ void Overloads::or_passed_over(Outcome& o, std::uint32_t ref) const {
                     if (!outside.in_doubt && stands_beside(function, found)) {
                         found.push_back(function);
                     }
+                }
+            }
+        } else if (there.language == "swift" && there.surface().defs.parent[target.def] == kNone) {
+            // `func free(_ n: Int)` of the file, and of another one of its module.
+            for (const auto function : in_.swift_module(name, context).targets) {
+                if (stands_beside(function, found)) {
+                    found.push_back(function);
                 }
             }
         }

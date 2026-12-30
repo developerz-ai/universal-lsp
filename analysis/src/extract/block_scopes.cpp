@@ -104,6 +104,11 @@ Span seen_within(const FileFacts& facts, std::uint32_t def) {
     return block.empty() && of_a_function ? facts.defs.range[around].bytes : block;
 }
 
+bool seen_at(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
+    const auto seen = seen_within(facts, def);
+    return seen.empty() || (seen.begin <= at && at < seen.end);
+}
+
 std::string_view given_to(const FileFacts& facts, std::uint32_t def) {
     const auto object = facts.receiver_of(def);
     if (facts.defs.kind[def] != DefKind::function || object.empty() ||

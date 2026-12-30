@@ -112,10 +112,23 @@ void Solver::link(VarId a, VarId b, std::uint32_t reason) {
     changed(b);
 }
 
+/// What another file has, or a call gives that it has: of no other term it is asked by which calls
+/// a variable got it (detail::CalledTypes).
+static void comes(TypeStore& store, VarId variable, TermId t, std::uint32_t reason) {
+    if (!store.passed().kept()) {
+        return;
+    }
+    const auto kind = store.term(t).kind;
+    if (kind == TermKind::foreign || kind == TermKind::external || kind == TermKind::nominal) {
+        store.passed().comes(variable, t, reason);
+    }
+}
+
 void Solver::bind(VarId root, TermId t, std::uint32_t reason) {
     auto& v = store_.var(root);
     v.binding = t;
     v.reason = reason;
+    comes(store_, root, t, reason);
     changed(root);
 }
 
@@ -207,6 +220,7 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             if (bound == store_.unknown()) {
                 absorb(r, other, reason); // poisoned: still met, still decomposed
             } else if (bound != kNoId) {
+                comes(store_, r, other, reason);
                 pairs_.push_back({.a = flat_binding(r), .b = other, .owner = r});
             } else if (other != store_.unknown() && doubts_.type_parameters.contains(r)) {
                 poison(r, reason); // `T` and a `Row`: two shapes, as in any conflict

@@ -194,6 +194,11 @@ with the same token), the next is of one of the rest: a nesting of any depth one
 cannot spell (Swift's `self.cube[0][1][2] = l`; `self.make[0]()[0] = l` stops at the `()`).
 `(#not-has-parent? @c dotted_name)` looks one node up, `(#not-has-ancestor? @c dotted_name)` all the
 way: prefer the first on a pattern that matches every name of a file.
+"At the top level" is `(#has-parent? @c program)` too, on a pattern that starts at the declaration:
+`(program [(lexical_declaration ...) ...])` keeps a match open for each alternative until the file
+ends: 34 of them were a fifth of TypeScript's `facts` query
+([measured](../engine/performance.md#measured-patterns-that-start-at-the-root-2026-12-30)).
+`scripts/lint/root-patterns.ts` allows 6.
 `(#has-field? @c source)` holds when the node has a child in that field. Ask it where the field
 comes after a list the pattern goes through: written as `source: (_)` behind the list, each entry
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.

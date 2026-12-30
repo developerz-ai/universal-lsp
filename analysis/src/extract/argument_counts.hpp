@@ -35,10 +35,18 @@ std::optional<Takes> taken_by(TSNode list);
 bool record_component(TSNode node);
 
 /// The rows of Arity for reference `ref`, the call named `name`, and definition `def` at
-/// `function`; none where the syntax does not say. `on_first`: C#'s `M(this Store s)`, whose
-/// first parameter is what stands before the dot in `s.M()`, and an argument in `Ext.M(s)`.
+/// `function`; none where the syntax does not say.
 void add_call(Arity& arity, std::uint32_t ref, TSNode name);
-void add_function(Arity& arity, std::uint32_t def, TSNode function, bool on_first);
+
+struct WrittenIn {
+    std::string_view language;
+    std::string_view source;
+    /// Of C#'s `M(this Store s)` the first parameter is what stands before the dot in `s.M()`, and
+    /// an argument in `Ext.M(s)`.
+    bool extension = false;
+};
+
+void add_function(Arity& arity, std::uint32_t def, TSNode function, const WrittenIn& in);
 
 } // namespace ulsp::analysis::extract::detail
 

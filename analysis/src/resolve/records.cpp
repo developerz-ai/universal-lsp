@@ -5,6 +5,7 @@
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "quoted_programs.hpp"
 #include "shared_packages.hpp"
@@ -263,8 +264,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
-            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
-                break; // what the file or a target is called, no definition of it
+            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift" ||
+                speaks_lua(r.language)) {
+                break; // what the file or a target is called, or what it returns: no name of it
             }
             if (!extract::made_of(r.surface().str(aliases.target[i])).empty()) {
                 r.made = i;
@@ -358,20 +360,40 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
            (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
 }
 
-std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+/// The one of `wanted` that has the name of `def` and is declared where it is.
+template <class Wanted>
+static std::optional<std::uint32_t> beside(const FileRecord& r, std::uint32_t def, Wanted wanted) {
     const auto& facts = r.surface();
     const auto& defs = facts.defs;
-    if (r.unseen_names != extract::UnseenNames::es_module ||
-        defs.kind[def] != extract::DefKind::interface) {
-        return std::nullopt;
-    }
     const auto rows = r.by_name.find(r.def_name[def]);
     const auto at = std::ranges::find_if(rows, [&](std::uint32_t row) {
-        return (defs.kind[row] == extract::DefKind::constant ||
-                defs.kind[row] == extract::DefKind::variable) &&
-               defs.parent[row] == defs.parent[def] && facts.block_of(row) == facts.block_of(def);
+        return wanted(defs.kind[row]) && defs.parent[row] == defs.parent[def] &&
+               facts.block_of(row) == facts.block_of(def);
     });
     return at == rows.end() ? std::nullopt : std::optional(*at);
+}
+
+static bool type_alone(extract::DefKind kind) {
+    return extract::names_type(kind) && !extract::names_value(kind);
+}
+
+static bool holds_value(extract::DefKind kind) {
+    return kind == extract::DefKind::constant || kind == extract::DefKind::variable;
+}
+
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+    const bool asks =
+        r.unseen_names == extract::UnseenNames::es_module && type_alone(r.surface().defs.kind[def]);
+    return asks ? beside(r, def, holds_value) : std::nullopt;
+}
+
+std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def) {
+    const auto& facts = r.surface();
+    const auto type = facts.str(facts.defs.type[def]);
+    const bool written = !type.empty() && type.find_first_of(" (") == std::string_view::npos;
+    const bool asks = r.unseen_names == extract::UnseenNames::es_module && written &&
+                      holds_value(facts.defs.kind[def]);
+    return asks ? beside(r, def, type_alone) : std::nullopt;
 }
 
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
@@ -382,7 +404,7 @@ std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
 
 bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
     const auto& im = facts.imports;
-    if (im.reexport[i] != 0) {
+    if (im.reexport[i] != 0 || returns_import(facts, i)) {
         return true;
     }
     if (facts.language != "python" || im.bound_count[i] == 0) {
@@ -395,7 +417,7 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
 
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
     const auto& im = facts.imports;
-    return im.bound_count[i] == 0 ||
+    return im.bound_count[i] == 0 || returns_import(facts, i) ||
            (facts.language == "python" && facts.str(im.bound_names[im.first_bound[i]]) == "*");
 }
 

@@ -150,6 +150,12 @@ constexpr bool classes_scope_types(Style style) noexcept {
            style == Style::swift;
 }
 
+/// Whether functions of one scope may share a name and be told apart by what they take.
+constexpr bool overloads_functions(Style style) noexcept {
+    return style == Style::java || style == Style::csharp || style == Style::kotlin ||
+           style == Style::swift;
+}
+
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::tokens) + 1);

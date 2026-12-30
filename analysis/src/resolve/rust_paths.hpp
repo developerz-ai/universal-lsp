@@ -64,6 +64,8 @@ struct RustTrace {
 /// What a lookup that reads the `use`s of the file at `path` consults, whatever the
 /// name: a change to one can give any name.
 std::string rust_uses_of(std::string_view path);
+/// The same of the `extern crate`s of a crate's root, which may name one in all of its files.
+std::string rust_crates_of(std::string_view path);
 
 /// `inner::name`, or `name` in a file's own module.
 std::string rust_joined(std::string_view inner, std::string_view name);
@@ -110,15 +112,24 @@ public:
     RustFound macros_of_crates(FileId file, std::string_view name, RustTrace& trace);
     /// What the name `use`, of `from`, binds leads to.
     RustFound used(const RustSpace& from, const RustUse& use, RustNeed need, RustTrace& trace);
-    /// The root of crate `name`, as the code of `from` names crates: its package's library,
-    /// a dependency, an `extern crate` of its crate's root. `external`: one that is not here.
+    /// The root of crate `name`, as the code of `from` names crates: an `extern crate` of its
+    /// crate's root, its package's library, a dependency. `external`: one that is not here.
     RustFound crate_named(const RustSpace& from, std::string_view name, RustTrace& trace);
     /// `start`, what `name` is in `from`, and what a path from there may start at where a build
     /// leaves that out: a crate of the manifest, `std` and its like, or any where no manifest says.
     RustFound or_crate(RustFound start, const RustSpace& from, std::string_view name,
                        RustTrace& trace);
-    /// The files `use` goes through: the last module it names.
-    RustFound files(FileId file, const RustUse& use, RustTrace& trace);
+    /// `name` in what `modules` are, by a glob of `from`.
+    RustFound shown(RustFound modules, const RustSpace& from, std::string_view name, RustNeed need,
+                    RustTrace& trace);
+    /// The files `use` goes through: the last module it names. `start`: what its first name is,
+    /// where that is not the module's to say.
+    RustFound files(FileId file, const RustUse& use, const std::optional<RustFound>& start,
+                    RustTrace& trace);
+
+    /// Which edition the code of `file` is in; 0: no manifest says.
+    std::uint16_t edition(FileId file) { return layout_.edition(file); }
+
     /// What becomes of the items of `call`, a row of FileFacts::given of `file`, where that
     /// is one of another's items after both macros.
     RustHands hands(FileId file, std::uint32_t call, RustTrace& trace);

@@ -1,0 +1,58 @@
+// The types that calls of functions of another file give, each named by what its call passes: the
+// term of `repo.find('a')` is `find;'a'()` once all is solved (extract::kPasses), and that of
+// `repo.find(1)` `find;n()`. Before that they are one term, which one variable may get by both.
+#ifndef ULSP_ANALYSIS_SRC_TYPES_CALLED_TYPES_HPP
+#define ULSP_ANALYSIS_SRC_TYPES_CALLED_TYPES_HPP
+
+#include "analysis/types/solver.hpp"
+
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::types::detail {
+
+class CalledTypes {
+public:
+    /// Reads what `solver` has solved, and gives each such term the name that says what all calls
+    /// pass that give it: from now on Solver::zonk() gives that. In a file that keeps nothing of
+    /// its calls (PassedArguments) nothing changes. `array`: the type of a list.
+    CalledTypes(TypeStore& store, Solver& solver, std::string_view array, std::string_view source);
+
+    /// `type`, which Solver::zonk() gave for `origin`, where the calls are known that this very
+    /// value came by: named by those alone.
+    TermId of(TermId origin, TermId type);
+
+private:
+    using Came = PassedArguments::Came;
+
+    /// What the arguments of constraint `call` are, `'a';n`; kNotTold. Read once: it is asked for
+    /// the term that the call gives, and for each value that came by it.
+    const std::string& passed(std::uint32_t call);
+    std::string arguments(const PassedArguments::Call& call) const;
+    std::string mark(TSNode argument, TermId type) const;
+    /// The name of `t` for calls that pass one of `ways`.
+    Sym named(const Term& t, std::vector<std::string> ways);
+
+    TermId named(TermId type, TermId origin, int depth);
+    /// The receiver of `type`, a member of another file's type, as `reason` read it.
+    TermId receiver(TermId type, std::uint32_t reason, int depth);
+    std::span<const Came> came_to(TermId origin);
+
+    /// No deeper than a path is (Solver::foreign).
+    static constexpr int kDeepest = 12;
+
+    TypeStore& store_;
+    Solver& solver_;
+    std::string_view array_;
+    std::string_view source_;
+    std::vector<PassedArguments::Made> made_; // by the term, then by the call
+    std::vector<Came> came_;                  // by the variable that it is one with now
+    FlatMap<VarId, TermId> known_;
+    FlatMap<std::uint32_t, std::string> passed_; // by the constraint
+};
+
+} // namespace ulsp::analysis::types::detail
+
+#endif // ULSP_ANALYSIS_SRC_TYPES_CALLED_TYPES_HPP

@@ -14,6 +14,7 @@
 #include "records.hpp"
 #include "shared_packages.hpp"
 #include "synthesize.hpp"
+#include "type_guards.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -241,6 +242,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         lookup.rust_imports(rec.imports);
         import_edges(ws, file, consulted, edges);
         RunBy run_by(facts, rules_of(ws, rec.language).runs);
+        const bool script = rec.unseen_names == extract::UnseenNames::es_module;
+        TypeGuards guards(lookup);
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
@@ -269,7 +272,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 continue;
             }
             ws.on_trust = false;
-            auto o = lookup.resolve(r);
+            auto o = script ? guards.narrowed(r, lookup.resolve(r)) : lookup.resolve(r);
             if (rec.language == "python" && !o.found()) {
                 if (auto value = PythonUses(lookup).value(r); value.found()) {
                     o = std::move(value);

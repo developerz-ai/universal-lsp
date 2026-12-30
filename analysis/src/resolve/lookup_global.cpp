@@ -167,6 +167,9 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     if (context == RefContext::call && self_.language != "cpp") {
         std::vector<SymRef> others; // of another file: no use of theirs is in doubt for it
         move_miscounted(ws_, found, passed_, others);
+        if (self_.language == "swift") {
+            Overloads(*this).prefer_taking(found);
+        }
     }
     certain = cpp_entities(found) || certain;
     o = Outcome::of(std::move(found), Provenance::name_unique);

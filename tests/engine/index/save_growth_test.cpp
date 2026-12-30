@@ -214,6 +214,33 @@ TEST(SaveGrowth, AnEditDoesTheSameWorkInAWorkspaceTenTimesTheSize) {
 
 constexpr int modules = 800;
 
+struct Edit {
+    std::string what;
+    std::string path;
+    std::string text;
+    std::string back; // "": it goes again
+};
+
+std::string within(std::string text, const std::string& at, const std::string& more) {
+    return text.insert(text.find(at), more);
+}
+
+/// Each of `edits`, and the way back, resolves the file and a few beside it, of `files`.
+void news_to_none(Edited& repo, const std::vector<Edit>& edits, int files) {
+    for (const auto& edit : edits) {
+        SCOPED_TRACE(edit.what);
+        const auto there = repo.after(edit.path, edit.text).resolved;
+        const auto back =
+            (edit.back.empty() ? repo.after_removing(edit.path) : repo.after(edit.path, edit.back))
+                .resolved;
+        std::printf("measured: %-36s %llu of %d resolved, %llu back\n", edit.what.c_str(),
+                    static_cast<unsigned long long>(there), files,
+                    static_cast<unsigned long long>(back));
+        EXPECT_LE(there, 4U);
+        EXPECT_LE(back, 4U);
+    }
+}
+
 /// A Python project of a package `shop` that all of it is built on, as Django's `db.models` is: it
 /// has its names by stars, its modules import each other, and `shop/util.py` is in none of these
 /// circles. Each of the 800 modules uses all of that at its top, where Python may be half way
@@ -259,16 +286,6 @@ TEST(SaveGrowth, AnEditOfAPythonModuleThatAllUseIsNewsToNone) {
         std::ofstream(root / "shop/util.py", std::ios::binary) << kUtil;
     });
 
-    struct Edit {
-        std::string what;
-        std::string path;
-        std::string text;
-        std::string back; // "": it goes again
-    };
-
-    const auto within = [](std::string text, const std::string& at, const std::string& more) {
-        return text.insert(text.find(at), more);
-    };
     const std::vector<Edit> edits{
         {"an import of a library", "shop/util.py", "import zlib\n" + kUtil, kUtil},
         {"one that all have", "shop/fields.py", "import os\n" + kFields, kFields},
@@ -286,18 +303,7 @@ TEST(SaveGrowth, AnEditOfAPythonModuleThatAllUseIsNewsToNone) {
         {"a new package", "far/__init__.py", "import os\n", ""},
         {"a new list of names", "far/names.py", "__all__ = [\"join\"]\n", ""},
     };
-    for (const auto& edit : edits) {
-        SCOPED_TRACE(edit.what);
-        const auto there = repo.after(edit.path, edit.text).resolved;
-        const auto back =
-            (edit.back.empty() ? repo.after_removing(edit.path) : repo.after(edit.path, edit.back))
-                .resolved;
-        std::printf("measured: %-36s %llu of %d resolved, %llu back\n", edit.what.c_str(),
-                    static_cast<unsigned long long>(there), modules + 6,
-                    static_cast<unsigned long long>(back));
-        EXPECT_LE(there, 4U);
-        EXPECT_LE(back, 4U);
-    }
+    news_to_none(repo, edits, modules + 6);
     // `from . import late` is written before the file is, and every module has such an import.
     repo.after("app/waits.py", "from . import late\n");
     EXPECT_LE(repo.after("app/late.py", "LIMIT = 3\n").resolved, 4U);
@@ -306,6 +312,50 @@ TEST(SaveGrowth, AnEditOfAPythonModuleThatAllUseIsNewsToNone) {
     EXPECT_GE(repo.after("shop/fields.py", within(kFields, "class CharField", "Field = None\n\n\n"))
                   .resolved,
               static_cast<std::uint64_t>(modules));
+}
+
+const std::string kRepo = "import { Other, Row } from './row';\n\n"
+                          "export class Repo {\n  row = new Row();\n  other = new Other();\n"
+                          "  find(): Row {\n    return this.row;\n  }\n}\n\n"
+                          "export const repo = new Repo();\n";
+
+// What `repo.find()` gives rests on the class, on the constant and on the method of another file:
+// on what those are, and on nothing else that is written there.
+TEST(SaveGrowth, AnEditOfATypeScriptValueThatAllUseIsNewsToNone) {
+    Edited repo([](const fs::path& root) {
+        fs::create_directories(root / "db");
+        fs::create_directories(root / "app");
+        std::ofstream(root / "db/repo.ts", std::ios::binary) << kRepo;
+        std::ofstream(root / "db/row.ts", std::ios::binary)
+            << "export class Row { run(): void {} }\nexport class Other { run(): void {} }\n";
+        for (int i = 0; i < modules; ++i) {
+            const std::string n = std::to_string(i);
+            const std::string before = std::to_string(i == 0 ? 1 : i - 1);
+            std::ofstream(root / ("app/m" + n + ".ts"), std::ios::binary)
+                << "import { repo } from '../db/repo';\nimport { run" + before + " } from './m" +
+                       before + "';\n\nexport function run" + n +
+                       "(): void {\n  repo.find().run();\n  run" + before + "();\n}\n";
+        }
+    });
+    news_to_none(
+        repo,
+        {
+            {"an import of a library", "db/repo.ts", "import zlib from 'zlib';\n" + kRepo, kRepo},
+            {"a constant", "db/repo.ts", within(kRepo, "export class", "export const LIMIT = 3;\n"),
+             kRepo},
+            {"a function at the end", "db/repo.ts",
+             kRepo + "\nexport function end(): number {\n  return 1;\n}\n", kRepo},
+            {"a method before it", "db/repo.ts", within(kRepo, "  find()", "  shut(): void {}\n"),
+             kRepo},
+            {"its body", "db/repo.ts", within(kRepo, "    return this", "    this.shut?.();\n"),
+             kRepo},
+            {"a new file that uses it", "app/new_use.ts",
+             "import { repo } from '../db/repo';\nrepo.find().run();\n", ""},
+        },
+        modules + 2);
+    auto other = kRepo;
+    other.replace(other.find("find(): Row"), 11, "find(): Other");
+    EXPECT_GE(repo.after("db/repo.ts", other).resolved, static_cast<std::uint64_t>(modules));
 }
 
 /// What a command allocates that starts from a saved index: to answer, and to take in one

@@ -18,6 +18,7 @@
 namespace ulsp::lsp::detail {
 namespace {
 
+using analysis::extract::seen_at;
 using analysis::graph::Provenance;
 
 bool proven(const indexer::QueryEdge& edge) noexcept {
@@ -163,10 +164,14 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
             source = row == kNoRow ? indexer::kNoIndex : snap.row_node(row);
         }
         if (source != indexer::kNoIndex) {
+            const bool bare = ask.indexed && facts.refs.receiver[cursor.index].length == 0;
             std::set<Row> seen;
             for (const indexer::QueryEdge& e : ask.uses(source, cursor.name)) {
-                const Row row = snap.graph().ref(e.node).row;
-                if (seen.insert(row).second) {
+                const auto& target = snap.graph().ref(e.node);
+                const Row row = target.row;
+                const bool hidden = bare && target.file == *ctx.file &&
+                                    !seen_at(facts, snap.row_def(row), cursor.begin);
+                if (!hidden && seen.insert(row).second) {
                     out.push_back(symbol_for_row(ask.service, ctx.folder, ctx.snap, row, proven(e),
                                                  ask.stop));
                 }
@@ -179,7 +184,7 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
             facts.language == "python" ? ask.view->tree() : analysis::parse::TreeHandle{};
         if (!python_attribute_selector(cursor_node(tree, cursor))) {
             for (const auto d : ask.view->declared(ask.stop).called(cursor.name)) {
-                if (visible_from(facts, d, cursor.enclosing)) {
+                if (visible_from(facts, d, cursor.enclosing) && seen_at(facts, d, cursor.begin)) {
                     out.push_back(ask.symbol(d, true, cursor.name));
                 }
             }

@@ -49,8 +49,18 @@ void Generator::hand_on(Binding& name) {
     }
 }
 
+TermId Generator::held_value(TSNode n, int depth) {
+    const auto* r = script() || rules_.style == Style::python ? rule(n) : nullptr;
+    const bool elsewhere =
+        r != nullptr && r->role == Role::identifier && lookup(text(n)) == nullptr;
+    return elsewhere ? receiver(n, depth) : expr(n, depth);
+}
+
 TermId Generator::read_list(TSNode n, int depth) {
     const auto* r = rule(n);
+    if (r != nullptr && r->role == Role::identifier && script() && lookup(text(n)) == nullptr) {
+        return receiver(n, depth); // `rows[0]` of an import
+    }
     if (r != nullptr && r->role == Role::identifier && holds_anything()) {
         return identifier(n, *r, false);
     }
@@ -94,11 +104,12 @@ void Generator::new_variable(TSNode target, TermId x, bool declares, bool global
 bool Generator::writes_var(TSNode target) {
     const auto name = text(target);
     auto at = scopes_.size() - 1;
-    while (at > 0 && !scopes_[at].function && !scopes_[at].names.contains(name)) {
+    while (at > 0 && !scopes_[at].function && !scopes_[at].space &&
+           !scopes_[at].names.contains(name)) {
         --at;
     }
-    if (scopes_[at].names.contains(name)) {
-        return true;
+    if (const auto known = scopes_[at].names.find(name); known != scopes_[at].names.end()) {
+        return !known->second.constant; // `interface Till {}`, beside `var Till: TillMaker`
     }
     const auto body = scopes_[at].function ? at + 1 : at;
     if (scopes_.size() - 1 <= body) {

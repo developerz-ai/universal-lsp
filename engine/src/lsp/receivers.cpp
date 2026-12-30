@@ -42,7 +42,7 @@ Receiver Reader::receiver() {
     case TypeVia::type:
         return value(type, owners_.here(), enclosing);
     case TypeVia::call_result:
-        return result(owners_.function(type, owners_.here()));
+        return result(owners_.function(analysis::extract::called(type).name, owners_.here()));
     case TypeVia::member_path:
         return along(type);
     case TypeVia::none:
@@ -151,7 +151,7 @@ Receiver Reader::along(std::string_view path, std::optional<Receiver> at) {
                 step.remove_prefix(1);
             }
             const bool instance = step.ends_with("()~.");
-            const auto name = step.substr(0, step.find_first_of("(~"));
+            const auto name = step.substr(0, step.find_first_of("(;~"));
             const auto found = member(*at, name);
             // `new()~.`: an instance of the class, unless it has its own `new`.
             at = found      ? result(found, at->types.front())
@@ -174,7 +174,7 @@ Receiver Reader::base(std::string_view step) {
         return value(step.substr(0, step.size() - 2), owners_.here(), enclosing);
     }
     if (step.ends_with("()")) {
-        return result(owners_.function(step.substr(0, step.size() - 2), owners_.here()));
+        return result(owners_.function(analysis::extract::called(step).name, owners_.here()));
     }
     const auto seen = binding(step);
     if (seen.row) {

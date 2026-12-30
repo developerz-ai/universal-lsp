@@ -142,8 +142,8 @@ struct Refs {
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
 
-    /// How many arguments call `row` passes, in the languages where that says which function of
-    /// the name is meant (named_by_arity); nullopt where it is not told.
+    /// How many arguments call `row` passes, where that says which function of the name is meant
+    /// (named_by_arity); nullopt where it is not told.
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
         const auto of = mixin[row];
         const bool told = context[row] == RefContext::call && of != 0 && of < kTypesWritten;

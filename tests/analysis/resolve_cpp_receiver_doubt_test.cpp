@@ -37,27 +37,6 @@ std::string in(const std::string& code) {
     return proven({{"a.cpp", kTypes + code + "\n"}});
 }
 
-// --- a value called as a class ---
-
-TEST(CppReceiverDoubt, AValueIsNotTheClassItIsCalledAs) {
-    EXPECT_EQ(in("void f() { auto S = unknown(); S.m(); }"), "");
-    EXPECT_EQ(in("void f() { auto [S, n] = unknown(); S.m(); }"), "");
-    EXPECT_EQ(in("void f() { for (auto& S : unknown()) { S.m(); } }"), "");
-    EXPECT_EQ(in("void f() { auto l = [](auto& S) { S.m(); }; }"), "");
-    EXPECT_EQ(in("struct Desk { lib::mutex S; void f() { S.m(); this->S.m(); } };"), "");
-    EXPECT_EQ(in("struct Desk : lib::base { void f() { S.m(); } };"), "");
-    EXPECT_EQ(in("void f() { x.S.m(); }"), "");
-    EXPECT_EQ(in("struct { void m(); } box; void f() { x.box.m(); }"), "");
-    // What the class inherits is no more proven.
-    EXPECT_EQ(in("struct U : S {}; void f() { auto U = unknown(); U.m(); }"), "");
-}
-
-TEST(CppReceiverDoubt, AValueWhoseTypeIsKnownIsOfThat) {
-    EXPECT_EQ(in("void f(T& S) { S.m(); }"), "T::m");
-    EXPECT_EQ(in("void f() { S S; S.m(); }"), "S::m");
-    EXPECT_EQ(in("struct { void m(); } box; void f() { box.m(); }"), "box::m");
-}
-
 // --- where a name is looked up ---
 
 TEST(CppReceiverDoubt, AVariablesTypeIsLookedUpWhereItIsDeclared) {

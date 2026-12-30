@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -241,8 +242,11 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         const auto existing = scopes_.back().names.find(text(name));
         const bool known = existing != scopes_.back().names.end();
         if (r->role == Role::function && known) {
-            existing->second.overloaded = existing->second.overloaded || existing->second.constant;
-            existing->second.several = overloads_functions(rules_.style);
+            auto& first = existing->second;
+            first.overloaded = first.overloaded || first.constant;
+            const auto gives = first.gives.empty() ? std::string_view{} : returned(c, source_);
+            first.several = first.several || overloads_functions(rules_.style) ||
+                            (!gives.empty() && gives != first.gives);
         } else if (r->role == Role::function) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).
@@ -250,7 +254,9 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .annotated = false,
                                  .scheme = std::nullopt,
                                  .arity = kNoId,
-                                 .hoisted = rules_.closed_classes});
+                                 .hoisted = rules_.closed_classes,
+                                 .gives = script() && scopes_.size() == 1 ? returned(c, source_)
+                                                                          : std::string_view{}});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
             if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`

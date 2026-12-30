@@ -25,7 +25,9 @@ public:
     Outcome member(const TypeIn& in, std::string_view name, extract::RefContext context);
 
 private:
-    enum class Part : std::uint8_t { no, of_script, of_all };
+    /// `elsewhere`: a script's, or of all the files of another project, which may be another
+    /// program's.
+    enum class Part : std::uint8_t { no, elsewhere, of_all };
     Part part(SymRef type) const;
 
     Lookup& lookup_;

@@ -110,6 +110,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;
+    r.attribute_suffix = rules.attribute_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
@@ -359,20 +360,40 @@ bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string
            (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
 }
 
-std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+/// The one of `wanted` that has the name of `def` and is declared where it is.
+template <class Wanted>
+static std::optional<std::uint32_t> beside(const FileRecord& r, std::uint32_t def, Wanted wanted) {
     const auto& facts = r.surface();
     const auto& defs = facts.defs;
-    if (r.unseen_names != extract::UnseenNames::es_module ||
-        defs.kind[def] != extract::DefKind::interface) {
-        return std::nullopt;
-    }
     const auto rows = r.by_name.find(r.def_name[def]);
     const auto at = std::ranges::find_if(rows, [&](std::uint32_t row) {
-        return (defs.kind[row] == extract::DefKind::constant ||
-                defs.kind[row] == extract::DefKind::variable) &&
-               defs.parent[row] == defs.parent[def] && facts.block_of(row) == facts.block_of(def);
+        return wanted(defs.kind[row]) && defs.parent[row] == defs.parent[def] &&
+               facts.block_of(row) == facts.block_of(def);
     });
     return at == rows.end() ? std::nullopt : std::optional(*at);
+}
+
+static bool type_alone(extract::DefKind kind) {
+    return extract::names_type(kind) && !extract::names_value(kind);
+}
+
+static bool holds_value(extract::DefKind kind) {
+    return kind == extract::DefKind::constant || kind == extract::DefKind::variable;
+}
+
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+    const bool asks =
+        r.unseen_names == extract::UnseenNames::es_module && type_alone(r.surface().defs.kind[def]);
+    return asks ? beside(r, def, holds_value) : std::nullopt;
+}
+
+std::optional<std::uint32_t> made_by(const FileRecord& r, std::uint32_t def) {
+    const auto& facts = r.surface();
+    const auto type = facts.str(facts.defs.type[def]);
+    const bool written = !type.empty() && type.find_first_of(" (") == std::string_view::npos;
+    const bool asks = r.unseen_names == extract::UnseenNames::es_module && written &&
+                      holds_value(facts.defs.kind[def]);
+    return asks ? beside(r, def, type_alone) : std::nullopt;
 }
 
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {

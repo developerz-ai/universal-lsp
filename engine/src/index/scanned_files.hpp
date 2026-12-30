@@ -45,6 +45,10 @@ struct Pass {
     friend auto operator<=>(const Pass&, const Pass&) = default;
 };
 
+/// Whether `pass` reads the files of `language`: at home are those that share names with its
+/// group's, or use them as a page does a script's.
+bool reads(std::string_view language, const Pass& pass);
+
 /// Which files `pass` reads. That follows from their language, so it is worked out for each
 /// language and looked up for each file.
 class PassFiles {

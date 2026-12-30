@@ -208,9 +208,10 @@ private:
         }
         std::string_view type = facts_.str(refs.receiver_type[r]);
         // `Resize()` of a class that another file has: its name is all that is known here.
-        const auto known = refs.receiver_via[r] == TypeVia::none          ? receiver
-                           : refs.receiver_via[r] == TypeVia::call_result ? type
-                                                                          : std::string_view{};
+        const auto known = refs.receiver_via[r] == TypeVia::none ? receiver
+                           : refs.receiver_via[r] == TypeVia::call_result
+                               ? extract::called(type).name
+                               : std::string_view{};
         if (!ruby_ && class_like(known)) {
             return RunOn{std::string(known), TypeVia::type};
         }

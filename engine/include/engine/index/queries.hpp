@@ -6,6 +6,7 @@
 #ifndef ULSP_ENGINE_INDEX_QUERIES_HPP
 #define ULSP_ENGINE_INDEX_QUERIES_HPP
 
+#include "engine/index/gone.hpp"
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstddef>
@@ -31,9 +32,14 @@ std::string symbol_handle(const IndexSnapshot& snap, Row row);
 /// "" when `snap` has none.
 std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std::string_view key);
 
+/// How a bare name of a spec has to be spelled. Forgiven: where nothing has the name, what has it
+/// but for case and separators (`orderTotal` for `order_total`) is meant. Exact: nothing is, for a
+/// call that writes: a delete that is sent twice would go on from `load` to `Load`.
+enum class Spelling : std::uint8_t { forgiven, exact };
+
 /// Rows a user-typed spec names, best first:
 ///   `#a1b2c3`              a handle (prefix match)
-///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
+///   `name`                 an exact name anywhere, or by `spelling`
 ///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators;
 ///                          in Ruby `A#b` is an instance's method and the others the class's
 ///                          own, where it has both
@@ -45,7 +51,8 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// Every row of the best of those that fits, so more than one is an ambiguous spec
 /// (a C/C++ declaration and its definition are two rows of one symbol). Empty when
 /// nothing matches: a lookup never guesses (use `search` for that).
-std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec,
+                                Spelling spelling = Spelling::forgiven);
 
 /// Whether `spec` is written as what the method `row` is not, in a language whose notation tells
 /// the two apart: Ruby's `Publish.call` is the class's own method, `Publish#call` an instance's.
@@ -67,7 +74,8 @@ std::vector<std::string> arities(const IndexSnapshot& snap, std::span<const Row>
 /// a C++ namespace: plugin.lua `reopened`). More than one: the spec is ambiguous. A question
 /// about one symbol then names them all and answers for none; a walk may start from every one.
 /// Of a container these are the places the spec names: one for a handle or a path.
-std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
+std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                            Spelling spelling = Spelling::forgiven);
 
 /// `symbol`, one of named_symbols, and behind it every other place of its container: what uses
 /// a class uses it wherever it is opened, so a question about that is about them all, whichever
@@ -193,6 +201,8 @@ struct Impact {
     /// The dependents that only an uncertain edge reaches: with allow_heuristic the items marked
     /// so, else those that `uncertain` counts, which were not followed.
     std::vector<std::uint32_t> guesses;
+    /// Where the name of what the change takes away is still written.
+    std::vector<GoneUse> written;
     /// More depend on it, further away than the depth asked for.
     bool deeper = false;
     /// Dependents only an edge that is not `certain` reaches, not followed
@@ -207,9 +217,11 @@ struct Impact {
 /// unless `allow_heuristic` (ADR 0010): a guessed caller must not widen a blast radius
 /// by default. There is no limit on how many: the counts, the files and the tests are
 /// of all of them, and who prints a list cuts that list. `stop` is polled at each
-/// dependent (null never stops).
+/// dependent (null never stops). `gone`: what the change takes away; who still writes the name of
+/// that is a dependent by a guess, one hop away.
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              bool allow_heuristic, const std::function<bool()>& stop = nullptr);
+              bool allow_heuristic, const std::function<bool()>& stop = nullptr,
+              std::span<const GoneDefinition> gone = {});
 
 struct TestsReached {
     /// Sorted. Those with a test in them that no path calls one (Rust's `mod tests`) are here
@@ -258,17 +270,32 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
 struct DiffSeeds {
     std::size_t files = 0; // 0: it is no diff at all
     std::vector<std::uint32_t> nodes;
+    /// What it takes away, by path, then line. The index is of the text after it, so none of
+    /// `nodes` stands for these.
+    std::vector<GoneDefinition> gone;
+    /// How many files of it were not looked at for that, for want of time.
+    std::size_t gone_unread = 0;
     std::vector<std::string> unknown; // files that are not indexed
     /// Files whose text, as it was indexed, does not have the lines of the diff, or has them in
     /// several places. Which definition changed nobody knows: `nodes` has every one of them.
     std::vector<std::string> taken_whole;
+    /// Files where the diff has fewer lines than its header counts (`| head`, an output limit):
+    /// what there was of it after that is not among `nodes`, of other files neither.
+    std::vector<std::string> cut;
+};
+
+/// How far to look for what a diff takes away.
+struct DiffAsk {
+    std::size_t threads = 1;
+    /// Polled before each file; true ends the look. Null: to the end. From each of the threads.
+    std::function<bool()> expired{};
 };
 
 /// seeds_for_changes() of `git diff` output, by its lines and not by their numbers alone, which may
 /// be those of another text (index/diff_lines.hpp). A deleted, renamed or binary file changed
 /// whole. `root`: where the files are.
 DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path& root,
-                         std::string_view diff);
+                         std::string_view diff, const DiffAsk& ask = {});
 
 /// Seeds for whole files: the file node and every definition in it.
 std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,

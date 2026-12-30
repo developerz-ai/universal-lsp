@@ -2,16 +2,12 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
-#include "closed_sets.hpp"
-#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
-#include "overloads.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -86,7 +82,9 @@ std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
     }
     if (!spelled) {
         const auto one = definition(a);
-        if (!one || one != definition(b)) {
+        // `String` in two files, neither of which has a type of the name, is the library's.
+        const bool library = !one && a.file != b.file && a.type == b.type;
+        if (one != definition(b) || (!one && !library)) {
             return std::nullopt;
         }
     }
@@ -266,74 +264,6 @@ std::optional<TypeIn> FunctionTypes::taken(std::span<const SymRef> targets, std:
         }
     }
     return out.type;
-}
-
-bool FunctionTypes::overloads(const Outcome& found) const {
-    return found.kind == Outcome::Kind::candidates && !found.in_doubt &&
-           (found.closed || found.alone == Provenance::resolved) &&
-           ClosedSets::one_name(in_, found.targets);
-}
-
-std::optional<TypeIn> FunctionTypes::given(std::span<const SymRef> targets, const TypeIn* on) {
-    auto all = Overloads(in_, Overloads::Passed::untold).with_inherited(targets);
-    if (all.size() > 1 && on != nullptr && on->itself) { // `Use.kit()` is none of an object's
-        std::erase_if(all, [&](SymRef t) {
-            const auto& there = in_.rec(t.file);
-            return marks_statics(there.language) && !there.is_static(t.def) &&
-                   extract::is_member(there.surface(), t.def);
-        });
-    }
-    std::optional<TypeIn> out;
-    for (const auto target : all) {
-        auto type = in_.type_of(target, on);
-        if (type && out) {
-            // `String`, in the files of a class and of its base: no type that is here.
-            const bool library = type->file != out->file && type->type == out->type &&
-                                 type->itself == out->itself && !definition(*type) &&
-                                 !definition(*out);
-            if (library) {
-                type->argument = {}; // which `Row` a `List<Row>` holds, each file says
-                type->argument_in.reset();
-            } else {
-                type = same(*out, *type);
-            }
-        }
-        if (!type) {
-            return std::nullopt;
-        }
-        out = type;
-    }
-    return out;
-}
-
-std::optional<TypeIn> FunctionTypes::given_bare(std::span<const SymRef> targets,
-                                                std::string_view name, std::uint32_t enclosing) {
-    if (in_.self_.language != "kotlin") {
-        return given(targets);
-    }
-    std::vector<SymRef> all(targets.begin(), targets.end());
-    const auto nearest = targets.front();
-    if (nearest.def != extract::kNone &&
-        extract::is_member(in_.rec(nearest.file).surface(), nearest.def)) {
-        const auto outside = in_.by_name(name, extract::RefContext::call, extract::kNone);
-        if (outside.kind == Outcome::Kind::external || outside.kind == Outcome::Kind::over_cap) {
-            return std::nullopt; // an import of what is not here, or too many to say
-        }
-        if (!outside.in_doubt) { // else what has the name, and is seen from here by nothing
-            all.insert(all.end(), outside.targets.begin(), outside.targets.end());
-        }
-    }
-    std::vector<SymRef> meant;
-    for (const auto t : all) {
-        const auto extended = in_.kotlin().extends_what_is_around(t, enclosing);
-        if (!extended) {
-            return std::nullopt; // what it is called on may have one of its own
-        }
-        if (*extended) {
-            meant.push_back(t);
-        }
-    }
-    return given(meant);
 }
 
 } // namespace ulsp::analysis::resolve

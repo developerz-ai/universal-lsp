@@ -25,9 +25,10 @@ GlobalTypes::Part GlobalTypes::part(SymRef type) const {
         !extract::names_type(defs.kind[type.def])) {
         return Part::no;
     }
-    return defs.visibility[type.def] == extract::Visibility::global ? Part::of_all
-           : there.script                                           ? Part::of_script
-                                                                    : Part::no;
+    if (defs.visibility[type.def] != extract::Visibility::global) {
+        return there.script ? Part::elsewhere : Part::no;
+    }
+    return lookup_.ws_.one_project(lookup_.file_, type.file) ? Part::of_all : Part::elsewhere;
 }
 
 bool GlobalTypes::window(std::string_view name, std::uint32_t enclosing) {

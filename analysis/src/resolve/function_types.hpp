@@ -28,22 +28,13 @@ public:
     std::optional<TypeIn> taken(std::span<const SymRef> targets, std::uint32_t at,
                                 const TypeIn* on = nullptr);
 
-    /// Whether `found` is several functions of one name of which a call means one: whichever, for
-    /// nothing says what the call passes. As sure as one alone is that they are all.
-    bool overloads(const Outcome& found) const;
-    /// What a call gives that means one of `targets`, or what their class inherits beside them:
-    /// the type that each of them gives. `on`: the type whose methods they are; null for none.
-    std::optional<TypeIn> given(std::span<const SymRef> targets, const TypeIn* on = nullptr);
-    /// The same of a call `kit()` of the bare name in definition `enclosing`. Kotlin goes on from a
-    /// class whose methods do not take it to the functions outside, so those have a say too, but
-    /// for an extension of another type.
-    std::optional<TypeIn> given_bare(std::span<const SymRef> targets, std::string_view name,
-                                     std::uint32_t enclosing);
-
     /// What a function of type `type` is called with as its parameter `at`.
     std::optional<TypeIn> called_with(const TypeIn& type, std::uint32_t at) {
         return of(type, at, 0).type;
     }
+
+    /// `a`, where `b` is the same type, or both are one of the library.
+    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
 
 private:
     /// What one type says of the parameter. `told` without a type: it is no function, or has no
@@ -62,8 +53,6 @@ private:
     /// The type `spelled` in it; kGivenArgument is what `where` is given.
     Said read(std::string_view spelled, const TypeIn& where);
     Said both(Said a, const Said& b);
-    /// `a`, where `b` is the same type.
-    std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
     std::optional<SymRef> definition(const TypeIn& type);
 
     /// No deeper, and no more types looked at, than anybody writes: what one of several leads to

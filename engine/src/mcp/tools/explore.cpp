@@ -4,6 +4,7 @@
 // tests/engine/mcp/dz_format_test.cpp and the goldens in
 // tests/engine/mcp/fixtures/explore/. Changing a line shape needs a
 // superseding ADR (0012).
+#include "engine/core/one_line.hpp"
 #include "engine/index/explore_rank.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/render/source_block.hpp"
@@ -227,6 +228,9 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     if (ranking.symbols.empty() && !ranking.files.empty()) {
         return detail::about_files(env, ranking.files, std::move(head), budget);
     }
+    if (!ranking.absent.empty() && (ranking.symbols.empty() || !ranking.found)) {
+        return detail::absent_files(snap, ranking.absent, std::move(head), call_of(params), budget);
+    }
     if (ranking.symbols.empty() || !ranking.found) {
         f = detail::not_found(snap, params.query, call_of(params), "query");
         f.cap = budget;
@@ -236,6 +240,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     auto files = detail::files_of(snap, ranking.symbols);
     const std::size_t files_found = files.size();
 
+    head += detail::not_indexed(snap, ranking.absent);
     head += "Found " + std::to_string(ranking.symbols.size()) + " symbols across " +
             std::to_string(files.size()) + " files.\n\n" + detail::not_read(snap, ranking.files);
     std::vector<Row> blast;
@@ -387,7 +392,13 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         (ranking.unmatched.empty()
              ? ""
              : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
-        written_words(snap, ranking) + unknown_words(ranking);
+        written_words(snap, ranking) + unknown_words(ranking) +
+        (ranking.absent.empty()
+             ? ""
+             : "; not indexed: " + core::one_line(ranking.absent.front().path) +
+                   (ranking.absent.size() == 1
+                        ? ""
+                        : ", +" + std::to_string(ranking.absent.size() - 1) + " more"));
     if (!left.ask.empty()) {
         f.next.push_back({"explore", {{"query", render::quote(left.ask)}}});
     }

@@ -44,6 +44,9 @@ public:
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
 
+    /// The change takes `gone` away: who writes its name is one hop from that.
+    void start(const GoneDefinition& gone);
+
     /// The edges of everything reached, to their end.
     void follow();
 

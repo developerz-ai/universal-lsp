@@ -76,8 +76,8 @@ public:
         }
         const bool imports = !sites.empty() && sites.front().import;
         if (imports) { // `go()` of `import { run as go }` says more, if the import is of it at all
-            use.sites = otherwise(edge);
-            if (!use.sites.empty()) {
+            add_otherwise(use);
+            if (!use.sites.empty() || !use.open.empty()) {
                 return;
             }
         }
@@ -119,7 +119,10 @@ public:
                 out.emplace_back();
                 continue;
             }
-            auto lines = lines_of(use.sites.empty() ? otherwise(use.edge) : use.sites);
+            if (use.sites.empty()) {
+                add_otherwise(use);
+            }
+            auto lines = lines_of(use.sites);
             auto open = lines_of(use.open);
             std::erase_if(open, [&](auto line) { return std::ranges::binary_search(lines, line); });
             out.push_back({std::move(lines), std::move(open)});
@@ -173,6 +176,16 @@ private:
         std::ranges::copy_if(at->second, std::back_inserter(out),
                              [&](const ReferenceSite& s) { return s.source == edge.user; });
         return out;
+    }
+
+    /// Gives `use` those of otherwise(): what another of the name may as well be meant by proves
+    /// no edge.
+    void add_otherwise(Use& use) {
+        use.sites = otherwise(use.edge);
+        const auto shared = std::ranges::stable_partition(
+            use.sites, [](const ReferenceSite& s) { return !s.shared; });
+        use.open.insert(use.open.end(), shared.begin(), shared.end());
+        use.sites.erase(shared.begin(), shared.end());
     }
 
     /// Has the text say of each of `sites`, all of one file, what it means; not where that changed

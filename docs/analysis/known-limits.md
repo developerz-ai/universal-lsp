@@ -259,35 +259,38 @@ the behaviour changes, so that change updates it and this page.
 ## TypeScript: certain and wrong
 
 Found by asking TypeScript's own checker about four projects
-([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
-brackets are those of three folders of VS Code, unless another project is named.
+([the count](../engine/real-projects.md#typescripts-own-checker)): what is left of it. Each names the
+suite that pins it.
 
-- **A name that one place alone sees answers for the whole file**, where nothing else there declares
-  it: the own name of a function expression (`(async function ring() { })()`, 148 uses), and a `const`
-  of a callback that holds a function (`const ring = (x) => x`, 44). All 192 are the `test` of a test
-  runner. A `function`, `class` or `type` of a callback is not taken so.
-- **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
-  in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
-  (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One
-  that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
-  followed. Of all that a script may say is there, `declare const window: Desk` alone is a definition
-  here: every `window` is that one then, and a guess. Pinned: `GlobalTypes`.
+- **What is declared for all files is certain in one project alone**: that of the nearest
+  `tsconfig.json` that takes the file, by its `files`, `include` and `exclude`, and without one that of
+  the nearest `package.json`. What another project declares is a guess, also where the program has it by
+  an import of that one (`import "@app/till"`), by `references` or by a `tsconfig.test.json`: none of
+  those is read. A member of `window` that two parts of `Window` have is a guess, and `globalThis.x`,
+  `self.x` and a global `var` on `window` are not followed. What a script says is there,
+  `declare const window: Desk`, `declare const NAME: string`, is certain in its own file and a guess in
+  every other. Pinned: `GlobalTypes`, `ProjectConfig`, `DeclaredConstants`.
 - **A tsconfig by another name is not read.** The config of a directory is its `tsconfig.json` or
   `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
   `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
   are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
   and stops ([mcp.md](../engine/mcp.md#moving-a-file)).
-- **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
-  with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
-- **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
-  imported class `Till`, `class Desk extends Till` is built on the interface, as with `implements`.
-  After `const till = new Till()` there, `till.open()` is a guess. Pinned: `BlockItems`.
-- **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
-  `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
-  again (234).
-- **An interface and a constant of one name.** With `interface Money extends Coin` beside
-  `const Money = make({ min() { } })`, `min` of a value of the type `Money` is the constant's, where the
-  checker names `Coin.min` (24 more in zod than in 1.4.0).
+- **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
+  `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
+  `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it
+  again, in the whole rest of the function and in its `else`: the flow is not read. Of a call's
+  argument and of `instanceof` it is not kept which value was checked, so it holds for every `Desk`
+  there; and where `OpenDesk` has the shape of a `Desk` and does not say that it extends one, `till`
+  stays the one of `Desk`, certain and wrong. So it does for a value that is taken over,
+  `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
+  64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
+- **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an interface
+  has its name, `declare const Row: { new (): Row }`, that interface is the base, by convention: the
+  type's `new` is not read. Pinned: `DeclaredConstants`.
+- **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
+  own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
+  guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
 
 ## Bases
 
@@ -363,15 +366,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
 - **TypeScript: a callback's parameter that only the call decides.** `c` of
   `app.get("/", (c) => c.req.header("x"))` is what `get` says it calls the function with. Of several
-  signatures each has a say, for which of them a call means depends on the types of all it is given:
-  where two of those that have the place say two things, or one says nothing that a name says, `c`
-  has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
+  signatures each that the call may mean has a say
+  ([which](#typescript-several-signatures)), here by what is written alone: where two of them say
+  two things, or one says nothing that a name says, `c` has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
   that of a function given behind a spread argument, one whose type is a member's in the list itself
   (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
-- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
-  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
-  Pinned: `LspImportDefinition`.
 - **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
   proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
   method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
@@ -623,13 +623,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
 - **What one of several functions of a name gives is told where all of them give one type.** In
-  `u.kit(1).read()` nothing says how many arguments `kit` was passed: `read` is a guess where
-  `kit()` and `kit(int)` give two types, though the count of the call would tell them apart. Those
-  that a class inherits beside its own are asked too (Java, C#, Kotlin, Swift), but not one of a
-  base that is not in the index, nor, in the file of the class, one of a base in another file: its
-  own is taken there. So is a class's only method in Kotlin, `kit(Int)`, where a call `kit()` of the
-  file goes on to a function outside the class, of another type: the types engine looks no further.
-  Pinned: `OverloadsGive`, `OverloadsOfABase`, `resolve_overloads_give_test.cpp`.
+  `u.kit(1).read()` nothing says how many arguments `kit` was passed, but in TypeScript
+  ([there](#typescript-several-signatures)): `read` is a guess where `kit()` and `kit(int)` give two
+  types, though the count of the call would tell them apart. Those that a class inherits beside its
+  own are asked too (Java, C#, Kotlin, Swift), but not one of a base that is not in the index, nor,
+  in the file of the class, one of a base in another file: its own is taken there. So is a class's
+  only method in Kotlin, `kit(Int)`, where a call `kit()` of the file goes on to a function outside
+  the class, of another type: the types engine looks no further. Pinned: `OverloadsGive`,
+  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`.
 - **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
   here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
   class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
@@ -756,6 +757,15 @@ Each of these breaks the program, and nothing in the answer says so.
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
+- **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and
+  `[Shop.AuditAttribute]` asked about.
+- **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
+  every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
+  library that is built on it.
+- **The new name taken in another file**: by a function of the same Go package, a top-level method of
+  Ruby, a member of the same name above or below the class. A compiler tells of the first. And
+  `textDocument/rename` says nothing of any name that is taken, but for a variable's.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
@@ -816,24 +826,31 @@ just read by index. Then:
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
   `() => this`) is the object it is read of in the same file, and a guess in another. A
   `static make() { return new this(); }` gives no type.
-- **TypeScript, JavaScript: what an imported value gives.** After `import { repo } from "./repo"`,
-  where `export const repo = new Repo()`, `repo.find()` is certain and `repo.find().run()` a guess,
-  as is `run` of a variable that holds it (`const row = repo.find()`, `const { row } = repo`): the
-  file that imports the name does not know that it holds an object. Of an imported function
-  (`make().run()`) and an imported class it does.
+- **TypeScript, JavaScript: what an imported value gives** is followed where the file that writes it
+  says what it is (`export const repo = new Repo()`, `repo: Repo`), and is a guess where that is told
+  by more than a name: a property of an object that is written out (`api.repo.find()` of
+  `export const api = { repo: new Repo() }`, whose functions alone have a name here), what a library
+  makes (`z.object({ .. })`), a `let own = repo`, which may be given another, and JavaScript's
+  `export let repo`. Pinned: `ImportedChains`.
 - **TypeScript, JavaScript: a base named by a path of two names.** What `class A extends z.iso.Day`
   inherits is a guess, whether `iso` is a module that z's hands on or a `namespace` in it. The class
   itself is certain, and so are the members of an `extends z.Day`.
 - **TypeScript, JavaScript: a function expression called as what holds it.** A rename of `open` in
   `const open = function open() { open(); }` writes the call in it, and not the name behind
   `function`, which that call means; nothing is asked. Rename that name by hand.
-- **TypeScript: what an overloaded function gives.** In `z.string().min(5)`, where `string` has two
-  signatures, `min` is a guess where the two do not give one type. The hint says `string()`, not how
-  many arguments the call passes, which is what chooses between them. In one file those are told
-  apart by their number; two that take as many are not, so `found` of `const found = await
-  detect(at, on)` has no type where one gives a `Found` and the other a promise of it. That needs
-  every signature kept with the types of its parameters, and the arguments compared with them.
-  1.5.2 took the first, right or wrong. Pinned: `KeptTypes`.
+- <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
+  gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
+  signature that takes a text, and by the number of arguments. An argument is told by how it is
+  written, or as a `string`, a `number`, a `boolean`, a list or a function by its type. A guess stays:
+  one of a named type (`find(row)` beside `find(at: Desk)`), or one that may be null, where another
+  signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
+  call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
+  and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
+  tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is: until
+  the save the editor reads the names of the file from its text, as after an edit of an import. Pinned:
+  `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps

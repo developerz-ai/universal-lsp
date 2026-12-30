@@ -263,6 +263,16 @@ struct Workspace {
     FlatMap<FileId, std::uint32_t> platforms;                       // platforms_of its path
     FlatMap<FileId, std::shared_ptr<const RustOpaque>> rust_opaque; // Lookup::rust_macro_block
 
+    /// ProjectConfig::one_project() of the two files, for the same batch.
+    bool one_project(FileId file, FileId other) {
+        const auto key = std::uint64_t{file} << 32U | other;
+        const auto [at, fresh] = one_project_.try_emplace(key, file == other);
+        if (fresh && file != other) {
+            at->second = config.one_project(files.path(file), files.path(other));
+        }
+        return at->second;
+    }
+
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
     /// written_by_others() of `asking`, by the string's offset.
@@ -302,12 +312,14 @@ struct Workspace {
         ruby_rebinding.clear();
         provided.clear();
         roots_of_.reset();
+        one_project_.clear();
         platforms.clear();
         rust_opaque.clear();
         autoload.clear_answers();
     }
 
 private:
+    FlatMap<std::uint64_t, bool> one_project_;
     std::optional<std::string> roots_of_;
     std::shared_ptr<const JvmSourceRoots> roots_;
 };

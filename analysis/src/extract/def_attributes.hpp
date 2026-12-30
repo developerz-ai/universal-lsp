@@ -41,6 +41,10 @@ std::uint8_t mixed_in(std::string_view language, TSNode name);
 /// modifier::abstract_ of what a class or trait asks for and does not write, without a word for
 /// it: Scala's `def open(): Unit` and `val size: Int`, Dart's `void open();`.
 Modifiers asked_for(std::string_view language, TSNode def);
+/// kBaseValue of `name` in TypeScript or JavaScript where a class `extends` it, which is a value;
+/// nothing of one it `implements`, nor of an interface's. The same of a read by `instanceof`, where
+/// the file has one: `checks`.
+std::uint8_t script_mark(TSNode name, RefContext context, bool checks);
 /// `C`, a constant, of `C.include(name)`, `C.prepend(name)`, `C.extend(name)` and
 /// `C.send(:include, name)`; a null node for any other call.
 TSNode ruby_mixed_into(TSNode name, std::string_view source);

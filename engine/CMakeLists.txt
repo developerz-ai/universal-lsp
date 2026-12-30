@@ -110,6 +110,7 @@ add_library(ulsp_engine
     src/workspace/verdict.cpp
     src/workspace/stored_names.cpp
     src/workspace/walker.cpp
+    src/workspace/why_left_out.cpp
     src/workspace/workspace.cpp
     src/workspace/workspace_rules.cpp
     src/workspace/worktree.cpp)
@@ -332,6 +333,7 @@ add_library(ulsp_index
     src/edit/move_python.cpp
     src/edit/move_refusals.cpp
     src/edit/move_script.cpp
+    src/edit/reindent.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -354,6 +356,7 @@ add_library(ulsp_index
     src/index/diff_lines.cpp
     src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
+    src/index/asked_files.cpp
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
     src/index/explore_walk.cpp
@@ -372,10 +375,14 @@ add_library(ulsp_index
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
+    src/index/short_names.cpp
+    src/index/taken_names.cpp
     src/index/asked_arity.cpp
     src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
+    src/index/gone_definitions.cpp
+    src/index/gone_uses.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp
     src/index/index_layout.cpp
@@ -410,6 +417,7 @@ add_library(ulsp_index
     src/index/name_proven.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
+    src/index/code_before.cpp
     src/index/name_tokens.cpp
     src/index/named_files.cpp
     src/index/script_exports.cpp
@@ -460,9 +468,11 @@ add_library(ulsp_index
     src/index/syntax_text.cpp
     src/index/far_tests.cpp
     src/index/test_evidence.cpp
+    src/index/shapes.cpp
     src/index/through_bases.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
+    src/index/trace_function.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
     src/index/use_lines.cpp
@@ -532,6 +542,7 @@ add_library(ulsp_index
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
+    src/mcp/tools/move_path.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/relations_walk.cpp
@@ -543,6 +554,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_sites.cpp
     src/mcp/tools/rename_symbol.cpp
+    src/mcp/tools/rename_taken.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/stopped_move.cpp
@@ -556,6 +568,7 @@ add_library(ulsp_index
     src/render/edge_notes.cpp
     src/render/budget.cpp
     src/render/choices.cpp
+    src/render/gone.cpp
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp
@@ -572,6 +585,7 @@ add_library(ulsp_index
     src/session/host_publish.cpp
     src/session/host_requests.cpp
     src/session/host_cache.cpp
+    src/session/host_memory.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp

@@ -3,6 +3,7 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/operator_names.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
@@ -121,14 +122,18 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     if (elixir_key(facts, ref)) {
         const auto module = struct_written(facts, ref);
-        return {module.empty() ? receiver : module, "key",
+        return {module.empty() ? receiver : module, std::string("key"),
                 module.empty() && receiver == "?" ? ref + 1 : 0};
     }
     // What a model calls an association (`author`) is no type.
     const bool typed =
         apart && facts.refs.context[ref] != analysis::extract::RefContext::association;
-    const auto type = typed ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
-    return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
+    // `find('a').run()` and `find(1).run()` are one way: where they mean two things the index says
+    // so of each (proven_ref).
+    auto type = typed ? analysis::extract::unpassed(facts.str(facts.refs.receiver_type[ref]))
+                      : std::string{};
+    const auto itself = apart && type.empty() && receiver == "?" ? ref + 1 : 0;
+    return {receiver, std::move(type), itself};
 }
 
 bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
@@ -156,6 +161,14 @@ bool of_any_type(const IndexSnapshot& snap, std::uint32_t node) {
 }
 
 namespace {
+
+/// Languages in which what a function defines is seen outside it: the statement defines it for all
+/// once it has run, or a macro gives it to whoever calls that.
+bool seen_outside(std::string_view language) {
+    constexpr std::array<std::string_view, 7> names{"bash", "clojure", "cmake", "elixir",
+                                                    "perl", "php",     "ruby"};
+    return std::ranges::find(names, language) != names.end();
+}
 
 /// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.
 PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
@@ -370,14 +383,26 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const bool given = !analysis::extract::given_to(facts, snap.row_def(row)).empty();
     nested = nested || given; // and who has the object calls it, wherever it was given
-    if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
-                                          (kind == NodeKind::function || names_type(kind)) &&
-                                          !given && language != "ruby" && language != "php") {
-        if (analysis::graph::callable(t.kind[parent])) {
+    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    const bool lua = speech(language) == speech("lua");
+    if (const Row parent = t.parent[row];
+        parent != analysis::index::SymbolTable::kNoRow && !given &&
+        (kind == NodeKind::function || kind == NodeKind::macro || names_type(kind))) {
+        const bool in_code = analysis::graph::callable(t.kind[parent]);
+        given_out = language == "elixir" && (in_code || t.kind[parent] == NodeKind::macro) &&
+                    !names_type(kind);
+        // `List(u8).Item` of Zig is of the type that the function returns.
+        nested = nested || (language == "zig" && in_code);
+        const bool stays = !seen_outside(language) && language != "zig" &&
+                           (!lua || visibility == analysis::extract::Visibility::private_);
+        if (in_code && stays && kind != NodeKind::macro) {
             enclosing = parent;
         }
     }
-    const auto visibility = facts.defs.visibility[snap.row_def(row)];
+    if ((kind == NodeKind::function || names_type(kind)) && !given &&
+        !facts.block_of(snap.row_def(row)).empty()) {
+        blocked = row;
+    }
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:
                 (visibility == analysis::extract::Visibility::private_ && top &&

@@ -397,7 +397,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            const auto told = f.language != "ruby" ? std::string(rust_aliased(d.node, source_))
+            const auto told = f.language != "ruby" ? stated_type(f.language, d.node, source_)
                               : d.heading          ? factory_makes(d.node, source_)
                                           : made_by_block(d.node, source_, classes, factories);
             defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's

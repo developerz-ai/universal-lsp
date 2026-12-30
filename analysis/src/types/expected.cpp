@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <cstddef>
@@ -54,14 +55,18 @@ void Expected::written_as(TSNode n, const NodeRule& r, int depth) {
     }
 }
 
-TermId Expected::as_said(TermId of, std::string_view step, TSNode at) {
+TermId Expected::as_said(TermId of, std::string_view step, TSNode at, TSNode call) {
     const auto out = walk_->store_.fresh_var(walk_->solver_.level());
-    walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
+    const auto read =
+        walk_->solver_.add_read(of, walk_->store_.intern(step), out, walk_->why(at, "expected"));
+    if (!ts_node_is_null(call)) {
+        walk_->store_.passed().calls(read, call, {});
+    }
     return out;
 }
 
-TermId Expected::read(TermId of, std::string_view step, TSNode at) {
-    return present(as_said(of, step, at), at);
+TermId Expected::read(TermId of, std::string_view step, TSNode at, TSNode call) {
+    return present(as_said(of, step, at, call), at);
 }
 
 TermId Expected::present(TermId type, TSNode at) {
@@ -190,7 +195,9 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
     if (cr->role == Role::identifier && (bound == nullptr || bound->function())) {
-        return walk_->store_.nominal(walk_->store_.intern(takes(walk_->text(callee), parameter)));
+        auto& store = walk_->store_;
+        const auto taken = store.nominal(store.intern(takes(walk_->text(callee), parameter)));
+        return called_as(walk_->solver_, taken, call, {}, walk_->why(n, "expected"));
     }
     if (cr->role == Role::identifier && walk_->rules_.closed_classes) {
         return read(bound->type, called_with(parameter), n); // what a variable holds is called
@@ -200,7 +207,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return kNoId;
     }
     return read(calling_.back().second,
-                takes(walk_->text(walk_->field(callee, cr->property)), parameter), n);
+                takes(walk_->text(walk_->field(callee, cr->property)), parameter), n, call);
 }
 
 TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {

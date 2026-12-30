@@ -72,7 +72,14 @@ std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) 
         return std::nullopt; // no definition: member_of_type() knows its members
     }
     const auto here = std::exchange(at_, in.at);
-    const auto found = type_named(in.type, in.enclosing, provenance);
+    std::optional<SymRef> found;
+    if (self_.unseen_names == extract::UnseenNames::es_module && !in.itself) {
+        const auto o = meant_as(ws_, types_named(in.type, in.enclosing), RefContext::type);
+        found = o.certain() ? std::optional(o.targets.front()) : std::nullopt;
+        provenance = found ? o.provenance : provenance;
+    } else {
+        found = type_named(in.type, in.enclosing, provenance);
+    }
     if (found && !in.also.empty() && InheritedTypes(*this).differs(in, *found)) {
         provenance = Provenance::heuristic;
     }

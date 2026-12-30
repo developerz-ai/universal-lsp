@@ -56,6 +56,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     r.qualifier = table.qualifier;
     r.module_qualifier = table.module_qualifier;
     r.setter_suffix = table.setter_suffix;
+    r.attribute_suffix = table.attribute_suffix;
     for (const auto& k : table.keywords) {
         r.keywords.push_back(
             {.token = k.token,
@@ -150,10 +151,11 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // The bindings name every field: one added to the rules stops this compiling until
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
-                 keywords, wrappers, annotations, provider_files, name_visibility, receivers,
-                 singular, runs, reopened, match_limit] = rules;
+                 attribute_suffix, keywords, wrappers, annotations, provider_files, name_visibility,
+                 receivers, singular, runs, reopened, match_limit] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
-    static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
+    static_cast<void>(attribute_suffix);
+    static_cast<void>(tags); // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
     static_cast<void>(locals);
     static_cast<void>(injections);

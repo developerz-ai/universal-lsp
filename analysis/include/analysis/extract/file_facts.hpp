@@ -86,17 +86,6 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
 
-/// How a class has a base: as its superclass (and any base with no kind of its own), or `included`:
-/// a PHP trait, a Dart mixin, what Java `implements`, and in Ruby a module by one of the calls that
-/// add one. The last two are its singleton class's: `extend M`, and `prepend M` in `class << self`,
-/// which is asked before the class's own methods.
-enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
-inline constexpr std::uint8_t kMixinListed = 1U << 7U;
-
-constexpr bool of_singleton_class(Mixin mixin) noexcept {
-    return mixin == Mixin::extended || mixin == Mixin::extended_first;
-}
-
 struct Refs {
     std::vector<RefContext> context;
     std::vector<StrRef> name;
@@ -134,9 +123,20 @@ struct Refs {
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
     /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
     /// (kTypesWritten). Of a read behind_colons(), in Python and of a type kReadThere, kReadLate.
+    /// Of a base of ECMAScript base_is_value(), of a read there checked_against().
     std::vector<std::uint8_t> mixin;
 
-    Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
+    Mixin mixed(std::uint32_t row) const {
+        return static_cast<Mixin>(mixin[row] & ~(kMixinListed | kBaseValue));
+    }
+
+    /// Of a base of TypeScript or JavaScript: `B` of `class A extends B`, no type but a value.
+    bool base_is_value(std::uint32_t row) const { return (mixin[row] & kBaseValue) != 0; }
+
+    /// Of a read there, by the same mark: `B` of `desk instanceof B`.
+    bool checked_against(std::uint32_t row) const {
+        return context[row] == RefContext::read && (mixin[row] & kBaseValue) != 0;
+    }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
@@ -407,17 +407,17 @@ struct FileFacts {
         return defs.parameters.empty() ? std::string_view{} : str(defs.parameters[def]);
     }
 
-    /// The types of a method's parameters, in brackets.
+    /// The types of a method's parameters, in brackets, without what they accept (kAccepts).
     std::string_view parameters_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? said : std::string_view{};
+        return said.starts_with('(') ? said.substr(0, said.find(kAccepts)) : std::string_view{};
     }
 
     /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
     /// named_by_arity() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
-        return said.starts_with('(') ? std::string_view{} : said;
+        return said.starts_with('(') || said.starts_with(kAccepts) ? std::string_view{} : said;
     }
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.
@@ -480,8 +480,8 @@ struct ExtractContext {
     std::string* words = nullptr;
     /// The same for where its prose is (extract/prose.hpp). Not of a page, nor of Rust.
     std::string* prose = nullptr;
-    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
-    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    /// Where to put what belongs to each definition; null: nowhere. An edit asks for definitions
+    /// alone: `type` columns stay empty, but for DefExtents::types.
     DefExtents* extents = nullptr;
 };
 

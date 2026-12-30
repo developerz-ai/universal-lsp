@@ -7,19 +7,19 @@
   name: (method_index_expression table: (_) @qualifier method: (identifier) @name)) @definition.method
 
 ; What the file returns is what `require` gives: another module, or a table under the name it has here.
-(chunk
-  (return_statement
-    (expression_list . (function_call
-      name: (identifier) @_r (#eq? @_r "require")
-      arguments: (arguments . (string content: (string_content) @import.source))) .)) @import.reexport)
-(chunk
-  (return_statement "return" @import.name
-    (expression_list . (identifier) @name .)) @import.reexport)
-(chunk
-  (return_statement "return" @import.name
-    (expression_list . (function_call
-      name: (identifier) @_f (#eq? @_f "setmetatable")
-      arguments: (arguments . (identifier) @name)) .)) @import.reexport)
+((return_statement
+  (expression_list . (function_call
+    name: (identifier) @_r (#eq? @_r "require")
+    arguments: (arguments . (string content: (string_content) @import.source))) .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
+((return_statement "return" @import.name
+  (expression_list . (identifier) @name .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
+((return_statement "return" @import.name
+  (expression_list . (function_call
+    name: (identifier) @_f (#eq? @_f "setmetatable")
+    arguments: (arguments . (identifier) @name)) .)) @import.reexport
+  (#has-parent? @import.reexport chunk))
 ; local Money = require("./money"). A Roblox instance path
 ; (require(script.Parent.Money)) is not a string and is left out.
 (variable_declaration

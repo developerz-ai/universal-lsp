@@ -14,8 +14,10 @@ set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 # One a line, by name: what two branches add meets in no line.
 set(_suites
+    absent_file
     agent
     base_names
+    before_a_name
     budget
     call_sites
     conformance
@@ -24,6 +26,7 @@ set(_suites
     elixir_modules
     explore
     explore_order
+    extensions
     federation
     framework_rename
     fresh
@@ -32,6 +35,8 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    indent
+    keep
     known_places
     late
     memory
@@ -58,7 +63,9 @@ set(_suites
     rival_types
     root
     same_name_rename
+    short_attribute
     struct_key_rename
+    taken_name
     tools
     trusted_rename
     type_rename
@@ -71,6 +78,7 @@ set(_suites
     wide_rename
     write
     write_guard
+    write_turns
     zero
 )
 foreach(suite IN LISTS _suites)

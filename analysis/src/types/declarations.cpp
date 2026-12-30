@@ -2,6 +2,7 @@
 // members.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "arguments.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -55,14 +56,16 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
                              .arity = kNoId});
     }
     const auto x = lookup(text(name))->type;
+    const bool several = script() && lookup(text(name))->several;
     const auto f = function(n, r, kNoId, depth, &result);
     auto arity = last_arity_;
     const auto around = parse::parent_of(n);
     const bool decorated = rules_.style == Style::python && !ts_node_is_null(around) &&
                            std::string_view(ts_node_type(around)) == "decorated_definition";
     arity.known = arity.known && !decorated;
-    // `@swap def make()`: the name is what `swap` gave.
-    equal(x, decorated ? store_.unknown() : f, name, "function");
+    // `@swap def make()`: the name is what `swap` gave. Of several signatures it is none, and what
+    // each gives stays its own.
+    equal(x, decorated || several ? store_.unknown() : f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
     if (auto* again = lookup(text(name)); again != nullptr && again->type == x) {
@@ -437,6 +440,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);
+    for (const auto method :
+         script() ? several_signatures(members, source_) : std::vector<std::string_view>{}) {
+        solver_.klass(sym).several.insert(store_.intern(method));
+    }
     for (const auto m : members) {
         class_member(m, sym, self, depth + 1);
     }

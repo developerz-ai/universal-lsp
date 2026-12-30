@@ -10,6 +10,7 @@
 #include "lookup.hpp"
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -17,7 +18,8 @@ namespace ulsp::analysis::resolve {
 
 class ProvenRefs {
 public:
-    ProvenRefs(Workspace& ws, const extract::FileFacts& facts);
+    /// `attribute_suffix`: the plugin's, "" for none.
+    ProvenRefs(Workspace& ws, const extract::FileFacts& facts, std::string_view attribute_suffix);
 
     /// What reference `ref` came to. Nothing is proven of one that is never added.
     void add(std::uint32_t ref, const Outcome& o);
@@ -54,6 +56,8 @@ private:
     };
 
     std::uint64_t key(std::uint32_t ref) const;
+    /// `AuditAttribute` of C#'s `[Audit]`; "" of what is no attribute.
+    std::string whole_name(std::uint32_t ref) const;
     bool same(SymRef a, SymRef b) const;
     void add_to_group(std::uint32_t ref, Group& group);
     void note_unsaid(std::uint32_t scope, std::string_view written, SymRef to);
@@ -67,9 +71,11 @@ private:
     std::vector<std::vector<SymRef>> sets_; // each sorted
     FlatMap<std::uint64_t, Group> groups_;
     std::vector<Unsaid> unsaid_;
-    /// `Till` of PHP's `B\Till` -> its place among the strings: a name behind a path is one with
-    /// the same name behind none, and an edge does not tell them apart.
-    FlatMap<std::string_view, std::uint32_t> behind_path_;
+    std::string_view attribute_suffix_;
+    /// What is written in two ways -> the place among the strings of the one that its groups are
+    /// of, for an edge does not tell them apart: `Till` of PHP's `B\Till`, and `AuditAttribute`
+    /// where the file has an `[Audit]`.
+    FlatMap<std::string_view, std::uint32_t> one_name_;
 };
 
 } // namespace ulsp::analysis::resolve

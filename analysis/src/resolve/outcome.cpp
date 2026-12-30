@@ -1,6 +1,7 @@
 #include "outcome.hpp"
 
 #include "analysis/extract/block_scopes.hpp"
+#include "records.hpp"
 
 #include <algorithm>
 #include <array>
@@ -122,10 +123,81 @@ Reading reading_of(const extract::FileFacts& facts, std::uint32_t ref, std::stri
                : Reading::either;
 }
 
+RefContext looked_for_as(const extract::Refs& refs, std::uint32_t ref,
+                         extract::UnseenNames unseen_names) {
+    const auto context = refs.context[ref];
+    const bool on_value = refs.receiver[ref].length != 0;
+    if (context == RefContext::inherit && !on_value && refs.base_is_value(ref)) {
+        return RefContext::instantiate;
+    }
+    return context == RefContext::instantiate && on_value &&
+                   unseen_names == extract::UnseenNames::es_module
+               ? RefContext::read
+               : context;
+}
+
 bool of_value(RefContext context) noexcept {
     return context == RefContext::call || context == RefContext::instantiate ||
            context == RefContext::read || context == RefContext::write ||
            context == RefContext::decorate;
+}
+
+/// `targets` of `o`, and as sure as it is.
+static Outcome left_of(const Outcome& o, std::vector<SymRef> targets) {
+    auto left = Outcome::of(std::move(targets), o.alone);
+    left.closed = o.closed && !left.certain();
+    if (o.in_doubt) {
+        left.demote();
+    }
+    return left;
+}
+
+Outcome values_of(Workspace& ws, Outcome o) {
+    const auto kind = [&](SymRef t) { return ws.records[t.file].surface().defs.kind[t.def]; };
+    const auto type_alone = [&](SymRef t) {
+        return t.def != extract::kNone && !extract::names_value(kind(t));
+    };
+    if (!o.found() || std::ranges::none_of(o.targets, type_alone)) {
+        return o;
+    }
+    std::vector<SymRef> values;
+    for (const auto target : o.targets) {
+        if (!type_alone(target)) {
+            values.push_back(target);
+        } else if (const auto beside = constant_beside(ws.records[target.file], target.def)) {
+            values.push_back({target.file, *beside});
+        }
+    }
+    return values.empty() ? o : left_of(o, std::move(values));
+}
+
+Outcome meant_as(Workspace& ws, Outcome o, RefContext context) {
+    if (of_value(context)) {
+        return values_of(ws, std::move(o));
+    }
+    const auto space = [&](SymRef t) {
+        return t.def != extract::kNone &&
+               ws.records[t.file].surface().defs.kind[t.def] == DefKind::module;
+    };
+    if ((context != RefContext::type && context != RefContext::inherit) || !o.found() ||
+        std::ranges::none_of(o.targets, space)) {
+        return o;
+    }
+    auto types = o.targets;
+    std::erase_if(types, space);
+    return types.empty() ? Outcome::park() : left_of(o, std::move(types));
+}
+
+Outcome base_of(Workspace& ws, Outcome o, bool value) {
+    if (value) {
+        o = values_of(ws, std::move(o));
+    }
+    if (const auto base = value ? o.definition() : std::nullopt) {
+        if (const auto made = made_by(ws.records[base->file], base->def)) {
+            o.targets.front().def = *made;
+        }
+    }
+    return meant_as(ws, std::move(o), RefContext::inherit);
 }
 
 std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class) {

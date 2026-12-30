@@ -108,6 +108,44 @@ INSTANTIATE_TEST_SUITE_P(
             "export function run() { const { ping } = window; }\n",
             "globals.ts:Window.ping", "none")));
 
+/// `use` in packages/desk/src, where another package declares a type and a function for all files.
+EdgeCase across(const char* what, std::map<std::string, std::string> configs,
+                const std::string& use, const std::string& to, const std::string& expected) {
+    configs.emplace("packages/till/src/globals.ts",
+                    "declare global {\n  interface Mark { id: string; show(): void }\n"
+                    "  interface Window { desk: { open(): void } }\n"
+                    "  function boot(): void;\n}\nexport {};\n");
+    configs.emplace("packages/desk/src/use.ts",
+                    "export function run(mark: Mark) { " + use + " }\n");
+    return {what, std::move(configs), "packages/desk/src/use.ts:run",
+            "packages/till/src/globals.ts:" + to, expected};
+}
+
+const std::map<std::string, std::string> kTwoProjects = {{"packages/till/tsconfig.json", "{}"},
+                                                         {"packages/desk/tsconfig.json", "{}"}};
+const std::map<std::string, std::string> kTwoPackages = {{"packages/till/package.json", "{}"},
+                                                         {"packages/desk/package.json", "{}"}};
+const std::map<std::string, std::string> kOneProject = {{"tsconfig.json", "{}"}};
+const std::map<std::string, std::string> kIncluded = {
+    {"packages/till/tsconfig.json", "{}"},
+    {"packages/desk/tsconfig.json", R"({"include": ["src", "../till/src/globals.ts"]})"}};
+
+// `declare global` is of one program. Which files that takes the tsconfig says, and another
+// project's may be the browser's `Mark` as well.
+INSTANTIATE_TEST_SUITE_P(
+    OfAnotherProject, GlobalTypes,
+    ::testing::Values(
+        across("a type of another project", kTwoProjects, "", "Mark", "candidate"),
+        across("a member of it", kTwoProjects, "mark.show();", "Mark.show", "candidate"),
+        across("of window", kTwoProjects, "window.desk;", "Window.desk", "candidate"),
+        across("a function", kTwoProjects, "boot();", "boot", "candidate"),
+        across("a type of another package", kTwoPackages, "", "Mark", "candidate"),
+        across("a type of the project", kOneProject, "", "Mark", "certain"),
+        across("a member of that", kOneProject, "mark.show();", "Mark.show", "certain"),
+        across("of its window", kOneProject, "window.desk;", "Window.desk", "certain"),
+        across("a function of the project", kOneProject, "boot();", "boot", "certain"),
+        across("a file that the project includes", kIncluded, "", "Mark", "certain")));
+
 class GlobalTypeSaves : public ::testing::TestWithParam<Save> {};
 
 TEST_P(GlobalTypeSaves, LeaveWhatAFreshGraphSays) {

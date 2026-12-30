@@ -104,6 +104,21 @@ PythonModules::Called PythonModules::lead(FileId file, std::uint32_t row) {
     return out;
 }
 
+std::vector<extract::TopBinding> PythonModules::bindings_at(FileId file, std::string_view name,
+                                                            std::uint32_t at) {
+    auto out = bindings(file, name);
+    if (at == extract::kNone) {
+        return out;
+    }
+    if (out.size() > 1) { // a second one that comes has a line for the name (bound_lines)
+        depends(On::order, file, name);
+    }
+    std::erase_if(out, [at](const extract::TopBinding& by) {
+        return by.end != extract::kNone && by.end > at;
+    });
+    return out;
+}
+
 const extract::PythonArms& PythonModules::arms(FileId file, std::string_view name) {
     const auto known = known_.arms.find(file);
     if (known != known_.arms.end() && known->second.empty()) {

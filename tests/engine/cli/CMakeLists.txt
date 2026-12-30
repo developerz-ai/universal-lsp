@@ -42,7 +42,7 @@ ulsp_add_test(engine_cli_verbs_test
     SOURCES cli_verbs_test.cpp cli_names_test.cpp cli_affected_test.cpp
         cli_affected_every_test.cpp cli_affected_whole_test.cpp cli_impact_tests_test.cpp cli_unused_test.cpp
         cli_framework_runs_test.cpp cli_affected_implied_test.cpp
-        cli_affected_named_test.cpp cli_diff_lines_test.cpp
+        cli_affected_named_test.cpp cli_diff_lines_test.cpp cli_gone_test.cpp
         progress_line_test.cpp cli_affected_rails_test.cpp cli_affected_select_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_cli_verbs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

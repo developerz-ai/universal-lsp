@@ -16,6 +16,7 @@ const std::string kTypes = "package shop\n"
                            "class Box { fun put() {} }\n"
                            "class Desk { fun put() {} }\n";
 const std::string kUse = "package shop\nfun use() = fill { put() }\n";
+const std::string kWrites = "package shop\nfun use(till: Till) {\n    till.level = 2\n}\n";
 
 const std::vector<test::Save> kSaves{
     {"TheFunctionRunsItOnAnother",
@@ -61,6 +62,12 @@ const std::vector<test::Save> kSaves{
      {{"conf.kt", "package shop\nvar limit = 1\n"},
       {"use.kt", "package shop\nfun use() { limit = 2 }\n"}},
      {{"conf.kt", "package shop\nval limit = 1\n"}}},
+    {"TheValOfAClassTurnsIntoAVar",
+     {{"till.kt", "package shop\nclass Till {\n    val level = 1\n}\n"}, {"use.kt", kWrites}},
+     {{"till.kt", "package shop\nclass Till {\n    var level = 1\n}\n"}}},
+    {"TheVarOfAClassTurnsIntoAVal",
+     {{"till.kt", "package shop\nclass Till {\n    var level = 1\n}\n"}, {"use.kt", kWrites}},
+     {{"till.kt", "package shop\nclass Till {\n    val level = 1\n}\n"}}},
     {"TheExpectComes",
      {{"net/common/src/P.kt", "package shop\n"},
       {"net/jvm/src/P.kt", "package shop\nactual fun proxy(url: String) {}\n"}},

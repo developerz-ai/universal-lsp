@@ -273,23 +273,27 @@ bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t 
     return true;
 }
 
-void Solver::read_slot(Sym owner, TermId on, TermId slot, const Constraint& c,
-                       std::uint32_t index) {
+bool Solver::read_several(Sym owner, TermId on, TermId slot, const Constraint& c,
+                          std::uint32_t index) {
     // `kit()` beside `kit(int)` are no one function, and which is meant is not told here: the
     // resolver, which sees what each gives, says it.
     const auto* info = find_class(owner);
-    if (info != nullptr && info->overloaded.contains(c.member) &&
-        store_.shallow(slot) == store_.unknown()) {
+    const bool several = info != nullptr && info->several.contains(c.member) &&
+                         store_.shallow(slot) == store_.unknown();
+    if (several) {
         read_elsewhere(on, c, index);
-        return;
     }
-    unify(c.b, slot, index);
+    return several;
 }
 
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {
     const auto it = otherwise_.find(index);
     if (it == otherwise_.end()) {
-        unify(c.b, foreign(object, c.member), index);
+        const auto made = foreign(object, c.member);
+        if (store_.name(c.member).ends_with(')')) { // `on(1)`, what a call of it takes second
+            store_.passed().gives(made, index);
+        }
+        unify(c.b, made, index);
         return;
     }
     std::string step(store_.name(c.member));

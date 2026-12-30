@@ -106,8 +106,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);
     const auto spelled = member_name(text(name));
     if (r == nullptr || (r->role != Role::field && r->role != Role::function) || spelled.empty()) {
-        // An index signature, a static block, a computed name: any member
-        // may exist, so a missing one is never a diagnostic.
+        // An index signature, a static block, a computed name: a missing one is no diagnostic.
         checks_.open_classes.insert(klass);
         with_header(r != nullptr && r->role == Role::scope ? m : TSNode{},
                     [&] { visit(m, depth); });
@@ -156,7 +155,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     } else if (accessor == "set") {
         (void)slot(solver_, klass, member, is_static); // a member, its type the getter's
     } else {
-        equal(slot(solver_, klass, member, is_static), f, name, "class.method");
+        const bool several = script() && solver_.klass(klass).several.contains(member);
+        equal(slot(solver_, klass, member, is_static), several ? store_.unknown() : f, name,
+              "class.method");
     }
     if (!constructor && accessor.empty()) {
         const auto key = method_key(klass, is_static, member);
@@ -164,7 +165,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
             if (overloads_functions(rules_.style)) {
-                solver_.klass(klass).overloaded.insert(member);
+                solver_.klass(klass).several.insert(member);
             }
         }
         if (!last_arity_.known && script()) {
@@ -233,10 +234,12 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
         solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
+        const bool lasts = !annotated && (rules_.closed_classes || !script()); // `repo = repo`
+        const auto v = lasts ? held_value(value, depth + 1) : expr(value, depth + 1);
         if (annotated) {
-            flows(expr(value, depth + 1), slot, value, "class.field");
+            flows(v, slot, value, "class.field");
         } else {
-            equal(slot, given_value(value, depth + 1), value, "class.field");
+            equal(slot, v, value, "class.field");
         }
     }
 }
@@ -419,8 +422,7 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
         }
         return store_.intern(name);
     };
-    // The base clause sits at most two levels down (`class_heritage >
-    // extends_clause`); its `value`, or else each named child, is a base.
+    // Two levels down at most (`class_heritage > extends_clause`): its `value`, or all named ones.
     std::vector<TSNode> frontier{n};
     for (int level = 0; level < 2; ++level) {
         std::vector<TSNode> next;

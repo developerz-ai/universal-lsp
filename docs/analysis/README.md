@@ -362,6 +362,17 @@ count as changed.
   given. An interface with several call signatures takes in each place what any of them does, and
   the resolver asks each: they have to say one type, or there is none. The body behind the
   signatures of an overloaded function has no say (`(:-)`), for no call sees it.
+- **Which of several TypeScript signatures a call means** (`resolve/signatures.cpp`): the first, as
+  they are written, that takes what is passed. What each accepts stands behind its list in
+  `Defs::parameters` (`extract/typescript_accepts.hpp`): `(-,)#'row'|n,?b` of
+  `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint (`extract::kPasses`):
+  `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)` what `on` takes
+  second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe: `no` leaves it
+  out, `yes` ends the search where all are of one body, and what is left has to give one type. To
+  Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may hold
+  both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is no
+  word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
+  hints are `find()`, whatever is passed, and there each signature may be the one.
 - **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
   that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
   are the definitions it has anyway (`create.scene`). Its hint says where it is, `{}:+30:16`: from the
@@ -389,7 +400,8 @@ count as changed.
 - **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
   `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
   script there. A member is looked for in every part, and is certain where one has it and says
-  `declare global`; what a script alone declares may be of another program, and stays a guess.
+  `declare global` of the same project (`ProjectConfig::one_project`: what its tsconfig takes together);
+  what a script alone declares, or another project, may be of another program, and stays a guess.
   `window` is an object of the global `Window` where the file neither binds nor imports the name and
   no file declares it. Tier 3 knows the first and writes the path `window .`, the resolver the rest.
   `const { load } = api` has the same path, `api .`, and its key is what `api.load` is.
@@ -465,6 +477,11 @@ count as changed.
   be of a variable the module declares (Go's `var New = errors.New`). A value whose type comes from
   a module outside the workspace (`t *testing.T`) has that type's members, never one here. A type is
   spelled so too, for a base, an annotation, a composite literal or a receiver.
+- **What an imported value is** (`resolve/imported_values.cpp`): after `import { repo } from "./repo"`
+  the file knows a name. The path `repo . find()` starts with it, and its first step asks where
+  the name is written: a constant gives an object of its type, whichever way it is exported, a class
+  itself. `const own = repo`, a field `repo = repo` and an element `rows[0]` keep the path, so
+  `Defs::type` may be `repo .`, a name of that file.
 - **A method written in another file than its class** (`resolve/members_apart.cpp`): Go's
   `func (r *Repo) Find()`, Swift's `extension Repo`, C++'s `void Till::open() {}`. It is of the class
   that the name means there, not of whichever has the name: Go's of its package, Swift's of its module
@@ -703,9 +720,9 @@ count as changed.
   `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
   a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
   instance's method. Of a call that the next one is made on, `u.kit(1).read()`, no count is kept: its
-  type is the one that all methods it may mean give, or none (`FunctionTypes::given`); of a class
-  in the same file the types engine hands the question on (`Solver::read_slot`, `Binding::several`
-  for a bare `kit()`). What a framework hands over by its name, a factory or a fixture, is no
+  type is the one that all methods it may mean give, or none (`Signatures::given`, which TypeScript
+  asks too, where the arguments first leave out some); of a class in the same file the types engine
+  hands the question on (`Solver::read_several`, `Binding::several` for a bare `kit()`). What a framework hands over by its name, a factory or a fixture, is no
   overload: two of a name say nothing.
 - **Which base has it** (`resolve/base_order.hpp`): in the order in which they are written, but for
   the languages that have another. Scala asks the classes in their linear order: the last trait
@@ -831,6 +848,19 @@ count as changed.
   in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
   which another file may call by a guess. An interface and an alias hide no value: `Api.load()` and
   `new Api()` beside a function's `interface Api {}` are of the imported class.
+- **One name of TypeScript may be a type, a value and a namespace** (`meant_as`, `base_of` in
+  `resolve/outcome.cpp`): of `interface Kit` and `const Kit` a call, a read and a `new` mean the
+  constant, and `x: Kit` the interface. A type is never a namespace: `Iterable<Row>` beside an imported
+  `namespace Iterable` of functions is the library's. A class `extends` a value
+  (`Refs::base_is_value`), what it `implements` is a type. `export { Kit }` hands on both. What the
+  constant has is nothing of a type of its name, but for `type Kit = typeof Kit` (`Defs::type`
+  `Kit .`).
+- **A constant of TypeScript that has no value**, `declare const NAME: string`, `export const repo: Repo;`
+  in a `.d.ts`, one of `declare module "db" { }` or of a namespace, is a definition as any other is, and
+  its written type says whose members it has.
+- **A check in front of a use** (`resolve/type_guards.cpp`): behind `isOpen(desk)`, which says
+  `d is OpenDesk` (`Defs::type` `is:OpenDesk`), `desk.hasTill()`, which says `this is OpenDesk`, and
+  `desk instanceof OpenDesk`, a member that `OpenDesk` declares again is a guess between the two.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
@@ -1038,7 +1068,7 @@ count as changed.
   `open()`. `Till.open()` and `kit.Till.open()` ask the class, and `new Till().open()`, whose
   receiver is spelled the same, says that it is made (`extract::kMade`). What a module hands on by
   `export default new Till()` or `module.exports = new Till()` is an instance too, under whatever
-  name it is imported (`Lookup::of_made`). Where the side that is asked for has no member of the
+  name it is imported (`ImportedValues::of_made`). Where the side that is asked for has no member of the
   name, the other side's is a guess (`or_other_side`): nobody says in JavaScript what `Till` holds.
   What is given to an object there (`kit.open = () => 1`) says so in `Defs::receiver`, and no bare
   `open` means it, but where a variable of the name has it too: `var open = kit.open = () => 1`
@@ -1053,8 +1083,10 @@ count as changed.
   diffs the file's entries, and only files that consulted a changed name
   re-resolve — which also retries parked references. An entry (`Entry`,
   `resolve/records.hpp`) holds all that another file's lookup reads of a
-  definition: its names, kind and type, who sees it, its place among those of its
-  name and kind, and the kind and visibility of what is around it. **A rule that
+  definition: its names, kind and type, who sees it, its modifiers but for those that
+  `read_elsewhere` leaves out, its place among those of its
+  name and kind, the kind and visibility of what is around it, and of a Python attribute whether
+  the body of its class declares it or a method assigns it. **A rule that
   reads one thing more of a definition elsewhere adds it there**, or its answer
   stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
@@ -1086,7 +1118,10 @@ count as changed.
   (`resolve/import_readers.cpp`). Who asks a Python module says which one (`binding_of`,
   `resolve/python_readers.cpp`): how its statements bind a name, where its imports lead, and, where a
   name may be taken from a module that is read to its half, which modules import each other
-  (`PythonModules::halts`). A save tells those by the text before and after: an import of a library,
+  (`PythonModules::halts`). Most ask for what the last statement gives, and what stands above it is no
+  news to them. Who asks at a place, for a base where its class stands or for the type of a
+  parameter that is written between two statements, reads that too and asks for their order
+  (`PythonModules::bindings_at`). A save tells those by the text before and after: an import of a library,
   a function more, a file that nobody imports are news to no other file. Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save
@@ -1101,8 +1136,11 @@ count as changed.
   the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
-  that one waits for. Every run is made on a graph extracted in place and on one
-  restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
+  that one waits for. What no edge says and a rename goes by is compared as well: the parameters
+  that keyword labels name, what is proven of single references and what is taken on trust. Every
+  run is made on a graph extracted in place and on one
+  restored as a daemon starts (`restored.hpp`), whose files keep what was saved of them until they
+  are resolved again. Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp` or
   `shown_saves_test.cpp`. `ULSP_RANDOM_SAVES=deep` gives the same tests thousands of seeds, for a
   release, and `ULSP_RANDOM_SAVES=1149,357` those alone (`random_seeds.hpp`).

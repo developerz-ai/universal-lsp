@@ -197,6 +197,23 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
         }
         std::ranges::sort(ts.conditions);
+        const auto listed = [&](const char* key, std::optional<std::vector<std::string>>& out) {
+            auto* const list = yyjson_obj_get(root, key);
+            if (!yyjson_is_arr(list)) {
+                return;
+            }
+            out.emplace();
+            auto each_path = yyjson_arr_iter_with(list);
+            for (auto* p = yyjson_arr_iter_next(&each_path); p != nullptr;
+                 p = yyjson_arr_iter_next(&each_path)) {
+                if (auto here = workspace_dir(dir, str(p)); here && !str(p).empty()) {
+                    out->push_back(*std::move(here));
+                }
+            }
+        };
+        listed("files", ts.files);
+        listed("include", ts.include);
+        listed("exclude", ts.exclude);
         yyjson_val* const mapped = yyjson_obj_get(opts, "paths");
         ts.has_paths = mapped != nullptr;
         yyjson_obj_iter it = yyjson_obj_iter_with(mapped);

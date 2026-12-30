@@ -116,6 +116,11 @@ std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
 
+/// `symbol` is a definition of `view` that the bare name at `cursor` does not see: `run()` below
+/// `check(function run() {})`.
+bool out_of_sight(const Symbol& symbol, const DocView& view, const Cursor& cursor,
+                  const std::stop_token& stop);
+
 /// The definitions the cursor means, best first. Who asks at many places of one document asks with
 /// one Asked (asked.hpp).
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,

@@ -42,13 +42,15 @@ struct Binding {
     /// Called, it may be something else of the same name: a function
     /// beside the class (Kotlin), its companion's `invoke`.
     bool overloaded = false;
-    /// Several functions are declared so in the scope: which one a call means, and what it gives,
-    /// the resolver says.
+    /// Several functions are declared so in the scope, in TypeScript several signatures that give
+    /// different types: which one a call means, and what it gives, the resolver says.
     bool several = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
     bool hoisted = false;
+    /// The type its first signature says it gives, as it is written; empty: none.
+    std::string_view gives{};
     /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
     /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
     /// it says nothing of it.
@@ -96,6 +98,8 @@ struct Scope {
     bool isolated = false;
     /// A function's, with its parameters: its body is the next one.
     bool function = false;
+    /// A TypeScript namespace's, which has its `var`s as a function has.
+    bool space = false;
     /// A class's, holding its members' names.
     bool members = false;
     /// `self` is another object here: no member around it is meant.

@@ -335,9 +335,6 @@ private:
     /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);
-    /// Member `name` of what one of `files` makes and hands on (extract::made_of); parked: untold.
-    Outcome of_made(std::span<const FileId> files, bool by_default, std::string_view name,
-                    extract::RefContext context);
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
@@ -453,6 +450,7 @@ private:
     friend class Constructors;
     friend class FunctionTypes;
     friend class GlobalTypes;
+    friend class ImportedValues;
     friend class InheritedTypes;
     friend class Overloads;
     friend class PackagePaths;
@@ -462,6 +460,8 @@ private:
     friend class PhpMagic;
     friend class RustBlocks;
     friend class SharedPackages;
+    friend class Signatures;
+    friend class TypeGuards;
     friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 

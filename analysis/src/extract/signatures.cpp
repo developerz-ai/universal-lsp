@@ -8,7 +8,9 @@
 #include "cpp_declarators.hpp"
 #include "import_scopes.hpp"
 #include "java_parameters.hpp"
+#include "rust_attributes.hpp"
 #include "script_blocks.hpp"
+#include "typescript_accepts.hpp"
 #include "typescript_signatures.hpp"
 
 #include <algorithm>
@@ -317,8 +319,19 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = rust(method, source);
     } else if (language == "typescript" || language == "tsx") {
         out = typescript_parameters(method, source, at);
+        const auto accepts = typescript_accepts(method, source);
+        out = out.size() > kLongestList ? std::string{} : out;
+        return accepts && accepts->size() <= kLongestList ? out + kAccepts + *accepts : out;
     }
     return out.size() > kLongestList ? std::string{} : out;
+}
+
+std::string stated_type(std::string_view language, TSNode item, std::string_view source) {
+    if (language != "typescript" && language != "tsx") {
+        return std::string(rust_aliased(item, source));
+    }
+    auto itself = typescript_typeof(item, source);
+    return itself.empty() ? typescript_guard(item, source) : itself;
 }
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {

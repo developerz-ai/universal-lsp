@@ -173,6 +173,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // ECMAScript: where a name an import binds is read. It is no local's there, which
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
+    const bool checks = script && source_.find("instanceof") != std::string_view::npos;
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -350,8 +351,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             : !made.name.empty() ? intern(made.receiver)
             : unnamed_receiver   ? intern("?" + std::string(receiver.text))
                                  : intern(past_class ? std::string_view{"super"} : receiver.text);
-        // Where it is spelled, kept: found again by a search, a long line of
-        // calls is read once per call (libc++'s rfind scans from the start).
+        // Where it is spelled, kept: a search for it reads a long line of calls once per call.
         const auto receiver_at = unnamed_receiver || r.delegate ? at : spelled;
         // A guarded base (`include M` in an arm of a class body) is the class's
         // around it; one in a method, or in a block whose `self` is another
@@ -386,6 +386,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin =
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
+            : script                           ? script_mark(r.name, r.context, checks)
             : r.context == RefContext::inherit ? mixed_in(f.language, r.name)
             : r.context == RefContext::call    ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)

@@ -189,7 +189,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
             resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
-            resolve_csharp_records_test.cpp resolve_member_access_test.cpp
+            resolve_csharp_records_test.cpp resolve_csharp_attributes_test.cpp
+            resolve_member_access_test.cpp
             resolve_swift_values_test.cpp resolve_swift_labels_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
             resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
@@ -215,13 +216,17 @@ ulsp_add_test(analysis_resolve_test
             resolve_package_exports_test.cpp resolve_block_items_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
-            resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_imported_chains_test.cpp resolve_imported_values_test.cpp
+            resolve_meanings_test.cpp resolve_type_guards_test.cpp
+            resolve_declared_constants_test.cpp
+            resolve_literals_test.cpp resolve_loaded_modules_test.cpp
             resolve_nested_types_test.cpp resolve_written_types_test.cpp
             resolve_callable_fields_test.cpp
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
             resolve_callbacks_test.cpp resolve_types_in_place_test.cpp resolve_global_types_test.cpp
             resolve_this_types_test.cpp resolve_flows_test.cpp resolve_own_methods_test.cpp
             members_apart_test.cpp resolve_kept_types_test.cpp
+            resolve_signatures_test.cpp
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp

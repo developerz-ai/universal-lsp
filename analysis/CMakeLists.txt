@@ -96,6 +96,7 @@ add_library(ulsp_analysis
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
+    src/extract/typescript_accepts.cpp
     src/extract/typescript_signatures.cpp
     src/extract/parameter_list.cpp
     src/extract/vocabulary.cpp
@@ -143,6 +144,7 @@ add_library(ulsp_analysis
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
+    src/resolve/attribute_names.cpp
     src/resolve/autoload.cpp
     src/resolve/companions.cpp
     src/resolve/constructors.cpp
@@ -175,9 +177,11 @@ add_library(ulsp_analysis
     src/resolve/go_interfaces.cpp
     src/resolve/go_modules.cpp
     src/resolve/imported_names.cpp
+    src/resolve/imported_values.cpp
     src/resolve/accessors.cpp
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
+    src/resolve/signatures.cpp
     src/resolve/import_files.cpp
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
@@ -199,6 +203,7 @@ add_library(ulsp_analysis
     src/resolve/invalidation.cpp
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/java_parameters.cpp
     src/resolve/jvm_source_roots.cpp
     src/resolve/kept_inside.cpp
     src/resolve/kotlin_extensions.cpp
@@ -295,7 +300,9 @@ add_library(ulsp_analysis
     src/resolve/synthesize.cpp
     src/resolve/table_reads.cpp
     src/resolve/translation_unit.cpp
+    src/resolve/tsconfig_files.cpp
     src/resolve/typed_receivers.cpp
+    src/resolve/type_guards.cpp
     src/resolve/type_names.cpp
     src/resolve/unseen_names.cpp
     src/resolve/whole_names.cpp
@@ -311,7 +318,9 @@ add_library(ulsp_analysis
     src/types/aliases.cpp
     src/types/annotate.cpp
     src/types/annotations.cpp
+    src/types/arguments.cpp
     src/types/bindings.cpp
+    src/types/called_types.cpp
     src/types/calls.cpp
     src/types/conditions.cpp
     src/types/conflicts.cpp

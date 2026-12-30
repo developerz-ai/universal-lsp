@@ -2,6 +2,7 @@
 
 #include "analysis/extract/type_hints.hpp"
 #include "index/accessor_uses.hpp"
+#include "index/short_names.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -68,8 +69,8 @@ std::vector<std::uint32_t> FileRefs::of_symbol(std::uint32_t file, std::uint32_t
             out.push_back(each.ref);
         }
     };
-    const auto add_of = [&](const ByName& names) {
-        if (const auto places = names.find(snap_.symbols().name(target)); places != names.end()) {
+    const auto add_of = [&](const ByName& names, std::string_view name) {
+        if (const auto places = names.find(name); places != names.end()) {
             add(places->second);
         }
     };
@@ -78,8 +79,12 @@ std::vector<std::uint32_t> FileRefs::of_symbol(std::uint32_t file, std::uint32_t
         add(refs.all);
         return out;
     }
-    add_of(named(file).in);
-    add_of(refs.aliased);
+    const auto name = snap_.symbols().name(target);
+    add_of(named(file).in, name);
+    add_of(refs.aliased, name);
+    if (const auto brief = short_name(snap_, target); !brief.empty()) {
+        add_of(named(file).in, brief);
+    }
     add(refs.running);
     std::ranges::sort(out);
     const auto again = std::ranges::unique(out);

@@ -11,6 +11,7 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                                 | keeps one release PR per product; tags a merged one, opens a draft                |
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes; then the image |
 | [`release-build.yml`](../../.github/workflows/release-build.yml)   | called by `release.yml`; a PR that changes its recipe; by hand | every file of an engine release, unsigned; alone, [the rehearsal](#the-rehearsal) |
+| [`profile.yml`](../../.github/workflows/profile.yml)               | `bin/dev profile-release`                                      | [the profile](#the-profile) that the compiler gets, for each system               |
 | [`images.yml`](../../.github/workflows/images.yml)                 | `docker/ci.Dockerfile` changes on `main`; by hand              | `ghcr.io/developerz-ai/ulsp-ci`, the toolchain                                    |
 | [`deep.yml`](../../.github/workflows/deep.yml)                     | by hand on `main`; dispatched at a `v*` tag                    | [the deep checks](#the-deep-checks); `release.yml` waits                          |
 | [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                       | the Rust ground truth, on a throwaway machine; `release.yml` waits                |
@@ -67,7 +68,8 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    release PR once they are green ([the deep checks](#the-deep-checks): what they are, and what the
    release does when nobody ran them). Rust's ground truth runs at the tag by itself; to know before:
    `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
-   `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). The release PR
+   `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). When that says
+   how well [the profile](#the-profile) fits and it is under 90 %, take a new one first. The release PR
    runs only the guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
@@ -545,6 +547,44 @@ docker build -f docker/image.Dockerfile -t ulsp out && docker/smoke.sh ulsp
 > **Verified:** every cell built and published for `v0.2.1` (2026-12-08); its
 > release carries the linux, darwin and windows archives. A cell that fails on a
 > tag fails loudly and nothing is published. Fix the build; do not drop the target.
+
+### The profile
+
+The compiler is told how `ulsp` runs: which branches are taken and which functions are hot. That is 15 %
+less CPU for an index ([measured](performance.md#measured-a-profile-for-the-compiler-2026-12-30)). The
+counts are in `cmake/profiles/`, one file for each system ([why they are in the
+tree](../architecture/decisions/0037-the-compilers-profile-is-in-the-tree.md)).
+
+```bash
+bin/dev profile-release          # half an hour; then: git add cmake/profiles
+```
+
+It pushes the checkout as it is, uncommitted changes too, and all of that is **public for good**, as with
+`bin/dev remote`. A runner of each system builds a binary that counts (`-DULSP_PROFILE=generate`) and
+gives it a day's work (`scripts/release/profile.ts`): seven projects of the corpus, this repository and our
+samples of every language, each indexed, questioned, edited, synced, and served to an agent and to an
+editor. It has to be the runners: a static function is known by the path of its file, and the compiler that
+reads the counts has to be of the version that wrote them, or later. A system that fails keeps the
+file it has, and the command is red.
+
+**When:** once for a release that changed hot code (parsing, extraction, resolving, the queries), and
+when a build says that it fits badly. Not in each pull request: code that changed since is compiled as if
+it had no profile, so an old one is less good and never wrong. What it costs: 2 MB of repository for good.
+
+**Does it still fit?** Each release build compiles the 16 hottest files once more, to ask this compiler
+for the hashes of their functions, and prints which share of the functions, and of all that was counted in
+them, finds its counts (`scripts/release/profile-fit.ts`, about a minute). Under 90 % it warns, under 60 %
+the build is red. Fifty commits after a profile was taken it was the same; another version of clang found
+60 to 87 %; another path leaves less than half. At a tag red means a version nobody gets, so rehearse.
+
+| `-DULSP_PROFILE=`  | The binary                                                           |
+| ------------------ | -------------------------------------------------------------------- |
+| `use`, the default | has the profile of its system; without the file the configure is red |
+| `generate`         | counts, and writes `LLVM_PROFILE_FILE` when it ends by itself        |
+| `off`              | has none: gcc, or a system you try                                   |
+
+A system whose compiler ships no profile runtime is taken out of `ULSP_PROFILED_SYSTEMS`
+(`cmake/ReleaseStatic.cmake`) and of `profile.yml`, and is built without. All other presets have none.
 
 ## Release assets
 

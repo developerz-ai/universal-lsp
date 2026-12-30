@@ -1402,3 +1402,32 @@ Limits that remain:
 - **The parses of `explore` run on one thread**, and they make its slowest answers. That stays so: to have
   other threads parse the next files ahead (`wip/warm-latency`) took a third more processor time for a tenth
   of the time in all first explores of six projects, on four threads against one, and gin was slower.
+
+## Measured: a profile for the compiler (2026-12-30)
+
+The release binary is compiled with the counts of an earlier run
+([how they are made](releasing.md#the-profile)). The published 1.6.0 against the same source, built in the
+same container with the profile: one GitHub runner, the two by turns, medians of seven runs each. The
+profile is from fastapi, ripgrep, hono, rack, chi, javapoet, fmt, this repository and our samples; it never
+saw the five projects below.
+
+| `ulsp init` | CPU time, user |
+| ----------- | -------------: |
+| django      |        −15.6 % |
+| neovim      |        −17.8 % |
+| swift-nio   |        −14.5 % |
+| tokio       |        −16.2 % |
+| zod         |        −15.8 % |
+
+By the clock the same runs are 14 to 17 % shorter. `explore` takes 10 to 18 % less, the peak of the memory is
+the same, and the build took no longer than before (22:44 min).
+
+- **It is mostly tree-sitter**: 39 % of all that was counted is in its `lib.c`, 14 % in one function,
+  `ts_query_cursor__advance`.
+- **The binary is 2.3 % larger**, 97.5 → 99.7 MB. The cap is 100 MB
+  ([ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md)).
+- **What does not have it**: the `perf`, `bench` and `micro` presets, whose numbers are compared with their own
+  from before. So no number of theirs is the published binary's.
+
+Limits that remain: this was measured on Linux x86-64 alone. arm64 takes the same counts: clang gives 320 of the
+338 functions of `lib.c` the same hash there. How much macOS and Windows gain is not measured.

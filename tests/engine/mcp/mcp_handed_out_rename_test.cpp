@@ -180,7 +180,26 @@ INSTANTIATE_TEST_SUITE_P(
                 {{"src/m.js", "var price = exports.price = function (n) { return n; };\n"},
                  {"src/b.js", kMember}},
                 {{"src/m.js", "var fee = exports.fee = function (n) { return n; };\n"},
-                 {"src/b.js", kMemberAfter}}}),
+                 {"src/b.js", kMemberAfter}}},
+        // Nobody else takes it, and the file reads its own: no other name is left to read.
+        HandOut{"PropertyReadBesideIt",
+                {{"src/m.js", "exports.price = (n) => n;\nexports.go = () => exports.price(1);\n"}},
+                {{"src/m.js", "exports.fee = (n) => n;\nexports.go = () => exports.fee(1);\n"}}},
+        HandOut{"MethodReadBesideIt",
+                {{"src/m.js", "module.exports = { price(n) { return n; } };\n"
+                              "function go() { return module.exports.price(1); }\n"}},
+                {{"src/m.js", "module.exports = { fee(n) { return n; } };\n"
+                              "function go() { return module.exports.fee(1); }\n"}}},
+        HandOut{"LuaFunctionReadBesideIt",
+                {{"src/m.lua", "local M = {}\nfunction M.price(n) return n end\n"
+                               "function M.go() return M.price(1) end\nreturn M\n"}},
+                {{"src/m.lua", "local M = {}\nfunction M.fee(n) return n end\n"
+                               "function M.go() return M.fee(1) end\nreturn M\n"}}},
+        HandOut{"LuaFieldReadBesideIt",
+                {{"src/m.lua", "local M = {}\nM.price = function(n) return n end\n"
+                               "function M.go() return M.price(1) end\nreturn M\n"}},
+                {{"src/m.lua", "local M = {}\nM.fee = function(n) return n end\n"
+                               "function M.go() return M.fee(1) end\nreturn M\n"}}}),
     [](const auto& test) { return test.param.test; });
 
 // Counter-examples: the key is somebody else's name for it.
@@ -194,6 +213,18 @@ INSTANTIATE_TEST_SUITE_P(
         HandOut{"NobodyTakesTheProperty",
                 {{"src/m.js", kPrice + "exports.price = price;\n"}},
                 {{"src/m.js", kFee + "exports.price = fee;\n"}}},
+        HandOut{"NobodyTakesThePropertyThatIsReadBesideIt",
+                {{"src/m.js", kPrice + "exports.price = price;\n"
+                                       "exports.go = () => exports.price(1);\n"}},
+                {{"src/m.js", kFee + "exports.price = fee;\n"
+                                     "exports.go = () => exports.price(1);\n"}}},
+        HandOut{"NobodyTakesTheLuaFieldThatIsReadBesideIt",
+                {{"src/m.lua", "local M = {}\nlocal function price(n) return n end\n"
+                               "M.price = price\nfunction M.go() return M.price(1) end\n"
+                               "return M\n"}},
+                {{"src/m.lua", "local M = {}\nlocal function fee(n) return n end\n"
+                               "M.price = fee\nfunction M.go() return M.price(1) end\n"
+                               "return M\n"}}},
         HandOut{"AnotherName",
                 {{"src/m.js", kPrice + "module.exports = { cost: price };\n"},
                  {"src/b.js", "const m = require('./m');\nfunction two() { return m.cost(1); }\n"}},

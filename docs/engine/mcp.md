@@ -538,7 +538,8 @@ hands out (`module.exports = { run }`, `exports.run = run`, `export default { ru
 { run }; module.exports = api`, Lua's `M.run = run; return M`), which is a name of its own. It goes
 along, `{ start }`, exactly when a use through that file is written with it (`m.run()`). When nothing
 here takes it, it stays, `{ run: start }`, for a framework or a library's user may: the answer lists
-such an `exports.run`. A file that hands the function out in no way known (`expose(module, { run })`)
+such an `exports.run`. A key that is the definition itself (`exports.run = () => {}`, Lua's
+`function M.run()`) is renamed as one, and with it each `exports.run()` in the file. A file that hands the function out in no way known (`expose(module, { run })`)
 does not prove the uses of its importers: they are listed, and `apply` is refused without
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 

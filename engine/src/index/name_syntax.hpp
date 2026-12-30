@@ -68,6 +68,13 @@ struct HandOut {
     std::string_view holder{};
 };
 
+/// What Swift's call gives in parentheses, `with: "x"`.
+struct SwiftArgument {
+    std::string label; // "" for none
+    /// What the grammar calls it, as `line_string_literal`; "" for what is no literal.
+    std::string_view literal;
+};
+
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
@@ -117,9 +124,9 @@ public:
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
 
-    /// The labels of what Swift's call of the name at bytes [begin, end) gives in parentheses, ""
-    /// for one without; nothing where it is not called so. Read from the tree each time.
-    std::optional<std::vector<std::string>> labels(std::uint32_t begin, std::uint32_t end);
+    /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
+    /// is not called so. Read from the tree each time.
+    std::optional<std::vector<SwiftArgument>> given(std::uint32_t begin, std::uint32_t end);
 
 private:
     using Tree = SyntaxText::Tree;

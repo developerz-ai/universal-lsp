@@ -54,7 +54,8 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     }
     const auto visibility = facts.defs.visibility[e.ref.def];
     if (visibility == Visibility::global) {
-        return Reach::yes;
+        const bool scripts = self_.unseen_names == UnseenNames::es_module;
+        return !scripts || ws_.one_project(file_, e.ref.file) ? Reach::yes : Reach::maybe;
     }
     if (self_.unseen_names == UnseenNames::es_module &&
         facts.ambient_module(e.ref.def) != extract::kNone) {

@@ -389,7 +389,8 @@ count as changed.
 - **A TypeScript type that several files declare for all** (`resolve/global_types.cpp`):
   `declare global { interface Window { h: Hooks } }` here and `interface Window { sha: string }` in a
   script there. A member is looked for in every part, and is certain where one has it and says
-  `declare global`; what a script alone declares may be of another program, and stays a guess.
+  `declare global` of the same project (`ProjectConfig::one_project`: what its tsconfig takes together);
+  what a script alone declares, or another project, may be of another program, and stays a guess.
   `window` is an object of the global `Window` where the file neither binds nor imports the name and
   no file declares it. Tier 3 knows the first and writes the path `window .`, the resolver the rest.
   `const { load } = api` has the same path, `api .`, and its key is what `api.load` is.

@@ -278,6 +278,7 @@ add_library(ulsp_analysis
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp
+    src/resolve/tsconfig_files.cpp
     src/resolve/typed_receivers.cpp
     src/resolve/type_names.cpp
     src/resolve/unseen_names.cpp

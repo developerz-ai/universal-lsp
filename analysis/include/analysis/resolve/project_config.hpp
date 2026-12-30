@@ -1,7 +1,7 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
-// (`baseUrl`, `paths`, `customConditions`, `extends`), package.json (`name`, `exports`,
-// `imports`, `main`), composer.json (PSR-4 `autoload`) and compile_commands.json (include
-// directories).
+// (`baseUrl`, `paths`, `customConditions`, `extends`, `files`, `include`, `exclude`), package.json
+// (`name`, `exports`, `imports`, `main`), composer.json (PSR-4 `autoload`) and
+// compile_commands.json (include directories).
 // Never a compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
 //
@@ -39,6 +39,11 @@ struct TsConfig {
     bool has_conditions = false;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
     std::string extends;
+    /// `files`, `include` and `exclude`, workspace-relative and without what is outside of it;
+    /// nullopt where the file does not say it. The last two are patterns, `src/**/*.ts`.
+    std::optional<std::vector<std::string>> files;
+    std::optional<std::vector<std::string>> include;
+    std::optional<std::vector<std::string>> exclude;
 
     bool operator==(const TsConfig&) const = default;
 };
@@ -139,6 +144,9 @@ public:
     /// The tsconfig governing `file`: the nearest one in an ancestor directory,
     /// with `extends` applied.
     TsConfig tsconfig_for(std::string_view file) const;
+    /// Whether the TypeScript project of `file` takes `other` too: the nearest tsconfig above it
+    /// that takes the file itself. Of two files that no tsconfig is above: they are of one package.
+    bool one_project(std::string_view file, std::string_view other) const;
     const PackageJson* package_named(std::string_view name) const;
     /// The nearest package.json above `file`, whose `imports` it may name.
     const PackageJson* package_around(std::string_view file) const;
@@ -153,6 +161,10 @@ public:
     static constexpr std::size_t max_include_dirs = 1024;
 
 private:
+    /// Whether the tsconfig in `dir` takes `file` (tsconfig_files.cpp).
+    bool takes(std::string_view dir, std::string_view file) const;
+    /// The directory of the tsconfig that `file` is of, else of the nearest; nullopt: none.
+    std::optional<std::string_view> project_of(std::string_view file) const;
     std::string relativize(std::string_view dir, std::string_view path) const;
     /// `path` (relative to `dir`, or absolute) as a workspace-relative
     /// directory; nullopt outside the workspace, "" for its root.

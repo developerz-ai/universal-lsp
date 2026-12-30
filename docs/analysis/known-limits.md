@@ -258,12 +258,14 @@ Found by asking TypeScript's own checker about four projects
 ([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
 brackets are those of three folders of VS Code, unless another project is named.
 
-- **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
-  in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
-  (`include`, `files`) is not read. So is a member of `window`, where one part of `Window` has it. One
-  that two parts have is a guess, and `globalThis.x`, `self.x` and a global `var` on `window` are not
-  followed. Of all that a script may say is there, `declare const window: Desk` alone is a definition
-  here: every `window` is that one then, and a guess. Pinned: `GlobalTypes`.
+- **What is declared for all files is certain in one project alone**: that of the nearest
+  `tsconfig.json` that takes the file, by its `files`, `include` and `exclude`, and without one that of
+  the nearest `package.json`. What another project declares is a guess, also where the program has it by
+  an import of that one (`import "@app/till"`), by `references` or by a `tsconfig.test.json`: none of
+  those is read. A member of `window` that two parts of `Window` have is a guess, and `globalThis.x`,
+  `self.x` and a global `var` on `window` are not followed. Of all that a script may say is there,
+  `declare const window: Desk` alone is a definition here: every `window` is that one then, and a guess.
+  Pinned: `GlobalTypes`, `ProjectConfig`.
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
 - **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an

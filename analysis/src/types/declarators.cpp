@@ -84,10 +84,18 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
     }
 }
 
-void Generator::declarator_members(TSNode m, const NodeRule& r, Sym klass, int depth) {
+void Generator::declarator_members(TSNode m, const NodeRule& r, Sym klass, TermId self, int depth) {
     const auto note = field(m, r.annotation);
+    const auto names = fields(m, r.name);
+    if (names.empty() && unnamed_.untagged(note) && !too_deep(depth)) {
+        // `union { int n; char c; };`: its members are the struct's own.
+        for (const auto inner : named(field(note, rule(note)->body))) {
+            class_member(inner, klass, self, depth + 1);
+        }
+        return;
+    }
     const auto base = ts_node_is_null(note) ? store_.unknown() : annotation(note, depth + 1);
-    for (const auto d : fields(m, r.name)) {
+    for (const auto d : names) {
         const auto got = declared(d, base);
         if (ts_node_is_null(got.name)) {
             continue; // a bit-field's padding, `int : 3;`

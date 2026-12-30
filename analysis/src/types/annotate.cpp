@@ -352,10 +352,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         // C's column says a typedef's struct as it is spelled.
         const auto seen = [&](std::string hint) {
-            return c ? hint
-                     : counted_from(
-                           facts, i,
-                           locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
+            return counted_from(
+                facts, i,
+                c ? std::move(hint)
+                  : locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
         };
         const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
             if (hint != extract::kUndecided) {

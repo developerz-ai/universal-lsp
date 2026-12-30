@@ -192,7 +192,7 @@ std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
     auto in = Wrappers::read(
-        type, self_.language == "c"
+        type, self_.language == "c" && !type.starts_with(extract::kInPlace)
                   ? TypeIn{.type = {}, .file = file_, .at = c_place(target)}
                   : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
     if (object != nullptr && in.type == extract::kSelfType) {

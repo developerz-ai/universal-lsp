@@ -110,7 +110,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
         return {.text = s.substr(access, end - access), .path = path};
     }
     auto owner = owner_before(s, access, syntax);
-    if (self_word(owner)) {
+    if (!syntax.plain_self && self_word(owner)) {
         return {.text = name, .path = path};
     }
     bool all_capitalized = capitalized(name);

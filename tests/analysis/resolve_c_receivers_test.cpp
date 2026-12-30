@@ -3,9 +3,11 @@
 // the source (extract::kTag).
 #include "cpp_targets.hpp"
 #include "edge_cases.hpp"
+#include "one_save.hpp"
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -17,6 +19,11 @@ using namespace ulsp::analysis::test;
 Targets uses(const std::string& main, Files others = {}, const std::string& from = "run") {
     others["main.c"] = main;
     return targets(others, "main.c:" + from);
+}
+
+/// What `run` in main.c has to `member`: "certain", "candidate" or "none" (edge_cases.hpp).
+std::string read_of(const Files& files, const std::string& member) {
+    return edge({"", files, "main.c:run", member, "whatever it is"});
 }
 
 const std::string kRun = "void run(vt *v) { v->go(v->n); }\n";
@@ -88,8 +95,7 @@ TEST(CReceivers, AStructAnotherHeaderCompletesIsFound) {
     };
     EXPECT_EQ(through("typedef struct out { struct in *i; } out_t;\n"),
               (Targets{"a.h:2", "b.h:1"}));
-    // Known limit: the fields of a struct with no tag have no type (plugins/c/plugin.lua).
-    EXPECT_EQ(through("typedef struct { struct in *i; } out_t;\n"), (Targets{"? b.h:1", "a.h:2"}));
+    EXPECT_EQ(through("typedef struct { struct in *i; } out_t;\n"), (Targets{"a.h:2", "b.h:1"}));
 }
 
 TEST(CReceivers, AChainOfMembersIsFollowed) {
@@ -114,15 +120,185 @@ TEST(CReceivers, AVariableNamedAsItsTypeHasIt) {
     // Of another type it has nothing of the one it is called as.
     EXPECT_EQ(uses(types + of_other), (Targets{"main.c:5", "main.c:6"}));
 
-    // Targets has no mark for a single guess: a struct without a tag is found by what the
-    // declaration spells (`other *v` as well), and only `node *node` by its own name, proven.
+    // Targets has no mark for a single guess.
     const auto proof = [&](const std::string& run, const std::string& field) {
-        return edge({"", {{"main.c", types + run}}, "main.c:run", "main.c:" + field, ""});
+        return read_of({{"main.c", types + run}}, "main.c:" + field);
     };
     EXPECT_EQ(proof(its_name, "node.n"), "certain");
     EXPECT_EQ(proof(local, "node.n"), "certain");
-    EXPECT_EQ(proof(of_other, "other.n"), "candidate");
+    EXPECT_EQ(proof(of_other, "other.n"), "certain");
     EXPECT_EQ(proof(of_other, "node.n"), "none");
+}
+
+// redis: `static struct config { int bigkeys; } config;`, and `parseOptions`, an `else if` for each
+// of its sixty options.
+TEST(CReceivers, AVariableDeclaredWithItsStructHasIt) {
+    std::string branches;
+    for (int option = 0; option < 60; ++option) {
+        branches += "  else if (a == " + std::to_string(option) + ") { a = 0; }\n";
+    }
+    const auto chain = [&](const std::string& parameters, const std::string& last) {
+        return "int run(" + parameters + ") {\n  if (a < 0) { a = 0; }\n" + branches +
+               "  else { return " + last + "; }\n  return 0;\n}\n";
+    };
+    const std::string other = "struct other { int bigkeys; };\n";
+    for (const std::string tag : {"config", "settings"}) {
+        const auto of = other + "static struct " + tag + " {\n  int bigkeys;\n} config;\n";
+        const Files near{{"main.c", of + "int run(void) { return config.bigkeys; }\n"}};
+        const Files far{{"main.c", of + chain("int a", "config.bigkeys")}};
+        EXPECT_EQ(read_of(near, "main.c:" + tag + ".bigkeys"), "certain") << tag;
+        EXPECT_EQ(read_of(far, "main.c:" + tag + ".bigkeys"), "certain") << tag;
+        EXPECT_EQ(read_of(far, "main.c:other.bigkeys"), "none") << tag;
+    }
+    // A parameter at the end of such a chain has its type as well.
+    const Files given{{"main.c", other + "struct mine { int bigkeys; };\n" +
+                                     chain("struct mine *m, int a", "m->bigkeys")}};
+    EXPECT_EQ(read_of(given, "main.c:mine.bigkeys"), "certain");
+}
+
+// redis: `client->user->name`, where `user` is a struct without a tag.
+TEST(CReceivers, AFieldNamedAsItsTypeHasIt) {
+    const auto with = [](const std::string& type, const std::string& run) {
+        return Files{{"server.h", "typedef struct {\n  int name;\n} " + type +
+                                      ";\ntypedef struct client {\n  int id;\n  " + type +
+                                      " *user;\n} client;\nstruct other { int name; };\n"},
+                     {"main.c", "#include \"server.h\"\nint run(" + run + "\n"}};
+    };
+    for (const std::string type : {"user", "account"}) {
+        for (const std::string run :
+             {"int id) { client *client = find(id); return client->user->name; }",
+              "client *c) { return c->user->name; }"}) {
+            const auto files = with(type, run);
+            EXPECT_EQ(read_of(files, "server.h:" + type + ".name"), "certain") << type << run;
+            EXPECT_EQ(read_of(files, "server.h:other.name"), "none") << type << run;
+        }
+    }
+}
+
+// neovim: `typedef struct proc Proc;` and a `Proc *proc`, called as the tag.
+TEST(CReceivers, AVariableNamedAsTheTagHasItsTypedef) {
+    const std::string header = "typedef struct proc Proc;\nstruct proc {\n  int argv;\n};\n"
+                               "typedef struct {\n  int argv;\n} other;\n";
+    const auto of = [&](const std::string& run) {
+        return Files{{"defs.h", header}, {"main.c", "#include \"defs.h\"\nint run(" + run + "\n"}};
+    };
+    for (const std::string run : {"Proc *proc) { return proc->argv; }",
+                                  "void *data) { Proc *proc = data; return proc->argv; }"}) {
+        EXPECT_EQ(read_of(of(run), "defs.h:proc.argv"), "certain") << run;
+    }
+    const auto unlike = of("other *proc) { return proc->argv; }");
+    EXPECT_EQ(read_of(unlike, "defs.h:other.argv"), "certain");
+    EXPECT_EQ(read_of(unlike, "defs.h:proc.argv"), "none");
+}
+
+// neovim: `chan->stream.proc.in`, where `stream` is a union that is written out as the field's
+// type. It is no `struct stream`, whose `uv` is another one.
+TEST(CReceivers, AStructWrittenInPlaceHasItsOwnMembers) {
+    const std::string types = "struct stream { int uv; };\n"
+                              "typedef struct proc { int in; } Proc;\n"
+                              "struct other { int in; int deep; int an; int (*go)(int); };\n"
+                              "struct chan {\n"
+                              "  union {\n    Proc proc;\n    int uv;\n"
+                              "    struct { int deep; } far;\n  } stream;\n"
+                              "  union { int an; struct { int deep; } un; };\n"
+                              "  struct { int (*go)(int); } ops;\n};\n";
+
+    struct Read {
+        const char* what;
+        const char* member;
+        const char* unlike;
+    };
+
+    for (const auto& [what, member, unlike] :
+         {Read{"c->stream.proc.in", "proc.in", "other.in"},
+          Read{"c->stream.proc", "chan.stream.proc", "proc"},
+          Read{"c->stream.uv", "chan.stream.uv", "stream.uv"},
+          Read{"c->stream.far.deep", "chan.stream.far.deep", "chan.un.deep"},
+          Read{"c->un.deep", "chan.un.deep", "chan.stream.far.deep"},
+          Read{"c->an", "chan.an", "other.an"}, Read{"c->ops.go(1)", "chan.ops.go", "other.go"}}) {
+        const auto run = std::string("int run(struct chan *c) { return ") + what + "; }\n";
+        const Files own{{"main.c", types + run}};
+        const Files read{{"chan.h", types}, {"main.c", "#include \"chan.h\"\n" + run}};
+        EXPECT_EQ(read_of(own, std::string("main.c:") + member), "certain") << what;
+        EXPECT_EQ(read_of(own, std::string("main.c:") + unlike), "none") << what;
+        EXPECT_EQ(read_of(read, std::string("chan.h:") + member), "certain") << what;
+        EXPECT_EQ(read_of(read, std::string("chan.h:") + unlike), "none") << what;
+    }
+}
+
+// redis: `server.port` of a header's `extern struct server server;`.
+TEST(CReceivers, AVariableOfAHeaderHasTheTypeItIsDeclaredWith) {
+    const std::string types = "struct unit { int port; };\nstruct other { int port; };\n"
+                              "struct main { struct unit *unit; int port; };\n";
+    const auto files = [&](const std::string& declared, const std::string& run) {
+        return Files{{"it.h", types + declared + "\n"},
+                     {"main.c", "#include \"it.h\"\nint run(" + run + "\n"}};
+    };
+    const std::string it = "extern struct main it;";
+    EXPECT_EQ(read_of(files(it, "void) { return it.port; }"), "it.h:main.port"), "certain");
+    EXPECT_EQ(read_of(files(it, "void) { return it.unit->port; }"), "it.h:unit.port"), "certain");
+    EXPECT_EQ(read_of(files(it, "void) { return it.unit->port; }"), "it.h:other.port"), "none");
+    EXPECT_EQ(read_of(files("extern struct { struct unit u; } it;", "void) { return it.u.port; }"),
+                      "it.h:unit.port"),
+              "certain");
+    // Another variable of the name, one that a macro makes, and one of two that the build chooses.
+    for (const auto& [declared, run] : std::map<std::string, std::string>{
+             {it, "struct far *it) { return it->port; }"},
+             {it + "\n#define it (*far())", "void) { return it.port; }"},
+             {"#ifdef A\n" + it + "\n#else\nextern struct other it;\n#endif",
+              "void) { return it.port; }"}}) {
+        EXPECT_NE(read_of(files(declared, run), "it.h:main.port"), "certain") << declared << run;
+        EXPECT_NE(read_of(files(declared, run), "it.h:other.port"), "certain") << declared << run;
+    }
+}
+
+// redis: deps/tre/tests reads deps/tre/lib/tre-internal.h by an `-I` that only the Makefile says.
+TEST(CReceivers, AHeaderNobodyFoundHasTheTypeThatNoOtherFileHas) {
+    const std::string header = "typedef struct tnfa tre_t;\nstruct tnfa {\n  int literal;\n};\n";
+    const std::string run = "int run(void) { tre_t *tnfa = get(); return tnfa->literal; }\n";
+    const std::string included = "#include \"internal.h\"\n";
+    const auto read = [&](const std::string& main, Files others) {
+        others["lib/internal.h"] = header;
+        others["tests/main.c"] = main;
+        return edge(
+            {"", others, "tests/main.c:run", "lib/internal.h:tnfa.literal", "whatever it is"});
+    };
+    EXPECT_EQ(read(included + run, {}), "certain");
+    EXPECT_EQ(read(included + "int run(struct tnfa *t) { return t->literal; }\n", {}), "certain");
+    EXPECT_NE(read(run, {}), "certain") << "nothing says that it is read";
+    EXPECT_NE(read(included + run, {{"src/tre.h", "typedef struct far tre_t;\n"}}), "certain")
+        << "one of two";
+    // `tnfa` is the name of a variable, and says nothing of what it is.
+    EXPECT_NE(read(included + "int run(void) { far_t *tnfa = get(); return tnfa->literal; }\n",
+                   {{"src/far.h", "typedef struct { int literal; } far_t;\n"}}),
+              "certain");
+}
+
+// Known limits: a typedef that a pointer alone has, read in another file, and an element of a
+// pointer.
+TEST(CReceivers, WhatNoFactSaysIsAGuess) {
+    const Files pointer{{"it.h", "typedef struct {\n  int n;\n} *ref;\n"},
+                        {"main.c", "#include \"it.h\"\nint run(ref r) { return r->n; }\n"}};
+    EXPECT_EQ(read_of(pointer, "it.h:n"), "candidate");
+    const Files element{{"main.c", "struct a { int n; };\nstruct b { int n; };\n"
+                                   "int run(struct a **all) { return all[1]->n; }\n"}};
+    EXPECT_EQ(read_of(element, "main.c:a.n"), "candidate");
+}
+
+TEST(CReceivers, APrototypeLeavesTheParametersTheirTypes) {
+    const std::string types = "typedef struct { int n; } mine;\nstruct other { int n; };\n";
+    const Files files{{"main.c", types + "static int run(const mine *m);\n"
+                                         "static int run(const mine *m) { return m->n; }\n"}};
+    EXPECT_EQ(read_of(files, "main.c:mine.n"), "certain");
+    EXPECT_EQ(read_of(files, "main.c:other.n"), "none");
+}
+
+// `self` is what somebody called a parameter, and `dims` a field of it.
+TEST(CReceivers, AFieldOfSelfIsNoVariableOfTheFile) {
+    const Files files{{"main.c", "struct size { int side; };\nstatic struct size dims;\n"
+                                 "int run(struct far *self) { return self->dims.side; }\n"}};
+    EXPECT_EQ(read_of(files, "main.c:size.side"), "candidate");
+    EXPECT_EQ(read_of(files, "main.c:dims"), "none");
 }
 
 // One that is declared elsewhere says nothing here: `node` is a tag, and no type of its own.
@@ -180,6 +356,29 @@ TEST(CReceivers, AnInitializerNamesTheTagsMember) {
 TEST(CReceivers, ACallThroughAFieldOfAnUnknownIsAGuess) {
     EXPECT_EQ(uses("struct a { int (*go)(int); };\nint run(void) { return get()->go(1); }\n"),
               Targets{"? main.c:1"});
+}
+
+// What the edges of main.c rest on is written in files that it only includes.
+TEST(CReceivers, ASaveOfTheHeaderIsSeen) {
+    const std::string types = "struct a { int n; };\nstruct b { int n; };\n";
+    const std::string read = "#include \"it.h\"\n";
+    const std::string alone = "typedef struct { int n; } T;\n";
+    for (const auto& save : std::vector<Save>{
+             {"the type of a variable",
+              {{"it.h", types + "extern struct a it;\n"},
+               {"main.c", read + "int run(void) { return it.n; }\n"}},
+              {{"it.h", types + "extern struct b it;\n"}}},
+             {"the type of a field in a struct without a tag",
+              {{"it.h", types + "struct s { struct { struct a *x; } in; };\n"},
+               {"main.c", read + "int run(struct s *s) { return s->in.x->n; }\n"}},
+              {{"it.h", types + "struct s { struct { struct b *x; } in; };\n"}}},
+             {"a second type of a name",
+              {{"lib/it.h", alone}, {"tests/main.c", read + "int run(T *t) { return t->n; }\n"}},
+              {{"src/other.h", alone}}}}) {
+        SCOPED_TRACE(save.name);
+        leaves_what_a_fresh_graph_says(save, Start::extracted);
+        leaves_what_a_fresh_graph_says(save, Start::restored);
+    }
 }
 
 TEST(CReceivers, AStructWithAVariableBehindItIsFoundByItsTag) {

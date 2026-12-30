@@ -620,13 +620,28 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
   @import("b.zig") }` imports neither. Pinned: `SeveralModules`.
 
-- **C: a name read through a field of a struct with no tag, or through an array field of
-  another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:
-  Tier 3 declares no struct it cannot name. `q->v[1].n` with `struct in v[2];` in a header:
-  a definition's type is a name, and an array has none; in one file the read is certain, a
-  designator (`{.v[1].n = 3}`) is a candidate there too. Pinned:
-  `AStructAnotherHeaderCompletesIsFound`, `resolve_c_receivers_test.cpp`, and
-  `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
+- **C: a name read through an element of a pointer, through an array field of another file, or
+  through another file's typedef of a pointer to a struct with no tag, is a candidate.**
+  `rows[1]->n` with `struct row **rows`: which types an index leaves is told of arrays alone.
+  `q->v[1].n` with `struct in v[2];` in a header: a definition's type is a name, and an array has
+  none; in one file the read is certain, a designator (`{.v[1].n = 3}`) is a candidate there too.
+  `r->n` with `typedef struct { int n; } *ref;` in a header: no name leads to the struct. Pinned:
+  `WhatNoFactSaysIsAGuess`, `resolve_c_receivers_test.cpp`, and `EveryNameOfADesignatorIsAUse`,
+  `resolve_c_doubt_test.cpp`.
+- **C++: a member of a struct that is written in place is a guess.** `chan->stream.uv` with
+  `union { Proc proc; int uv; } stream;` in `Chan`: what has no name is no type there, and a
+  `struct stream` with an `uv` is a candidate as well. In C it is the field's own. So is a member of
+  a variable that is called as a class and is of another one (`T box;` beside `struct box`): the
+  grammar reads `class API Box;` as such a variable, which means the class. Pinned:
+  `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
+- **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
+  an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
+  in the file, and a member of its parameter is a guess, from the file.
+- **Go, Kotlin, Rust, Swift: past some thirty `else if` in a row a value has no type**, and a method
+  called on one there is a guess: a branch opens a scope there, each is read inside of the one in
+  front of it, and the walk goes no deeper than `types/walk_limits.hpp` says. In C, C#, Java,
+  JavaScript and TypeScript the last branch is read like the first. Pinned:
+  `AnElseIfIsNoDeeperThanTheIf`, `types/limits_test.cpp`.
 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
   `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
@@ -670,9 +685,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
-  type is told it is of that alone, and C's `node *node` is of the type of its name, where this
-  file declares it so. Pinned: `CppValueNames`,
-  `resolve_cpp_value_names_test.cpp`, `CReceivers`.
+  type is told it is of that alone: `node *node`, `struct config { .. } config;`. In C the
+  declaration of a variable says it in whichever header it is, and so does a typedef that one file
+  alone has, where an `#include` names that header and no directory is known to hold it. Pinned:
+  `CppValueNames`, `resolve_cpp_value_names_test.cpp`, `CReceivers`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
   call of that. Go, Java and Scala ask first (`Collector::hide_untyped_locals`); Kotlin's facts say

@@ -54,4 +54,38 @@ TEST(CppValueNames, AValueWhoseTypeIsKnownIsOfThat) {
     EXPECT_EQ(in("struct { void m(); } box; void f() { box.m(); }"), "box::m");
 }
 
+// redis-cli's `static struct config { .. } config;`, in C++: the class is hidden by the variable,
+// which is of it.
+TEST(CppValueNames, AVariableDeclaredWithItsClassIsOfIt) {
+    EXPECT_EQ(in("struct Box { void m(); } box; void f() { box.m(); }"), "Box::m");
+    EXPECT_EQ(in("struct box { void m(); } box; void f() { box.m(); }"), "box::m");
+    EXPECT_EQ(in("struct box { void m(); }; box box; void f() { box.m(); }"), "box::m");
+    EXPECT_EQ(in("class Bin { public: void m(); } *box; void f() { box->m(); }"), "Bin::m");
+    EXPECT_EQ(in("struct Desk { struct Box { void m(); } box; void f() { box.m(); } };"),
+              "Desk::Box::m");
+    EXPECT_EQ(test::targets_in("struct box {\n  int n;\n} box;\nint run() { return box.n; }\n"),
+              (test::Targets{"main.cpp:2", "main.cpp:3"}));
+    // Known limits: a union without a name is no type, and a variable of another type than the
+    // class that it is called as may be a class behind a macro, below.
+    EXPECT_EQ(in("struct Chan { union { S s; int n; } any; }; void f(Chan* c) { c->any.s.m(); }"),
+              "");
+    EXPECT_EQ(in("struct box { void m(); }; T box; void f() { box.m(); }"), "");
+}
+
+// `class API Box;` is a variable to the grammar, and a deduction guide a function: neither hides
+// the class that it names.
+TEST(CppValueNames, WhatIsReadAsAValueOfTheClassHidesItNot) {
+    const auto made = [](const std::string& front) {
+        return test::targets({{"box.h", front},
+                              {"main.cpp", "#include \"box.h\"\nclass Box {\npublic:\n"
+                                           "  Box(int n);\n};\n"
+                                           "void run() { auto box = Box(3); }\n"}});
+    };
+    EXPECT_EQ(made("class API Box;\n"), (test::Targets{"? box.h:1", "? main.cpp:2"}));
+    EXPECT_EQ(test::targets_in("template <class T>\nstruct Box {\n  Box(T t);\n};\n"
+                               "template <class T>\nBox(T) -> Box<T>;\n"
+                               "void run() { auto box = Box(3); }\n"),
+              (test::Targets{"? main.cpp:2", "? main.cpp:6"}));
+}
+
 } // namespace

@@ -106,6 +106,26 @@ TEST(TypesLimits, WhatIsTooDeepToReadMayHoldAWrite) {
     EXPECT_EQ(made(2000), "<none>");
 }
 
+// redis-cli reads its options so, one `else if` for each of a hundred.
+TEST(TypesLimits, AnElseIfIsNoDeeperThanTheIf) {
+    struct Case {
+        std::string_view language, head, tail;
+    };
+
+    for (const auto& c :
+         {Case{"c", "struct Store { int n; };\nvoid f(struct Store *s, int a) {\n", "}\n"},
+          Case{"typescript", "class Store { n = 1; }\nfunction f(s: Store, a: number) {\n", "}\n"},
+          Case{"java", "class Store { int n; }\nclass A { void f(Store s, int a) {\n", "} }\n"},
+          Case{"csharp", "class Store { int n; }\nclass A { void F(Store s, int a) {\n",
+               "} }\n"}}) {
+        const auto text = std::string(c.head) + "if (a == 1) { a = 2; }\n" +
+                          repeated("else if (a == 3) { a = 4; }\n", 100) + "else { g(s); }\n" +
+                          std::string(c.tail);
+        EXPECT_EQ(test::type_at(test::infer_text(c.language, text), text, "s); }"), "Store")
+            << c.language;
+    }
+}
+
 /// `language`'s rules with the row for `node` changed by `change`, read over `text`.
 bool reads(std::string_view language, const std::string& node,
            const std::function<void(types::NodeRule&)>& change, const std::string& text) {

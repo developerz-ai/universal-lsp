@@ -68,6 +68,28 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
         in_place_.emplace(n.id, walk.store_.unknown());
         return walk.store_.unknown();
     }
+    return class_at(n, members, depth);
+}
+
+bool UnnamedTypes::untagged(TSNode n) const {
+    const auto* r = ts_node_is_null(n) ? nullptr : walk_->rule(n);
+    return r != nullptr && r->role == Role::class_ && ts_node_is_null(walk_->field(n, r->name)) &&
+           !ts_node_is_null(walk_->field(n, r->body));
+}
+
+TermId UnnamedTypes::struct_in_place(TSNode n, int depth) {
+    if (!untagged(n)) {
+        return walk_->store_.unknown();
+    }
+    // By its braces: the field that it is the type of begins where the struct does, and is none of
+    // its members.
+    const auto body = walk_->field(n, walk_->rule(n)->body);
+    const auto known = in_place_.find(body.id);
+    return known != in_place_.end() ? known->second : class_at(body, walk_->named(body), depth);
+}
+
+TermId UnnamedTypes::class_at(TSNode n, std::span<const TSNode> members, int depth) {
+    auto& walk = *walk_;
     const auto begin = ts_node_start_byte(n);
     const auto klass = walk.store_.scoped_name(
         extract::spelled_in_place(begin, ts_node_end_byte(n) - begin), begin);
@@ -87,7 +109,8 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
     walk.push_scope({});
     walk.scopes_.back().type_params = std::move(free);
     walk.solver_.enter_class(klass);
-    for (const auto method : several_signatures(members, walk.source_)) {
+    for (const auto method : walk.script() ? several_signatures(members, walk.source_)
+                                           : std::vector<std::string_view>{}) {
         walk.solver_.klass(klass).several.insert(walk.store_.intern(method));
     }
     for (const auto m : members) {

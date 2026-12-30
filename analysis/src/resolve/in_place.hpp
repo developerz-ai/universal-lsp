@@ -1,5 +1,6 @@
-// The members of a type that is written in place, `scene` of `{ scene: Scene }`: definitions of
-// the file, held by the one around the type (`create.scene`), which its hint says the place of.
+// The members of a type that is written in place, `scene` of `{ scene: Scene }`, `n` of C's
+// `struct { int n; } at;`: definitions of the file, held by the one around the type
+// (`create.scene`), which its hint says the place of.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_IN_PLACE_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_IN_PLACE_HPP
 

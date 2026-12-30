@@ -115,7 +115,41 @@ Outcome CppLookup::c_name(std::string_view name, RefContext context, Site site, 
     if (!sure) {
         out.demote();
     }
-    return out;
+    return out.kind == Outcome::Kind::none && context == RefContext::type
+               ? of_absent_header(sid, tag)
+               : out;
+}
+
+Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, RefContext context,
+                            Site site) {
+    const auto next = [&receiver] {
+        const auto end = std::min(receiver.find_first_of(".-"), receiver.size());
+        const auto out = receiver.substr(0, end);
+        receiver.remove_prefix(std::min(receiver.find_first_not_of(".->", end), receiver.size()));
+        return out;
+    };
+    const auto first = next();
+    if (macros(lookup_.consult(first), RefContext::read, site).expands) {
+        return {}; // `#define server (*srv)`: another expression stands there
+    }
+    const auto value = c_name(first, RefContext::read, site);
+    if (!value.certain()) {
+        return {};
+    }
+    const auto variable = value.targets.front();
+    if (!extract::holds_value(rec(variable.file).surface().defs.kind[variable.def])) {
+        return {}; // a function: `index` is another one here, that no declaration in view says
+    }
+    auto type = lookup_.type_of(variable);
+    while (type && !receiver.empty()) {
+        type = lookup_.step(*type, next());
+    }
+    if (!type) {
+        return {};
+    }
+    Lookup there(ws_, type->file, rec(type->file).surface(), lookup_.consulted_, lookup_.stems_);
+    there.at_ = type->at;
+    return there.member_of_type(*type, name, context);
 }
 
 Outcome CppLookup::c_tag(std::string_view name, Site site) {
@@ -205,6 +239,29 @@ bool CppLookup::may_be_a_librarys(Sid name) {
                           return ends_in(path, without_endings(spec));
                       });
            });
+}
+
+Outcome CppLookup::of_absent_header(Sid name, bool tag) {
+    const auto all = ws_.names.by_name(name);
+    if (all.size() > std::size_t{4} * kCandidateCap) {
+        return {};
+    }
+    std::vector<SymRef> types;
+    for (const auto& e : all) {
+        ++ws_.candidates_examined;
+        if (e.family == rec(root_).family && e.global &&
+            names(rec(e.ref.file).surface(), e.ref.def, RefContext::type, tag)) {
+            types.push_back(e.ref);
+        }
+    }
+    const auto included = [&](SymRef type) {
+        return std::ranges::any_of(absent().specs, [&](const std::string& spec) {
+            return ends_in(ws_.files.path(type.file), spec);
+        });
+    };
+    return types.size() == 1 && included(types.front())
+               ? Outcome::of(std::move(types), graph::Provenance::name_unique)
+               : Outcome{};
 }
 
 std::vector<SymRef> CppLookup::in_absent_headers(Sid name) {

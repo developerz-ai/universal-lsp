@@ -100,7 +100,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         }
     }
     if (r != nullptr && r->role == Role::field && index_.wrapping_declarators()) {
-        declarator_members(m, *r, klass, depth); // C `int x, *next;`
+        declarator_members(m, *r, klass, self, depth); // C `int x, *next;`
         return;
     }
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);

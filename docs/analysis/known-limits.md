@@ -231,7 +231,8 @@ the behaviour changes, so that change updates it and this page.
   where its block ends in `Till.new`, or in what one factory makes, `create(:till)`.
 - **Ruby: a factory of FactoryBot or Fabrication is what a symbol names.** `create(:till)` in a test
   is a use of `factory :till`, whoever defines `create`, and gives a Till of the top level, or what
-  `class:`, `parent:` or the factory around it says. No factory is read out of a string or a variable
+  `class:`, `parent:` or the factory around it says. A string is as good where the library is called
+  by its name, `FactoryBot.create("till")`. No factory is read out of any other string or a variable
   (`create("till")`, `create(kind)`), no class out of `class: :till`, no trait and no sequence. With
   two factories of a name each is a candidate, and in a file that is no test's
   (`db/seeds.rb`) every one. `create(:till)` in a file without a test has no type, nor has the

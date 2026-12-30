@@ -1,5 +1,6 @@
 // Swift's labels are part of a method's name: `buffer(string:)` and `buffer(capacity:)` are two,
-// and what a call writes before its arguments says which of them it means.
+// and what a call writes before its arguments says which of them it means. Where that does not,
+// a literal may: `open("x")` is no `open(_ n: Int)`.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -7,7 +8,11 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <iterator>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -28,30 +33,67 @@ TSNode part(TSNode node, std::string_view type) {
     return {};
 }
 
-/// Whether a call with the labels `given` may be one of a method that takes `parameters`, as in
-/// `(a:Int,_:Int...)`. One that is left out may have a default, or be the closure behind the call.
-bool may_take(std::string_view parameters, const std::vector<std::string>& given) {
-    std::vector<std::pair<std::string_view, bool>> takes; // a label, and whether it takes several
+/// Whether `literal`, as the grammar calls it, makes no `type`: told of the plain types of the
+/// standard library alone, for another may be made of any.
+bool never_of(std::string_view literal, std::string_view type) {
+    while (type.ends_with('?') || type.ends_with('!')) {
+        type.remove_suffix(1);
+    }
+    constexpr std::array<std::string_view, 10> wholes{
+        "Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"};
+    const bool whole = std::ranges::find(wholes, type) != wholes.end();
+    const bool number = whole || type == "Double" || type == "Float" || type == "CGFloat";
+    const bool text = type == "String" || type == "Character";
+    if (literal.ends_with("string_literal")) {
+        return number || type == "Bool";
+    }
+    if (literal == "boolean_literal") {
+        return number || text;
+    }
+    const bool fraction = literal == "real_literal";
+    return (fraction && whole) ||
+           ((fraction || literal == "integer_literal") && (text || type == "Bool"));
+}
+
+/// A parameter of `(a:Int,_:Int...)`.
+struct Parameter {
+    std::string_view label;
+    std::string_view type;
+    bool several = false;
+
+    bool may_be(const SwiftArgument& argument) const {
+        return label == (argument.label.empty() ? std::string_view("_") : argument.label) &&
+               !never_of(argument.literal, type);
+    }
+};
+
+/// Whether a call that gives `given` may be one of a method that takes `parameters`. One that is
+/// left out may have a default, or be the closure behind the call.
+bool may_take(std::string_view parameters, const std::vector<SwiftArgument>& given) {
+    std::vector<Parameter> takes;
     std::size_t begin = 1;
     int depth = 0;
     for (std::size_t i = 1; i < parameters.size(); ++i) {
         const char c = parameters[i];
         if (depth == 0 && (c == ',' || i + 1 == parameters.size())) {
-            const auto one = parameters.substr(begin, i - begin);
-            takes.emplace_back(one.substr(0, one.find(':')), one.ends_with("..."));
+            auto one = parameters.substr(begin, i - begin);
+            const bool several = one.ends_with("...");
+            one.remove_suffix(several ? 3 : 0);
+            const auto label = one.substr(0, one.find(':'));
+            takes.push_back({label, one.substr(std::min(label.size() + 1, one.size())), several});
             begin = i + 1;
         }
         const bool closes = c == ')' || c == ']' || (c == '>' && parameters[i - 1] != '-');
         depth += c == '(' || c == '[' || c == '<' ? 1 : closes ? -1 : 0;
     }
     auto at = takes.begin();
-    for (const std::string& label : given) {
-        if (label.empty() && at != takes.begin() && std::prev(at)->second) {
+    for (const SwiftArgument& argument : given) {
+        if (argument.label.empty() && at != takes.begin() && std::prev(at)->several &&
+            !never_of(argument.literal, std::prev(at)->type)) {
             continue; // one more of `Int...`
         }
-        at = std::find_if(at, takes.end(), [&](const auto& parameter) {
-            return parameter.first == (label.empty() ? std::string_view("_") : label);
-        });
+        at = std::find_if(at, takes.end(),
+                          [&](const Parameter& parameter) { return parameter.may_be(argument); });
         if (at == takes.end()) {
             return false;
         }
@@ -62,7 +104,8 @@ bool may_take(std::string_view parameters, const std::vector<std::string>& given
 
 } // namespace
 
-std::optional<std::vector<std::string>> NameSyntax::labels(std::uint32_t begin, std::uint32_t end) {
+std::optional<std::vector<SwiftArgument>> NameSyntax::given(std::uint32_t begin,
+                                                            std::uint32_t end) {
     const Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
         return std::nullopt;
@@ -77,7 +120,7 @@ std::optional<std::vector<std::string>> NameSyntax::labels(std::uint32_t begin, 
     if (ts_node_is_null(list) || ts_node_has_error(list)) {
         return std::nullopt;
     }
-    std::vector<std::string> out;
+    std::vector<SwiftArgument> out;
     for (const TSNode argument : analysis::parse::named_children(list)) {
         if (type_of(argument) != "value_argument") {
             continue;
@@ -86,11 +129,15 @@ std::optional<std::vector<std::string>> NameSyntax::labels(std::uint32_t begin, 
             return std::nullopt; // `till.open(string:)` names the method, and calls nothing
         }
         const auto label = analysis::parse::field(argument, "name");
-        out.emplace_back(ts_node_is_null(label) ? "" : analysis::parse::node_text(label, text_));
+        const auto value = type_of(analysis::parse::field(argument, "value"));
+        out.push_back(
+            {std::string(ts_node_is_null(label) ? "" : analysis::parse::node_text(label, text_)),
+             value.ends_with("_literal") ? value : std::string_view{}});
     }
     // `Till.open(till)` is the method of that till, and calls nothing yet.
     const auto first = static_cast<unsigned char>(text_[ts_node_start_byte(call)]);
-    if (out.size() == 1 && out.front().empty() && std::isupper(first) != 0) {
+    if (out.size() == 1 && out.front().label.empty() && out.front().literal.empty() &&
+        std::isupper(first) != 0) {
         return std::nullopt;
     }
     return out;
@@ -106,7 +153,7 @@ bool FileNames::other_labels(const NameSubject& subject, std::uint32_t begin) {
     const auto given =
         parameters.empty()
             ? std::nullopt
-            : syntax().labels(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
+            : syntax().given(begin, begin + static_cast<std::uint32_t>(subject.name.size()));
     return given && !may_take(parameters, *given);
 }
 

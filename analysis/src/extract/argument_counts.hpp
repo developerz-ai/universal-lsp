@@ -1,6 +1,6 @@
 // How many arguments a call passes and a function takes, in Java, Kotlin, C# and Scala: what
 // tells the overloads of a name apart, wherever in a hierarchy they stand (extract/arity.hpp).
-// C and C++ have their own (cpp_arity.hpp).
+// Of Swift, what a function takes. C and C++ have their own (cpp_arity.hpp).
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_ARGUMENT_COUNTS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_ARGUMENT_COUNTS_HPP
 

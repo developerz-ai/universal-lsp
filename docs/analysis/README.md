@@ -651,8 +651,14 @@ count as changed.
   own `open(int)` takes the call as well, and so may one in another part of a C# `partial class`, or
   a function outside the class, to which Kotlin goes on. The call is a candidate of each then, and
   `till::open` is too. An override leaves nothing beside it, nor does a name in C++ that hides what
-  no `using` shows. Swift's labels are part of a name, `buffer(string:)` and `buffer(capacity:)`,
-  and are not read here: the nearest method is meant, and `rename` asks where the other may be
+  no `using` shows. Where the types of two methods are spelled in two ways, `Int` and `T` or
+  `[Int]`, one that has no word `override` is another, but for what an interface asks for. A call on
+  a class, `Big.of(1)`, and in Java and C# a bare one in a static method, is no candidate of an
+  instance's method. Swift's labels are part of a name, `buffer(string:)` and `buffer(capacity:)`:
+  two methods, of a class and its base or of an `extension` in another file, are candidates where one
+  call fits both (`resolve/overloads_beside.cpp`; `Arity` has the defaults). No call has its labels
+  here, so of two that differ the nearest is meant, and `rename` asks where the other may be: it
+  reads the labels, and of the plain types a literal, `open("x")` is no `open(_ n: Int)`
   (`engine/src/index/name_labels.cpp`).
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares

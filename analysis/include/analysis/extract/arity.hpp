@@ -30,8 +30,9 @@ inline constexpr std::uint8_t internal = 2;
 /// Both hashes of an Arity row, the one of the bare names above: what Arity::types() gives.
 using CppTypes = std::uint64_t;
 
-/// How many arguments calls pass and functions take, in C, C++, Java, Kotlin, C# and Scala. A
-/// row the syntax does not settle (a pack, an error between the parentheses) is absent: unknown.
+/// How many arguments calls pass and functions take, in C, C++, Java, Kotlin, C# and Scala; in
+/// Swift, whose calls say more by their labels, what functions take. A row the syntax does not
+/// settle (a pack, an error between the parentheses) is absent: unknown.
 /// Of several lists of arguments (`f(a)(b)`) the first counts, on both sides.
 struct Arity {
     /// Call reference rows, sorted, and the arguments each passes.

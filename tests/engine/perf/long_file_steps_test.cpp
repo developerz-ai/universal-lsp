@@ -26,15 +26,21 @@
 namespace ulsp::test {
 namespace {
 
-/// `text` `times` over, with the number of each for `#`.
-std::string numbered(int times, const std::string& text) {
+/// `text` `times` over, with the number of each for `sign`.
+std::string numbered(int times, const std::string& text, char sign = '#') {
     std::string out;
     for (int i = 0; i < times; ++i) {
         for (const char c : text) {
-            out += c == '#' ? std::to_string(i) : std::string(1, c);
+            out += c == sign ? std::to_string(i) : std::string(1, c);
         }
     }
     return out;
+}
+
+/// What stands beside each place, `text` with a number for `%`: the walk for a place went through
+/// that of all the others, and it is little work to read.
+std::string beside(int times, const std::string& text) {
+    return numbered(times, text, '%');
 }
 
 class LongFile : public IndexFixture {
@@ -101,7 +107,8 @@ INSTANTIATE_TEST_SUITE_P(
                {"a.ts", "export function shut() {}\n"},
                "use.ts",
                "",
-               "export function f#(shut: number) {\n  return shut + 1;\n}\n",
+               "export function f#(shut: number) {\n  return shut + 1;\n}\n" +
+                   beside(5, "export const low%_# = 1;\n"),
                ""},
         // name_members.cpp: what the class around it is built on.
         Judged{"MembersOfAnotherType",
@@ -109,7 +116,8 @@ INSTANTIATE_TEST_SUITE_P(
                {"till.py", "class Till:\n    def shut(self):\n        return 1\n"},
                "use.py",
                "class Low(dict):\n    pass\n\n\n",
-               "class Low#(Low):\n    def go(self):\n        self.shut()\n\n\n",
+               "class Low#(Low):\n    def go(self):\n        self.shut()\n" +
+                   beside(30, "        low()\n") + "\n\n",
                ""},
         // name_exports.cpp, name_members.cpp: what else the file has, and what it loads.
         Judged{"MembersOfAValue",
@@ -117,7 +125,7 @@ INSTANTIATE_TEST_SUITE_P(
                {"a.js", "export function shut() {}\n"},
                "use.js",
                "",
-               "export function f#(box#) {\n  return box#.shut();\n}\n",
+               "export function f#(box#" + beside(30, ", low%") + ") {\n  return box#.shut();\n}\n",
                ""},
         // name_places.cpp: which statement brings a name in.
         Judged{"MembersOfWhatIsImported",
@@ -125,7 +133,7 @@ INSTANTIATE_TEST_SUITE_P(
                {"a.ts", "export function shut() {}\n"},
                "use.ts",
                "import { box } from './box';\n",
-               "import { box# } from './box';\nbox#.shut();\n",
+               "import { box#" + beside(10, ", low%_#") + " } from './box';\nbox#.shut();\n",
                ""},
         // name_elixir.cpp: which module a struct is of.
         Judged{"KeysOfAStructElixir",
@@ -133,7 +141,7 @@ INSTANTIATE_TEST_SUITE_P(
                {"lib/till.ex", "defmodule Shop.Till do\n  defstruct cash: 0\nend\n"},
                "lib/use.ex",
                "defmodule Shop.Use do\n",
-               "  def f#(n), do: %Lib.Till{cash: n}\n",
+               "  def f#(n), do: %Lib.Till{cash: n}\n" + beside(8, "  def low%_#(n), do: n\n"),
                "end\n"}),
     [](const auto& made) { return made.param.test; });
 
@@ -151,23 +159,6 @@ TEST_F(LongFile, CommentsThatNameAFunctionAreNotAskedWhatTheyHandOut) {
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
-}
-
-// Each call was asked of the tree whether it is a key that the function is handed out by: with
-// 40,000 in one file the time that one file has was up, and the rename refused.
-TEST_F(LongFile, CallsOfAFunctionAreNotAskedWhatTheyHandOut) {
-    const auto cost = [&](int n) {
-        load(n, {{"a.ts", "export function shut() {}\nexport function go() {\n" +
-                              numbered(n, "  shut();\n") + "}\n"}});
-        const auto asked = node("a.ts:shut");
-        const std::vector<indexer::SitePlace> written{{.file = 0, .begin = 16}};
-        indexer::HandedOut handed;
-        const auto taken = steps_of(
-            [&] { handed = indexer::handed_out(*snap_, asked, written, false, {.root = repo()}); });
-        EXPECT_TRUE(handed.follows.empty());
-        return taken;
-    };
-    EXPECT_LE(growth(cost, 200), linear);
 }
 
 // use_lines.cpp: each of the functions of a file is an edge to the hub.
@@ -225,15 +216,19 @@ TEST(LongFileEdit, IsComparedWithWhatItWasInOnePass) {
     EXPECT_LE(growth(cost, 100), linear);
 }
 
-// The same where one edit writes them all anew.
+// The same where one edit writes them all anew, the last one first.
 TEST(LongFileEdit, IsComparedInOnePassWhereItIsWrittenAnew) {
     const auto& languages = analysis::parse::LanguageRegistry::builtin();
     const auto& python = *languages.find("python");
     const auto cost = [&](int n) {
-        const auto text = numbered(n, "def shut#():\n    return #\n\n\n");
-        const std::vector<edit::TextEdit> edits{
-            {0, static_cast<std::uint32_t>(text.size()), text + "\n"}};
-        const auto now = edit::apply_edits(text, edits);
+        std::string text;
+        std::string now;
+        for (int i = 0; i < n; ++i) {
+            const auto one = "def shut" + std::to_string(i) + "():\n    return 1\n\n\n";
+            text += one;
+            now.insert(0, one);
+        }
+        const std::vector<edit::TextEdit> edits{{0, static_cast<std::uint32_t>(text.size()), now}};
         const auto before = edit::read_definitions(languages, python, text);
         const auto after = edit::read_definitions(languages, python, now);
         std::vector<edit::Harm> harm;

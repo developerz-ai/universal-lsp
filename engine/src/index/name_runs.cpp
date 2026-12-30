@@ -10,6 +10,10 @@
 namespace ulsp::indexer {
 
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject) {
+    if (const auto part = module_part(snap, snap.graph().ref(subject.nodes.front()).row);
+        !part.empty()) {
+        return {part};
+    }
     std::vector<std::string_view> out;
     const auto* language = subject.member ? snap.languages().find(subject.language) : nullptr;
     if (language == nullptr) {
@@ -24,7 +28,21 @@ std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSub
     return out;
 }
 
-NameVerdict FileNames::by_run(const NameSubject& subject, std::uint32_t begin) {
+std::optional<NameVerdict> FileNames::by_run(const NameSubject& subject, std::uint32_t begin,
+                                             ParseBudget& budget) {
+    if (!subject.member) { // its module_part()
+        const auto verdict = by_module_path(subject, begin);
+        if (verdict != NameVerdict::open) {
+            return verdict;
+        }
+        if (!may_ask(begin, budget)) {
+            return std::nullopt;
+        }
+        const auto size = static_cast<std::uint32_t>(last_part(subject.name).size());
+        const auto kind = syntax().at(begin, begin + size).kind;
+        const bool code = kind != Place::Kind::text && kind != Place::Kind::quoted;
+        return code ? NameVerdict::open : NameVerdict::explained;
+    }
     const auto ref = reference(subject.name, begin);
     if (!ref || !facts_->str(facts_->refs.receiver[*ref]).starts_with(analysis::extract::kRun)) {
         return NameVerdict::explained; // `receive(:perform_later)`, a comment, a method's name

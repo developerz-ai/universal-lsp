@@ -88,8 +88,9 @@ public:
     /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
     bool is_attribute(const NameSubject& subject, std::uint32_t begin);
 
-    /// The same of a place that spells one of run_words(), whatever has to be read.
-    NameVerdict by_run(const NameSubject& subject, std::uint32_t begin); // name_runs.cpp
+    /// The same of a place that spells one of run_words(); nothing where `budget` ran out before.
+    std::optional<NameVerdict> by_run(const NameSubject& subject, std::uint32_t begin,
+                                      ParseBudget& budget); // name_runs.cpp
 
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
@@ -389,6 +390,8 @@ private:
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
+    /// What the path that has the last part of a module's name at `begin` says (name_modules.cpp).
+    NameVerdict by_module_path(const NameSubject& subject, std::uint32_t begin);
     /// What the type `written` here, of a value, says of the member of it that is named so.
     ByType by_type(std::string_view written, const NameSubject& subject);
     /// Whether the module that has the subject is handed on as a value, whose members are then

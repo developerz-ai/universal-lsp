@@ -5,6 +5,7 @@
 #include "engine/index/queries.hpp"
 #include "index/far_tests.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/name_subject.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
@@ -133,6 +134,9 @@ std::vector<std::uint32_t> files_to_read(const IndexSnapshot& snap, const TestFi
     for (const auto node : nodes) {
         if (const Row row = snap.graph().ref(node).row; row != kNoIndex) {
             names.push_back(snap.symbols().name(row));
+            if (const auto part = module_part(snap, row); !part.empty()) {
+                names.push_back(part);
+            }
         }
     }
     std::vector<std::uint32_t> out;

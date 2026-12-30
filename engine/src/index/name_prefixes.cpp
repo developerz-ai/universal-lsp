@@ -6,11 +6,26 @@
 
 namespace ulsp::indexer {
 
+namespace {
+
+/// Protobuf's is a definition of the file, which no message stands in.
+std::string_view package_of(const analysis::extract::FileFacts& facts) {
+    if (facts.language != "proto") {
+        return facts.package;
+    }
+    const auto at = std::ranges::find(facts.defs.kind, analysis::extract::DefKind::module);
+    return at == facts.defs.kind.end()
+               ? std::string_view{}
+               : facts.str(facts.defs.name[static_cast<std::size_t>(at - facts.defs.kind.begin())]);
+}
+
+} // namespace
+
 /// `p1.Base` and `p1.Base.Inner`, of a file of the package `p1`; `shop.Base` too, where the
 /// package is `com.acme.shop`: Scala names one from the packages around it.
 bool FileNames::behind_its_package(const NameSubject& subject, std::string_view path) const {
     return std::ranges::any_of(subject.files, [&](std::uint32_t file) {
-        const std::string_view package = snap_.files()[file]->extracted->surface().package;
+        const auto package = package_of(snap_.files()[file]->extracted->surface());
         if (package.empty() || path.empty()) {
             return false;
         }

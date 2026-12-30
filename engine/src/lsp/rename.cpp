@@ -13,10 +13,12 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
+#include "index/module_spellings.hpp"
 #include "index/short_names.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/rename_local.hpp"
+#include "lsp/rename_modules.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/rename_sites.hpp"
 #include "lsp/workspace_edit.hpp"
@@ -388,7 +390,10 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::string new_name(context.params().require("newName").as_string());
     const Target t = target(service, context, view);
-    if (!identifier(new_name) || new_name == t.cursor.name) {
+    const auto module = t.symbol.snap && t.symbol.row != kNoRow
+                            ? indexer::module_may_be_called(*t.symbol.snap, t.symbol.row, new_name)
+                            : std::nullopt; // `Shop.Desk.Till`, of Elixir
+    if (!module.value_or(identifier(new_name)) || new_name == t.cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",
                                   "send an identifier different from \"" + t.cursor.name + "\"");
@@ -412,16 +417,17 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     leave_supers(service, places, t.symbol, family, sites, context.stop());
     add_trusted(places, files, t.symbol, sites);
     leave_proven_elsewhere(files, t.symbol, own, sites);
+    auto edits = module_edits(service, places, t.symbol, new_name, sites, uses, context.stop());
     refuse_unproven(t.cursor.name, sites);
     refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
-    if (!keys.stay.contains({view->uri(), t.cursor.begin})) {
+    if (!keys.stay.contains({view->uri(), t.cursor.begin}) &&
+        !writes(edits, view->uri(), t.cursor.begin)) {
         refuse_another(t.cursor, t.symbol, view->uri(), sites);
     }
     const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());
-    std::vector<Edit> edits;
-    edits.reserve(sites.size());
+    edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
         edits.push_back({sites[i].text, sites[i].span,

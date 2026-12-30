@@ -44,6 +44,8 @@ struct PathWords {
     analysis::FlatSet<std::uint64_t> stems;
     analysis::FlatSet<std::uint64_t> dirs;
     analysis::FlatSet<std::uint64_t> pairs; // `a/b`: b directly in the directory a
+    /// Python: the folders that hold a file, at whatever depth, by their whole paths as they are.
+    analysis::FlatSet<std::uint64_t> folders;
     /// Names config documents give: npm packages, tsconfig aliases, crates.
     analysis::FlatSet<std::uint64_t> declared;
     std::vector<std::string> go_modules;

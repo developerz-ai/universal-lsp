@@ -100,7 +100,12 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
 }
 
 bool FileNames::outside(std::string_view spec) {
-    return words_.outside(spec, language_->id());
+    const auto [known, fresh] = outside_.try_emplace(std::string(spec), false);
+    if (fresh) { // a file may use one library at ten thousand places
+        known->second = words_.outside(spec, language_->id()) &&
+                        !words_.lacks(snap_.files()[file_]->path, *facts_, spec);
+    }
+    return known->second;
 }
 
 const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool sure) {
@@ -122,7 +127,8 @@ const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool 
         }
         named = files_.of(facts_->str(imports.spec[import]), members);
     }
-    return named.empty() && !sure ? files_.all() : named;
+    // Python's own rule has said which: with none of them the module is not here.
+    return named.empty() && !sure && language_->id() != "python" ? files_.all() : named;
 }
 
 bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
@@ -308,8 +314,11 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     const bool any = subject.member || subject.nested;
     switch (place.kind) {
     case Place::Kind::text:
-    case Place::Kind::other_name:
         return NameVerdict::explained;
+    case Place::Kind::other_name: // the one token `Shop.Desk.Braces` of Elixir names three modules
+        return subject.language == "elixir" && !subject.member && module_written(subject.name)
+                   ? by_module_path(subject, begin)
+                   : NameVerdict::explained;
     case Place::Kind::quoted:
         return NameVerdict::quoted;
     case Place::Kind::local:

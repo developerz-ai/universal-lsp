@@ -1,5 +1,6 @@
 #include "mcp/tools/rename_otherwise.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 
@@ -8,7 +9,11 @@
 namespace ulsp::mcp::detail {
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
-                    std::uint32_t file, std::uint32_t begin, std::string_view name) {
+                    std::uint32_t file, std::uint32_t begin, std::string_view name,
+                    std::string_view text) {
+    if (name.find('.') != std::string_view::npos && !text.substr(begin).starts_with(name)) {
+        return true;
+    }
     return !snap.files()[file]->is_config() &&
            (shared.runs(file, begin, name) || shared.has(file, begin));
 }
@@ -48,6 +53,23 @@ std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::R
                ? "its file is found by its name: rename " + snap.files()[snap.row_file(row)]->path +
                      " in the same change\n"
                : std::string();
+}
+
+std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending) {
+    std::string out;
+    if (pending != 0) {
+        out += std::to_string(pending) + " files are not indexed yet and may use the name\n" +
+               "fix: settle, then ask again\n";
+    }
+    if (uses.more) {
+        out += "the search for other uses stopped early: there may be more\n"
+               "fix: with keep or allow_heuristic it goes to the end\n";
+    }
+    if (!uses.complete) {
+        out += "the search for other uses stopped early: " + core::counted(uses.unread, "file") +
+               " not read to the end\nfix: ask again: the search goes on where it stopped\n";
+    }
+    return out;
 }
 
 std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses) {

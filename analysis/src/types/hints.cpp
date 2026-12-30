@@ -2,6 +2,7 @@
 // a class, `Promise<Row>`, or the path that leads there in another file, `Repo find()`.
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
+#include "seen_names.hpp"
 
 #include <algorithm>
 #include <string>
@@ -173,7 +174,7 @@ std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_n
     }
     std::string out;
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
-        out = std::string(store_.name(base.name)) + "()";
+        out = std::string(detail::bare_name(store_.name(base.name))) + "()";
     } else if (base.kind == TermKind::nominal) {
         out = base_name.empty() ? hint(type) : std::move(base_name);
         if (out.empty()) {
@@ -210,7 +211,14 @@ std::string_view FileTypes::external_callee(TermId type) const {
         return {};
     }
     const auto& t = store_.term(present(type));
-    return t.kind == TermKind::external ? store_.name(t.name) : std::string_view{};
+    return t.kind == TermKind::external ? detail::bare_name(store_.name(t.name))
+                                        : std::string_view{};
+}
+
+std::optional<std::uint32_t> FileTypes::callee_seen_at(TermId type) const {
+    const auto& t = store_.term(present(type));
+    return exhausted() || t.kind != TermKind::external ? std::nullopt
+                                                       : detail::seen_at(store_.name(t.name));
 }
 
 } // namespace ulsp::analysis::types

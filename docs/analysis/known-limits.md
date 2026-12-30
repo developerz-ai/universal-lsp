@@ -146,7 +146,7 @@ the behaviour changes, so that change updates it and this page.
   What stands behind them on the line may be lost. `import("./a").Item[]` is read
   (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
-  prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
+  prefix often has no edge.** Scala's `val f: p1.Base` (`extends p1.Base` has one), Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
   `fun base:top/0`. The use is listed as unexplained, never as none, and a rename refuses. Java,
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
@@ -584,6 +584,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   writes nothing. So it does for a key whose module the file names in more than one way
   (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
   `EngineMcpStructKeyDoubt`.
+- **Elixir: a rename of a module does not see a name that is put together.** `Module.concat(Shop,
+  Till)`, `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are not written, and only the
+  whole name in a string is told. An `alias` that a macro of a library brings is not known, nor is
+  one that a macro writes of its arguments: `Till` below it is taken for a module of that name.
+  Pinned: `EngineMcpModuleRename`.
 - **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
   `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
@@ -629,8 +634,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   own are asked too (Java, C#, Kotlin, Swift), but not one of a base that is not in the index, nor,
   in the file of the class, one of a base in another file: its own is taken there. So is a class's
   only method in Kotlin, `kit(Int)`, where a call `kit()` of the file goes on to a function outside
-  the class, of another type: the types engine looks no further. Pinned: `OverloadsGive`,
-  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`.
+  the class, of another type: the types engine looks no further. What `fun held() = kit(1)` hands on
+  is told to other files, and in its own where the reader sees the same functions `kit`:
+  `u.held().read()` in another class of that file is a guess. Pinned: `OverloadsGive`,
+  `OverloadsOfABase`, `resolve_overloads_give_test.cpp`, `WhoseFunction`,
+  `resolve_hidden_functions_test.cpp`.
 - **A class called like one of another file.** A bare `open()` in a class `Till` whose base is not
   here is at most a guess at the `open` of another file's `Till`; it was certain before 1.7. Ruby opens a
   class again, a `partial` class of C# and a Swift extension are parts of one, and those stay
@@ -873,6 +881,14 @@ just read by index. Then:
   counts as an import of what its module has, and one of a library of everything.
   `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
   read. Pinned: `PythonAnnotations`.
+- **Python: a type in quotes is read in an annotation alone.** `cast("Till", x)`, a `TypeVar` with
+  `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
+  whose text has an escape or a prefix, or is written in two strings. Pinned: `QuotedTypes`,
+  `PythonQuoted`.
+- **Python: an import of a module that is not there is a library's where nothing here is called as its
+  first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
+  told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no
+  folder that it could be is there: a library of that name reads the same. Pinned: `LostModule`.
 - **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
   package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
   package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:

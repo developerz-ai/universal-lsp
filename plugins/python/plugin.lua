@@ -145,7 +145,8 @@ return {
       { node = "false", role = "literal", type = "bool" },
       { node = "none", role = "literal", type = "None" },
       { node = "identifier", role = "identifier" },
-      -- In an annotation: `int`, `'Repo'`, `None`, `list[int]`, `int | None`.
+      -- In an annotation: `int`, `None`, `list[int]`, `int | None`. A string there is read as the
+      -- type its text is.
       { node = "type", role = "annotation", form = "wrapper" },
       { node = "identifier", role = "annotation", form = "named" },
       { node = "string", role = "annotation", form = "named" },

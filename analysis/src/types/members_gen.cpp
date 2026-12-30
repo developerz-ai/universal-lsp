@@ -274,8 +274,7 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
     FlatSet<Sym> methods;
     for (const auto m : members) {
         const auto* r = rule(m);
-        // `Load(id)` for `this.Load(id)`: a method with a result, no
-        // constructor, and no extension's (`fun Repo.find()`) receiver.
+        // `Load(id)` for `this.Load(id)`: a method with a result, no constructor or extension.
         if (r != nullptr && r->role == Role::function && rules_.bare_members &&
             !r->result.empty() && ts_node_is_null(field(m, r->object))) {
             if (const auto name = field(m, r->name); !ts_node_is_null(name)) {
@@ -284,7 +283,8 @@ void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
                                      .annotated = true,
                                      .scheme = std::nullopt,
                                      .arity = kNoId,
-                                     .several = !methods.insert(member).second});
+                                     .several = !methods.insert(member).second,
+                                     .declared = ts_node_start_byte(name)});
             }
             continue;
         }

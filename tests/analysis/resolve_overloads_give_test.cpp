@@ -334,7 +334,7 @@ INSTANTIATE_TEST_SUITE_P(
     HandedOn, OverloadsOfABase,
     ::testing::Values(
         handed_on("Kotlin, by a method of the class",
-                  "class Use {\n" + kTwoKits + "  fun held() = kit()\n}\n", "Kit", "certain"),
+                  "class Use {\n" + kTwoKits + "  fun held() = kit(1)\n}\n", "Kit", "certain"),
         handed_on("Kotlin, by one of a class beside two functions",
                   "fun kit(a: Int): Kit = Kit()\nfun kit(a: String): Kit = Kit()\n"
                   "class Use { fun held() = kit(1) }\n",

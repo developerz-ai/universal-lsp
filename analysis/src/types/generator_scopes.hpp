@@ -45,6 +45,8 @@ struct Binding {
     /// Several functions are declared so in the scope, in TypeScript several signatures that give
     /// different types: which one a call means, and what it gives, the resolver says.
     bool several = false;
+    /// Where the name of the last of those stands; TypeScript's are the file's.
+    std::uint32_t declared = kNoId;
     /// Read, so in Doubts::handed.
     bool handed = false;
     /// A function that is declared further down (TypeScript): its arity is not read yet.
@@ -100,8 +102,9 @@ struct Scope {
     bool function = false;
     /// A TypeScript namespace's, which has its `var`s as a function has.
     bool space = false;
-    /// A class's, holding its members' names.
+    /// A class's, holding its members' names, and where those begin.
     bool members = false;
+    std::uint32_t begins = kNoId;
     /// `self` is another object here: no member around it is meant.
     bool rebound = false;
     /// The instance of a class with a base, whose methods read its members

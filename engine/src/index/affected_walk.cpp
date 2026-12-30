@@ -4,7 +4,6 @@
 #include "index/name_subject.hpp"
 
 #include <algorithm>
-#include <span>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -29,6 +28,7 @@ AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::pat
                            const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask)
     : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests),
       starts_(starts), ask_(ask), uses_(snap), names_(snap), made_(snap, starts, names_),
+      disk_{.root = root, .expired = ask.expired}, shapes_(snap, disk_, time_),
       seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
       proven_(g_.size(), false), in_program_(g_.size(), false),
       touched_(snap.files().size(), false), left_(snap.files().size(), false),
@@ -158,6 +158,7 @@ void AffectedWalk::follow() {
                 used_by(node, e.node, seen_[node], certain(e));
             }
         }
+        used_by_shape(node);
         for (const auto twin : g_.entity(node)) {
             // Who loads the file has what a decorator in it gave the node to.
             held_by(twin, seen_[node], proven_[node] && !handed_out(node));
@@ -168,6 +169,32 @@ void AffectedWalk::follow() {
             hold(other, seen_[node], guessed_[node]);
         }
     }
+}
+
+/// Who uses a type that the class of `node` has the members of, and may be given one: no edge leads
+/// from the class to that type, as one does to a base.
+void AffectedWalk::used_by_shape(std::uint32_t node) {
+    const auto stood_for = shapes_.stood_for(node);
+    if (!stood_for) {
+        not_all_read(node);
+        return;
+    }
+    for (const auto asked : *stood_for) {
+        for (const QueryEdge& e : g_.entity_in(asked)) {
+            if (is_dependency(e.kind)) {
+                used_by(node, e.node, seen_[node]);
+            }
+        }
+    }
+}
+
+/// Not all that may use `node` was looked at: whoever loads its file may.
+void AffectedWalk::not_all_read(std::uint32_t node) {
+    const auto file = g_.ref(node).file;
+    if (unread_.insert(file).second) {
+        unread_names_.push_back({node, DoubtKind::unread_uses}); // one says it
+    }
+    hold(snap_.file_node(file), seen_[node], guessed_[node]);
 }
 
 /// Who can run `node` without writing its name.
@@ -284,24 +311,12 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
                         .settled = settled};
     const auto uses = unexplained_uses(snap_, asked, scan);
     for (std::size_t i = 0; i < asked.size(); ++i) {
-        const auto file = g_.ref(asked[i]).file;
         if (uses[i].more || !uses[i].complete) {
-            if (unread_.insert(file).second) {
-                unread_names_.push_back({asked[i], DoubtKind::unread_uses}); // one says it
-            }
-            hold(snap_.file_node(file), seen_[asked[i]], guessed_[asked[i]]);
+            not_all_read(asked[i]);
         }
         for (const auto* places : {&uses[i].unexplained, &uses[i].along, &uses[i].aliases,
                                    &uses[i].elsewhere, &uses[i].taken}) {
             used_at(asked[i], *places);
-        }
-        for (const auto asked_for : // no edge leads from the class to the type
-             std::span(uses[i].overridden).last(uses[i].by_shape)) {
-            for (const QueryEdge& e : g_.entity_in(asked_for)) {
-                if (is_dependency(e.kind)) {
-                    used_by(asked[i], e.node, seen_[asked[i]]);
-                }
-            }
         }
         for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
             if (const auto at = snap_.file_index(each.path)) {

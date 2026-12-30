@@ -80,17 +80,16 @@ bool says_of_a_module(std::string_view label) noexcept;
 /// kGivenValue or kGivenLater.
 bool gives_a_value(std::string_view label) noexcept;
 
-/// What Refs::mixin has of a name in an annotation, a type or a value read (`Till | None`), which
-/// is written in no string. Python 3.13 and those before look it up where it stands, from 3.14 on
-/// it is once somebody asks for it; kReadLate: always, by `from __future__ import annotations` or
-/// in a `type` statement.
+/// What Refs::mixin has of a name in an annotation, a type or a value read (`Till | None`). Python
+/// 3.13 and those before look it up where it stands, from 3.14 on it is once somebody asks for it;
+/// kReadLate: always, by `from __future__ import annotations`, in a `type` statement or in quotes.
 inline constexpr std::uint8_t kReadThere = 1U << 5U;
 inline constexpr std::uint8_t kReadLate = 1U << 6U;
 
 /// Which Python looks reference `ref` of the file at `path` up where it stands, and which once the
 /// module is there. No Python runs a stub, and who reads one has all of it.
 enum class Annotation : std::uint8_t {
-    none,   // it is in no annotation, or in quotes
+    none,   // it is in no annotation
     either, // the first up to 3.13, the second from 3.14 on
     late,   // the second, in each
 };

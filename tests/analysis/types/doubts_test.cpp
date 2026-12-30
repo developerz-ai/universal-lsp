@@ -205,6 +205,29 @@ const std::vector<Program> doubtful{
      "export function use(x) { const xs = [new Second()]; xs.push(x); xs[0].run(); }\n"},
     {"JavaScriptListExported", "a.js",
      "export const xs = [new Second()];\nexport function use() { xs[0].run(); }\n"},
+    // Python's `x or y`: x is a First, or None where another line says so, and then it is y.
+    {"PythonOrBesideNone", "a.py",
+     "def use(on):\n    api = None\n    if on:\n        api = First()\n"
+     "    one = api or Second()\n    one.run()\n"},
+    {"PythonOrOfAField", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = None\n\n"
+     "    def open(self):\n        self.api = First()\n\n"
+     "    def use(self):\n        one = self.api or Second()\n        one.run()\n"},
+    {"PythonOrOfAFieldClosedBelow", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = First()\n\n"
+     "    def use(self):\n        one = self.api or Second()\n        one.run()\n\n"
+     "    def close(self):\n        self.api = None\n"},
+    {"PythonOrOfAFieldOpenedBelow", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = None\n\n"
+     "    def use(self):\n        one = self.api or Second()\n        one.run()\n\n"
+     "    def open(self):\n        self.api = First()\n"},
+    {"PythonEitherOfAFieldOpenedBelow", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = None\n\n"
+     "    def use(self):\n        one = self.api if self.api else Second()\n        one.run()\n\n"
+     "    def open(self):\n        self.api = First()\n"},
+    {"PythonOrOfWhatAFunctionGives", "a.py",
+     "def find(on):\n    api = None\n    if on:\n        api = First()\n    return api\n\n\n"
+     "def use():\n    one = find(1) or Second()\n    one.run()\n"},
     // Another `return` says nothing of a name that is given no value.
     {"JavaScriptNameWithoutAValue", "a.js",
      "export function use(n) {\n  let api;\n  if (n) return api;\n  api.run();\n"
@@ -298,6 +321,16 @@ const std::vector<Proof> proven{
      "export function use(xs: First[]) {\n  const api = new Second();\n"
      "  for (const api of xs) {}\n  api.run();\n}\n",
      "use"},
+    // None aside, both are of one class.
+    {"PythonOrOfOneClass", "a.py",
+     "def use(on):\n    api = None\n    if on:\n        api = Second()\n"
+     "    one = api or Second()\n    one.run()\n",
+     "use"},
+    {"PythonOrOfAFieldOpenedBelowWithTheSame", "a.py",
+     "class Box:\n    def __init__(self):\n        self.api = None\n\n"
+     "    def use(self):\n        one = self.api or Second()\n        one.run()\n\n"
+     "    def open(self):\n        self.api = Second()\n",
+     "Box.use"},
     {"PythonLoopOverAList", "a.py",
      "def use():\n    xs = [Second()]\n    for api in xs:\n        api.run()\n", "use"},
     {"JavaScriptLoopOverAList", "a.js",

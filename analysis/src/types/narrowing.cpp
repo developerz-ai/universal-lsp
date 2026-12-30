@@ -219,6 +219,9 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     if (p.open) {
         return false;
     }
+    if (builtins_.python_mro && !final_ && p.rest.empty()) {
+        return false; // None so far: what it is given may still be found (beside_none)
+    }
     const auto type_of = [this](std::span<const TermId> members) {
         return members.empty() ? store_.prim(kNever) : store_.union_of(members);
     };
@@ -234,9 +237,12 @@ bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
     case Narrow::after_absent:
     case Narrow::after_falsy: {
         const auto narrow = static_cast<Narrow>(c.member);
+        // Python's `self.api or Api()`: it is written of what may be None, which a variable that
+        // holds an `Api` too does not say (beside_none).
+        const bool variable = builtins_.python_mro && store_.term(c.a).kind == TermKind::var;
         const bool runs = narrow == Narrow::after_present
                               ? std::ranges::any_of(p.rest, [&](TermId m) { return !never(m); })
-                          : narrow == Narrow::after_absent ? !absent_part(p).empty()
+                          : narrow == Narrow::after_absent ? variable || !absent_part(p).empty()
                                                            : may_be_falsy(p);
         unify(c.b, runs ? call_args_[c.first] : store_.prim(kNever), index);
         return true;

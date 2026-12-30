@@ -539,8 +539,9 @@ count as changed.
   the method is called on, of a class below too (`extract::kSelfType`), and `with store() as s`
   what `__enter__` gives.
 - **None says nothing of a Python name** (`Solver::beside_none`): `self.api = None` before or after
-  `self.api = Api()` leaves it an Api. A name that an import binds and the same scope gives another
-  value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
+  `self.api = Api()` leaves it an Api. `self.api or Other()` may be the Other all the same: only two
+  of one class are certain. A name that an import binds and the same scope gives another value
+  (`except ImportError: api = make()`) is undecided, and the members of both are candidates
   (`PythonUses::or_assigned`), but where the statements at the top of the module leave one of the two
   (`class Api` below the import). A member that the class of the other, written in this file, does
   not have is the import's (`Solver::lacks`, `extract::kOthersLack`). Where the import is a library's,

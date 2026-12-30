@@ -259,10 +259,11 @@ INSTANTIATE_TEST_SUITE_P(
         low("Swift, of the same", ".swift", kSwiftUse, kSwiftKot, kSwiftAsk, "Kot", "certain",
             kShop),
         // Where no file says its module `Use` is most likely that one, and may have what is meant.
+        // That the `Kot` of one file is the one of the other is no more than likely, too.
         low("Swift, of another type of a likely base", ".swift", kSwiftUse, kSwiftKit, kSwiftAsk,
             "Kit", "candidate"),
         low("Swift, of the same of a likely base", ".swift", kSwiftUse, kSwiftKot, kSwiftAsk, "Kot",
-            "certain")));
+            "candidate")));
 
 /// Kotlin: `kit()` where the class has two of its own, and the file or another one `outside`.
 EdgeCase outside(const char* what, const std::string& own, const std::string& more,

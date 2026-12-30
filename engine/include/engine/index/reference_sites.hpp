@@ -69,19 +69,21 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
 
 /// What an edge from a source to a symbol says of the references it stands for.
 enum class EdgeProof : std::uint8_t {
-    guess,     // each may mean the symbol
-    whole_set, // each is proven to mean the symbol or a definition asked about with it
-    proven,
+    guess,  // each may mean the symbol
+    proven, // it means the symbol, or a definition asked about with it (whole_sets.hpp)
 };
 
 EdgeProof proof_of(const QueryEdge& edge) noexcept;
 
 /// Where `user`, a definition or a file's top level, writes `name`, which the definitions `used` of
-/// one symbol have, for an edge between the two. Certain where the resolver proved the place;
-/// what it proved to be another symbol is left out. The imports of the whole file too.
+/// one symbol have, for an edge between the two. Certain where the resolver proved the place, to
+/// mean one of `used` or, as well as that, of `together`, what is asked about with it; what it
+/// proved to be another symbol is left out. The imports of the whole file too, and none of those
+/// is certain: what a statement takes no edge says.
 std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
                                          std::span<const std::uint32_t> used, std::string_view name,
-                                         EdgeProof edge);
+                                         EdgeProof edge,
+                                         std::span<const std::uint32_t> together = {});
 
 /// References named `name` inside any of `sources`, whatever they mean: those of a file are gone
 /// through once for all of them, and a file of tests has thousands.

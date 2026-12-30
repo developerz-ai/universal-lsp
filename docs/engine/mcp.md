@@ -881,7 +881,14 @@ again:
 A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
 `(uncertain, the only fit)` where no type proves the one definition it can mean. Where four guesses
 or more of a symbol all say the same, the heading says it for them, `(301; 300 uncertain, each 1 of 7
-fits)`, and each reads `(uncertain)`.
+fits)`, and each reads `(uncertain)`. A guess that may mean several of the symbols asked about is
+listed under the first of them. The others say how many there are and under which name, from three on:
+
+```text
+- 13 of the uncertain uses of `Registration::clear_readiness`: each may mean this one too
+```
+
+They are in the number of the heading, and a list that is not whole is not referred to.
 
 What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
 `unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that

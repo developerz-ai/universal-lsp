@@ -121,9 +121,9 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
         params.lang = "typescript";
         params.paths = {"rw"};
         bool stopped = false;
-        const auto fault = [&, whole = whole](const fs::path& path) {
+        const auto fault = [&, all = whole](const fs::path& path) {
             stopped = stopped || path.filename() == "b.ts";
-            if (path.filename() == "b.ts" || (stopped && !whole)) {
+            if (path.filename() == "b.ts" || (stopped && !all)) {
                 throw core::IoError("test", "cannot replace " + path.filename().string(),
                                     "injected");
             }

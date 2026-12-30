@@ -202,7 +202,7 @@ function runs, under callgrind.
   `bun run scripts/ctest.ts --preset dev-lite`. Not `-O1`: gcc then warns of correct code in two allocation tests.
 - `asan`: ASan + UBSan with clang, part of the full gate. `bin/dev asan`
 - `tsan`: ThreadSanitizer; not in the gate, `deep.yml` runs it on the label `concurrency`. `bin/dev tsan [regex]`
-- `fuzz`: clang, the libFuzzer targets under ASan + UBSan. `bin/dev fuzz <target>|all [secs] [--part 2/3]`; the targets are the
+- `fuzz`: clang, the libFuzzer targets under ASan + UBSan. `bin/dev fuzz <target>|graph-lite|all [secs] [--part 2/3]`; the targets are the
   `fuzz_*.cpp` under `tests/`
 - `trace`: clang `-ftime-trace`, one JSON per object. `bin/dev build-times --trace`
 - `bench`: Release with frame pointers. `bin/dev bench`, `bin/dev profile`

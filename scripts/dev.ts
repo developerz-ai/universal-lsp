@@ -187,7 +187,8 @@ async function listChanges(before: Map<string, string>, held: TreeLock) {
 async function fuzz(usage: string, { args: [name = '', secs = '60'], values }: Parsed) {
   if (!/^[1-9]\d*$/.test(secs)) usageExit(`'${secs}' is not a number of seconds`, usage);
   const part = partArg(values['--part'], usage);
-  const all = name === 'all' ? fuzzTargets() : [name];
+  const all = fuzzTargets(name);
+  if (all.length === 0) usageExit(`no fuzz target '${name}': ${fuzzTargets().join(', ')}`, usage);
   if (part.total > all.length)
     usageExit(`${part.total} parts of ${all.length} target(s): one would fuzz nothing`, usage);
   const targets = partOf(all, part);
@@ -327,10 +328,10 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    usage: 'bin/dev fuzz <target>|all [seconds] [--part <index>/<total>]',
+    usage: 'bin/dev fuzz <target>|graph-lite|all [seconds] [--part <index>/<total>]',
     about:
-      'one libFuzzer target under ASan + UBSan for 60 s, or every one side by side, or a part of ' +
-      'them; crashes land in tmp/fuzz/crashes',
+      'one libFuzzer target under ASan + UBSan for 60 s, or those of graph-lite or every one, side ' +
+      'by side, or a part of them; crashes land in tmp/fuzz/crashes',
     args: [1, 2],
     valued: ['--part'],
     builds: true,

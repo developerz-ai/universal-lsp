@@ -23,14 +23,16 @@ export function fuzzTargetsIn(cmake: string): string[] {
   ].sort();
 }
 
-export function fuzzTargets(root = REPO_ROOT): string[] {
+/** `all` of them, those of one part of the tree (`graph-lite`), or the one of that name; else none. */
+export function fuzzTargets(of = 'all', root = REPO_ROOT): string[] {
   return DEFINED_IN.flatMap((file) => {
     const found = fuzzTargetsIn(readFileSync(`${root}/${file}`, 'utf8'));
     if (found.length === 0)
       throw new FuzzTargetsError(
         `${file} defines no fuzz target. Fix: DEFINED_IN in scripts/lib/fuzz.ts`,
       );
-    return found;
+    const whole = of === 'all' || file.startsWith(`tests/${of}/`);
+    return whole ? found : found.filter((target) => target === of);
   }).sort();
 }
 

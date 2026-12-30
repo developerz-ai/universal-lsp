@@ -13,7 +13,7 @@ name: Release
 #
 #   tag ─┬─ verify                 the verdicts on what is tagged: CI's, and an engine's deep checks
 #        ├─ build, macos           an engine tag
-#        └─ graph-lite             a graph-lite tag
+#        └─ graph-lite, -deep      a graph-lite tag: its archive, and its fuzzers and thread check
 #   sign, once all of those of its kind are green, and only then what writes and publishes
 #
 # They run side by side: waiting for the verdict before the first build made 1.4.0 take 48
@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Same dependency cache as ci.yml, restored by `macos` alone and never saved here:
+  # Same dependency cache as ci.yml, restored by the two jobs that ship nothing and never saved here:
   # third-party archives are fetched at configure time, pinned by sha256 in
   # third_party/manifest.json (cmake/ThirdParty.cmake).
   CPM_SOURCE_CACHE: ~/.cache/CPM
@@ -214,6 +214,45 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The part of the deep checks that is graph-lite's. All of deep.yml is eleven machines for up to an
+  # hour, nearly all of it for the engine, and a defect there is no reason to hold the library back.
+  graph-lite-deep:
+    name: Fuzzers and thread check (graph-lite)
+    needs: tag
+    if: startsWith(github.ref_name, 'graph-lite-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: Install toolchain
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-deep" ninja-build mold
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # Every suite of it that starts a thread (scripts/release-gate.test.ts reads which).
+      - name: Thread check
+        run: bin/dev tsan '^graph_lite_(persistence|concurrency|op_sequence|walk_kernels)_test\.'
+      - name: Fuzzers
+        run: bin/dev fuzz graph-lite 1800
+      # What a fuzzer found is in no other place. Of a job that ran out of time as well.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: graph-lite-crashes
+          path: tmp/fuzz/crashes/
+          if-no-files-found: ignore
+          retention-days: 30
+
   # Holds an OIDC token, so it checks out no code, runs no script from the tree
   # and restores no cache: its inputs are the artifacts the jobs above uploaded in
   # this run, and nothing else can reach the signing identity. The minisign key
@@ -221,7 +260,7 @@ jobs:
   # release without that signature is not made.
   sign:
     name: Checksums, signature, provenance
-    needs: [verify, build, macos, graph-lite]
+    needs: [verify, build, macos, graph-lite, graph-lite-deep]
     # The gate of the whole release. It names what a tag of its kind asks for and wants each
     # green, not "nothing failed": a job that ran out of time ends `cancelled`, one whose own
     # `needs` failed is `skipped`, and `failure()` is false for both. `cancelled()` asks about
@@ -229,7 +268,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' &&
       ((startsWith(github.ref_name, 'v') && needs.build.result == 'success' && needs.macos.result == 'success') ||
-      (startsWith(github.ref_name, 'graph-lite-v') && needs.graph-lite.result == 'success')) }}
+      (startsWith(github.ref_name, 'graph-lite-v') && needs.graph-lite.result == 'success' && needs.graph-lite-deep.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

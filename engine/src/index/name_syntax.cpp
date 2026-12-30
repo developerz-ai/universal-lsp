@@ -201,6 +201,15 @@ std::optional<SyntaxScope> NameSyntax::read_scope(std::uint32_t begin, std::uint
     return SyntaxScope{.tree = parsed().index_of(*tree), .scope = scope};
 }
 
+std::optional<std::uint32_t> NameSyntax::in_sight(std::string_view name, std::uint32_t at) {
+    const Tree* tree = covering(at);
+    const auto* index = tree != nullptr && tree->tree ? locals(*tree) : nullptr;
+    const auto* definition = index == nullptr ? nullptr : index->definition(name, at);
+    return definition == nullptr || !definition->member_of.empty()
+               ? std::nullopt
+               : std::optional(static_cast<std::uint32_t>(definition->position));
+}
+
 std::optional<std::uint32_t> NameSyntax::local(const Tree& tree, TSNode node) {
     const auto* index = locals(tree);
     const auto* definition = index != nullptr ? index->inner_definition(node, text_) : nullptr;

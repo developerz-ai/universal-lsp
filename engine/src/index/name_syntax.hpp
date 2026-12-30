@@ -123,6 +123,10 @@ public:
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
+    /// Where the variable that `name` would mean at byte `at` is declared, a definition or an
+    /// import too where the language's query of its scopes has them.
+    std::optional<std::uint32_t> in_sight(std::string_view name, std::uint32_t at);
+
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.
     std::optional<SyntaxScope> scope_of(std::uint32_t begin, std::uint32_t end);

@@ -15,8 +15,10 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/render/uses.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "index/short_names.hpp"
+#include "index/taken_names.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
@@ -98,6 +100,7 @@ public:
                 notes += "already defined there: " + node_line(snap_, snap_.row_node(other)) + "\n";
             }
         }
+        notes += hidden_lines(open);
         if (kept != 0) {
             notes += "kept as they are: " + std::to_string(kept) + "\n";
         }
@@ -303,6 +306,33 @@ private:
         return &it->second;
     }
 
+    /// What has the new name already where it is to be written, a thing of its own.
+    std::string hidden_lines(const OpenSites& open) {
+        constexpr std::size_t listed = 60;
+        std::vector<indexer::SitePlace> places;
+        for (const Site& s : sites_) {
+            if (s.as.empty() && is_written(s, open)) {
+                places.push_back({s.file, s.begin});
+            }
+        }
+        auto scan = name_scan(env_, rename_limit);
+        scan.expired = [this] { return env_.deadline.stop().stop_requested(); };
+        const auto taken = indexer::taken_names(snap_, node_, places, p_.new_name, scan);
+        return taken.empty() ? std::string()
+                             : "`" + p_.new_name +
+                                   "` is something else there too, and one of them hides the "
+                                   "other (" +
+                                   std::to_string(taken.size()) + "):\n" +
+                                   render::use_lines(snap_, taken, listed) +
+                                   "fix: choose another name, or rename those first\n";
+    }
+
+    /// Whether the new name is put at `s`, one of sites_.
+    bool is_written(const Site& s, const OpenSites& open) const {
+        return s.kind == Site::Kind::proven ||
+               (p_.allow_heuristic && std::ranges::binary_search(open, &s));
+    }
+
     /// By file. A plan has a copy of the text too, which no place may ask for: that is the file's
     /// length for each of them.
     std::map<std::uint32_t, std::vector<edit::TextEdit>> edits_of(const OpenSites& open) {
@@ -310,9 +340,7 @@ private:
         OpenSites renamed;
         std::vector<indexer::SitePlace> places;
         for (const Site& s : sites_) {
-            const bool wanted = s.kind == Site::Kind::proven ||
-                                (p_.allow_heuristic && std::ranges::binary_search(open, &s));
-            if (!wanted) {
+            if (!is_written(s, open)) {
                 continue;
             }
             renamed.push_back(&s);

@@ -4,6 +4,7 @@
 #include "paths.hpp"
 #include "records.hpp"
 #include "rust_paths.hpp"
+#include "rust_shown.hpp"
 
 #include <algorithm>
 #include <span>
@@ -165,6 +166,14 @@ const RustPaths::ItemCalls& RustPaths::item_calls(const RustSpace& in) {
         for (std::uint32_t call = 0; call < facts.given->size(); ++call) {
             ++ws_.candidates_examined;
             around(facts.given->text[call].begin - 1).given.push_back(call);
+        }
+        // Query::writes_items() stops at the first that answers. Which one that is says what an
+        // answer read: not the order of the text, which is told to nobody (rust_shown).
+        if (facts.given->size() > 1) {
+            const RustGivenTo each(facts, RustMacrosAbove(facts));
+            for (auto& [_, calls] : modules) {
+                std::ranges::sort(calls.given, {}, [&](std::uint32_t c) { return each.call(c); });
+            }
         }
     }
     const auto calls = modules.find(in.inner);

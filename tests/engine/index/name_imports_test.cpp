@@ -149,6 +149,21 @@ TEST_F(NameImports, AnAnnotationMeansWhatTheModuleHasInTheEnd) {
     EXPECT_EQ(sites("kit.py:Till"), (Lines{"use.py:1", "use.py:8"}));
 }
 
+// `f()` is what the star binds. It proved the statement above the star, so a rename of a.py's `f`
+// wrote `from b import g` and left the call.
+TEST_F(NameImports, AStarBelowAnImportByNameTakesItsPlace) {
+    const std::string f = "def f():\n    pass\n";
+    load({{"a.py", f},
+          {"b.py", f},
+          {"use.py", "from b import f\nfrom a import *\n\nf()\n"},
+          {"later.py", "from b import f\nfrom a import *\n\n\ndef one():\n    f()\n"},
+          {"outer.py", "from lib import f\nfrom a import *\n\nf()\n"},
+          {"above.py", "from a import *\nfrom b import f\n\nf()\n"}});
+    EXPECT_EQ(sites("a.py:f"), (Lines{"later.py:6", "outer.py:4", "use.py:4"}));
+    EXPECT_EQ(sites("b.py:f"), (Lines{"above.py:2", "above.py:4"}));
+    EXPECT_EQ(taken("b.py:f"), (Lines{"later.py:1", "use.py:1"}));
+}
+
 // `open` is there what the file calls `low`.
 TEST_F(NameImports, ACommentBeforeAnAliasIsNoneOfTheStatement) {
     load({{"a.py", "def open():\n    pass\n\n\ndef low():\n    pass\n"},

@@ -13,12 +13,16 @@
 #
 # Base images are pinned by digest; the tag is there for the reader.
 
+# For the look at the profile, below. The version of .bun-version (scripts/release/profile-fit.test.ts).
+FROM oven/bun:1.5.0-alpine@sha256:7e147893b5d516a55e86dddb9e2613c9ff255533f43d88ae870f5fc86e897645 AS bun
+
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS build
 
-# clang + lld + llvm (llvm-ar, for LTO archives); g++ supplies libstdc++ and the
-# static libgcc the link needs; binutils supplies objcopy/strip. mimalloc is for the compiler
-# and the linker themselves, below ("insecure": without the guard pages, in a container that is
-# thrown away): musl's has one lock for all threads, and the link runs one on every core.
+# clang + lld + llvm (llvm-ar, for LTO archives; llvm-profdata); compiler-rt is what a binary that
+# counts links; g++ supplies libstdc++ and the static libgcc the link needs; binutils supplies
+# objcopy/strip. mimalloc is for the compiler and the linker themselves, below ("insecure": without
+# the guard pages, in a container that is thrown away): musl's has one lock for all threads, and the
+# link runs one on every core.
 RUN apk add --no-cache binutils clang cmake compiler-rt g++ linux-headers lld llvm mimalloc2-insecure \
     musl-dev samurai
 
@@ -50,7 +54,8 @@ ARG ULSP_PROFILE=use
 # The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds. Nothing of the
 # preloaded allocator is in what comes out: the binary is the same bytes without it.
 RUN --mount=type=cache,target=/root/.cache/CPM \
-    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" "-DULSP_PROFILE=$ULSP_PROFILE" \
+    CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" \
+      "-DULSP_PROFILE=$ULSP_PROFILE" \
  && LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2 cmake --build --preset release-static
 
 # Split the symbols out, strip the binary, and leave a debuglink so gdb finds
@@ -65,6 +70,15 @@ RUN mkdir /out \
  && if readelf -lW /out/ulsp | grep -Eq 'INTERP|DYNAMIC'; then \
       echo "error: /out/ulsp is dynamically linked; the release binary must be static" >&2; exit 1; \
     fi
+
+# Does the profile still fit? Red where it does not, so that no release is a sixth slower unseen. It
+# compiles some files again, the third-party ones from where they were. The binary that counts was
+# given no profile.
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+COPY scripts/lib/cli.ts scripts/lib/compile-commands.ts scripts/lib/log.ts scripts/lib/
+COPY scripts/release/profile-fit.ts scripts/release/
+RUN --mount=type=cache,target=/root/.cache/CPM \
+    if [ "$ULSP_PROFILE" = use ]; then bun run scripts/release/profile-fit.ts build/release-static; fi
 
 # The binary, its symbols and the third-party license notices it must ship with, for the tarballs.
 FROM scratch

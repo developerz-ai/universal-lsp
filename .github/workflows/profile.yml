@@ -1,0 +1,70 @@
+name: Release profile
+
+# `bin/dev profile-release` (scripts/profile-release.ts): the profile that the compiler gets for the
+# release binary, taken anew on each system (docs/engine/releasing.md#the-profile). The script pushes
+# a snapshot of a checkout to profile/<its branch>/<an id>, takes the three files back and deletes the
+# branch. By a push and not by hand: so it runs from a branch, before main has it.
+#
+# On these runners and nowhere else. A static function is known by the path of its file, and the
+# counts have to be of the compiler that reads them. So each job is the release's own build of its
+# system (release-build.yml), at the same path, of a binary that counts, and then the work it counts.
+#
+# Who may push a branch here could always push a workflow of their own: it adds no right.
+on:
+  push:
+    branches: ['profile/**']
+
+permissions:
+  contents: read
+
+env:
+  # As in release-build.yml: grammars are compiled where this puts them.
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+
+jobs:
+  take:
+    name: Profile for ${{ matrix.system }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      CPM_SOURCE_CACHE: ${{ matrix.system == 'windows' && github.workspace || '~' }}/.cache/CPM
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: linux
+            runner: ubuntu-latest
+          - system: darwin
+            runner: macos-15
+          - system: windows
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - if: matrix.system == 'linux'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the binary that counts (Linux)
+        if: matrix.system == 'linux'
+        run: docker buildx build -f docker/release.Dockerfile --build-arg ULSP_PROFILE=generate --output type=local,dest=out .
+      - if: matrix.system == 'darwin'
+        run: command -v ninja > /dev/null || brew install ninja
+      # Both CPUs of macOS read the one of arm64: the functions are the same.
+      - name: Build the binary that counts (macOS)
+        if: matrix.system == 'darwin'
+        run: bun run scripts/release/native-build.ts --target darwin-arm64 --profile generate
+      - name: Build the binary that counts (Windows)
+        if: matrix.system == 'windows'
+        run: bun run scripts/release/native-build.ts --target windows-x64 --profile generate
+      - name: Give it a day's work, and pack what it counted
+        run: bun run scripts/release/profile.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: profile-${{ matrix.system }}
+          path: cmake/profiles/${{ matrix.system }}.tar.zst
+          if-no-files-found: error
+          retention-days: 7

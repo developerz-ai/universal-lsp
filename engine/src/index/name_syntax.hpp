@@ -67,6 +67,10 @@ bool projected(std::string_view text, TSNode name);
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
 std::string_view last_token(std::string_view code, bool hash);
 
+/// Whether the name at `at`, not 0, is run on what a cascade of Dart is of: `till..run()`,
+/// `till?..run()`, and not the `...run` of a spread.
+bool cascaded(std::string_view text, std::size_t at);
+
 /// The calls whose labels are the fields of an object they are given, or ask for:
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
 bool sets_fields(std::string_view called);

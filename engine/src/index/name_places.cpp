@@ -20,6 +20,26 @@ namespace {
 
 constexpr std::string_view script_speech = "typescript"; // speech() of JavaScript's family
 
+/// Whether the language writes something before a member wherever it uses one, so that a bare name
+/// is none. Of a language that is not here nobody knows it: SQL and GraphQL never do.
+bool always_behind(std::string_view language) {
+    constexpr std::array<std::string_view, 14> known{
+        "python", "typescript", "tsx",  "javascript", "rust", "go",   "php",
+        "c",      "lua",        "luau", "json",       "yaml", "toml", "markdown"};
+    return std::ranges::find(known, language) != known.end();
+}
+
+/// The same outside every type, of one that leaves `this` out in them. Not Ruby, which evaluates a
+/// block for another object (`configure { run 1 }`), as Kotlin does (`till.apply { run(1) }`,
+/// `fun Till.more() = run(1)`), Scala, which imports an object's members
+/// (`import shop.Till.{run => go}`), C# with its `using static`, Haskell, where a field is a
+/// function, nor GDScript, whose file is a class.
+bool needs_a_type_around(std::string_view language) {
+    constexpr std::array<std::string_view, 6> known{"cpp",   "dart", "java",
+                                                    "swift", "zig",  "solidity"};
+    return std::ranges::find(known, language) != known.end();
+}
+
 /// Whether what is called `name` in C or Rust may be a macro: no function that is known here is.
 bool may_be_a_macro(const IndexSnapshot& snap, std::string_view name) {
     const auto& t = snap.symbols();
@@ -189,9 +209,10 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
     }
     if (subject.member) {
         if (!rules.implicit_self) {
-            return in_owner && !types.empty() && types.front() == subject.owner &&
-                           subject.in_file(file_) && enclosing(begin) != kNone &&
-                           names_type(facts_->defs.kind[enclosing(begin)])
+            const bool in_its_body = in_owner && !types.empty() && types.front() == subject.owner &&
+                                     subject.in_file(file_) && enclosing(begin) != kNone &&
+                                     names_type(facts_->defs.kind[enclosing(begin)]);
+            return in_its_body || !always_behind(spoken.id())
                        ? NameVerdict::open // a class body reads its own names bare
                        : NameVerdict::explained;
         }
@@ -199,11 +220,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             return NameVerdict::open;
         }
         if (types.empty()) {
-            // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
-            // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
-            // object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala" ||
-                           in_a_macros_body(begin)
+            return !needs_a_type_around(spoken.id()) || in_a_macros_body(begin)
                        ? NameVerdict::open
                        : NameVerdict::explained;
         }

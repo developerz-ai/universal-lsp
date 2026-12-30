@@ -403,6 +403,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::other_name, {}, false};
         }
     }
+    if (tree.language->id() == "dart" && begin != 0 && cascaded(text_, begin)) {
+        return {Kind::member, "?", false};
+    }
     const std::uint32_t sigil = above == "variable_name" ? 1U : 0U;
     const Accessor accessor = accessor_before(text_, begin - sigil, rules);
     // C++ `auto f() -> run<T>`, `-> run::iterator`: neither a type nor what qualifies one is a
@@ -425,6 +428,10 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
     const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
     if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
+        if (tree.language->id() == "elm" && accessor.begin != 0 &&
+            space(text_[accessor.begin - 1])) {
+            return {Kind::key, {}, false}; // `List.map .run tills`: a function that reads it
+        }
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
             // a decorator: `@module.run`

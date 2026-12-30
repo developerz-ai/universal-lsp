@@ -168,9 +168,10 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
             return NameVerdict::open; // gtest's `TestFixture::run()`: the macro declares it
         }
         // `console`, `string`: a language that has values of its own. In Rust and C a
-        // value nothing declares stands in a macro, which no tree describes.
+        // value nothing declares stands in a macro, which no tree describes, and where the plugin
+        // does not tell the variables (Julia's) it may be one.
         const bool own_values = !spoken.rules().receivers.implicit_self && spoken.id() != "rust" &&
-                                speech(spoken.id()) != "c";
+                                speech(spoken.id()) != "c" && !spoken.rules().locals_query.empty();
         if ((path || type_like || own_values) && outside(root)) {
             return NameVerdict::explained; // `console`, `Math`, `std`: the language's own
         }

@@ -21,6 +21,7 @@
 #include <mutex>
 #include <numeric>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -90,12 +91,16 @@ private:
 TEST(EnginePoolThreads, OneTaskAfterTheOtherStartsNone) {
     BackgroundPool pool(8);
     Workers workers;
-    constexpr std::size_t tasks = 200;
-    for (std::size_t i = 0; i < tasks; ++i) {
+    for (int i = 0; i < 500; ++i) {
         pool.submit(0, [&](const std::stop_token&) { workers.ran(); }).wait();
+        const auto throws = pool.submit(0, [&](const std::stop_token&) {
+            workers.ran();
+            throw std::runtime_error("a task that fails");
+        });
+        EXPECT_THROW(throws.wait(), std::runtime_error);
     }
-    // Who waited may be back with the next before the worker has said that it is free.
-    EXPECT_LT(workers.count(), tasks / 10);
+    // A worker is free before anybody sees that its task is done: who comes back at once finds it.
+    EXPECT_EQ(workers.count(), 1U);
 }
 
 // A walk of directories that have one with files and one that goes on: time and again no task waits

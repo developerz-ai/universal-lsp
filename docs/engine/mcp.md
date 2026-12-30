@@ -411,7 +411,13 @@ unexplained: unknown, the search for the name ended at its limit, with files lef
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
+unexplained: none found in the indexed files; not read, and may use the name: web/app.js (minified, its lines are too long for source)
 ```
+
+What a file that was not read means by the name nobody says: one that was not parsed is told of where
+its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
+`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
+it leaves as they are.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files

@@ -65,26 +65,28 @@ What the edges leave open ([mcp.md](mcp.md#what-a-zero-says)). One per symbol of
 no proven edge reaches; in `symbol` and `relations` also one per other symbol whose name the code has
 where no edge says why, or whose files were not all read.
 
-| Field                | Type                | Meaning                                                                                                                                                          |
-| -------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `symbol`             | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
-| `uses`               | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
-| `uses[]`             | [use](#use)         | -                                                                                                                                                                |
-| `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
-| `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
-| `elsewhere`          | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
-| `elsewhere[]`        | [use](#use)         | -                                                                                                                                                                |
-| `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
-| `imports[]`          | [use](#use)         | -                                                                                                                                                                |
-| `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
-| `strings[]`          | [use](#use)         | -                                                                                                                                                                |
-| `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
-| `more`               | boolean             | there are more `uses` than listed                                                                                                                                |
-| `complete`           | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
-| `unread_files`       | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
-| `guesses`            | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
-| `guesses[]`          | [related](#related) | -                                                                                                                                                                |
-| `total_guesses`      | integer             | how many there are                                                                                                                                               |
+| Field                                  | Type                | Meaning                                                                                                                                                          |
+| -------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `symbol`                               | [symbol](#symbol)   | the one asked about; in `impact`, one no proven dependency reaches                                                                                               |
+| `uses`                                 | array               | places in the code that spell its name and that no edge explains, a guess neither, at most 20                                                                    |
+| `uses[]`                               | [use](#use)         | -                                                                                                                                                                |
+| `aliases`                              | array               | imports that give it another name, at most 20                                                                                                                    |
+| `aliases[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `elsewhere`                            | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
+| `elsewhere[]`                          | [use](#use)         | -                                                                                                                                                                |
+| `imports`                              | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
+| `imports[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `strings`                              | array               | strings that spell it: a framework may look it up by one                                                                                                         |
+| `strings[]`                            | [use](#use)         | -                                                                                                                                                                |
+| `through_overridden`                   | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
+| `more`                                 | boolean             | there are more `uses` than listed                                                                                                                                |
+| `complete`                             | boolean             | false: the search stopped early, so an empty `uses` says nothing                                                                                                 |
+| `unread_files`                         | integer             | the files it did not read, or not to the end: 0 when `complete`                                                                                                  |
+| `not_read`                             | array               | files that may use the name and that nobody read: a bundle that writes it and was not parsed, source over the size limit                                         |
+| `not_read[].path`, `not_read[].reason` | string              | the file, and why it was not read                                                                                                                                |
+| `guesses`                              | array               | where nothing is proven, edges to it that are only guesses, 20 for all the symbols of the answer; empty with `--allow-heuristic`, which has them among its edges |
+| `guesses[]`                            | [related](#related) | -                                                                                                                                                                |
+| `total_guesses`                        | integer             | how many there are                                                                                                                                               |
 
 ### use
 

@@ -48,6 +48,9 @@ struct JudgedFile {
     std::vector<FoundUse> found;
     /// The symbols with a place in it that ParseBudget did not reach to.
     std::vector<std::size_t> left;
+    /// The symbols whose name it writes, where it was not parsed when it was indexed: nothing says
+    /// what a place in it means.
+    std::vector<std::size_t> passed;
     /// The time ran out before its end, or before it was opened.
     bool late = false;
     /// Every place in it was judged, for each symbol the scan was not done with.
@@ -76,6 +79,9 @@ public:
     /// From several threads at once, while nobody changes what this borrows.
     /// `anew`: whatever an earlier scan judged of it.
     JudgedFile judge(std::uint32_t file, const ResumedScan& resumed, bool anew = false) const;
+
+    /// The symbols whose name `text` writes, ascending; nothing where a file's time ran out first.
+    std::optional<std::vector<std::size_t>> writers(std::string_view text) const;
 
     /// How many of `uses` NameScan::limit counts.
     static std::size_t counted(const NameScan& scan, const NameUses& uses) {

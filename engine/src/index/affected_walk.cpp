@@ -256,6 +256,11 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
                                    &uses[i].elsewhere, &uses[i].taken}) {
             used_at(asked[i], *places);
         }
+        for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
+            if (const auto at = snap_.file_index(each.path)) {
+                used_at(asked[i], *at, 0);
+            }
+        }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
         // whose methods are looked for by its name alone, and whatever its path is written of:
         // `send("pkg.tasks.price")` runs it beside those that call it.

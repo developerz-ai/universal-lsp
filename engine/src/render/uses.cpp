@@ -120,6 +120,17 @@ std::string through(const IndexSnapshot& snap, const indexer::NameUses& uses, st
                             ", which it overrides, may call it";
 }
 
+/// `; not read, and may use the name: web/app.js (minified, ...)`; "" for none.
+std::string passed_over(const std::vector<indexer::UnreadFile>& files, std::size_t shown) {
+    std::string out;
+    for (std::size_t i = 0; i < files.size() && i < shown; ++i) {
+        out += (i == 0 ? "; not read, and may use the name: " : ", ") + files[i].path + " (" +
+               files[i].reason + ")";
+    }
+    return files.size() > shown ? out + ", +" + std::to_string(files.size() - shown) + " more"
+                                : out;
+}
+
 } // namespace
 
 std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses,
@@ -132,12 +143,13 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
         base = "code runs it without its name (as `a == b` does), and that is not looked for" +
                (base.empty() ? "" : "; " + base);
     }
+    const std::string unread = passed_over(uses.passed_over, shown);
     if (base.empty()) {
-        return spelled(snap, uses, shown);
+        return spelled(snap, uses, shown) + unread;
     }
     const bool nothing =
         uses.unnamed() && uses.taken.empty() && uses.quoted.empty() && uses.complete;
-    return nothing ? base : spelled(snap, uses, shown) + "; " + base;
+    return (nothing ? base : spelled(snap, uses, shown) + "; " + base) + unread;
 }
 
 std::string guessed_through(const IndexSnapshot& snap, const indexer::NameUses& uses) {
@@ -248,6 +260,14 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         doc.set(item, "more", doc.boolean(each.uses.more));
         doc.set(item, "complete", doc.boolean(each.uses.complete));
         doc.set(item, "unread_files", doc.integer(static_cast<std::int64_t>(each.uses.unread)));
+        const auto files = doc.array();
+        for (const auto& file : each.uses.passed_over) {
+            const auto one = doc.object();
+            doc.set(one, "path", doc.string(file.path));
+            doc.set(one, "reason", doc.string(file.reason));
+            doc.push(files, one);
+        }
+        doc.set(item, "not_read", files);
         const auto may = doc.array();
         for (std::size_t i = 0; i < each.guesses.size() && i < shown; ++i) {
             doc.push(may, edge_json(doc, snap, each.guesses[i].node, each.guesses[i]));

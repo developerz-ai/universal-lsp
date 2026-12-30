@@ -351,14 +351,12 @@ IndexStatus WorkspaceIndex::status() {
     if (ws_ && (!left_out_ || left_out_version_ != ws_->left_out_version())) {
         left_out_version_ = ws_->left_out_version();
         left_out_ = std::make_shared<const workspace::LeftOutReport>(
-            ws_->left_out([this](std::string_view path) {
-                const auto* language = options_.registry->detect(path, {});
-                return language != nullptr && records_calls(*language);
-            }));
+            ws_->left_out([this](auto path) { return holds_calls(*options_.registry, path); }));
     }
     IndexStatus now{epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
                     left_out_};
     now.config = ws_ ? ws_->shared_config() : nullptr;
+    now.too_large = ws_ ? source_too_large(*ws_, *options_.registry) : nullptr;
     return now;
 }
 

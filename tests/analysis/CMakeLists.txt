@@ -57,6 +57,11 @@ ulsp_add_test(analysis_swift_directive_test
     SOURCES swift_directive_test.cpp
     LINK    ulsp::analysis)
 
+# What a scanner keeps from one token to the next stays in the room it is given.
+ulsp_add_test(analysis_scanner_state_test
+    SOURCES scanner_state_test.cpp
+    LINK    ulsp::analysis)
+
 # The Python scanner's comment-run patch: upstream's trees, linear lookahead.
 ulsp_add_test(analysis_python_comment_run_test
     SOURCES python_comment_run_test.cpp

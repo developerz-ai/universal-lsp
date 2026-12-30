@@ -31,6 +31,9 @@ protected:
              "class Door:\n    def latch(self):\n        return 1\n\n\n"
              "class Room:\n    def __init__(self):\n        self.door = Door()\n\n"
              "    def use(self):\n        self.door.latch()\n");
+        spit(repo() / "pkg/lamps.py",
+             "class Lamp:\n    def glow(self):\n        return 1\n\n"
+             "    def dim(self):\n        return 2\n\n\nprint(getattr(Lamp(), \"glow\")())\n");
         start();
     }
 
@@ -71,6 +74,15 @@ TEST_F(EngineMcpWriteGuard, AStringThatSpellsTheNameIsShownAndDoesNotRefuse) {
     EXPECT_TRUE(has(r, "- pkg/names.py:1  FACTORY = \"pkg.store.open_store\"\n")) << r.text;
     EXPECT_NE(service().find("store or make_store()"), std::string::npos) << service();
     EXPECT_NE(late().find("plugin.open_store()"), std::string::npos) << "kept as it is";
+}
+
+// `getattr(Lamp(), "glow")` finds nothing once the method is gone.
+TEST_F(EngineMcpWriteGuard, ADeletionShowsTheStringsThatSpellTheName) {
+    const auto r = call("edit_symbol", R"({"handle":"Lamp.glow","op":"delete","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_TRUE(has(r, "strings that spell the name, which may look it up (1):\n"
+                       "- pkg/lamps.py:9  print(getattr(Lamp(), \"glow\")())\n"))
+        << r.text;
 }
 
 TEST_F(EngineMcpWriteGuard, KeepTakesADirectoryAndAllowHeuristicRenamesTheRest) {

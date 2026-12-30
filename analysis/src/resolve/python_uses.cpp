@@ -136,11 +136,11 @@ const Workspace::ExportWalk& PythonUses::untold() {
 }
 
 const PythonName& PythonUses::watched(FileId module, Sid name) {
-    const auto& its = python_name(in_.ws_, module, name);
-    if (its.of_package) {
-        in_.consulted_.insert(python_binding(in_.ws_, module, name));
-    }
-    return its;
+    // A named or star import can make the fast lookup need a statement walk next time.
+    auto& ws = in_.ws_;
+    in_.consulted_.insert(python_binding(ws, module, name));
+    in_.consulted_.insert(python_binding(ws, module, ws.strings.intern("*")));
+    return python_name(ws, module, name);
 }
 
 PythonName::Found& PythonUses::found(PythonName& its) const {

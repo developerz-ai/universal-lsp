@@ -1011,12 +1011,13 @@ count as changed.
   (`resolve/import_readers.cpp`). Who asks a Python module says which one (`binding_of`,
   `resolve/python_readers.cpp`): how its statements bind a name, where its imports lead, and, where a
   name may be taken from a module that is read to its half, which modules import each other
-  (`PythonModules::halts`). A save tells those by the text before and after: an import of a library,
-  a function more, a file that nobody imports are news to no other file. Where that is not certain it is all who asked, and so it is
-  past 64 names that would have to be looked for in every saved file. A body
-  edit re-resolves none. A save
-  that only shifts text (a comment, a blank line) re-resolves nothing, not even
-  its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
+  (`PythonModules::halts`). Even a fast lookup that skips the statement walk watches the name and
+  star bindings in the module it checked. An import can make the walk necessary on the next save
+  without changing the current answer. A save compares the bindings before and after: adding an
+  unrelated library import does not wake readers of the module. Where that is not certain it is all
+  who asked, and so it is past 64 names that would have to be looked for in every saved file. A body
+  edit re-resolves none. A save that only shifts text (a comment, a blank line) re-resolves nothing,
+  not even its own file (`resolve/shifted_facts.hpp`); a new FileFacts column does not
   compile there until someone says how it compares. Its record is built anew all
   the same, and keeps of the old one only `Resolved`, what resolving told: every
   other table holds rows and places of the facts, and a file restored from the

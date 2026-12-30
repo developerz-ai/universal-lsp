@@ -95,7 +95,7 @@ public:
     /// Whether an import gives the name what a library has, by a module here too (`compat.py`).
     bool of_library(Sid name, std::uint32_t enclosing);
 
-    /// only_defined(), for a file that asks again when a file comes beside the package `module`.
+    /// Whether `module` only defines `name`, with the binding subscriptions of watched().
     bool defines(FileId module, Sid name);
 
 private:
@@ -106,8 +106,8 @@ private:
     /// bases, as far as those are told: a guess.
     Outcome of_guessed_bases(std::vector<SymRef> classes, bool above, std::string_view name,
                              extract::RefContext context);
-    /// What `module` says of the name. If it is a package this asks again when its statements bind
-    /// the name otherwise, or a file comes beside it that is called so.
+    /// What `module` says of `name`, subscribing to its named and star bindings. Only a package
+    /// can also have the name bound by a sibling module that appears.
     const PythonName& watched(FileId module, Sid name);
     /// What the file has found of a name of its own.
     PythonName::Found& found(PythonName& its) const;

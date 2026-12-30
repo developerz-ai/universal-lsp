@@ -96,6 +96,25 @@ const std::string kGo = "\n\ndef go():\n    run()\n";
 const std::string kOpen = "\n\ndef go():\n    tools.open()\n";
 const std::string kTools = "def open():\n    return 1\n";
 
+INSTANTIATE_TEST_SUITE_P(OfAnOrdinaryModule, PythonSave,
+                         testing::Values(test::Save{
+                             "a star above the definition changes the lookup, not the call",
+                             {{"lib.py", kRun}, {"use.py", "from lib import run\n" + kGo}},
+                             {{"lib.py", "from external_tools import *\n\n" + kRun}},
+                             true}));
+
+TEST(PythonImportSave, AnUnrelatedLibraryImportDoesNotRefreshReaders) {
+    graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+    test::ExtractedFiles extracted;
+    const test::Project files{{"lib.py", kRun}, {"use.py", "from lib import run\n" + kGo}};
+    test::load(graph, files, extracted);
+
+    const auto edited = graph.resolver().find("lib.py");
+    ASSERT_TRUE(edited);
+    test::feed(graph, "lib.py", kRun + "import external_tools\n", extracted);
+    EXPECT_EQ(graph.settle(), std::vector<resolve::FileId>{*edited});
+}
+
 INSTANTIATE_TEST_SUITE_P(
     OfAModuleBetween, PythonSave,
     testing::Values(

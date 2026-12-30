@@ -198,12 +198,14 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
 }
 
 rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
+    const OpenTexts texts(service.documents());
     Places places(service);
     std::vector<Edit> edits;
     for (const auto& moves : moves_of(service, context)) {
         plan_folder(service, places, moves, edits, context.stop());
     }
-    return edits.empty() ? context.out().null() : workspace_edit(service, context.out(), edits);
+    return edits.empty() ? context.out().null()
+                         : workspace_edit(service, context.out(), edits, texts);
 }
 
 /// `**/*.{js,ts,...}`: the files whose imports are followed, and what those import by a path.

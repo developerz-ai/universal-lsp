@@ -390,6 +390,7 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 }
 
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    const OpenTexts texts(service.documents());
     const std::string new_name(context.params().require("newName").as_string());
     const Target t = target(service, context, view);
     const auto module = t.symbol.snap && t.symbol.row != kNoRow
@@ -403,7 +404,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     Places places(service);
     if (t.symbol.local && !t.symbol.local->shared) {
         return workspace_edit(service, context.out(),
-                              rename_local(service, places, t.symbol, new_name, context.stop()));
+                              rename_local(service, places, t.symbol, new_name, context.stop()),
+                              texts);
     }
     const auto own = own_local(service, t.symbol, context.stop());
     const auto family = family_of(service, t.symbol, context.stop());
@@ -428,20 +430,20 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
         !writes(edits, view->uri(), t.cursor.begin)) {
         refuse_another(t.cursor, t.symbol, view->uri(), sites);
     }
-    const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());
+    const auto names = new_texts(service, files, t.symbol, sites, new_name, context.stop());
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
         const auto* use = own_use(own, sites[i].text.uri, sites[i].span.begin);
         edits.push_back({sites[i].text, sites[i].span,
                          keys.along.contains({sites[i].text.uri, sites[i].span.begin}) ? new_name
-                         : use == nullptr                                              ? texts[i]
+                         : use == nullptr                                              ? names[i]
                                           : written(use->rename, t.cursor.name, new_name).text});
     }
     add_short(places, t.symbol, family, new_name, edits);
     if (own) {
         check_scopes(*own, places.doc(own->view), new_name, context.stop());
     }
-    return workspace_edit(service, context.out(), edits);
+    return workspace_edit(service, context.out(), edits, texts);
 }
 
 } // namespace

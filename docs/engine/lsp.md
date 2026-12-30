@@ -125,9 +125,10 @@ So an edit of one document that is itself behind a slow request of that document
 the requests that read others, and an edit sent after a request may be in its answer.
 `rename` says of which text its edits are: with the client's
 `workspace.workspaceEdit.documentChanges`, it answers `documentChanges`, each with the
-document's version (`null`: the file on disk), else `changes`. When a document changed
-while the answer was worked out, so that its edits are not of one text, it answers
-`ContentModified` (-32801) and nothing is to be changed.
+document's version (`null`: the file on disk), else `changes`. When a document was edited,
+opened or closed while the answer was worked out, whichever it is, `rename` and
+`willRenameFiles` answer `ContentModified` (-32801) and nothing is to be changed: a place
+found in one text is nowhere in the next, or somewhere else.
 
 ### While the index is not complete
 

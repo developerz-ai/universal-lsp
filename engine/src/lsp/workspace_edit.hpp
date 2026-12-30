@@ -9,9 +9,28 @@
 
 namespace ulsp::lsp::detail {
 
+/// The open documents as they are when an answer is begun. It reads them more than once, and an
+/// edit that the client sent behind the request may come in between: what was found in one text is
+/// nowhere in the next, or somewhere else.
+class OpenTexts {
+public:
+    /// `documents` must outlive it.
+    explicit OpenTexts(const Documents& documents)
+        : documents_(documents), begun_(documents.all()) {}
+
+    /// Throws `ContentModified` when one was edited, opened or closed since.
+    void check() const;
+
+private:
+    const Documents& documents_;
+    std::vector<ViewPtr> begun_;
+};
+
 /// A `WorkspaceEdit`. Each document's edits are of one text of it: `documentChanges` says
-/// which, so that a client that has another by now applies none of them.
-rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits);
+/// which, so that a client that has another by now applies none of them. `texts`: what was open
+/// before the first of the edits was looked for.
+rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits,
+                           const OpenTexts& texts);
 
 } // namespace ulsp::lsp::detail
 

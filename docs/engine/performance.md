@@ -1411,21 +1411,33 @@ same container with the profile: one GitHub runner, the two by turns, medians of
 profile is from fastapi, ripgrep, hono, rack, chi, javapoet, fmt, this repository and our samples; it never
 saw the five projects below.
 
-| `ulsp init` | CPU time, user |
-| ----------- | -------------: |
-| django      |        −15.6 % |
-| neovim      |        −17.8 % |
-| swift-nio   |        −14.5 % |
-| tokio       |        −16.2 % |
-| zod         |        −15.8 % |
+| Less than 1.6.0 | `init`, CPU time | `init`, by the clock | `explore`, by the clock |
+| --------------- | ---------------: | -------------------: | ----------------------: |
+| django          |           18.1 % |               16.5 % |                  13.6 % |
+| neovim          |           19.8 % |               19.4 % |                  12.5 % |
+| swift-nio       |           17.4 % |               17.4 % |                  10.0 % |
+| tokio           |           18.6 % |               16.4 % |                  16.7 % |
+| zod             |           18.8 % |               18.9 % |                  16.1 % |
 
-By the clock the same runs are 14 to 17 % shorter. `explore` takes 10 to 18 % less, the peak of the memory is
-the same, and the build took no longer than before (22:44 min).
+`explore` is read to 0.01 s of 0.1 to 0.3, so its shares are rough; `search` is too short to tell. The peak
+of the memory is the same.
 
+**The binary is smaller too**, because the profile says what never runs:
+
+| The same source, built with                         |    Size |
+| --------------------------------------------------- | ------: |
+| no profile: 1.6.0 as published                      | 97.5 MB |
+| a profile without what never ran (`--sparse`)       | 99.7 MB |
+| the whole profile                                   | 94.7 MB |
+| the whole profile, what never ran compiled for size | 94.1 MB |
+
+- **So do not make the profile smaller.** Without the functions that never ran it packs to 0.7 MB and not
+  1.2, and of a function that is not in it the compiler knows nothing: it is compiled for speed. With counts
+  of zero it is known to be cold. It costs no speed: `init` took 14.5 to 17.8 % less CPU than 1.6.0 with the
+  first, 15.1 to 18.1 % with the second. Each was measured on a runner of its own, and those differ in speed,
+  so which of the three is the fastest is not known.
 - **It is mostly tree-sitter**: 39 % of all that was counted is in its `lib.c`, 14 % in one function,
   `ts_query_cursor__advance`.
-- **The binary is 2.3 % larger**, 97.5 → 99.7 MB. The cap is 100 MB
-  ([ADR 0011](../architecture/decisions/0011-vendored-dependency-set.md)).
 - **What does not have it**: the `perf`, `bench` and `micro` presets, whose numbers are compared with their own
   from before. So no number of theirs is the published binary's.
 

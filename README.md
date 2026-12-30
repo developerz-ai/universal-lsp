@@ -207,7 +207,7 @@ measured against. Method, larger repositories and the gaps:
 | [An arena for each job](engine/src/core/arena.cpp), and mimalloc                                        | thousands of small allocations are freed at once                         |                                                                      |
 | [Memory-mapped graph](docs/graph-lite/persistence.md)                                                   | it is read where it lies, without a copy of it                           |                                                                      |
 | [Link-time optimization](cmake/ReleaseStatic.cmake) for x86-64-v2 and armv8                             | one static binary, optimized as a whole                                  |                                                                      |
-| [A profile for the compiler](docs/engine/performance.md#measured-a-profile-for-the-compiler-2026-12-30) | it knows which branches are taken and which functions are hot            | 14 to 18% less CPU to index a project                                |
+| [A profile for the compiler](docs/engine/performance.md#measured-a-profile-for-the-compiler-2026-12-30) | it knows which branches are taken and which functions are hot            | 15 to 20% less CPU to index a project, and a binary 3% smaller       |
 
 There is no hand-written AVX in it. That was measured too, and
 [no loop it fits is a tenth of the work around it](docs/engine/performance.md#measured-the-hot-loops-of-a-warm-query-a-save-and-a-cold-index-2026-12-16).

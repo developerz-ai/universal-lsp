@@ -550,8 +550,8 @@ docker build -f docker/image.Dockerfile -t ulsp out && docker/smoke.sh ulsp
 
 ### The profile
 
-The compiler is told how `ulsp` runs: which branches are taken and which functions are hot. That is 15 %
-less CPU for an index ([measured](performance.md#measured-a-profile-for-the-compiler-2026-12-30)). The
+The compiler is told how `ulsp` runs: which branches are taken and which functions are hot. That is 15 to 20 %
+less CPU for an index and a smaller binary ([measured](performance.md#measured-a-profile-for-the-compiler-2026-12-30)). The
 counts are in `cmake/profiles/`, one file for each system ([why they are in the
 tree](../architecture/decisions/0037-the-compilers-profile-is-in-the-tree.md)).
 
@@ -565,11 +565,18 @@ gives it a day's work (`scripts/release/profile.ts`): seven projects of the corp
 samples of every language, each indexed, questioned, edited, synced, and served to an agent and to an
 editor. It has to be the runners: a static function is known by the path of its file, and the compiler that
 reads the counts has to be of the version that wrote them, or later. A system that fails keeps the
-file it has, and the command is red.
+file it has, and the command is red. The run then holds what was counted all the same, and the binary, which
+is most of the time: `gh run download <id> -n unfinished-linux`, and on a machine of that system
+`bun run scripts/release/profile.ts <the binary>` does the work again.
+
+**The whole profile, and not `llvm-profdata merge --sparse`.** That one is half as large and leaves out what
+never ran, and the binary is then 5 % larger: only of a function with a count of zero does the compiler know
+that it is cold. Those are compiled for size (`-mllvm -pgo-cold-func-opt=optsize`, an option of LLVM's own:
+the configure stops where a compiler refuses it).
 
 **When:** once for a release that changed hot code (parsing, extraction, resolving, the queries), and
 when a build says that it fits badly. Not in each pull request: code that changed since is compiled as if
-it had no profile, so an old one is less good and never wrong. What it costs: 2 MB of repository for good.
+it had no profile, so an old one is less good and never wrong. What it costs: 4 MB of repository for good.
 
 **Does it still fit?** Each release build compiles the 16 hottest files once more, to ask this compiler
 for the hashes of their functions, and prints which share of the functions, and of all that was counted in

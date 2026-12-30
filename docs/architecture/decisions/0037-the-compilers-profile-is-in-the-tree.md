@@ -6,17 +6,20 @@
 
 A compiler that knows how a program runs lays out its hot paths, inlines what is called often and leaves
 the rest small. clang takes that as a profile: counts, taken from a binary that counts while it works. For
-ulsp it is 15 % less CPU for an index of projects that the profile never saw
+ulsp it is 15 to 20 % less CPU for an index of projects that the profile never saw, and a smaller binary
 ([measured](../../engine/performance.md#measured-a-profile-for-the-compiler-2026-12-30)). The counts have to
 come from somewhere at each release build.
 
 ## Decision
 
-- **Three files in `cmake/profiles/`**, one for each system, about 0.7 MB each, taken by one command
+- **Three files in `cmake/profiles/`**, one for each system, about 1.2 MB each, taken by one command
   ([how and when](../../engine/releasing.md#the-profile)). Go does the same with `default.pgo`.
 - **One for each system and not one for all.** Names of the standard library's types are in our functions'
   names, and Linux and macOS share a third of them; Windows mangles all of them another way. The two CPUs of
   a system share one: the functions and their hashes are the same but for vector code and the sign of `char`.
+- **The whole profile**, with the 15,656 of 27,269 functions that never ran. Without them (`--sparse`) the
+  file is half as large, and the binary is 99.7 MB and not 94.1: of a function that is missing the compiler
+  knows nothing and makes it fast, of one with a count of zero it knows that it is cold and makes it small.
 - **A missing profile is an error**, and a misfit too. The build asks the compiler which hot functions find
   their counts (`scripts/release/profile-fit.ts`) and is red under 60 %.
 - **Only the binary that ships has one.** The trees that are measured (`perf`, `bench`, `micro`) compare a
@@ -30,7 +33,7 @@ come from somewhere at each release build.
 - A binary file that nobody can review is in the tree. What it can do is little: it holds names and counts,
   and moves code without changing what it computes. It is made on a public runner, and its run says
   from which commit.
-- Each refresh adds 2 MB to the repository for good.
+- Each refresh adds 4 MB to the repository for good.
 - A static function is known by the path of its file: a build elsewhere than in `/src` or a runner's
   checkout gets less from it, and says so.
 

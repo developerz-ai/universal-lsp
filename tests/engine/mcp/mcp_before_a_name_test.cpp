@@ -54,7 +54,7 @@ export class Desk extends mix(Till) {
     <!kind!> = 1
 
     def a(self):
-        return __class__.<~kind~>
+        return __class__.<<kind>>
 
 
 class Desk(Till):
@@ -78,8 +78,22 @@ class Desk(Till):
         {"TargetOfNewJavaScript", {{"till.js", R"(export class Till {
   static <!kind!> = 1;
   constructor() {
-    this.a = new.target.<~kind~>;
+    this.a = new.target.<<kind>>;
   }
+}
+)"}}},
+        // A `new Desk()` reads the one of Desk there, which is renamed with it.
+        {"TargetOfNewThatHasItsOwnJavaScript",
+         {{"till.js", R"(export class Till {
+  static <!kind!> = 1;
+  constructor() {
+    this.a = new.target.<<kind>>;
+  }
+}
+)"},
+          {"desk.js", R"(import { Till } from './till';
+export class Desk extends Till {
+  static <<kind>> = 2;
 }
 )"}}},
         // The file is the class, and each function of it a method.

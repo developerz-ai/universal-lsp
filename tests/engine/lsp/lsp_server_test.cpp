@@ -237,6 +237,39 @@ TEST(EngineLspServer, AStaleVersionIsRejected) {
     EXPECT_EQ(s.text(), "x");
 }
 
+// The second is of a text that the server never had.
+TEST(EngineLspServer, NoChangeIsAppliedBehindOneThatWasRefused) {
+    Session s(R"(["utf-16"])");
+    s.h.send(did_open("abc"));
+    s.h.send(did_change(1, {{0, 0, 0, 0, "1"}})); // no higher version
+    s.h.send(did_change(2, {{0, 1, 0, 1, "2"}}));
+    s.h.settle();
+    EXPECT_EQ(s.text(), "abc");
+}
+
+TEST(EngineLspServer, AWholeTextPutsADocumentBackInStep) {
+    Session s(R"(["utf-16"])");
+    s.h.send(did_open("abc"));
+    s.h.send(did_change(1, {{0, 0, 0, 0, "1"}}));
+    // What stands before the whole text is of the one that was lost.
+    s.h.send(did_change(3, {{7, 0, 7, 0, "?"}, {0, 0, UINT32_MAX, 0, "new"}, {0, 3, 0, 3, "er"}}));
+    s.h.settle();
+    EXPECT_EQ(s.text(), "newer");
+    s.h.send(did_change(4, {{0, 0, 0, 0, "a "}}));
+    s.h.settle();
+    EXPECT_EQ(s.text(), "a newer");
+}
+
+TEST(EngineLspServer, ASecondOpenIsAWholeText) {
+    Session s(R"(["utf-16"])");
+    s.h.send(did_open("abc"));
+    s.h.send(did_change(5, {{0, 0, 0, 0, "1"}}));
+    s.h.send(did_open("other"));
+    s.h.send(did_change(2, {{0, 5, 0, 5, "s"}}));
+    s.h.settle();
+    EXPECT_EQ(s.text(), "others");
+}
+
 TEST(EngineLspServer, DidCloseForgetsTheDocument) {
     Session s(R"(["utf-8"])");
     s.h.send(did_open("x"));

@@ -7,12 +7,16 @@
 #include "lsp_fixture.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -167,6 +171,100 @@ TEST_F(LspOrder, AnImpactOfAPlaceIsOfTheTextItWasAskedIn) {
     const Reply asked = await(impact);
     ASSERT_EQ(asked.error(), 0) << asked.message();
     EXPECT_EQ(asked.result().require("seeds").as_int(), 1);
+}
+
+/// A workspace reads it whenever a request asks for its index: a place in the middle of one, where
+/// a test can hold it.
+class ClockThatIsRead final : public core::Clock {
+public:
+    explicit ClockThatIsRead(const core::Clock& clock) : clock_(clock) {}
+
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        if (std::this_thread::get_id() == reader_ && --left_ == 0) {
+            gate_.enter();
+        }
+        return clock_.now();
+    }
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override {
+        return clock_.wall_now();
+    }
+
+    /// The thread that calls this is held when it reads the time for the `nth` time from now.
+    void hold_at(int nth) {
+        left_ = nth;
+        reader_ = std::this_thread::get_id();
+    }
+
+    Gate& gate() const { return gate_; }
+
+private:
+    const core::Clock& clock_;
+    std::atomic<std::thread::id> reader_{};
+    mutable std::atomic<int> left_{0};
+    mutable Gate gate_;
+};
+
+class LspRaced : public LspOrder {
+protected:
+    LspRaced() {
+        host_clock_ = &read_;
+        on_request_ = [this](std::string_view method, const std::stop_token& /*stop*/) {
+            if (method == raced_) {
+                read_.hold_at(reads_before_);
+            }
+        };
+    }
+
+    ~LspRaced() override {
+        read_.gate().open();
+        server_.reset();
+        session_.reset();
+        registry_.reset(); // the workspaces read `read_`
+    }
+
+    LspRaced(const LspRaced&) = delete;
+    LspRaced& operator=(const LspRaced&) = delete;
+    LspRaced(LspRaced&&) = delete;
+    LspRaced& operator=(LspRaced&&) = delete;
+
+    /// The answer to a request that is behind the edit of `used_in_` sent after it. It is held in
+    /// the middle, when it reads the time for the `nth` time: it has asked whether its folder is
+    /// complete, and begun.
+    Reply edited_meanwhile(const std::string& method, const std::string& params, int nth) {
+        raced_ = method;
+        reads_before_ = nth;
+        const auto id = send(method, params);
+        EXPECT_TRUE(read_.gate().holds(1, wait_limit)) << method << " reads the time less often";
+        notify("textDocument/didChange",
+               R"({"textDocument":{"uri":")" + used_in_ +
+                   R"(","version":8},"contentChanges":[{"range":{"start":)" + position(0, 0) +
+                   R"(,"end":)" + position(0, 0) + R"(},"text":"// a line\n"}]})");
+        (void)request("textDocument/documentSymbol", document(used_in_)); // once the edit is made
+        read_.gate().open();
+        return await(id);
+    }
+
+    ClockThatIsRead read_{clock_};
+    std::string raced_;
+    int reads_before_ = 0;
+};
+
+TEST_F(LspRaced, ARenameThatAnEditCameBehindIsAskedAgain) {
+    begin();
+    const auto rename = rename_at(at(declared_in_, 1, 17));
+    EXPECT_EQ(edited_meanwhile("textDocument/rename", rename, 4).error(),
+              static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
+    EXPECT_EQ(request("textDocument/rename", rename).error(), 0);
+}
+
+TEST_F(LspRaced, AMoveOfAFileThatAnEditCameBehindIsAskedAgain) {
+    begin();
+    const auto move = R"({"files":[{"oldUri":")" + declared_in_ + R"(","newUri":")" +
+                      uri("src/conf.ts") + R"("}]})";
+    EXPECT_EQ(edited_meanwhile("workspace/willRenameFiles", move, 3).error(),
+              static_cast<std::int64_t>(rpc::ErrorCode::content_modified));
+    EXPECT_EQ(request("workspace/willRenameFiles", move).error(), 0);
 }
 
 TEST_F(LspOrder, ARenameNamesTheVersionOfEachDocumentToAClientThatTakesIt) {

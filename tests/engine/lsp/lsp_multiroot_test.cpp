@@ -71,6 +71,55 @@ TEST_F(LspMultiRoot, AFileThatGoesToAnotherFolderIsNotFollowedAndThatIsSaid) {
         << said;
 }
 
+// Each folder has an index of its own, and neither says what the other's files mean.
+class LspTwoFolders : public LspFixture {
+protected:
+    void SetUp() override {
+        spit(shop() / "tsconfig.json", "{}\n");
+        spit(shop() / "src/total.ts", "export function total() { return 1; }\n"
+                                      "export function stow() { return 2; }\n");
+        spit(desk() / "tsconfig.json", "{}\n");
+        spit(desk() / "src/run.ts", "import { total } from '../../shop/src/total';\n"
+                                    "export const run = total();\n"
+                                    "export const stow = 1;\n");
+        start(R"(["utf-16"])",
+              {lsp::path_to_uri(fs::canonical(shop())), lsp::path_to_uri(fs::canonical(desk()))});
+        settle_index();
+        open(uri("src/total.ts", shop()), slurp(shop() / "src/total.ts"), "typescript");
+    }
+
+    fs::path shop() const { return scratch_.path() / "shop"; }
+
+    fs::path desk() const { return scratch_.path() / "desk"; }
+
+    Reply renamed(std::uint32_t line) {
+        const auto place = at(uri("src/total.ts", shop()), line, 16);
+        return request("textDocument/rename",
+                       place.substr(0, place.size() - 1) + R"(,"newName":"fresh"})");
+    }
+};
+
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatAnotherFolderImports) {
+    const Reply r = renamed(0);
+    EXPECT_NE(r.error(), 0);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
+// `stow` of the other folder is its own.
+TEST_F(LspTwoFolders, ARenameGoesOnWhereAnotherFolderHasTheNameForItself) {
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+}
+
+TEST_F(LspTwoFolders, ARenameIsRefusedForWhatWasTypedInAnotherFolder) {
+    const auto doc = uri("src/run.ts", desk());
+    open(doc, slurp(desk() / "src/run.ts"), "typescript");
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + doc + R"(","version":2},"contentChanges":[{"text":)" +
+               json_string("import { stow } from '../../shop/src/total';\nstow();\n") + "}]}");
+    const Reply r = renamed(1);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
 TEST_F(LspMultiRoot, WorkspaceSymbolsSearchEveryFolder) {
     EXPECT_EQ(symbol_files("greet"),
               (std::set<std::string>{uri("lib/greeting.py", other()), uri("go/main.go")}));

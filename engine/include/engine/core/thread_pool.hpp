@@ -18,7 +18,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -186,17 +185,6 @@ private:
 /// is a `ConfigError` — a typo must not silently mean "all cores".
 std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
                          const char* max_threads_env);
-
-/// Parses cgroup v2 `cpu.max` ("<quota> <period>" or "max <period>") into
-/// whole CPUs, rounded up; nullopt when unlimited. Garbage is a `ConfigError`.
-std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents);
-
-/// The effective cgroup v2 CPU limit: the tightest `cpu.max` from this
-/// process's cgroup up to `cgroup_root` — a child's `max` inherits its
-/// parent's quota. `proc_self_cgroup` is /proc/self/cgroup's contents; nullopt
-/// without a v2 (`0::`) line or without any finite quota on the way up.
-std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
-                                         std::string_view proc_self_cgroup);
 
 /// `thread_count` for this machine: hardware_concurrency and this process's cgroup v2
 /// CPU limit, under `max_threads_env`.

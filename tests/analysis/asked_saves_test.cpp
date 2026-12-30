@@ -66,6 +66,15 @@ const std::string kCSharp = "public interface IStore { void Put(); }\n"
                             "public class Cache { public void Put() {} }\n";
 const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
 
+/// A class with a method that another file has too, in what extends one of its name.
+const std::string kSwiftClass = "class Circle {\n"
+                                "    func scale() -> Int { return 1 }\n"
+                                "    func area() -> Int { return scale() }\n"
+                                "}\n";
+const std::string kSwiftExtends = "extension Circle {\n"
+                                  "    func scale(by: Int = 1) -> Int { return by }\n"
+                                  "}\n";
+
 const std::string kPython = "class Store:\n    def run(self): ...\n\n"
                             "class Other:\n    def run(self): ...\n\n"
                             "class Odd:\n    def run(self): ...\n";
@@ -142,6 +151,13 @@ const std::vector<test::Save> kSaves{
     {"CSharpTheBaseLosesAFieldOfAParametersName",
      {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}, {"App.cs", kCSharpUse}},
      {{"Lib.cs", kCSharp + "public class Base { }\n"}}},
+    // What the class calls may be the extension's, where that is of this class and no other.
+    {"SwiftAnotherClassThatTheExtensionMayBeOfComes",
+     {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "let c = 1\n"}},
+     {{"C.swift", "class Circle {}\n"}}},
+    {"SwiftAnotherClassThatTheExtensionMayBeOfGoes",
+     {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "class Circle {}\n"}},
+     {{"C.swift", "let c = 1\n"}}},
     {"PythonWhatAClassMakesIsSaidByItsBase",
      {{"store.py", kPython + "\n    def __new__(cls) -> Other: ...\n"}, {"use.py", kPythonLow}},
      {{"store.py", kPython + "\n    def __new__(cls) -> Store: ...\n"}}},

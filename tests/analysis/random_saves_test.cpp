@@ -464,9 +464,9 @@ INSTANTIATE_TEST_SUITE_P(
     Projects, RandomBatches,
     testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
                                      "confined", "crates", "factories", "frameworks", "given_items",
-                                     "headers", "macros", "modules", "overrides", "php_scopes",
-                                     "python_scopes", "python_uses", "routes", "shared_packages",
-                                     "shown", "type_places"),
+                                     "headers", "lua_modules", "macros", "modules", "overrides",
+                                     "php_scopes", "python_scopes", "python_uses", "routes",
+                                     "shared_packages", "shown", "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

@@ -55,17 +55,19 @@ bool Lookup::unimported(SymRef target) const {
                std::ranges::none_of(self_.imports_by_name.find(there.def_name[top]), brings) &&
                std::ranges::none_of(self_.wildcard_imports, brings);
     }
-    if (self_.language != "lua" && self_.language != "luau") {
-        return sees_by_import();
+    if (self_.language != "lua") {
+        // A class in a file of GDScript is that file's; what every file sees is the file itself.
+        return sees_by_import() || self_.language == "gdscript";
     }
-    // `local M = {}`: its file's own table, whatever is called `M` here.
+    // `local M = {}`, `local M = require("m")`: its file's own table, whatever is called `M` here.
     const auto& there = rec(target.file);
     const auto& defs = there.surface().defs;
     const auto whole = there.surface().str(defs.qualified_name[target.def]);
     const auto table = ws_.strings.find(whole.substr(0, whole.find('.')));
-    return table && std::ranges::any_of(there.by_name.find(*table), [&](std::uint32_t row) {
-               return defs.visibility[row] == extract::Visibility::file;
-           });
+    return table && (!there.bound.find(*table).empty() ||
+                     std::ranges::any_of(there.by_name.find(*table), [&](std::uint32_t row) {
+                         return defs.visibility[row] == extract::Visibility::file;
+                     }));
 }
 
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {

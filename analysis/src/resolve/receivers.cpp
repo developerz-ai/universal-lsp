@@ -5,6 +5,7 @@
 #include "global_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
 #include "python_uses.hpp"
@@ -433,7 +434,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         ClosedSets(*this).of_path(o);
         if (self_.language == "python") { // which knows what a star brings, too
             o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
-        } else if (own || !imported_too) {
+        } else if (imported_too && speaks_lua(self_.language)) {
+            o.demote_if(
+                [&](SymRef t) { return !LuaModules(*this).added(t, receiver_sid, enclosing); });
+        } else if (own || !imported_too || self_.unseen_names == extract::UnseenNames::module) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {

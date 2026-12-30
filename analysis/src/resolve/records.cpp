@@ -4,6 +4,7 @@
 #include "analysis/extract/python_names.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "quoted_programs.hpp"
 #include "shared_packages.hpp"
@@ -260,8 +261,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
-            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
-                break; // what the file or a target is called, no definition of it
+            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift" ||
+                speaks_lua(r.language)) {
+                break; // what the file or a target is called, or what it returns: no name of it
             }
             if (!extract::made_of(r.surface().str(aliases.target[i])).empty()) {
                 r.made = i;
@@ -379,7 +381,7 @@ std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
 
 bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
     const auto& im = facts.imports;
-    if (im.reexport[i] != 0) {
+    if (im.reexport[i] != 0 || returns_import(facts, i)) {
         return true;
     }
     if (facts.language != "python" || im.bound_count[i] == 0) {
@@ -392,7 +394,7 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i) {
 
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i) {
     const auto& im = facts.imports;
-    return im.bound_count[i] == 0 ||
+    return im.bound_count[i] == 0 || returns_import(facts, i) ||
            (facts.language == "python" && facts.str(im.bound_names[im.first_bound[i]]) == "*");
 }
 

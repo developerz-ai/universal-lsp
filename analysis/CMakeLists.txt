@@ -200,6 +200,7 @@ add_library(ulsp_analysis
     src/resolve/lookup.cpp
     src/resolve/lookup_global.cpp
     src/resolve/lookup_nested.cpp
+    src/resolve/lua_modules.cpp
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
     src/resolve/overloads_beside.cpp

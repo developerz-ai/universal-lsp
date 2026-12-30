@@ -206,6 +206,7 @@ private:
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                       std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
     void follow(std::uint64_t statement); // (file << 32 | import): the answer depends on its files
+    const std::vector<FileId>& leads_to(FileId file, std::uint32_t import); // until asked again
 
     CppKept cpp_kept_;
     int member_depth_ = 0; // kept across a base type's named static imports
@@ -223,8 +224,8 @@ private:
     /// `receiver::name` in C++.
     Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
                      std::uint32_t enclosing);
-    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type
-    /// (parked when the path or the member is not there); none when `Outer` is unresolved.
+    /// `Outer.Inner` whose first name this file resolves: `member` of the nested type (parked when
+    /// it is not there); none when `Outer` is unresolved.
     Outcome nested_type_member(std::string_view type, std::string_view member,
                                extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
@@ -233,23 +234,22 @@ private:
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
-    /// The extensions `name` written on exactly `owner` (their receiver proven where
-    /// each is written); a Kotlin class's member table holds them beside its members.
-    /// nullopt: more of that receiver's name than one reference may look through.
+    /// The extensions `name` written on exactly `owner` (their receiver proven where each is
+    /// written); a Kotlin class's member table holds them beside its members. nullopt: more of
+    /// that receiver's name than one reference may look through.
     std::optional<std::vector<SymRef>> receiver_members(SymRef owner, std::string_view name,
                                                         extract::RefContext context);
     /// The class extension `def` of this file is written on (Defs::receiver), proven.
     std::optional<SymRef> extension_receiver(std::uint32_t def);
-    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain`
-    /// says), with the extension methods x may take instead. Certain: the one written on
-    /// cls or a base, its namespace in scope here. One in scope beside a member: both.
+    /// C#: `members`, what `x.name` reaches on `cls` (x's class, proven as `certain` says), with
+    /// the extension methods x may take instead. Certain: the one written on cls or a base, its
+    /// namespace in scope here. One in scope beside a member: both.
     Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
                               std::string_view name, extract::RefContext context,
                               std::uint32_t enclosing);
-    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace
-    /// around it, under a using, or under a global using of every project that compiles
-    /// this file (yes), or of a project that may (maybe; csharp_projects.hpp); and its
-    /// assembly seen by this file's compilation (csharp_sees).
+    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace around it,
+    /// under a using, or under a global using of every project that compiles this file (yes), or of
+    /// one that may (maybe; csharp_projects.hpp); and its assembly seen here (csharp_sees).
     Reach csharp_in_scope(SymRef e, std::uint32_t enclosing);
     /// C#: the types of the name a global using of this file's project shows.
     Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
@@ -260,8 +260,7 @@ private:
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
-    /// Where what definition `def` spells is looked up in C, for a use at `at_`.
-    std::uint32_t c_place(SymRef def) const;
+    std::uint32_t c_place(SymRef def) const; // where what `def` spells is looked up in C, for at_
     /// What `target` gives, a callee's type or a class's instance; `object`: `self` in it.
     std::optional<TypeIn> type_of(SymRef target, const TypeIn* object = nullptr);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
@@ -462,6 +461,7 @@ private:
     friend class PackagePaths;
     friend class Wrappers;
     friend class Providers;
+    friend class LuaModules;
     friend class SharedPackages;
     friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);

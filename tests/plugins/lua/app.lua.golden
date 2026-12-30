@@ -44,6 +44,7 @@ ref call render @27:7-27:13 in=escapes recv=M
 ref read M @31:8-31:9
 import "lapis" @1:1-1:31 names=lapis in @0-
 import "app.util" @2:1-2:33 names=util in @31-
+export return = M @498-506
 test suite "render" @25:1-29:5
 test titled "escapes" @26:3-28:7 def=escapes
 literal env_var "SECRET_KEY" @9:20-9:32

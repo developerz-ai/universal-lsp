@@ -6,6 +6,7 @@
 #include "imports.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "lua_modules.hpp"
 #include "paths.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
@@ -471,19 +472,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         if (by_default) {
             out.demote();
         }
-        if (self_.language == "lua" || self_.language == "luau") {
-            // `local utils = require "utils"; utils.load()`: of a module's functions called
-            // `load`, the one of its table `utils`.
-            const auto whole = std::string(ws_.strings.str(receiver)) + "." + std::string(name);
-            std::vector<SymRef> own;
-            std::ranges::copy_if(out.targets, std::back_inserter(own), [&](SymRef t) {
-                const auto& there = rec(t.file).surface();
-                return t.def != extract::kNone &&
-                       there.str(there.defs.qualified_name[t.def]) == whole;
-            });
-            if (!own.empty()) {
-                out = Outcome::of(std::move(own), graph::Provenance::resolved);
-            }
+        if (speaks_lua(self_.language)) {
+            out = LuaModules(*this).member(imp.targets, ws_.strings.str(receiver), name, context,
+                                           std::move(out));
         }
         if (exclusive) {
             one_of.add(out);

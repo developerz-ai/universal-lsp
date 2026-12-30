@@ -580,15 +580,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
   `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
-- **Lua and Luau: a module's table without the function, called by it, is another one's of its name.**
-  `local Kit = require("kit")`, then `Kit.far()`, which kit.lua does not have: certainly the
-  `Kit.far` of a file beside it that calls its table `Kit` too. A module that returns another one's
-  table, `return require("./pkg/real")`, is found that way alone, and is right.
-- **Lua: a module's table under another name is a guess**, but for a call of the only function
-  of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
-  `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
-  which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
-  `resolve_reads_more_test.cpp`.
+- **Lua and Luau: what a module gives is known where its last line returns a name or a module.**
+  `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
+  `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
+  (`return { go = go }`, `return make(d)`, one of two in an `if`) its functions are found by their names: the
+  only one, or the one of the table that is called as the variable is, is certain, and of several
+  each is a guess. A function that its table lacks is a guess at one of another file, but where that
+  file has the table from the same module and adds to it. Pinned: `HandedTables`,
+  `resolve_lua_modules_test.cpp`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),

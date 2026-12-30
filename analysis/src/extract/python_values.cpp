@@ -5,6 +5,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/tree_walk.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "import_scopes.hpp"
 
@@ -23,6 +24,7 @@ using parse::field;
 using parse::type_of;
 
 constexpr Text kList = "__all__";
+constexpr Text kOfList = "__all__."; // a method of it
 
 /// `"run"` or `'run'`.
 bool one_name(Text text) {
@@ -41,6 +43,9 @@ public:
         : source_(source), declarations_(source), in_values_(source.find(":=") != Text::npos) {}
 
     std::vector<PythonValue> read(TSNode root) {
+        if (source_.find(kOfList) != Text::npos) {
+            methods_of_list(root);
+        }
         parse::TreeCursor cursor(root); // a module nests as deep as its expressions do
         for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;) {
             const auto node = cursor.node();
@@ -103,18 +108,25 @@ private:
         }
     }
 
-    /// What an expression statement does. `top`: it is one of the module's own.
-    void statement(TSNode does, bool top) {
-        const auto is = type_of(does);
-        if (is == "call") { // `__all__.append(..)`
-            const auto called = field(does, "function");
-            if (type_of(called) == "attribute") {
-                more_of_list(field(called, "object"));
+    /// `__all__.append(..)`, wherever it stands: a statement, a value, in a `lambda`; and
+    /// `add = __all__.append`. Three of a list's methods change nothing.
+    void methods_of_list(TSNode root) {
+        const auto of_list = [&](TSNode node) {
+            if (type_of(node) == "attribute") {
+                const auto method = parse::node_text(field(node, "attribute"), source_);
+                if (method != "copy" && method != "count" && method != "index") {
+                    more_of_list(field(node, "object"));
+                }
             }
-            return;
-        }
+            return true;
+        };
+        parse::walk_tree(root, of_list, [] {});
+    }
+
+    /// What an assignment that is a statement does. `top`: it is one of the module's own.
+    void statement(TSNode does, bool top) {
         const auto left = field(does, "left");
-        if (is != "assignment" || type_of(left) != "identifier") {
+        if (type_of(does) != "assignment" || type_of(left) != "identifier") {
             return;
         }
         const auto right = field(does, "right");
@@ -134,7 +146,7 @@ private:
             give(field(next, "left")); // `first = run = ..`
         }
         if (const auto left = field(node, "left"); type_of(left) == "subscript") {
-            more_of_list(field(left, "value")); // `__all__[1:] = ..`
+            give(left);
         }
     }
 
@@ -166,11 +178,12 @@ private:
         }
     }
 
-    /// `as (first, second)`, `del first, second`
+    /// `as (first, second)`, `del first, second`, `del (first)`
     void each_of(TSNode node) {
         for (const TSNode child : parse::named_children(node)) {
             const auto is = type_of(child);
-            if (is == "tuple" || is == "list" || is == "expression_list") {
+            if (is == "tuple" || is == "list" || is == "expression_list" ||
+                is == "parenthesized_expression") {
                 each_in(child);
             } else {
                 give(child);
@@ -185,6 +198,9 @@ private:
     }
 
     void give(TSNode name) {
+        if (type_of(name) == "subscript") { // `__all__[1:] = ..`, `del __all__[0]`
+            more_of_list(field(name, "value"));
+        }
         if (type_of(name) != "identifier") {
             return;
         }

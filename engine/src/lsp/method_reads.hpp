@@ -56,6 +56,8 @@ inline constexpr std::array method_reads{
     MethodReads{"textDocument/semanticTokens/full/delta", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/semanticTokens/range", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/inlayHint", Reads::its_own, Claims::nothing},
+    MethodReads{"textDocument/diagnostic", Reads::its_own,
+                Claims::nothing}, // the client is told to ask again when there is more
     MethodReads{"textDocument/documentHighlight", Reads::its_own, Claims::nothing},
     MethodReads{"textDocument/codeLens", Reads::its_own,
                 Claims::nothing}, // no count while files are missing

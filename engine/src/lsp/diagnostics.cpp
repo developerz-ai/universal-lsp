@@ -71,9 +71,8 @@ std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit) {
     return errors;
 }
 
-rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
-                               text::PositionEncoding encoding,
-                               const std::vector<IndexDiagnostic>& extra) {
+rpc::MutVal diagnostic_items(rpc::MutDoc& out, const DocView& view, text::PositionEncoding encoding,
+                             const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal list = out.array();
     for (const SyntaxError& error : syntax_errors(view)) {
         rpc::MutVal diagnostic = out.object();
@@ -94,10 +93,16 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "message", out.string(d.message));
         out.push(list, diagnostic);
     }
+    return list;
+}
+
+rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
+                               text::PositionEncoding encoding,
+                               const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal params = out.object();
     out.set(params, "uri", out.string(view.uri()));
     out.set(params, "version", out.integer(view.version()));
-    out.set(params, "diagnostics", list);
+    out.set(params, "diagnostics", diagnostic_items(out, view, encoding, extra));
     return params;
 }
 
@@ -242,6 +247,35 @@ void DiagnosticsPublisher::forget(const std::string& uri) {
     owed_.erase(uri);
 }
 
+void DiagnosticsPublisher::told(ViewPtr view, Told told) {
+    const std::scoped_lock lock(wake_->mutex);
+    std::string uri = view->uri();
+    pending_.erase(uri);
+    owed_.insert_or_assign(std::move(uri), Pending{std::move(view), {}, std::move(told)});
+}
+
+void DiagnosticsPublisher::look_again(const ViewPtr& saved) {
+    {
+        const std::scoped_lock lock(wake_->mutex);
+        const auto due = clock_.now() + delay_;
+        pending_.merge(owed_); // `told` leaves none in both
+        for (auto& [uri, pending] : pending_) {
+            pending.due = due;
+            if (uri == saved->uri()) {
+                pending.view = saved;
+            }
+        }
+        ++wake_->generation;
+    }
+    wake_->changed.notify_all();
+}
+
+void DiagnosticsPublisher::forget_all() {
+    const std::scoped_lock lock(wake_->mutex);
+    pending_.clear();
+    owed_.clear();
+}
+
 std::function<void()> DiagnosticsPublisher::index_completed() const {
     return [wake = wake_] {
         {
@@ -288,7 +322,8 @@ void DiagnosticsPublisher::run(const std::stop_token& stop) {
         ready.before = publish_(*ready.view, ready.before ? &*ready.before : nullptr, stop);
         if (ready.before) {
             const std::scoped_lock lock(wake_->mutex);
-            if (!pending_.contains(ready.view->uri())) { // else a newer version comes
+            const auto& uri = ready.view->uri();
+            if (!pending_.contains(uri) && !owed_.contains(uri)) { // else a newer version comes
                 owed_.insert_or_assign(ready.view->uri(), std::move(ready));
             }
         }

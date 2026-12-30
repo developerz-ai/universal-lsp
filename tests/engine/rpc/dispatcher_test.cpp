@@ -132,6 +132,22 @@ TEST(EngineDispatcher, NullParamsAreNone) {
     EXPECT_EQ(h.out.wait_for(1)[0], R"({"jsonrpc":"2.0","id":1,"result":false})");
 }
 
+// A request of the server's own, and what the client says to it: nobody waits for that.
+TEST(EngineDispatcher, AsksTheClientAndGoesOnWhateverItAnswers) {
+    Harness h(Protocol::lsp);
+    make_running(h);
+    h.dispatcher.add_request("echo", echo_n);
+    h.dispatcher.ask("workspace/diagnostic/refresh");
+    h.dispatcher.ask("workspace/diagnostic/refresh");
+    const auto out = h.out.wait_for(2);
+    EXPECT_EQ(out[0], R"({"jsonrpc":"2.0","id":1,"method":"workspace/diagnostic/refresh"})");
+    EXPECT_EQ(out[1], R"({"jsonrpc":"2.0","id":2,"method":"workspace/diagnostic/refresh"})");
+    h.send(R"({"jsonrpc":"2.0","id":1,"result":null})");
+    h.send(R"({"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"no such method"}})");
+    h.send(R"({"jsonrpc":"2.0","id":1,"method":"echo","params":{"n":7}})");
+    EXPECT_EQ(h.out.wait_for(3)[2], R"({"jsonrpc":"2.0","id":1,"result":7})");
+}
+
 TEST(EngineDispatcher, EchoesIntegerAndStringIdsByType) {
     Harness h(Protocol::lsp);
     make_running(h);

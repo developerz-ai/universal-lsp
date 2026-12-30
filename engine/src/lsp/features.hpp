@@ -125,8 +125,11 @@ struct IndexDiagnostic {
 /// reports nothing for a tree with one). Throws `Cancelled` when `stop` fires.
 std::vector<IndexDiagnostic> type_diagnostics(const DocView& view, const std::stop_token& stop);
 
-/// `params` of `textDocument/publishDiagnostics` for `view`: its syntax
-/// errors, then `extra`.
+/// The diagnostics of `view` as a client has them: its syntax errors, then `extra`.
+rpc::MutVal diagnostic_items(rpc::MutDoc& out, const DocView& view, text::PositionEncoding encoding,
+                             const std::vector<IndexDiagnostic>& extra);
+
+/// `params` of `textDocument/publishDiagnostics` for `view`, with the same.
 rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
                                text::PositionEncoding encoding,
                                const std::vector<IndexDiagnostic>& extra = {});

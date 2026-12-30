@@ -25,6 +25,7 @@ constexpr auto requests = std::to_array<std::string_view>({
     "textDocument/completion",
     "textDocument/declaration",
     "textDocument/definition",
+    "textDocument/diagnostic",
     "textDocument/didChange",
     "textDocument/didClose",
     "textDocument/didOpen",

@@ -452,6 +452,7 @@ add_library(ulsp_index
     src/lsp/calls.cpp
     src/lsp/completion.cpp
     src/lsp/diagnostics.cpp
+    src/lsp/diagnostics_report.cpp
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
     src/lsp/folders.cpp

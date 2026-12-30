@@ -124,6 +124,9 @@ public:
         dispatcher_.notify(method, doc, params);
     }
 
+    /// Server-to-client request (`workspace/diagnostic/refresh`), no matter what it answers.
+    void ask(std::string_view method) const { dispatcher_.ask(method); }
+
 private:
     rpc::MutVal initialize(rpc::RequestContext& context);
     void did_open(const rpc::JsonValue& params);

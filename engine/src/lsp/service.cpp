@@ -254,7 +254,7 @@ rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContex
 }
 
 void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::string& method,
-                                   Tier minimum, DocumentHandler handler) {
+                                   std::optional<Tier> minimum, DocumentHandler handler) {
     dispatcher.add_request(
         method,
         [this, method, minimum, handler = std::move(handler)](rpc::RequestContext& context) {
@@ -269,7 +269,7 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
                     folders.push_back(hit->folder);
                 }
             }
-            if (!answers(view->language(), minimum)) {
+            if (minimum && !answers(view->language(), *minimum)) {
                 return context.out().null(); // the language's plugin cannot answer this
             }
             return within_claims(

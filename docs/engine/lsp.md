@@ -87,6 +87,19 @@ the first load, a reload, a large checkout. Such a document is looked at once mo
 index is complete, and published again for the same version only if there is something to add
 or to take back.
 
+### Pushed or pulled
+
+A client that says in `initialize` that it can ask for diagnostics (`textDocument.diagnostic`: VS Code,
+Neovim, OpenCode) is pushed none, or it would show each twice. Any other is pushed them as ever, and is
+answered too when it asks. The id of a report is a hash of what it says, so the server keeps no list
+per document, and an edit that changes nothing that is said costs the client nothing.
+
+A pull has the layer warnings that the index can give at that moment: none while it is not complete, nor
+of a text that is not saved. When a save or the end of a load has more to say of a document, or less, than
+its client was told, the server sends one `workspace/diagnostic/refresh`, to a client that takes it
+(`workspace.diagnostics.refreshSupport`). `workspace/diagnostic` is not served: a list of every file that
+does not parse, in a clone of anything, is mostly of files that nobody means to fix.
+
 ### What a request waits for
 
 A document's messages run in the order they came, so a request always has the text of the
@@ -111,11 +124,11 @@ references that these are all. So while files wait to be indexed, a method answe
 result claims. The same table says which that is (`Claims`), for each method, and
 `engine_lsp_unfinished_test` asks every row.
 
-| The result                                                       | Methods                                                                                                                                                       | Meanwhile                                                                                                      |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
-| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
-| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                   | `RequestFailed` (-32803), found or not                                                                         |
+| The result                                                       | Methods                                                                                                                                                                     | Meanwhile                                                                                                      |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `diagnostic`, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
+| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                              | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
+| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                                 | `RequestFailed` (-32803), found or not                                                                         |
 
 The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
 not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
@@ -164,7 +177,8 @@ one that no other client uses is unloaded after the grace period.
 | L2   | `textDocument/foldingRange`                                 | multi-line definitions and blocks, comment runs (`comment`), import runs (`imports`)                                                                                                                                                                                                           |
 | L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                                                                                                                                                                                             |
 | L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                                                                                                                                                                                    |
-| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version                                                                                                                                                                      |
+| L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version; none to a client that announces `textDocument.diagnostic`                                                                                                           |
+| L2   | `textDocument/diagnostic` (pull)                            | the same of the text that was sent last, with no wait; `unchanged` where `previousResultId` names a report that says the same ([below](#pushed-or-pulled))                                                                                                                                     |
 | L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file that the text there can mean, then same-name definitions anywhere (uncertain)                                                                                 |
 | L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                                                                                                                                                                                      |
 | L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                                                                                                                                                                                   |
@@ -306,8 +320,9 @@ a method on a document whose language cannot answer it answers `null`. The tier 
 | `semantics` | `structure` plus typed hover, inlay hints, and arity and unknown-member diagnostics                                                                | its plugin has `types` rules      |
 
 `inlayHint`, arity and unknown-member diagnostics answer only where Tier 3 rules know a type
-(`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served:
-`codeAction`, `formatting` (not advertised).
+(`engine/src/lsp/types.cpp`, `engine/src/lsp/diagnostics.cpp`). Not served, and
+not advertised: `codeAction`, `formatting`, `linkedEditingRange`, `workspace/diagnostic`,
+`completionItem/resolve` (an item is whole as it is sent).
 
 ## Editor setup
 

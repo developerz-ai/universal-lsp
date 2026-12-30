@@ -29,7 +29,7 @@ protected:
         if (!taken) {
             return "";
         }
-        taken->task.run(taken->task.stop.get_token());
+        taken->task.run();
         tickets_.push_back(taken->ticket);
         return ran_.back();
     }

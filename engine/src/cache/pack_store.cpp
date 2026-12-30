@@ -20,6 +20,16 @@ constexpr std::array<char, 8> pack_magic{'U', 'L', 'P', 'K', '\0', '\r', '\n', '
 constexpr std::size_t pack_header = 16;
 constexpr std::array<char, 8> zeros{};
 
+/// Before the first look at bytes of a mapped pack: a page the disk has lost is a signal.
+void ask_for(const core::MappedFile& file, const std::string& name, std::uint64_t offset,
+             std::uint64_t length) {
+    if (!file.readable(static_cast<std::size_t>(offset), static_cast<std::size_t>(length))) {
+        throw CacheRejected("cache::PackStore",
+                            "pack '" + name + "': the " + std::to_string(length) + " bytes from " +
+                                std::to_string(offset) + " on cannot be read back from the disk");
+    }
+}
+
 /// Where a chunk is: its pack, offset and length. An empty one begins where the next does, so
 /// without the length the two are one.
 using Place = std::tuple<std::uint32_t, std::uint64_t, std::uint64_t>;
@@ -195,7 +205,7 @@ void PackWriter::keep(std::uint32_t id) {
 void PackWriter::compact() {
     const auto fresh = static_cast<std::uint32_t>(previous_.packs.size());
     std::map<std::uint32_t, core::MappedFile> mapped;
-    const auto open = [&](std::uint32_t pack) -> std::string_view {
+    const auto open = [&](std::uint32_t pack) -> const core::MappedFile& {
         auto it = mapped.find(pack);
         if (it == mapped.end()) {
             auto file = core::MappedFile::map(dir_ / previous_.packs[pack].file);
@@ -206,7 +216,7 @@ void PackWriter::compact() {
             }
             it = mapped.emplace(pack, std::move(file).value()).first;
         }
-        return it->second.view();
+        return it->second;
     };
     std::map<Place, ChunkRef> moved;
     for (auto& s : sections_) {
@@ -219,12 +229,14 @@ void PackWriter::compact() {
                 c = it->second;
                 continue;
             }
-            const auto view = open(c.pack);
+            const core::MappedFile& file = open(c.pack);
+            const auto view = file.view();
             if (c.offset + c.length > view.size()) {
                 throw CacheRejected("cache::PackWriter::compact",
                                     "pack '" + previous_.packs[c.pack].file + "' is shorter than " +
                                         "the chunks the index names");
             }
+            ask_for(file, previous_.packs[c.pack].file, c.offset, c.length);
             const ChunkRef copy = append(view.substr(c.offset, c.length), c.hash);
             moved.emplace(at, copy);
             c = copy;
@@ -308,6 +320,7 @@ std::shared_ptr<const CheckpointFile> CheckpointFile::open_once(const fs::path& 
         if (!file) {
             throw PackGone("cache::CheckpointFile::open", file.error().problem());
         }
+        ask_for(file.value(), p.file, 0, pack_header);
         const auto view = file.value().view();
         if (view.size() != p.bytes || view.substr(0, pack_magic.size()) !=
                                           std::string_view(pack_magic.data(), pack_magic.size())) {
@@ -328,6 +341,7 @@ std::string_view CheckpointFile::bytes(const ChunkRef& c) const {
 
 void CheckpointFile::verify(const PackedSection& s) const {
     for (const auto& c : s.chunks) {
+        ask_for(mapped_[c.pack], packs_.packs[c.pack].file, c.offset, c.length);
         if (core::hash128(bytes(c)) != c.hash) {
             throw CacheRejected("cache::CheckpointFile::verify",
                                 "section " + std::to_string(s.id) + ": a chunk in '" +

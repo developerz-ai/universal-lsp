@@ -1,6 +1,7 @@
 #include "engine/update/replace.hpp"
 
 #include "engine/core/move_file.hpp"
+#include "engine/core/shell_word.hpp"
 
 #include <fstream>
 #include <string>
@@ -91,17 +92,20 @@ std::string pid_suffix() {
 }
 #endif
 
-/// Staged by an update that was killed, 30 MB each, or an older binary that still ran when it
-/// was to go. Whoever replaces a binary holds the lock on updates: nobody else stages here.
+/// Left by an update or a rollback that was killed, 30 MB each, or an older binary that still ran
+/// when it was to go. Whoever replaces a binary holds the lock on updates: nobody else stages here.
 constexpr std::string_view kStaged = ".ulsp.new-";
 constexpr std::string_view kStillRan = ".ulsp.old-";
+/// The binary a rollback takes out, while the two change places.
+constexpr std::string_view kSwapped = ".ulsp.swap-";
 
 void remove_leftovers(const fs::path& dir) {
     std::error_code error;
     std::vector<fs::path> leftovers;
     for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
         const std::string name = it->path().filename().string();
-        if (name.starts_with(kStaged) || name.starts_with(kStillRan)) {
+        if (name.starts_with(kStaged) || name.starts_with(kStillRan) ||
+            name.starts_with(kSwapped)) {
             leftovers.push_back(it->path());
         }
     }
@@ -152,9 +156,10 @@ fs::path previous_path(const fs::path& target) {
 std::string put_back_by_hand(const fs::path& target) {
     const std::string previous = previous_path(target).string();
 #if defined(_WIN32)
-    return "Move-Item -Force '" + previous + "' '" + target.string() + "'";
+    return "Move-Item -Force " + core::powershell_word(previous) + " " +
+           core::powershell_word(target.string());
 #else
-    return "mv '" + previous + "' '" + target.string() + "'";
+    return "mv " + core::shell_word(previous) + " " + core::shell_word(target.string());
 #endif
 }
 
@@ -212,14 +217,28 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
     if (core::Result<std::monostate> accepted = accept(previous); !accepted) {
         return accepted;
     }
-    const fs::path swap = sibling(target, ".ulsp.swap-" + pid_suffix());
+    remove_leftovers(target.parent_path());
+    const fs::path swap = sibling(target, std::string(kSwapped) + pid_suffix());
     if (core::Result<std::monostate> kept = keep_copy(target, swap); !kept) {
         return kept;
     }
     error = core::move_file(previous, target);
     if (error) {
-        return core::fail(
-            replace_error(target, "cannot restore the previous binary: " + error.message()));
+        const std::string why = error.message();
+#if defined(_WIN32)
+        error = core::move_file(swap, target); // put the running image back
+        if (error) {
+            return core::fail(core::IoError(
+                "update::rollback",
+                target.string() + ": cannot restore the previous binary (" + why +
+                    "), nor put this one back",
+                "in PowerShell: Move-Item -Force " + core::powershell_word(swap.string()) + " " +
+                    core::powershell_word(target.string())));
+        }
+#else
+        fs::remove(swap, error); // a second name of `target`, which is as it was
+#endif
+        return core::fail(replace_error(target, "cannot restore the previous binary: " + why));
     }
     error = core::move_file(swap, previous);
     if (error) {

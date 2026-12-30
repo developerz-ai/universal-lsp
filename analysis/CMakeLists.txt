@@ -183,6 +183,7 @@ add_library(ulsp_analysis
     src/resolve/variable_receivers.cpp
     src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
+    src/resolve/import_stems.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp

@@ -41,7 +41,8 @@ public:
                  std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
 
     /// A file that is written once and only ever removed: from 64 KiB on an mmap, for the pages
-    /// that are asked for and no others. One that is cut short while it is mapped ends the process.
+    /// that are asked for and no others. A page that the disk does not give back, or that is past
+    /// the end of a file cut short since, ends the process that reads it: ask `readable` first.
     static Result<MappedFile> map(const std::filesystem::path& path);
 
     ~MappedFile();
@@ -53,6 +54,13 @@ public:
     std::string_view view() const noexcept;
 
     bool is_mapped() const noexcept { return mapping_ != nullptr; }
+
+    /// Whether the system has `length` bytes from `offset` on to give, and brings them into memory.
+    /// False only when it said no; true where it has no such question (before Linux 5.14, macOS,
+    /// Windows). A yes is about now: it may drop a page again, and fail to read it back.
+    bool readable(std::size_t offset, std::size_t length) const noexcept;
+
+    bool readable() const noexcept { return readable(0, mapped_size_); }
 
 private:
     struct BufferRelease {

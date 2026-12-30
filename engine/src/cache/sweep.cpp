@@ -137,6 +137,20 @@ void inspect(CacheEntry& e, const SweepPolicy& policy) {
     }
 }
 
+/// A cache last used in the future, by a clock that was wrong: it is as old as this sweep.
+void put_back(const CacheEntry& e, const SweepPolicy& policy, SweepReport& report) {
+    if (!e.last_used || *e.last_used - policy.now < superseded_after || policy.dry_run) {
+        return;
+    }
+    try {
+        if (modified_time(e.dir / last_used_file)) {
+            set_modified_time(e.dir / last_used_file, policy.now);
+        }
+    } catch (const core::IoError& error) {
+        report.warnings.push_back(error.problem());
+    }
+}
+
 /// Marks what an upgrade or a downgrade left behind: a cache within the TTL that
 /// nothing used for `superseded_after`, while another version's cache of the same
 /// workspace was used later. A disk would otherwise hold every version of a TTL.
@@ -285,6 +299,7 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
             report.warnings.push_back(std::move(why));
         } else {
             inspect(e, policy);
+            put_back(e, policy, report);
         }
         report.entries.push_back(std::move(e));
     }
@@ -337,7 +352,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     }
     if (info.nFileSizeHigh != 0 || info.nFileSizeLow != 0) {
         const WallTime last{detail::since_unix_epoch<WallTime::duration>(info.ftLastWriteTime)};
-        if (last > now - interval) {
+        if (!long_ago(last, now, interval)) {
             return std::nullopt;
         }
     } else {
@@ -384,7 +399,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
     // An empty stamp was just made: never swept. Otherwise its mtime says when.
     if (st.st_size != 0) {
         const auto last = modified_time(path);
-        if (last && now - *last < interval) {
+        if (last && !long_ago(*last, now, interval)) {
             return std::nullopt;
         }
     } else if (::write(fd, "swept\n", 6) != 6) {

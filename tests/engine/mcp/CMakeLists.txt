@@ -28,6 +28,7 @@ set(_suites
     explore_order
     extensions
     federation
+    fixed_name
     framework_rename
     fresh
     given_anew

@@ -65,7 +65,7 @@ def class Canvas @57:1-93:2 name@57:13-57:19 mods=final sig="final class Canvas"
   def method Canvas.draw @60:5-90:6 name@60:10-60:14 sig="func draw(_ points: [Int: Int], _ color: Color, _ shape: Cir..."
   def method Canvas.paint @92:5-92:46 name@92:18-92:23 vis=private sig="private func paint(_ x: Int, _ y: Int)"
 def struct App @95:1-100:2 name@96:8-96:11 sig="@main struct App"
-  def method App.main @97:5-99:6 name@97:17-97:21 mods=static sig="static func main()"
+  def method App.main @97:5-99:6 name@97:17-97:21 mods=static,implicit sig="static func main()"
 ref type Int @5:16-5:19 in=Shape.sides
 ref type Int @6:17-6:20 in=Shape.init
 ref type Double @7:20-7:26 in=Shape.area

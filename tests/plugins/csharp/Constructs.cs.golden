@@ -125,7 +125,7 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
       def function Example.Shop.Program.Total.Scaled @116:13-116:65 name@116:20-116:26 sig="double Scaled(IShape shape)"
       def function Example.Shop.Program.Total.Twice @117:13-117:52 name@117:27-117:32 mods=static sig="static double Twice(double v)"
     def method Example.Shop.Program.LoadAsync @147:9-154:10 name@147:40-147:49 vis=public mods=static,async type=Task<in:0/1:Row> sig="public static async Task<Row?> LoadAsync(Repo repo, long id)"
-    def method Example.Shop.Program.Main @156:9-156:100 name@156:28-156:32 vis=public mods=static sig="public static void Main(string[] args)"
+    def method Example.Shop.Program.Main @156:9-156:100 name@156:28-156:32 vis=public mods=static,implicit sig="public static void Main(string[] args)"
 def module Example.Shop.Models @160:1-163:1 name@160:11-160:30 sig="namespace Example.Shop.Models;"
   def class Example.Shop.Models.Hidden @162:1-162:22 name@162:12-162:18 vis=file sig="file class Hidden"
 ref import Row @5:7-5:10

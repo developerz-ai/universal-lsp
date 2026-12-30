@@ -140,7 +140,7 @@ def function load @143:1-147:2 name@143:6-143:10 sig="func load(repo: Repo, id: 
 def function total @149:1-174:2 name@149:6-149:11 type=in:0/5/12/24/32/50:Double sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
 def function debugOnly @179:1-179:20 name@179:6-179:15 sig="func debugOnly()"
 def struct App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
-  def method App.main @184:5-186:6 name@184:17-184:21 mods=static sig="static func main()"
+  def method App.main @184:5-186:6 name@184:17-184:21 mods=static,implicit sig="static func main()"
 ref decorate testable @4:2-4:10
 ref import Kinds @4:18-4:23
 ref type Int64 @8:16-8:21 in=Id

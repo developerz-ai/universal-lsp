@@ -16,6 +16,7 @@ set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 set(_suites
     agent
     base_names
+    before_a_name
     budget
     call_sites
     conformance

@@ -58,6 +58,7 @@ set(_suites
     rival_types
     root
     same_name_rename
+    short_attribute
     struct_key_rename
     tools
     type_rename

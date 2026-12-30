@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <set>
+#include <string_view>
 #include <system_error>
 
 namespace ulsp::workspace {
@@ -128,18 +130,21 @@ public:
     template <class T>
     const T* get(std::string_view table, std::string_view key) const {
         const toml::Entry* entry = find(table, key);
-        if (entry == nullptr) {
-            return nullptr;
-        }
-        const T* value = std::get_if<T>(&entry->value);
+        return entry == nullptr ? nullptr : as<T>(table, key, *entry);
+    }
+
+    /// The value of `entry`, which is `key` of `table`: for who goes through a whole table, as
+    /// `get` looks for the key from the first on.
+    template <class T>
+    const T* as(std::string_view table, std::string_view key, const toml::Entry& entry) const {
+        const T* value = std::get_if<T>(&entry.value);
         if (value == nullptr) {
             const std::string_view want = std::is_same_v<T, std::int64_t>  ? "an integer"
                                           : std::is_same_v<T, std::string> ? "a string"
                                                                            : "an array of strings";
-            error(entry->line,
+            error(entry.line,
                   std::string(table) + "." + std::string(key) + " is " +
-                      std::string(toml::type_name(entry->value)) + ", expected " +
-                      std::string(want),
+                      std::string(toml::type_name(entry.value)) + ", expected " + std::string(want),
                   "write it as " + std::string(want));
         }
         return value;
@@ -236,10 +241,13 @@ std::vector<Layer> read_layers(const Reader& reader) {
         }
         layers.push_back(std::move(layer));
     }
+    std::set<std::string_view> names;
+    for (const Layer& layer : layers) {
+        names.insert(layer.name);
+    }
     for (const Layer& layer : layers) {
         for (const std::string& used : layer.may_use) {
-            if (std::none_of(layers.begin(), layers.end(),
-                             [&](const Layer& l) { return l.name == used; })) {
+            if (!names.contains(used)) {
                 const std::string table = "layers." + layer.name;
                 reader.error(reader.line(table, "may_use"),
                              std::string(table)
@@ -334,7 +342,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
     }
     if (const auto it = doc.find("languages"); it != doc.end()) {
         for (const auto& [glob, entry] : it->second.entries) {
-            const auto* id = reader.get<std::string>("languages", glob);
+            const auto* id = reader.as<std::string>("languages", glob, entry);
             auto pattern = PathPattern::parse(glob, prefix);
             if (!pattern || pattern->negated()) {
                 reader.error(entry.line, "languages key '" + glob + "' is not a positive pattern",

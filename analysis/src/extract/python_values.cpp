@@ -25,7 +25,22 @@ using parse::field;
 using parse::type_of;
 
 constexpr Text kList = "__all__";
-constexpr Text kOfList = "__all__."; // a method of it
+
+/// Whether a method of `__all__` may stand in `source`: a dot behind the name, as far as blanks, a
+/// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. The tree
+/// says whether it is one.
+bool may_change_list(Text source) {
+    for (auto at = source.find(kList); at != Text::npos; at = source.find(kList, at)) {
+        at = source.find_first_not_of(" \t\r\n\\)", at + kList.size());
+        if (at == Text::npos) {
+            return false;
+        }
+        if (source[at] == '.' || source[at] == '#') {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// `"run"` or `'run'`.
 bool one_name(Text text) {
@@ -44,7 +59,7 @@ public:
         : source_(source), declarations_(source), in_values_(source.find(":=") != Text::npos) {}
 
     std::vector<PythonValue> read(TSNode root) {
-        if (source_.find(kOfList) != Text::npos) {
+        if (may_change_list(source_)) {
             methods_of_list(root);
         }
         parse::TreeCursor cursor(root); // a module nests as deep as its expressions do
@@ -180,6 +195,9 @@ private:
     }
 
     void more_of_list(TSNode name) {
+        while (type_of(name) == "parenthesized_expression") {
+            name = ts_node_named_child(name, 0);
+        }
         if (type_of(name) == "identifier" && parse::node_text(name, source_) == kList) {
             out_.push_back({kGivenValue, name});
         }

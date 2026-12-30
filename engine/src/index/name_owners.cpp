@@ -20,6 +20,32 @@ using analysis::index::Row;
 
 namespace {
 
+/// PHP has a constant `kind`, a property `$kind` and a method `kind()` in one class, and one says
+/// nothing of the others.
+enum class PhpKind : std::uint8_t { none, constant, property, method };
+
+PhpKind php_kind(const IndexSnapshot& snap, Row row) {
+    const auto& t = snap.symbols();
+    if (t.language(row) != "php" || t.parent[row] == analysis::index::SymbolTable::kNoRow) {
+        return PhpKind::none;
+    }
+    switch (t.kind[row]) {
+    case NodeKind::constant:
+    case NodeKind::enum_member:
+        return PhpKind::constant;
+    case NodeKind::field:
+        return PhpKind::property;
+    case NodeKind::method:
+        return PhpKind::method;
+    default:
+        return PhpKind::none;
+    }
+}
+
+PhpKind php_kind(const IndexSnapshot& snap, const NameSubject& subject) {
+    return php_kind(snap, snap.graph().ref(subject.nodes.front()).row);
+}
+
 /// Whether `text` writes `path` whole, up to `end`: `Till`, and not that of `lib.Till`.
 bool writes(std::string_view text, std::size_t end, std::string_view path) {
     if (end > text.size() || end < path.size() || !text.substr(0, end).ends_with(path)) {
@@ -122,8 +148,15 @@ bool FileNames::alone_in_its_type(const NameSubject& subject) {
         return it->second;
     }
     const Row own = type_of_member(snap_, snap_.graph().ref(subject.nodes.front()).row);
+    const auto ours = php_kind(snap_, subject);
     it->second = !inherits_another(subject) &&
                  std::ranges::none_of(subject.namesakes_in(subject.owner), [&](Row other) {
+                     // What reads the constant or the property names neither of the other kinds. A
+                     // method may be read as a property is, where a framework has it so.
+                     if (ours != PhpKind::none && ours != PhpKind::method &&
+                         ours != php_kind(snap_, other)) {
+                         return false;
+                     }
                      const Row its = type_of_member(snap_, other);
                      return own == kNoIndex || its == kNoIndex // each file of Lua has its `M`
                                 ? own == its && subject.in_file(snap_.row_file(other))
@@ -132,32 +165,15 @@ bool FileNames::alone_in_its_type(const NameSubject& subject) {
     return it->second;
 }
 
-bool FileNames::of_another_kind(Row row, std::uint32_t begin) const {
-    if (language_->id() != "php") {
+bool FileNames::of_another_kind(const NameSubject& subject, std::uint32_t begin) const {
+    const auto kind = php_kind(snap_, subject);
+    if (kind != PhpKind::constant && kind != PhpKind::property) {
         return false;
     }
     const auto last = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     const auto before = text_.substr(0, last == std::string_view::npos ? 0 : last + 1);
-    const auto kind = snap_.symbols().kind[row];
-    const bool constant = kind == NodeKind::constant || kind == NodeKind::enum_member;
-    return constant ? before.ends_with("->") || before.ends_with('$')
-                    : kind == NodeKind::field && before.ends_with("::");
-}
-
-std::optional<SiteMeaning> FileNames::by_operator(const NameSubject& subject, std::uint32_t ref,
-                                                  std::uint32_t begin) const {
-    if (language_->id() != "php") {
-        return std::nullopt;
-    }
-    if (of_another_kind(snap_.graph().ref(subject.nodes.front()).row, begin)) {
-        return SiteMeaning::other;
-    }
-    auto left = proven_alone(ref).value_or(std::vector<Row>{});
-    std::erase_if(left, [&](Row row) { return of_another_kind(row, begin); });
-    const bool ours = !left.empty() && std::ranges::all_of(left, [&](Row row) {
-        return subject.has_node(snap_.row_node(row));
-    });
-    return ours ? std::optional(SiteMeaning::subject) : std::nullopt;
+    return kind == PhpKind::constant ? before.ends_with("->") || before.ends_with('$')
+                                     : before.ends_with("::");
 }
 
 bool FileNames::inherits_another(const NameSubject& subject) const {
@@ -180,7 +196,9 @@ bool FileNames::inherits_another(const NameSubject& subject) const {
 
 bool FileNames::in_its_type(const NameSubject& subject, std::uint32_t begin) {
     const auto types = types_around(begin);
-    if (!subject.member || !subject.in_file(file_) || types.empty() || types.front().empty() ||
+    const bool member =
+        subject.member || php_kind(snap_, subject) == PhpKind::constant; // `self::LIMIT`
+    if (!member || !subject.in_file(file_) || types.empty() || types.front().empty() ||
         types.front() != subject.owner || !alone_in_its_type(subject)) {
         return false;
     }

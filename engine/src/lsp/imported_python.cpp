@@ -18,7 +18,7 @@ namespace {
 
 using analysis::parse::type_of;
 using analysis::resolve::PythonBound;
-using indexer::PythonFiles;
+using analysis::resolve::PythonModules;
 
 std::string_view text_of(const DocView& view, TSNode node) {
     return analysis::parse::node_text(node, view.text());
@@ -55,6 +55,30 @@ std::optional<std::uint32_t> module_at(const indexer::IndexSnapshot& snap,
     }
     return std::nullopt;
 }
+
+/// The modules as an editor goes to them. No program runs a stub, and the index has no import at
+/// one; of a module that has nothing else here it is where a jump leads.
+class Modules final : public PythonModules {
+public:
+    Modules(const indexer::IndexSnapshot& snap, std::uint32_t own, const FileFacts& facts)
+        : snap_(snap), files_(snap, own, facts) {}
+
+    const FileFacts* facts(std::uint32_t file) override { return files_.facts(file); }
+
+    std::string_view path(std::uint32_t file) override { return files_.path(file); }
+
+    std::optional<std::uint32_t> at(std::string_view path) override {
+        if (const auto file = files_.at(path)) {
+            return file;
+        }
+        const auto file = module_at(snap_, std::string(module_path(path)));
+        return file && snap_.files()[*file]->path == std::string(path) + "i" ? file : std::nullopt;
+    }
+
+private:
+    const indexer::IndexSnapshot& snap_;
+    indexer::PythonFiles files_;
+};
 
 Symbol whole(const Context& ctx, std::uint32_t file) {
     return {.folder = ctx.folder, .snap = ctx.snap, .view = {}, .name = {}, .module = file};
@@ -102,7 +126,7 @@ std::optional<std::string_view> listed(const DocView& view, TSNode name) {
 }
 
 /// What the statement around `at` takes by `item`.
-PythonBound taken_at(PythonFiles& modules, const FileFacts& facts, std::uint32_t file,
+PythonBound taken_at(PythonModules& modules, const FileFacts& facts, std::uint32_t file,
                      std::uint32_t at, std::string_view item) {
     const auto& range = facts.imports.range;
     const auto row = std::ranges::find_if(range, [at](const analysis::extract::Range& r) {
@@ -125,7 +149,7 @@ bool annotates(TSNode name) {
 }
 
 /// What `name` is where it is used, as far as an import binds it.
-PythonBound bound(PythonFiles& modules, const FileFacts& facts, std::uint32_t file,
+PythonBound bound(PythonModules& modules, const FileFacts& facts, std::uint32_t file,
                   const DocView& view, TSNode name) {
     const auto parent = ts_node_parent(name);
     if ((type_of(parent) == "attribute" && is_field(parent, "attribute", name)) ||
@@ -182,7 +206,7 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     if (!ctx.snap || !ctx.folder || !ctx.file) {
         return out;
     }
-    PythonFiles modules(*ctx.snap, *ctx.file, view.facts(stop));
+    Modules modules(*ctx.snap, *ctx.file, view.facts(stop));
     const auto spec = from ? module_of(view, statement) : std::string(text_of(view, path));
     const auto files = modules.called(*ctx.file, spec);
     if (files.empty()) {
@@ -210,7 +234,7 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const DocVi
         return std::nullopt;
     }
     const FileFacts& facts = view.facts(stop);
-    PythonFiles modules(*ctx.snap, *ctx.file, facts);
+    Modules modules(*ctx.snap, *ctx.file, facts);
     const auto in_statement = listed(view, name);
     const auto has =
         in_statement ? taken_at(modules, facts, *ctx.file, ts_node_start_byte(name), *in_statement)

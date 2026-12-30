@@ -20,11 +20,13 @@ TermId Provisions::fills(TSNode name) const {
         return kNoId;
     }
     auto text = parse::node_text(name, source_);
-    const std::uint32_t colon = text.starts_with(':') ? 1 : 0; // Ruby's `create(:till)`
-    if (!std::ranges::binary_search(known_.parameters, ts_node_start_byte(name) + colon)) {
+    // Ruby's `create(:till)`, `FactoryBot.create("till")`.
+    const bool quoted = text.size() > 1 && (text.front() == '"' || text.front() == '\'');
+    const std::uint32_t before = quoted || text.starts_with(':') ? 1 : 0;
+    if (!std::ranges::binary_search(known_.parameters, ts_node_start_byte(name) + before)) {
         return kNoId;
     }
-    text.remove_prefix(colon);
+    text = text.substr(before, text.size() - before - (quoted ? 1 : 0));
     return store_.external(store_.intern(std::string(extract::kProvidedType) + std::string(text)));
 }
 

@@ -62,7 +62,9 @@ const std::vector<FrameworkRename>& framework_renames() {
                                 "  factory :kid, parent: :old\nend\n"},
           {"app/till.rb", "class Till\nend\n"},
           {"spec/a_spec.rb", "describe \"x\" do\n  let(:t) { create(:old, side: 1) }\n"
-                             "  it(\"goes\") { create_list(:old, 2) }\nend\n"}},
+                             "  it(\"goes\") { create_list(:old, 2) }\nend\n"},
+          {"spec/b_spec.rb", "describe \"y\" do\n  it(\"goes\") { FactoryBot.create('old') }\n"
+                             "  it(\"ends\") { ::FactoryBot.build(:old) }\nend\n"}},
          true},
         // Its class would be another one: `factory :fresh` makes a Fresh.
         {"FactoryWhoseNameSaysItsClass",

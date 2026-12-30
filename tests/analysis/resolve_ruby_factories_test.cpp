@@ -135,7 +135,9 @@ TEST(RubyFactories, WhatMakesOneIsGivenAnInstance) {
     for (const std::string made :
          {"create(:till)", "build(:till, :open)", "build_stubbed(:till, side: 2)", "create :till",
           "FactoryBot.create(:till)", "FactoryGirl.build(:till)", "Fabricate(:till)",
-          "Fabricate.build(:till)"}) {
+          "Fabricate.build(:till)", "::FactoryBot.create(:till)",
+          // The libraries look a factory up by the symbol of what they are given.
+          "FactoryBot.create('till')", "FactoryBot.build(\"till\", :open)", "Fabricate('till')"}) {
         EXPECT_EQ(of_test("x = " + made + "\n    x.close"), kClose + " " + kFactory) << made;
     }
     EXPECT_EQ(of_test("create(:till).close"), kClose + " " + kFactory);
@@ -149,8 +151,9 @@ TEST(RubyFactories, WhatMakesOneIsGivenAnInstance) {
 
 // A list, a hash: it names the factory, and what is called on it is no Till's.
 TEST(RubyFactories, WhatMakesSeveralNamesItAlone) {
-    for (const std::string made : {"create_list(:till, 3)", "build_pair(:till)",
-                                   "attributes_for(:till)", "FactoryBot.create_list(:till, 3)"}) {
+    for (const std::string made :
+         {"create_list(:till, 3)", "build_pair(:till)", "attributes_for(:till)",
+          "FactoryBot.create_list(:till, 3)", "::FactoryBot.create_list('till', 3)"}) {
         EXPECT_EQ(of_test("x = " + made + "\n    x.close"), kFactory + " " + kEither) << made;
     }
 }
@@ -191,6 +194,7 @@ TEST(RubyFactories, ALetIsWhatItsBlockMakes) {
     const std::string let = " spec/a_spec.rb:t";
     EXPECT_EQ(spec("let(:t) { create(:till) }"), kClose + let);
     EXPECT_EQ(spec("let!(:t) { FactoryBot.build(:door) }"), kDoorClose + let);
+    EXPECT_EQ(spec("let!(:t) { FactoryBot.build('door') }"), kDoorClose + let);
     EXPECT_EQ(spec("let(:t) do\n    create(:door, side: 1)\n  end"), kDoorClose + let);
     EXPECT_EQ(spec("let(:t) { create_list(:till, 2) }"), let.substr(1) + " " + kEither);
 }
@@ -202,6 +206,9 @@ TEST(RubyFactories, WithoutOneItIsAsBefore) {
     EXPECT_NE(two.find(kFactory + "?"), std::string::npos) << two;
     EXPECT_NE(two.find(kEither), std::string::npos) << two;
     EXPECT_EQ(of_test("shop.create(:till).close"), kEither) << "a method of the shop's";
+    EXPECT_EQ(of_test("create('till').close"), kEither) << "most likely a method of its own";
+    EXPECT_EQ(of_test("FactoryBot.create('a till').close"), kEither);
+    EXPECT_EQ(of_test("FactoryBot.create(\"#{kind}\").close"), kEither);
     EXPECT_EQ(of_test("till"), "") << "a method or a variable is no factory";
     EXPECT_EQ(of_test("write(<<~RUBY)\n      create(:till)\n    RUBY"), "") << "another program";
     // Code of the program has no factories: what is called so there is most likely its own.

@@ -75,7 +75,8 @@ bool on_library(TSNode call, Word word, std::string_view source) {
     if (ts_node_is_null(receiver) || (word != Word::makes && word != Word::several)) {
         return ts_node_is_null(receiver);
     }
-    const auto text = parse::node_text(receiver, source);
+    auto text = parse::node_text(receiver, source);
+    text.remove_prefix(text.starts_with("::") ? 2 : 0);
     return text == "FactoryBot" || text == "FactoryGirl" || text == "Fabricate";
 }
 
@@ -84,11 +85,13 @@ TSNode first_argument(TSNode call) {
     return ts_node_is_null(arguments) ? TSNode{} : ts_node_named_child(arguments, 0);
 }
 
-/// What the factory that symbol `name` is the name of makes; "" for anything else.
+/// What the factory that `name` is the name of makes, a symbol or what a string holds; "" for
+/// anything else.
 std::string made_under(TSNode name, std::string_view source) {
-    return is(name, "simple_symbol")
+    const bool symbol = is(name, "simple_symbol");
+    return symbol || is(name, "string_content")
                ? std::string(kProvidedType) +
-                     std::string(parse::node_text(name, source).substr(1)) + "()"
+                     std::string(parse::node_text(name, source).substr(symbol ? 1 : 0)) + "()"
                : std::string{};
 }
 
@@ -132,6 +135,23 @@ TSNode called(TSNode node) {
     const bool plain = is(node, "string") && ts_node_named_child_count(node) == 1;
     const auto text = plain ? ts_node_named_child(node, 0) : TSNode{};
     return is(node, "simple_symbol") ? node : is(text, "string_content") ? text : TSNode{};
+}
+
+/// The factory whose name `call` gives first. The libraries look one up by its symbol, and take a
+/// string for that: read where they are called for certain, `FactoryBot.create('till')`, for a
+/// `create('till')` on nothing is most likely another method.
+TSNode asked_first(TSNode call, std::string_view source) {
+    const auto name = first_argument(call);
+    const auto text = is(name, "string") ? called(name) : TSNode{};
+    if (ts_node_is_null(text)) {
+        return name;
+    }
+    const bool theirs = !ts_node_is_null(field(call, "receiver")) ||
+                        parse::node_text(field(call, "method"), source) == "Fabricate";
+    const bool word = std::ranges::all_of(parse::node_text(text, source), [](char c) {
+        return c == '_' || std::isalnum(static_cast<unsigned char>(c)) != 0;
+    });
+    return theirs && word ? text : name;
 }
 
 /// What the options of a call are in the end: of a key that is given twice Ruby keeps the last, and
@@ -233,7 +253,7 @@ std::string factory_makes(TSNode call, std::string_view source) {
 }
 
 std::string made_by_factory(TSNode call, std::string_view source, const FactoryNames& names) {
-    const auto name = first_argument(call);
+    const auto name = is(call, "call") ? asked_first(call, source) : TSNode{};
     return !ts_node_is_null(name) && names.contains(name.id) ? made_under(name, source)
                                                              : std::string{};
 }
@@ -303,8 +323,8 @@ void Collector::find_factories(const FileFacts& f) {
         } else if (word == Word::defines) {
             read_factory(call, called(first_argument(call)));
         } else if (const auto name =
-                       word == Word::needs ? needed(call, source_) : first_argument(call);
-                   is_symbol(name)) {
+                       word == Word::needs ? needed(call, source_) : asked_first(call, source_);
+                   is_symbol(name) || is(name, "string_content")) {
             name_it(name, RefContext::call, word == Word::makes);
         }
     }

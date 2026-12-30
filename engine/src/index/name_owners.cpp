@@ -29,17 +29,11 @@ PhpKind php_kind(const IndexSnapshot& snap, Row row) {
     if (t.language(row) != "php" || t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         return PhpKind::none;
     }
-    switch (t.kind[row]) {
-    case NodeKind::constant:
-    case NodeKind::enum_member:
-        return PhpKind::constant;
-    case NodeKind::field:
-        return PhpKind::property;
-    case NodeKind::method:
-        return PhpKind::method;
-    default:
-        return PhpKind::none;
-    }
+    const auto kind = t.kind[row];
+    return kind == NodeKind::constant || kind == NodeKind::enum_member ? PhpKind::constant
+           : kind == NodeKind::field                                   ? PhpKind::property
+           : kind == NodeKind::method                                  ? PhpKind::method
+                                                                       : PhpKind::none;
 }
 
 PhpKind php_kind(const IndexSnapshot& snap, const NameSubject& subject) {

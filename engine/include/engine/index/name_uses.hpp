@@ -172,9 +172,14 @@ struct NameScan {
     /// written on the strength of the answer.
     bool indexed_words = false;
     /// An import of the name into a file where a certain edge says the symbol is used is none
-    /// unexplained: that use tells of it, and the file need not be parsed for it. False where
-    /// each place is written.
+    /// unexplained: that use tells of it, and the file need not be parsed for it. But for an
+    /// `alias` of Elixir, which binds the name that the use writes. False where each place is
+    /// written.
     bool imports_told = false;
+    /// Who asks renames an Elixir module and has module_spellings() (index/module_spellings.hpp),
+    /// which says of each place that names one by less than its whole name what is to stand there:
+    /// it is not looked for by a part of the name.
+    bool modules_told = false;
     /// How many bytes of files are parsed to tell what a place means, where the index does
     /// not. A file past it is left (NameUses::left), and smaller ones after it still read.
     /// For an answer that is about more than the zero. A file whose places are known (ReadPlaces)

@@ -20,11 +20,9 @@
 namespace ulsp::mcp::detail {
 
 /// Whether the word at `begin` of `file` is another one that runs `name`, or the name of two things
-/// (`shared`), or in `text`, the file's, a part of `name` (`Braces` of Elixir's
-/// `Shop.Desk.Braces`): no edit of it does what the rename means.
+/// (`shared`): no edit of it does what the rename means.
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
-                    std::uint32_t file, std::uint32_t begin, std::string_view name,
-                    std::string_view text);
+                    std::uint32_t file, std::uint32_t begin, std::string_view name);
 
 /// Refuses in `f` where the name of `row` is the language's (indexer::fixed_name), and says what
 /// can be renamed; false for an ordinary one.

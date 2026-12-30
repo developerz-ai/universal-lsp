@@ -466,10 +466,15 @@ unexplained: none found in the indexed files; not read, and may use the name: we
 TypeScript takes whatever has the members of a type, and so does a `Protocol` of Python: a class that
 has them all, and says nothing of it, may be called through that type (`by its shape`).
 
-A module whose name is a path is looked for by the last part of it too: Elixir's `Braces` below
-`alias Shop.Desk.{Braces, Till}` and `Desk.Braces` below `alias Shop.Desk` are uses of
-`Shop.Desk.Braces`, as is Clojure's `[shop.desk [braces :as b]]`. A rename names those places, writes
-none of them, and refuses until `keep` has them.
+A module whose name is a path is looked for by the last part of it too, and each place is told in one
+of these lists: `Braces.open(1)` below `alias Shop.Desk.{Braces, Till}` and `Desk.Braces.open(1)`
+below `alias Shop.Desk` are proven users of Elixir's `Shop.Desk.Braces`, with their lines, and each
+statement that names it is an `import of it`. Where no edge can say it, the place is unexplained: a
+type of a `@spec`, an item of a list, a route in a `scope "/", Shop.Desk`, and a `Braces` that the
+`quote` of a macro here may have bound, or the module of a template. What a name of a module means is
+read in one place, for the answers and for `rename` (`engine/src/index/module_meanings.hpp`).
+Clojure's `[shop.desk [braces :as b]]` is unexplained as well, and so is a namespace of PHP, C# or
+Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
@@ -489,7 +494,8 @@ languages too, a "none" names those that were read, and says nothing of the othe
 whatever signs the list stands between.
 
 An import of the name is no line of its own where a proven edge from the same file is: that use
-tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
+tells of it. An Elixir module is told of by each `alias`, `import`, `require` and `use` of it all the
+same, for what stands below writes the name that the statement gives. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
 `from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`,
 `use super::Open` in a `mod tests` of the file itself, `import Shop.Till, only: [open: 1]`. It goes
@@ -639,8 +645,8 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
 - where the new name `is something else there too`.
 
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
-`Desk.Till` inside `namespace Shop`. No edit is made of those: they are listed as another spelling
-(`engine/src/index/module_spellings.hpp`).
+`Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
+is made of those: they are listed as another spelling (`engine/src/index/name_modules.cpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =

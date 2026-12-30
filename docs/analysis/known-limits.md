@@ -592,11 +592,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   writes nothing. So it does for a key whose module the file names in more than one way
   (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
   `EngineMcpStructKeyDoubt`.
-- **Elixir: a rename of a module does not see a name that is put together.** `Module.concat(Shop,
-  Till)`, `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are not written, and only the
-  whole name in a string is told. An `alias` that a macro of a library brings is not known, nor is
-  one that a macro writes of its arguments: `Till` below it is taken for a module of that name.
-  Pinned: `EngineMcpModuleRename`.
+- **Elixir: a name of a module that is put together is not seen.** `Module.concat(Shop, Till)`,
+  `:"Elixir.Shop.Till"` and `Till` in a string or a doctest are no uses of `Shop.Till`, a rename does
+  not write them, and only the whole name in a string is told. An `alias` that a macro of a library
+  brings is not known, nor is one that a macro writes of its arguments: `Till` below it is taken for
+  a module of that name. Of `alias Shop.Till, as: Box` the statement is told of, and each use that has
+  an edge (`Box.open(1)`); `Box.t()` in a `@spec` is not. Pinned: `EngineMcpModuleRename`, `NameModules`.
 - **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
   `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or

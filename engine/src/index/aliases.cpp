@@ -84,7 +84,25 @@ const Aliases::Names& Aliases::of(std::uint32_t file, const FileFacts& facts, st
     if (!receiver.empty() && receiver != analysis::extract::kLeftOperand) {
         return none; // `shop.start()` is a member's name, which no import gives
     }
-    return names(file, facts.str(facts.refs.name[ref]), most_hops);
+    return facts.language == "elixir" ? module_names(file, facts, ref)
+                                      : names(file, facts.str(facts.refs.name[ref]), most_hops);
+}
+
+const Aliases::Names& Aliases::module_names(std::uint32_t file, const FileFacts& facts,
+                                            std::uint32_t ref) {
+    static const Names none;
+    const auto written = facts.str(facts.refs.name[ref]);
+    if (!module_written(written)) {
+        return none;
+    }
+    auto& modules =
+        modules_.try_emplace(file, snap_.files()[file]->extracted->surface()).first->second;
+    const auto [known, fresh] = modules.names.try_emplace(
+        modules.aliases.whole(written, facts.refs.range[ref].bytes.begin));
+    if (fresh) {
+        known->second = {known->first, last_part(known->first)};
+    }
+    return known->second;
 }
 
 const Aliases::Imports& Aliases::imports_of(std::uint32_t file) {

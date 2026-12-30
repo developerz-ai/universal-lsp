@@ -1,14 +1,17 @@
 // The names imports give a symbol: `start()` after `import { open as start } from './till'` is
-// `open`, through a file that hands it on too.
+// `open`, through a file that hands it on too, and `Till.open()` below `alias Shop.Desk.Till` of
+// Elixir names `Shop.Desk.Till`.
 #ifndef ULSP_ENGINE_SRC_INDEX_ALIASES_HPP
 #define ULSP_ENGINE_SRC_INDEX_ALIASES_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "index/elixir_aliases.hpp"
 #include "index/single_refs.hpp"
 
 #include <cstdint>
 #include <map>
 #include <set>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -47,6 +50,7 @@ public:
     void forget() {
         imports_.clear();
         names_.clear();
+        modules_.clear();
         beside_.clear();
     }
 
@@ -59,7 +63,18 @@ private:
         std::vector<std::uint32_t> from; // the files
     };
 
+    /// A file of Elixir, and by the whole name of a module what a statement may call that: the last
+    /// part alone where it stands in another.
+    struct Modules {
+        explicit Modules(const analysis::extract::FileFacts& facts) : aliases(facts, {}) {}
+
+        ElixirAliases aliases;
+        std::map<std::string, Names> names;
+    };
+
     const Imports& imports_of(std::uint32_t file);
+    const Names& module_names(std::uint32_t file, const analysis::extract::FileFacts& facts,
+                              std::uint32_t ref);
     const Names& names(std::uint32_t file, std::string_view name, int hops);
     /// The files of what `source` uses beside `target` that is called the same.
     const std::vector<std::uint32_t>& beside(analysis::index::Row target, std::uint32_t source);
@@ -67,6 +82,7 @@ private:
     const IndexSnapshot& snap_;
     std::unordered_map<std::uint32_t, Imports> imports_;
     std::map<std::tuple<std::uint32_t, int, std::string_view>, Names> names_;
+    std::map<std::uint32_t, Modules> modules_;
     std::map<std::pair<analysis::index::Row, std::uint32_t>, std::vector<std::uint32_t>> beside_;
 };
 

@@ -44,6 +44,7 @@ set(_suites
     late
     memory
     module_rename
+    module_uses
     move_disk
     move_doubt
     move_names

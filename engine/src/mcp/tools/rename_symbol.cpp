@@ -147,7 +147,7 @@ private:
         const bool all = p_.allow_heuristic || !p_.keep.empty();
         auto scan =
             name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max() : rename_limit);
-        scan.again = true;
+        scan.again = scan.modules_told = true; // spell_modules()
         do {
             uses_ = indexer::family_uses(snap_, family_, scan);
         } while (p_.allow_heuristic &&
@@ -244,9 +244,8 @@ private:
             found[{s.file, at.begin}] = {s.file, at.begin, s.line + 1, Site::Kind::trusted,
                                          line_at(*text, at.begin)};
         }
-        if (!spell_modules(
-                env_, p_, node_, [&](std::uint32_t file) { return text_of(file, f); }, found,
-                otherwise_, hidden_)) {
+        const auto text_in = [&](std::uint32_t file) { return text_of(file, f); };
+        if (!spell_modules(env_, p_, node_, uses_.complete, text_in, found, otherwise_, hidden_)) {
             return false;
         }
         for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
@@ -258,7 +257,7 @@ private:
                 site.code = line_at(*text, site.begin);
             }
             if (site.as.empty() &&
-                spells_another(snap_, shared, site.file, site.begin, old_name_, *text)) {
+                spells_another(snap_, shared, site.file, site.begin, old_name_)) {
                 if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
                     otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
                                           line_at(*text, site.begin)});

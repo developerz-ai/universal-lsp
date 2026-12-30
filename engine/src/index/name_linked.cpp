@@ -4,6 +4,7 @@
 // `Button.make`. The rest is asked of the files that a statement names (name_handed_on.cpp).
 #include "engine/index/queries.hpp"
 #include "index/indexed_rust.hpp"
+#include "index/module_meanings.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -101,9 +102,12 @@ const Exports& FileNames::exported(std::uint32_t import, std::uint32_t at) {
 
 std::string FileNames::whole_spec(std::uint32_t import) const {
     const auto spec = facts_->str(facts_->imports.spec[import]);
-    return language_->id() == "elixir"
-               ? module_named(spec, facts_->imports.range[import].bytes.begin)
-               : std::string(spec);
+    if (language_->id() != "elixir") {
+        return std::string(spec);
+    }
+    bool sure = true;
+    auto whole = modules().aliases().whole(spec, facts_->imports.range[import].bytes.begin, &sure);
+    return sure && !whole.starts_with(ElixirAliases::unknown) ? whole : std::string{};
 }
 
 bool FileNames::from_its_file(const NameSubject& subject, std::string_view name,

@@ -135,7 +135,8 @@ public:
     explicit operator bool() const noexcept { return has_value(); }
 
     /// Throws the held error: reaching for a value that is not there is a bug
-    /// at the call site, and the error it carries says why it is not there.
+    /// at the call site, and the error it carries says why it is not there. It is
+    /// thrown as the `Error` it is held as: no `catch` of a subclass sees it.
     T& value() & {
         throw_if_error();
         return std::get<0>(state_);

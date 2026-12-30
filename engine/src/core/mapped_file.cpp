@@ -306,6 +306,9 @@ Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
     MappedFile result(std::pmr::new_delete_resource());
     result.mapping_ = static_cast<char*>(view);
     result.mapped_size_ = static_cast<std::size_t>(bytes);
+    if (auto* meddle = meddle_with_read.load(std::memory_order_relaxed)) {
+        meddle();
+    }
     return result;
 }
 
@@ -344,6 +347,28 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
         mapped_size_ = std::exchange(other.mapped_size_, 0);
     }
     return *this;
+}
+
+bool MappedFile::readable(std::size_t offset, std::size_t length) const noexcept {
+#if defined(__linux__)
+    if (length == 0 || offset > mapped_size_ || length > mapped_size_ - offset) {
+        return true; // nothing of a mapping: a copy is all here, and bounds are the caller's
+    }
+    constexpr int populate_read = 22; // MADV_POPULATE_READ, which older C libraries do not name
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    const std::size_t begin = offset / page * page;
+    while (::madvise(mapping_ + begin, offset + length - begin, populate_read) != 0) {
+        if (errno != EINTR) {
+            // Its two ways to say that reading a page would raise a signal. Any other (EINVAL: a
+            // kernel without the call) says nothing of the file.
+            return errno != EFAULT && errno != EHWPOISON;
+        }
+    }
+#else
+    static_cast<void>(offset);
+    static_cast<void>(length);
+#endif
+    return true;
 }
 
 std::string_view MappedFile::view() const noexcept {

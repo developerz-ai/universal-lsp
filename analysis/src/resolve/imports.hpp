@@ -63,12 +63,18 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
 /// of them may change what the spec resolves to when it appears or vanishes.
 std::vector<std::string> import_stems(std::string_view spec);
 
-/// Stems of files a spec depends on without spelling them: a crate's root, the directory
-/// a Go module is in, the entry points a workspace package declares.
+/// Stems of files a spec depends on without spelling them: a crate's root, the directory a Go
+/// module is in, the files that a tsconfig or a package.json says for a module of JavaScript.
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
                                      std::string_view spec, const Workspace& ws);
 
-/// The names `path` can satisfy in import_stems(): its stem, its directory, its modules.
+/// The first of import_stems() that an import of `path` has for its name: `till` of
+/// `src/till.service.ts`, which is imported as `./till.service`.
+std::string_view first_stem(std::string_view path);
+
+/// The names `path` can satisfy in import_stems(): its stem and its directory's name, the
+/// first_stem() of both, its modules. Whoever imports it waits for one of them
+/// (DefinitionReaders::find_importers).
 std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files);
 
 struct Workspace;

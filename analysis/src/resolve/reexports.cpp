@@ -119,8 +119,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
 
 const Workspace::ExportWalk& Lookup::exported(std::span<const FileId> of, Sid name,
                                               std::uint32_t at) {
-    // Shared by every lookup of this batch; the stems of what it followed are
-    // replayed into this file's.
+    // Shared by every lookup of this batch: what it asked for, each that asks for it notes. That a
+    // statement leads elsewhere is told by the names it hands on (path_readers.cpp).
     const WalkAsked key{.files = of, .name = name, .at = at};
     auto it = ws_.export_walks.find(key);
     if (it == ws_.export_walks.end()) {
@@ -143,9 +143,6 @@ const Workspace::ExportWalk& Lookup::asked(const Workspace::ExportWalk& walk) {
         if (consulted_.insert(all.front()).second) {
             consulted_.insert(all.begin(), all.end());
         }
-    }
-    for (const auto k : walk.missing) {
-        follow(k);
     }
     return walk;
 }
@@ -185,15 +182,6 @@ bool Lookup::says_default(std::span<const FileId> files) {
     });
 }
 
-void Lookup::follow(std::uint64_t statement) {
-    if (stemmed_.insert(statement).second) {
-        const auto& facts = rec(static_cast<FileId>(statement >> 32U)).surface();
-        for (auto& s : import_stems(facts.str(facts.imports.spec[statement & 0xFFFFFFFFU]))) {
-            stems_.push_back(std::move(s));
-        }
-    }
-}
-
 void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
                           std::vector<std::pair<FileId, Sid>>& visited,
                           Workspace::ExportWalk& out) {
@@ -224,9 +212,6 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t 
                                            .bound = {}},
                                           ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
-            }
-            if (it->second.empty()) {
-                out.missing.push_back(key);
             }
             // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
             // module does not say what its default is, most likely one called `run`, unproven.
@@ -372,6 +357,18 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         }
     };
     walk(walk, importer, language, facts, 0);
+}
+
+void shown_names(Workspace& ws, FileId file, FlatSet<Sid>& out) {
+    const auto& record = ws.records[file];
+    if (!record.live) {
+        return;
+    }
+    record.exports.for_each_name([&](Sid name) { out.insert(name); });
+    record.exported_as.for_each_name([&](Sid name) { out.insert(name); });
+    if (record.reexports) {
+        reexported_names(ws, ws.files.path(file), record.language, record.surface(), out);
+    }
 }
 
 Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,

@@ -307,39 +307,34 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
     return true;
 }
 
-TsConfig ProjectConfig::tsconfig_for(std::string_view file) const {
+ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
     std::string_view dir = paths::dirname(file);
-    while (true) {
-        if (const auto it = tsconfigs_.find(dir); it != tsconfigs_.end()) {
-            TsConfig merged = it->second;
-            // `extends` chains, bounded: a cycle in a user's tsconfig must not hang us.
-            std::string next = merged.extends;
-            for (int depth = 0; depth < 8 && !next.empty(); ++depth) {
-                const auto parent = tsconfigs_.find(paths::dirname(next));
-                if (parent == tsconfigs_.end()) {
-                    break;
-                }
-                if (!merged.has_base_url && parent->second.has_base_url) {
-                    merged.base_url = parent->second.base_url;
-                    merged.has_base_url = true;
-                }
-                if (!merged.has_paths && parent->second.has_paths) {
-                    merged.paths = parent->second.paths;
-                    merged.has_paths = true;
-                }
-                if (!merged.has_conditions && parent->second.has_conditions) {
-                    merged.conditions = parent->second.conditions;
-                    merged.has_conditions = true;
-                }
-                next = parent->second.extends;
-            }
-            return merged;
-        }
-        if (dir.empty()) {
-            return {};
-        }
+    auto at = tsconfigs_.find(dir);
+    while (at == tsconfigs_.end() && !dir.empty()) {
         dir = paths::dirname(dir);
+        at = tsconfigs_.find(dir);
     }
+    ImportRules out;
+    bool has_paths = false;
+    bool has_conditions = false;
+    // `extends` chains, bounded: a cycle in a user's tsconfig must not hang us.
+    for (int depth = 0; depth <= 8 && at != tsconfigs_.end(); ++depth) {
+        const auto& said = at->second;
+        if (!out.base_url && said.has_base_url) {
+            out.base_url = said.base_url;
+        }
+        if (!has_paths && said.has_paths) {
+            out.paths = said.paths;
+            has_paths = true;
+        }
+        if (!has_conditions && said.has_conditions) {
+            out.conditions = said.conditions;
+            has_conditions = true;
+        }
+        at =
+            said.extends.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(said.extends));
+    }
+    return out;
 }
 
 bool ProjectConfig::takes_whole_paths(std::string_view file) const {

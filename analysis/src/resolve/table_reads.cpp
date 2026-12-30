@@ -43,12 +43,12 @@ void TableReads::check(FileId file, std::string_view path, std::span<const Sid> 
     if (read.empty()) {
         return;
     }
-    for (const auto name : read.mapped()) {
+    for (const auto& [name, table] : read.mapped()) {
         if (const auto text = strings.str(name); !is_told(text, consulted, strings)) {
             throw core::InvariantError(
                 "resolve::TableReads",
-                "'" + std::string(path) + "' looked '" + std::string(text) +
-                    "' up and is not noted as one that asked for it",
+                "'" + std::string(path) + "' looked '" + std::string(text) + "' up in " +
+                    std::string(table) + " and is not noted as one that asked for it",
                 "consult() the name where the table is read: when a definition of it comes or "
                 "goes, the file is not resolved again");
         }

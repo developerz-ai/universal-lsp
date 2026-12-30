@@ -30,6 +30,26 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
+A pool starts a thread for a task that no idle worker is left for, up to its size. The host ends
+them at its ticks: when a tick finds nothing to do and that no task ran since the one before, all but
+the one that worked last end, and the host collects what their heaps held, which nobody else would
+(`BackgroundPool::rest`). It asks at every tick, so what a workspace holds at rest does not hang on
+when its last task came; the pool of a command, which ends with it, is never asked.
+
+They do not end with the burst they were started for, as a thread keeps what its first task built:
+
+| State of a thread                                                   | Its first task pays                | Stays                |
+| ------------------------------------------------------------------- | ---------------------------------- | -------------------- |
+| the thread, a parser, a cursor                                      | 110,000 instructions               | 7 KB                 |
+| the arena of a job                                                  | in the line above; 1 MiB asked for | 1 MiB, what was used |
+| a Lua state (plugins with callbacks alone; no official one has any) | 420,000 instructions a plugin      | 19 KB, 8 KB a plugin |
+
+A save is three to five tasks, each waited for before the next, and starts no thread: a worker is
+idle before the handle of its task is complete. Only what a commit gives back
+(`core::Confined::run`) is there a moment earlier than its worker, so a task pushed in that moment
+may start one, which stays until the tick. `engine_thread_limit_test` and `engine_save_growth_test`
+pin this; what it saves is in [daemon.md](daemon.md#resource-footprint).
+
 The first keeps one repository that indexes on every core from starving another's
 queries: `engine_pool_test` pins the priority, and
 `engine_daemon_registry_test.RegistryTest.AWorkspaceThatIsHeldHoldsNoOtherUp` that no answer waits

@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -26,13 +27,15 @@ struct yyjson_val;
 
 namespace ulsp::analysis::resolve {
 
+/// `"@app/*": ["src/app/*"]`: a pattern, and where to look, workspace-relative.
+using PathMapping = std::pair<std::string, std::vector<std::string>>;
+
 struct TsConfig {
     /// `baseUrl`, workspace-relative; empty when unset (then `paths` are
     /// relative to the tsconfig's directory).
     std::string base_url;
     bool has_base_url = false;
-    /// `"@app/*": ["src/app/*"]`, targets already workspace-relative.
-    std::vector<std::pair<std::string, std::vector<std::string>>> paths;
+    std::vector<PathMapping> paths;
     /// An empty one is said too: then nothing of the tsconfig that this one extends counts.
     bool has_paths = false;
     /// `customConditions`, sorted: those of a package's `exports` that this project has met.
@@ -45,6 +48,14 @@ struct TsConfig {
     bool has_resolution = false;
 
     bool operator==(const TsConfig&) const = default;
+};
+
+/// What the tsconfig of a file says of its imports, with `extends` applied. Views into the
+/// ProjectConfig, for each import asks and there may be hundreds of paths.
+struct ImportRules {
+    std::optional<std::string_view> base_url;
+    std::span<const PathMapping> paths;
+    std::span<const std::string> conditions;
 };
 
 /// A value of a package.json's `exports` or `imports`, as it stands in the file.
@@ -87,11 +98,12 @@ struct Choice {
     std::ptrdiff_t unmet;
 };
 
-/// The files of `name` in the order in which a file of `project` tries them. First those that it
-/// takes with some set of the conditions nobody knows (`import`, `types`). Then guesses, for a
-/// checkout that has none of them: those under conditions of its own that it does not name, the
-/// fewest unmet first, but none behind a file that is taken without them. They point into `name`.
-std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
+/// The files of `name` in the order in which a project of these `conditions` tries them. First
+/// those that it takes with some set of the conditions nobody knows (`import`, `types`). Then
+/// guesses, for a checkout that has none of them: those under conditions of its own that it does
+/// not name, the fewest unmet first, but none behind a file that is taken without them. They point
+/// into `name`.
+std::vector<Choice> choices(const PackageName& name, std::span<const std::string> conditions);
 
 struct PackageJson {
     std::string dir;
@@ -144,9 +156,8 @@ public:
     /// Has the include directories of each file under the path that `now` gives it.
     void move_compiled(const std::function<std::string(std::string_view path)>& now);
 
-    /// The tsconfig governing `file`: the nearest one in an ancestor directory,
-    /// with `extends` applied.
-    TsConfig tsconfig_for(std::string_view file) const;
+    /// Of the tsconfig governing `file`: the nearest one in an ancestor directory.
+    ImportRules import_rules_for(std::string_view file) const;
     /// Whether TypeScript has the path of a module written with its ending in `file`, as Node has.
     bool takes_whole_paths(std::string_view file) const;
     const PackageJson* package_named(std::string_view name) const;

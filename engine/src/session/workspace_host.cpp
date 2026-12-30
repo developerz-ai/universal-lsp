@@ -20,11 +20,6 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
-/// Files replaced before the pools' threads are woken to give their heaps back: a
-/// millisecond of work for each, against the parse of as many files. What sleeping threads
-/// hold for nobody is then at most what so many files take.
-constexpr std::uint64_t return_memory_after = 64;
-
 HostOptions checked(HostOptions options) {
     if (options.clock == nullptr || options.first_chunk == 0 ||
         options.max_chunk < options.first_chunk) {
@@ -154,6 +149,8 @@ void WorkspaceHost::run(const std::stop_token& stop) {
                 lock.lock();
                 queue_cv_.wait_for(lock, stop, options_.tick, [this] { return !queue_.empty(); });
                 if (queue_.empty()) {
+                    lock.unlock();
+                    rest_pools(); // nobody asked for anything a whole tick long
                     continue;
                 }
             }
@@ -271,17 +268,6 @@ void WorkspaceHost::follow_lockfile() {
         throw;
     }
     publish_status();
-}
-
-void WorkspaceHost::return_memory() {
-    const std::uint64_t replaced = loaded_->index->replaced();
-    if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
-        return;
-    }
-    loaded_->returned = replaced;
-    loaded_->pool->release_free_heaps();
-    loaded_->bulk_pool->release_free_heaps();
-    core::release_thread_heap();
 }
 
 void WorkspaceHost::unload() {

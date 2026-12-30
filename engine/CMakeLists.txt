@@ -571,6 +571,7 @@ add_library(ulsp_index
     src/session/host_publish.cpp
     src/session/host_requests.cpp
     src/session/host_cache.cpp
+    src/session/host_memory.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp
@@ -603,6 +604,7 @@ endif()
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
     src/daemon/cache_sweeper.cpp
+    src/daemon/descriptor_limit.cpp
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp

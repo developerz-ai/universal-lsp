@@ -751,6 +751,8 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   document links go by the imports that the saved text has too.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
+- **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one
+  function writes two things of one name, the number may be another than `references` lists.
 - **Go's `implementation` and `typeHierarchy` of a type follow what it names**: an
   embedded struct or interface. A type that satisfies an interface by its methods
   alone has no edge to it, so an interface nothing embeds answers nothing. Of a method

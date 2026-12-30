@@ -1,0 +1,40 @@
+// What a buffer calls otherwise than the text of its file that was indexed: `class Line` of what
+// was `class Row`. Its members go by another full name then, and are the same members: whoever uses
+// `Row.price` in a file that nobody touched uses the `Line.price` of this one.
+#ifndef ULSP_ENGINE_SRC_LSP_RENAMED_DEFS_HPP
+#define ULSP_ENGINE_SRC_LSP_RENAMED_DEFS_HPP
+
+#include "analysis/extract/file_facts.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+
+namespace ulsp::lsp::detail {
+
+/// Known for one alone of its kind that is gone from where another came: of two nobody tells which
+/// is which.
+struct RenamedDefs {
+    RenamedDefs() = default;
+    RenamedDefs(const analysis::extract::FileFacts& indexed,
+                const analysis::extract::FileFacts& live);
+
+    /// What is called otherwise, by the last name it had.
+    std::map<std::string, std::string, std::less<>> names;
+    /// Those of the buffer that have their own name still, by their row in the indexed text; and
+    /// the other way round.
+    std::unordered_map<std::uint32_t, std::uint32_t> now;
+    std::unordered_map<std::uint32_t, std::uint32_t> was;
+    /// Those of the buffer that are called otherwise themselves: their row in the indexed text.
+    std::unordered_map<std::uint32_t, std::uint32_t> called_before;
+
+    /// `text` of the indexed file with each name as the buffer has it.
+    std::string translated(std::string_view text) const;
+};
+
+} // namespace ulsp::lsp::detail
+
+#endif // ULSP_ENGINE_SRC_LSP_RENAMED_DEFS_HPP

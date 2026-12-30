@@ -1,0 +1,151 @@
+#include "lsp/unsaved_documents.hpp"
+
+#include "analysis/extract/code_words.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "index/name_syntax.hpp"
+
+#include <map>
+#include <utility>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using indexer::NamePlace;
+
+/// How a word that is no reference and no definition stands there; nullopt: it is no name of the
+/// code, or a variable of a function alone.
+std::optional<Spelled::How> stands_as(const NamePlace& place) {
+    switch (place.kind) {
+    case NamePlace::Kind::text:
+    case NamePlace::Kind::quoted:
+    case NamePlace::Kind::other_name:
+        return std::nullopt;
+    case NamePlace::Kind::local:
+        return place.shorthand ? std::optional(Spelled::How::key) : std::nullopt;
+    case NamePlace::Kind::member:
+    case NamePlace::Kind::path:
+        return Spelled::How::member;
+    case NamePlace::Kind::key:
+    case NamePlace::Kind::label:
+        return Spelled::How::key;
+    case NamePlace::Kind::plain:
+        return Spelled::How::bare;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
+                                       const indexer::IndexSnapshot& snap,
+                                       std::string_view language) {
+    const auto& languages = snap.languages();
+    const auto family = languages.family(language);
+    std::vector<Unsaved> out;
+    for (const ViewPtr& view : service.documents().all()) {
+        const auto& path = view->path();
+        if (!path || view->language() == nullptr ||
+            languages.family(view->language()->id()) != family) {
+            continue;
+        }
+        auto hit = service.folders().locate(*path);
+        if (!hit || hit->folder != folder) {
+            continue;
+        }
+        const auto file = snap.file_index(hit->relative);
+        if (!file || (!snap.files()[*file]->is_config() &&
+                      snap.files()[*file]->content != view->content())) {
+            out.push_back({view, std::move(hit->relative), file});
+        }
+    }
+    return out;
+}
+
+std::set<std::string, std::less<>> new_types(const Asked& ask) {
+    std::set<std::string, std::less<>> out;
+    if (!ask.ctx.snap) {
+        return out;
+    }
+    for (const auto& document :
+         unsaved_documents(ask.service, ask.ctx.folder, *ask.ctx.snap, ask.facts.language)) {
+        const Asked there = asked_of(ask.service, ask.ctx.folder, ask.ctx.snap, document, ask.stop);
+        const auto& defs = there.facts.defs;
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (analysis::extract::owns_members(defs.kind[d]) && there.row(d) == kNoRow) {
+                out.emplace(there.facts.str(defs.name[d]));
+            }
+        }
+    }
+    return out;
+}
+
+Asked asked_of(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
+               const Unsaved& document, const std::stop_token& stop) {
+    return {service, document.view, Context{folder, document.relative, snap, document.file}, stop};
+}
+
+bool in_a_string(const analysis::parse::TreeHandle& tree, std::uint32_t at) {
+    if (!tree) {
+        return false;
+    }
+    const TSNode node =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree.get()), at, at + 1);
+    return !ts_node_is_null(node) && analysis::extract::is_string(analysis::parse::type_of(node));
+}
+
+std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
+    const DocView& view = *ask.view;
+    const FileFacts& facts = ask.facts;
+    const std::string_view text = view.text();
+    std::vector<Spelled> out;
+    if (name.empty() || text.find(name) == std::string_view::npos) {
+        return out;
+    }
+    std::map<std::uint32_t, std::uint32_t> refs; // by where the name begins
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.written(r) == name && facts.refs.keyword_owner(r) == nullptr) {
+            refs.try_emplace(identifier_in(text, facts.refs.range[r].bytes, name).begin, r);
+        }
+    }
+    std::map<std::uint32_t, std::uint32_t> defs;
+    for (const auto d : view.declared(ask.stop).called(name)) {
+        defs.try_emplace(identifier_in(text, facts.defs.name_range[d].bytes, name).begin, d);
+    }
+    const auto tree = view.tree();
+    indexer::NameSyntax syntax(ask.ctx.snap->read_places(), ask.ctx.relative, *view.language(),
+                               view.registry(), text, view.content(), facts, ask.stop);
+    const auto handed_out = [&](std::uint32_t begin, std::uint32_t end) {
+        const auto given =
+            syntax.may_hand_out(begin, end) ? syntax.hand_out(begin, end) : std::nullopt;
+        return given && given->given && given->module;
+    };
+    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
+        const auto begin = static_cast<std::uint32_t>(at);
+        const auto end = begin + static_cast<std::uint32_t>(name.size());
+        if (!indexer::whole_word(text, begin, end)) {
+            continue;
+        }
+        if (const auto def = defs.find(begin); def != defs.end()) {
+            out.push_back({{Cursor::Kind::definition, def->second, std::string(name), begin, end,
+                            def->second},
+                           Spelled::How::bare});
+            continue;
+        }
+        const auto place = syntax.at(begin, end);
+        if (const auto ref = refs.find(begin); ref != refs.end()) {
+            const auto how = in_a_string(tree, begin)                      ? Spelled::How::quoted
+                             : facts.refs.receiver[ref->second].length > 0 ? Spelled::How::member
+                                                                           : Spelled::How::bare;
+            out.push_back({ask.cursor(ref->second), how, place.shorthand, handed_out(begin, end)});
+        } else if (const auto how = stands_as(place)) {
+            out.push_back({{Cursor::Kind::word, kNone, std::string(name), begin, end,
+                            enclosing_def(facts, begin)},
+                           *how,
+                           place.shorthand,
+                           handed_out(begin, end)});
+        }
+    }
+    return out;
+}
+
+} // namespace ulsp::lsp::detail

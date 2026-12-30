@@ -128,8 +128,6 @@ Symbol end_of(Service& service, const Symbol& of, std::uint32_t node, bool certa
 /// Who calls in one buffer: by the definition around it, where.
 class LiveCallers {
 public:
-    explicit LiveCallers(Service& service) : service_(service) {}
-
     /// Those that call `target`, one of what is asked about, which the index has `sites` of in
     /// `ask`'s document. The definition `itself` is no caller.
     void look(Asked& ask, const Symbol& target, std::span<const indexer::ReferenceSite> sites,
@@ -141,8 +139,7 @@ public:
         };
         for (const auto name : names_in(facts, target.name)) {
             if (ask.ctx.file && target.row != kNoRow && name == target.name) {
-                for (const auto& use :
-                     live_uses(service_, target, *ask.ctx.file, *ask.view, sites, ask.stop)) {
+                for (const auto& use : live_uses(ask, target, sites)) {
                     if (!use.open || means_it(use.ref)) {
                         add(ask, use.ref, itself);
                     }
@@ -202,7 +199,6 @@ private:
             .emplace(cursor.begin, cursor.end);
     }
 
-    Service& service_;
     std::map<std::uint32_t, At> found_; // kNone: outside of any definition
 };
 
@@ -268,7 +264,7 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
 std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol,
                           const std::stop_token& stop) {
     std::vector<Call> out;
-    LiveCallers live(service);
+    LiveCallers live;
     if (!symbol.snap || symbol.row == kNoRow) { // no other file has heard of it
         if (symbol.view && symbol.def != kNone) {
             Asked ask(service, symbol.view, stop);

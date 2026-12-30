@@ -193,7 +193,7 @@ private:
             if (!exported_inside_namespace(defs, def)) {
                 continue;
             }
-            const auto row = indexed_row(*ctx_.snap, file, facts, def);
+            const auto row = indexed_row(*ctx_.snap, file, *view, def, stop_);
             targets.push_back({ctx_.folder, ctx_.snap, row, view, def, true,
                                std::string(facts.str(defs.name[def]))});
         }

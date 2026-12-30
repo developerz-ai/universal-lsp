@@ -1,6 +1,7 @@
 #include "engine/index/queries.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -151,8 +152,20 @@ std::vector<Symbol> bases_of(Service& service, const Symbol& symbol, const std::
 
 std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::stop_token& stop) {
     Ends out;
-    if (symbol.row == kNoRow) { // no other file has heard of it
-        if (symbol.view) {
+    const auto in_document = [&](const indexer::SnapshotPtr& snap, const Unsaved& document) {
+        if (document.view->text().find(symbol.name) != std::string::npos) {
+            Asked ask = asked_of(service, symbol.folder, snap, document, stop);
+            add_live(ask, symbol, out);
+        }
+    };
+    if (symbol.row == kNoRow) { // no file that is saved has heard of it
+        const auto snap = symbol.folder ? symbol.folder->snapshot(stop) : nullptr;
+        if (snap && symbol.view) {
+            for (const auto& document : unsaved_documents(service, symbol.folder, *snap,
+                                                          symbol.view->facts(stop).language)) {
+                in_document(snap, document);
+            }
+        } else if (symbol.view) {
             Asked ask(service, symbol.view, stop);
             add_live(ask, symbol, out);
         }
@@ -176,11 +189,9 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
             out.add(std::move(type));
         }
     }
-    for (const auto& [file, view] : buffers) {
-        if (view->text().find(symbol.name) != std::string::npos) {
-            Asked ask = asked_of(service, symbol, file, view, stop);
-            add_live(ask, symbol, out);
-        }
+    for (const auto& document :
+         unsaved_documents(service, symbol.folder, snap, snap.symbols().language(symbol.row))) {
+        in_document(symbol.snap, document);
     }
     return out.take();
 }

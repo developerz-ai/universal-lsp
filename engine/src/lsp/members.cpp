@@ -288,21 +288,30 @@ std::optional<Symbol> field_meant(Service& service, const ViewPtr& view,
     return symbol_of(view, reader, *found, stop);
 }
 
-std::optional<Symbol> member_meant(Asked& ask, const Cursor& cursor) {
-    if (cursor.kind != Cursor::Kind::reference ||
-        ask.facts.refs.receiver[cursor.index].length == 0) {
+std::optional<TypedMember> member_meant(Asked& ask, const Cursor& cursor) {
+    if (cursor.kind != Cursor::Kind::reference || ask.view->language() == nullptr) {
         return std::nullopt;
     }
+    const bool bare = ask.facts.refs.receiver[cursor.index].length == 0;
     Reader reader(ask.service, ask.view, cursor.index, ask.ctx, ask.stop);
-    const Receiver on = reader.receiver();
+    Receiver on;
+    if (!bare) {
+        on = reader.receiver();
+    } else if (ask.view->language()->rules().receivers.implicit_self) {
+        if (auto around = Owners::around(reader.owners().here(), reader.enclosing())) {
+            on.types.push_back(std::move(*around));
+        }
+    }
     const auto exported = std::ranges::find(on.exported, cursor.name, &Declared::name);
     const auto found =
         exported != on.exported.end() ? std::optional(*exported) : reader.member(on, cursor.name);
     auto symbol = found ? symbol_of(ask.view, reader, *found, ask.stop) : std::nullopt;
-    if (symbol) {
-        symbol->certain = false; // so the type says; the index has not looked
+    if (!symbol) {
+        return std::nullopt;
     }
-    return symbol;
+    const bool fresh = std::ranges::any_of(
+        on.types, [&](const Declared& type) { return reader.owners().symbol(type).row == kNoRow; });
+    return TypedMember{std::move(*symbol), fresh};
 }
 
 } // namespace ulsp::lsp::detail

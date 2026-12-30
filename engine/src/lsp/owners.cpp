@@ -129,7 +129,7 @@ Source Owners::source(std::uint32_t file) {
 std::optional<Declared> Owners::declared(Row row) {
     const Source in = source(ctx_.snap->row_file(row));
     const auto def =
-        in.view == nullptr ? ctx_.snap->row_def(row) : live_def(*ctx_.snap, row, *in.facts);
+        in.view == nullptr ? ctx_.snap->row_def(row) : live_def(*ctx_.snap, row, *in.view, stop_);
     return def == kNone ? std::nullopt : std::optional(Declared{in, def});
 }
 
@@ -354,8 +354,10 @@ std::optional<Declared> Owners::base(const Source& from, std::uint32_t ref) {
 
 Symbol Owners::symbol(const Declared& found) {
     const Source& in = found.in;
-    const Row row =
-        ctx_.snap && in.file ? indexed_row(*ctx_.snap, *in.file, *in.facts, found.def) : kNoRow;
+    const Row row = !ctx_.snap || !in.file ? kNoRow
+                    : in.view != nullptr
+                        ? indexed_row(*ctx_.snap, *in.file, *in.view, found.def, stop_)
+                        : indexed_row(*ctx_.snap, *in.file, *in.facts, found.def);
     if (row != kNoRow) {
         return symbol_for_row(service_, ctx_.folder, ctx_.snap, row, true, stop_);
     }

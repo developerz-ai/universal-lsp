@@ -119,12 +119,14 @@ std::set<Row> relatives(const indexer::IndexSnapshot& snap, Row type, bool above
 
 /// Fills in `function` what the index knows: who inherits its constructor, and whether a type
 /// above or below has the method too, whose parameter keeps its name.
-void ask_index(const Context& ctx, const FileFacts& facts, Function& function) {
+void ask_index(const Context& ctx, const DocView& view, Function& function,
+               const std::stop_token& stop) {
     if (!ctx.snap || !ctx.file || function.type == kNone) {
         return;
     }
     const auto& t = ctx.snap->symbols();
-    const Row type = indexed_row(*ctx.snap, *ctx.file, facts, function.type);
+    const FileFacts& facts = view.facts(stop);
+    const Row type = indexed_row(*ctx.snap, *ctx.file, view, function.type, stop);
     if (type == kNoRow) {
         return;
     }
@@ -267,7 +269,7 @@ void label_edits(Service& service, Places& places, const Symbol& symbol, std::st
         return; // a closure's: nobody calls it by a name
     }
     const Context ctx = context_of(service, own, stop);
-    ask_index(ctx, facts, function);
+    ask_index(ctx, own, function, stop);
 
     std::optional<Holders> holds;
     if (ctx.snap && facts.language == "python") {

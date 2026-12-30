@@ -3,12 +3,16 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "lsp/ends.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/renamed_defs.hpp"
 #include "lsp/type_imports.hpp"
 #include "lsp/unsaved.hpp"
+#include "lsp/unsaved_uses.hpp"
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <span>
@@ -149,9 +153,10 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (open && open->language() != nullptr && open->content() != snap.files()[file]->content) {
             const auto& refs = open->facts(stop).refs;
             const auto shown = places.doc(open);
-            for (const auto& use : live_uses(service, symbol, file, *open, here, stop)) {
+            Asked ask = asked_of(service, symbol, file, open, stop);
+            for (const auto& use : live_uses(ask, symbol, here)) {
                 out.push_back({shown, refs.range[use.ref].bytes, use.certain,
-                               refs.context[use.ref] == RefContext::write, false});
+                               refs.context[use.ref] == RefContext::write, false, use.by_text});
             }
             continue;
         }
@@ -255,6 +260,24 @@ std::optional<Local> own_local(Service& service, const Symbol& symbol,
     return local && local->declaration() == name ? local : std::nullopt;
 }
 
+/// What the index has of `symbol`, a definition that its document alone calls so: the one that had
+/// another name when the file was indexed.
+static std::optional<Symbol> before_its_rename(Service& service, const Symbol& symbol,
+                                               const std::stop_token& stop) {
+    const Context ctx = symbol.view ? context_of(service, *symbol.view, stop) : Context{};
+    if (symbol.def == kNone || !ctx.snap || !ctx.file ||
+        ctx.snap->files()[*ctx.file]->is_config()) {
+        return std::nullopt;
+    }
+    const auto renamed = symbol.view->renamed(ctx.snap->files()[*ctx.file], stop);
+    const auto was = renamed->called_before.find(symbol.def);
+    if (was == renamed->called_before.end()) {
+        return std::nullopt;
+    }
+    return symbol_for_row(service, ctx.folder, ctx.snap,
+                          ctx.snap->rows_of_file(*ctx.file)[was->second], true, stop);
+}
+
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop) {
     std::vector<Site> out;
@@ -275,6 +298,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         }
     }
     const auto own = own_local(service, symbol, stop);
+    std::vector<Site> under_old_name;
     if (symbol.param != kNone && symbol.snap && symbol.param_file != kNone) {
         indexed_parameter_sites(places, symbol, symbol.local.has_value(), out);
     }
@@ -282,8 +306,14 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         // no row, and nothing else means it
     } else if (symbol.snap && symbol.row != kNoRow) {
         indexed_sites(service, places, symbol, stop, out);
+        std::ranges::move(unsaved_uses(service, places, symbol, stop), std::back_inserter(out));
+    } else if (symbol.folder && symbol.folder->snapshot(stop)) {
+        std::ranges::move(unsaved_uses(service, places, symbol, stop), std::back_inserter(out));
+        if (const auto before = before_its_rename(service, symbol, stop)) {
+            indexed_sites(service, places, *before, stop, under_old_name);
+        }
     } else if (symbol.view && symbol.def != kNone) {
-        // Only in an open document: its same-name uses within the
+        // Of a document that is in no folder: its same-name uses within the
         // definition's scope — lexical, so uncertain.
         const FileFacts& facts = symbol.view->facts(stop);
         const std::uint32_t scope = facts.defs.parent[symbol.def];
@@ -305,6 +335,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         }
         local_sites(places, *own, own->view->facts(stop), out);
     }
+    std::ranges::move(under_old_name, std::back_inserter(out));
     unique_sites(out);
     return out;
 }

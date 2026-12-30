@@ -266,7 +266,9 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const Conte
     std::vector<Symbol> found;
     for (const auto [file, def] : has.defs) {
         const auto* its = modules.facts(file);
-        const auto row = its == nullptr ? kNoRow : indexed_row(*ctx.snap, file, *its, def);
+        const auto row = its == nullptr      ? kNoRow
+                         : file == *ctx.file ? indexed_row(*ctx.snap, file, view, def, stop)
+                                             : indexed_row(*ctx.snap, file, *its, def);
         if (row != kNoRow) {
             found.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, has.one(), stop));
         }

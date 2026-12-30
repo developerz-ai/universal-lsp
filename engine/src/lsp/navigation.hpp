@@ -106,15 +106,21 @@ Context context_of(Service& service, const DocView& view, const std::stop_token&
 /// The open document of an indexed file, or null.
 ViewPtr open_view(Service& service, const Folder& folder, std::string_view relative);
 
-/// Row `row`'s definition re-found in `live` facts; kNone when it is gone.
-std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFacts& live);
+/// Row `row`'s definition re-found in the document `view` of its file, also where a type around it
+/// has another name there (renamed_defs.hpp); kNone when it is gone, or is called otherwise itself.
+std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const DocView& view,
+                       const std::stop_token& stop);
 
-/// The definition of `in` that `def` of `from` is, by its identity; kNone when it has none.
+/// The definition of `in` that `def` of `from` is, by its identity, and of several of one name by
+/// the parameters that a language tells them apart by; kNone when it has none.
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in);
 
 /// The snapshot row of definition `def` of `live` (file `file`); kNoRow when not indexed.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
+/// The same of the document `view`, as live_def() finds it.
+Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const DocView& view,
+                std::uint32_t def, const std::stop_token& stop);
 
 /// `symbol` is a definition of `view` that the bare name at `cursor` does not see: `run()` below
 /// `check(function run() {})`.
@@ -199,6 +205,8 @@ struct Site {
     bool certain = true;
     bool write = false;
     bool declaration = false;
+    /// The text of a buffer proves it, by what the index has not (live_uses).
+    bool by_text = false;
 };
 
 /// The scoped variable that `symbol` is in the file that declares it, open or on disk:
@@ -206,9 +214,9 @@ struct Site {
 std::optional<Local> own_local(Service& service, const Symbol& symbol, const std::stop_token& stop);
 
 /// Where `symbol` is used: the index's reference sites, with each open
-/// file's re-read from its buffer (live_uses); for a symbol only in an open document,
-/// its same-name references in that document (uncertain: lexical). The
-/// declaration first when asked for.
+/// file's re-read from its buffer (live_uses), and those of the documents that the index has not
+/// (unsaved_uses). For a symbol only in an open document, the uses in all of them, and what the
+/// index has of it under the name that it had. The declaration first when asked for.
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop);
 

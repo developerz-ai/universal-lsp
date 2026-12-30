@@ -531,11 +531,14 @@ add_library(ulsp_index
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
     src/lsp/rename_sites.cpp
+    src/lsp/renamed_defs.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
     src/lsp/types.cpp
     src/lsp/unsaved.cpp
+    src/lsp/unsaved_documents.cpp
+    src/lsp/unsaved_uses.cpp
     src/lsp/wire.cpp
     src/lsp/workspace_edit.cpp
     src/mcp/code_tools.cpp

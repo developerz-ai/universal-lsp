@@ -49,6 +49,7 @@ namespace ulsp::lsp::detail {
 
 class Compared;       // unsaved.hpp
 struct DeclaredNames; // locals.hpp
+struct RenamedDefs;   // renamed_defs.hpp
 
 /// Throws `error` as its typed class (`Result::value()` throws the base,
 /// which the dispatcher could not tell from a bug: a cancelled parse must
@@ -110,6 +111,12 @@ public:
     compared(const std::shared_ptr<const indexer::FileRecord>& record,
              const std::stop_token& stop) const;
 
+    /// What the document calls otherwise than `record` does, another text of it: read once, as
+    /// compared() is.
+    std::shared_ptr<const RenamedDefs>
+    renamed(const std::shared_ptr<const indexer::FileRecord>& record,
+            const std::stop_token& stop) const;
+
     /// What a highlight request reads of the whole document, once for this version.
     const HighlightScan& highlight_scan() const noexcept { return highlight_scan_; }
 
@@ -139,6 +146,10 @@ private:
     mutable std::shared_ptr<const DeclaredNames> declared_; // borrows facts_ and names_
     mutable std::mutex compared_mutex_;
     mutable std::shared_ptr<const Compared> compared_; // borrows facts_; under compared_mutex_
+    // The same.
+    mutable std::pair<std::shared_ptr<const indexer::FileRecord>,
+                      std::shared_ptr<const RenamedDefs>>
+        renamed_;
     HighlightScan highlight_scan_;
 };
 

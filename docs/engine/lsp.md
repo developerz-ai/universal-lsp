@@ -83,6 +83,14 @@ own.
 What a buffer says of types is not carried into other files, which have the types of the index until
 it is saved.
 
+A document that the index has not at all, one that was never saved (`:e new.ts`) or whose file was
+deleted while it is open, is asked at each place that writes a name what that means there
+(`engine/src/lsp/unsaved_uses.hpp`). So are all that hold unsaved text about a definition that only one
+of them has. A type or a function that was given another name by hand is the one that it was: its
+members keep the uses that the index has of them, and `references` of the thing itself are the uses in
+the open documents, by its new name, and those of the index by the old
+(`engine/src/lsp/renamed_defs.hpp`).
+
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
 the first load, a reload, a large checkout. Such a document is looked at once more when the

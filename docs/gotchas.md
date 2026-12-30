@@ -214,6 +214,17 @@ _(2026-12)_
 
 ---
 
+### The published Linux binary crashes on input that every test takes
+
+**Cause:** it links musl, whose threads had 128 KiB of stack; those of glibc, which the tests run on,
+have 8 MiB. Found when a list nested 1,000 deep ended `init`, and a daemon's `/proc/<pid>/maps` showed
+132 KiB a thread: all versions up to 1.5.2.
+**Fix:** `-z stack-size` in `cmake/ReleaseStatic.cmake`, checked by `scripts/release/package.ts`. A walk
+that goes as deep as its input is long still has to be a loop.
+_(2026-12)_
+
+---
+
 ### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
 
 **Cause:** Tree-sitter reads through a null node: `ts_node_named_child`, `ts_node_child_by_field_name`,

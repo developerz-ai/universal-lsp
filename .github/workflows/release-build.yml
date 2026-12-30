@@ -40,6 +40,7 @@ on:
       - scripts/release/native-build.ts
       - scripts/release/package.ts
       - scripts/release/sbom.ts
+      - scripts/release/thread-stack.ts
       - scripts/release/version-check.ts
 
 permissions:
@@ -77,7 +78,7 @@ jobs:
         with:
           path: rehearsed
           # The files of `on.pull_request.paths` (scripts/release-build.test.ts).
-          key: "rehearsed-${{ hashFiles('.github/workflows/release-build.yml', 'docker/image.Dockerfile', 'docker/release.Dockerfile', 'docker/smoke.sh', '.dockerignore', 'CMakePresets.json', 'cmake/BuildSpeed.cmake', 'cmake/ReleaseStatic.cmake', 'cmake/windows_pch_exceptions.hpp', 'packaging/nfpm/nfpm.yaml', 'scripts/binary-smoke.ts', 'scripts/grammar-smoke.ts', 'scripts/install/install.ps1', 'scripts/install/install.sh', 'scripts/lib/windows-throws.ts', 'scripts/lint/binary-size.ts', 'scripts/release/image.ts', 'scripts/release/install-smoke.ts', 'scripts/release/native-build.ts', 'scripts/release/package.ts', 'scripts/release/sbom.ts', 'scripts/release/version-check.ts') }}"
+          key: "rehearsed-${{ hashFiles('.github/workflows/release-build.yml', 'docker/image.Dockerfile', 'docker/release.Dockerfile', 'docker/smoke.sh', '.dockerignore', 'CMakePresets.json', 'cmake/BuildSpeed.cmake', 'cmake/ReleaseStatic.cmake', 'cmake/windows_pch_exceptions.hpp', 'packaging/nfpm/nfpm.yaml', 'scripts/binary-smoke.ts', 'scripts/grammar-smoke.ts', 'scripts/install/install.ps1', 'scripts/install/install.sh', 'scripts/lib/windows-throws.ts', 'scripts/lint/binary-size.ts', 'scripts/release/image.ts', 'scripts/release/install-smoke.ts', 'scripts/release/native-build.ts', 'scripts/release/package.ts', 'scripts/release/sbom.ts', 'scripts/release/thread-stack.ts', 'scripts/release/version-check.ts') }}"
           lookup-only: true
 
   # linux-x64 and linux-arm64: musl, fully static. The container image is made of these two

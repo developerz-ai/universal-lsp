@@ -18,7 +18,7 @@ namespace ulsp::analysis::types::detail {
 inline constexpr int kMaxNodeDepth = 200;
 // Above what kMaxNodeDepth levels cost where frames are small (230 KiB, GCC
 // unoptimised), so the levels decide there as before; under what the smallest
-// thread stack leaves (512 KiB, macOS; 1 MiB, Windows).
+// thread stack leaves (512 KiB, macOS; 1 MiB, Windows, and Linux by cmake/ReleaseStatic.cmake).
 inline constexpr std::uintptr_t kMaxWalkStack = std::uintptr_t{256} * 1024;
 // How many aliases one name may lead through (`type A = B; type B = C; ...`):
 // counted in a loop, so the same on every compiler.

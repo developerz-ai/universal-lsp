@@ -479,6 +479,9 @@ linked in statically.
 | `darwin-arm64`, `darwin-x64` | system libraries only (macOS has no static libc), ad-hoc signed | `ulsp.dSYM`   |
 | `windows-x64`                | clang, static CRT                                               | `ulsp.pdb`    |
 
+On Linux the linker asks for 1 MiB of stack a thread: musl by itself gives 128 KiB, which code nested
+deep enough overflows. No test on glibc sees that, so `package.ts` reads it from the file that ships.
+
 The oldest system each runs on is a promise ([stability.md](stability.md#platforms)). macOS's is
 `CMAKE_OSX_DEPLOYMENT_TARGET` in the preset, so a newer runner cannot raise it unseen;
 `scripts/release/platforms.test.ts` holds the page, the preset and `install.sh` together.

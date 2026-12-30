@@ -283,6 +283,8 @@ private:
     bool bound_elsewhere(const NameSubject& subject, std::string_view name, std::uint32_t begin);
     /// Null in another language.
     PythonFiles* python();
+    /// PythonFiles::read_early() of reference `ref`; nothing in another language.
+    std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);

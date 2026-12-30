@@ -227,6 +227,11 @@ PythonFiles* FileNames::python() {
     return python_.get();
 }
 
+std::optional<analysis::resolve::PythonBound> FileNames::read_early(std::uint32_t ref) {
+    auto* const modules = python();
+    return modules == nullptr ? std::nullopt : modules->read_early(text_, ref);
+}
+
 bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view name,
                                 std::uint32_t begin) {
     auto* const modules = python();
@@ -236,6 +241,9 @@ bool FileNames::bound_elsewhere(const NameSubject& subject, std::string_view nam
     const auto first = name.substr(0, name.find('.'));
     const auto ref = reference(subject.name, begin);
     const auto context = ref ? facts_->refs.context[*ref] : RefContext::read;
+    if (ref && read_early(*ref)) {
+        return true;
+    }
     // As the resolver has it (PythonUses::bound): an annotation is read once the module is there.
     const auto at = context == RefContext::type ? kNone : runs_at(*facts_, begin, enclosing(begin));
     auto has = python_bound(*modules, std::span(&file_, 1), first, at);

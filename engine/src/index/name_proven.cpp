@@ -209,7 +209,7 @@ std::optional<ProvenPlace> FileNames::proven(const AskedName& name, std::uint32_
     const auto ref = reference(std::string(name.text()), begin);
     if (!ref || facts_->refs.keyword_owner(*ref) != nullptr ||
         facts_->refs.context[*ref] == RefContext::import || !heads_at(begin).empty() ||
-        !parameters_at(begin).empty()) {
+        !parameters_at(begin).empty() || read_early(*ref)) {
         return std::nullopt;
     }
     const auto alone = proven_alone(*ref);

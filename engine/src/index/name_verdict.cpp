@@ -287,6 +287,12 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.listed) {
         return NameVerdict::known;
     }
+    // The edge says what an annotation is in the end, and not to all of Python it is that.
+    const auto early = subject.member || subject.nested ? std::nullopt : read_early(ref);
+    if (early && std::ranges::any_of(early->defs,
+                                     [&](const auto& def) { return subject.in_file(def.file); })) {
+        return NameVerdict::open;
+    }
     if (scope.single && scope.others != 0) {
         return NameVerdict::explained; // proven of this very place
     }

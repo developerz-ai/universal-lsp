@@ -34,7 +34,7 @@ import { fail, ok, warn } from '../lib/log.ts';
 export const LEAST = 0.6;
 /** Under it a part of the gain is gone, and the log says so. */
 const WHOLE = 0.9;
-/** Files that are asked about: with what they include, 816 functions and 74 % of all counts. */
+/** Files that are asked about: with what they include, 1,451 functions and 74 % of all counts. */
 const FILES = 16;
 /** A file with fewer is a grammar's parser: one function, or two, and up to a minute to compile. */
 const FEWEST = 4;

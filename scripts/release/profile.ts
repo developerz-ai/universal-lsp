@@ -262,7 +262,7 @@ async function projects(dir: string): Promise<string[]> {
 export function mergeOf(at: string, whole = true): string[] {
   // Who was killed as it wrote leaves half a file, which is an error where nothing failed.
   const files = whole ? [] : ['--failure-mode=all'];
-  return ['merge', '--sparse', ...files, '-o', `${at}/profdata`, `${at}/counts`];
+  return ['merge', ...files, '-o', `${at}/profdata`, `${at}/counts`];
 }
 
 /** Everything under `<dir>/counts` as one profile, by the tool of the compiler that will read it. */

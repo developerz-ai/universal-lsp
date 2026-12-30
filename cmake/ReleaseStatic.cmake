@@ -68,10 +68,24 @@ if(ULSP_RELEASE_STATIC)
         set(_ulsp_profile_dir "${CMAKE_BINARY_DIR}/profile-${_ulsp_profile_sum}")
         file(ARCHIVE_EXTRACT INPUT "${_ulsp_profile}" DESTINATION "${_ulsp_profile_dir}")
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ulsp_profile}")
+        # What never ran is in the profile with counts of zero, and is made small. The option is LLVM's
+        # own and not clang's: 18 did not have it, and no later one has to keep it. So it is asked for
+        # here, and a compiler that refuses it stops the build: without it the binary is another one.
+        set(_ulsp_probe "${CMAKE_BINARY_DIR}/knows-cold.cpp")
+        file(WRITE "${_ulsp_probe}" "int main() { return 0; }\n")
+        execute_process(
+            COMMAND "${CMAKE_CXX_COMPILER}" -mllvm -pgo-cold-func-opt=optsize
+                    -c "${_ulsp_probe}" -o "${_ulsp_probe}.o"
+            RESULT_VARIABLE _ulsp_refused OUTPUT_QUIET ERROR_VARIABLE _ulsp_why)
+        if(NOT _ulsp_refused EQUAL 0)
+            message(FATAL_ERROR "${CMAKE_CXX_COMPILER} does not take what makes the code small that never "
+                                "ran (${_ulsp_refused}): ${_ulsp_why}"
+                                "Fix: a clang of LLVM 19 or later, or -DULSP_PROFILE=off.")
+        endif()
         # The warnings are one for each function that changed: profile-fit.ts counts them better.
         add_compile_options("-fprofile-use=${_ulsp_profile_dir}/${_ulsp_system}.profdata"
                             -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled
-                            -Wno-backend-plugin)
+                            -Wno-backend-plugin "SHELL:-mllvm -pgo-cold-func-opt=optsize")
         message(STATUS "Release profile: ${_ulsp_profile}")
     endif()
 

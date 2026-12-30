@@ -25,6 +25,7 @@ set(_suites
     elixir_modules
     explore
     explore_order
+    extensions
     federation
     framework_rename
     fresh

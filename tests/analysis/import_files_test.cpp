@@ -107,7 +107,8 @@ TEST(ScriptRequires, OfEveryForm) {
     }
     for (const std::string code :
          {"require(`./${name}`);", "require(name);", "shop.require('./till');",
-          "function load(require) { require('./till'); }"}) {
+          "function load(require) { require('./till'); }",
+          "function load(module) { module.require('./till'); }"}) {
         const auto found = edges(
             {{"src/main.js", code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
         EXPECT_EQ(found.find("-imports["), std::string::npos) << code << "\n" << found;

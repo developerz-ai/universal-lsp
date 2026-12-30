@@ -1,0 +1,191 @@
+// Swift: what a call writes before its arguments is part of the name of what it calls.
+// `open(file:)` is not `open(url:)`, whichever is nearer, and of two whose labels one call fits the
+// types of the arguments decide, which nobody compares here.
+#include "edge_cases.hpp"
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::EdgeCase;
+
+class SwiftLabels : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(SwiftLabels, SayWhichIsMeant) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+/// `run` calls `call` on itself, in a class `Big` with the methods `own` that is built on `Till`
+/// with `base`. In an extension, in another file, it has `shut(late:)`.
+EdgeCase on_self(const char* what, const std::string& base, const std::string& own,
+                 const std::string& call, const std::string& to, const char* expected) {
+    return {what,
+            {{"Till.swift", "class Till {\n  " + base + "\n}\n"},
+             {"Big.swift",
+              "class Big: Till {\n  " + own + "\n  func run(s: String) { " + call + " }\n}\n"},
+             {"More.swift", "extension Big { func shut(late n: Int) {} }\n"}},
+            "Big.swift:Big.run",
+            to,
+            expected};
+}
+
+const std::string kOwn = "Big.swift:Big.open";
+const std::string kInherited = "Till.swift:Till.open";
+const std::string kOfFile = "func open(file: String) {}";
+const std::string kOfUrl = "func open(url: Int) {}";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAClassAndItsBase, SwiftLabels,
+    ::testing::Values(
+        on_self("the base has it", kOfFile, kOfUrl, "open(file: s)", kInherited, "certain"),
+        on_self("not the own one", kOfFile, kOfUrl, "open(file: s)", kOwn, "none"),
+        on_self("on self", kOfFile, kOfUrl, "self.open(file: s)", kInherited, "certain"),
+        on_self("the own one", kOfFile, kOfUrl, "self.open(url: 1)", kOwn, "certain"),
+        on_self("no label", "func open(_ s: String) {}", kOfUrl, "open(s)", kInherited, "certain"),
+        on_self("a label left out for a default", kOfFile,
+                "func open(url: Int, twice: Bool = false, then: Int = 1) {}",
+                "open(url: 1, then: 2)", kOwn, "certain"),
+        on_self("one that is needed", kOfFile, "func open(url: Int, twice: Bool) {}",
+                "open(url: 1)", kOwn, "candidate"),
+        on_self("in another order", kOfFile, "func open(url: Int, twice: Bool) {}",
+                "open(twice: true, url: 1)", kOwn, "candidate"),
+        on_self("the same labels of other types", "func open(_ s: String) {}",
+                "func open(_ n: Int) {}", "open(s)", kInherited, "candidate"),
+        on_self("one of the class, bare", "static func open(_ s: String) {}",
+                "func open(_ n: Int) {}", "open(1)", kOwn, "certain"),
+        on_self("one of the class, on self", "class func open(_ s: String) {}",
+                "func open(_ n: Int) {}", "self.open(1)", kOwn, "certain"),
+        on_self("any number", kOfFile, "func open(_ n: Int..., twice: Bool) {}",
+                "open(1, 2, 3, twice: true)", kOwn, "certain"),
+        on_self("a block behind the call", kOfFile, "func open(url: Int, then: () -> Void) {}",
+                "open(url: 1) { }", kOwn, "certain"),
+        on_self("a block that is taken for one of what comes back", kOfFile,
+                "func open(url: Int, then: () -> Void) {}", "let n = try open(url: 1) { }", kOwn,
+                "certain"),
+        on_self("a type that is given types", kOfFile, "func open<T>(as t: T.Type) {}",
+                "open(as: Row<Int, Till>.self)", kOwn, "certain"),
+        on_self("a block and no parentheses", kOfFile, "func open(then: () -> Void) {}", "open { }",
+                kOwn, "certain"),
+        on_self("a block where none is taken", "func open(then: () -> Void) {}", "func open() {}",
+                "open { }", kInherited, "certain"),
+        on_self("a second block has its label", kOfFile,
+                "func open(then: () -> Void, failed: () -> Void) {}", "open { } failed: { }", kOwn,
+                "certain"),
+        on_self("named with its labels, not called", kOfFile, "func open(_ n: Int) {}",
+                "let f = self.open(file:)", kInherited, "certain"),
+        on_self("a label in quotes", "func open(`in` s: String) {}", kOfUrl, "open(in: s)",
+                kInherited, "certain"),
+        on_self("as many as it has types", kOfFile, "func open<each T>(_ x: repeat each T) {}",
+                "open(1, s, 2)", kOwn, "certain"),
+        on_self("in an extension of another file", kOfFile, "func shut(now n: Int) {}",
+                "shut(late: 1)", "More.swift:Big.shut", "certain"),
+        on_self("not the one beside", kOfFile, "func shut(now n: Int) {}", "shut(late: 1)",
+                "Big.swift:Big.shut", "none")));
+
+/// `self.open(file:)` in a class that is built on `View` of a library, which may have it.
+EdgeCase of_library(const char* what, const std::string& more, const std::string& to,
+                    const char* expected) {
+    return {what,
+            {{"Big.swift", "class Big: View {\n  func open(url: Int) {}\n"
+                           "  func run() { self.open(file: 1) }\n}\n"},
+             {"More.swift", more + "\n"}},
+            "Big.swift:Big.run",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(OfAClassOfALibrary, SwiftLabels,
+                         ::testing::Values(of_library("the own one is not it", "",
+                                                      "Big.swift:Big.open", "candidate"),
+                                           of_library("what is added to it may be",
+                                                      "extension View { func open(file: Int) {} }",
+                                                      "More.swift:View.open", "candidate")));
+
+/// Functions of two files, one module, called in the first.
+EdgeCase function(const char* what, const std::string& call, const std::string& to,
+                  const char* expected) {
+    return {what,
+            {{"Package.swift", "let package = Package(name: \"Shop\")\n"},
+             {"Sources/Shop/A.swift",
+              "func free(a: Int) {}\nfunc free(b: Int) {}\nfunc load(_ n: Int) {}\n"
+              "func run(s: String) { " +
+                  call + " }\n"},
+             {"Sources/Shop/B.swift", "func free(c: Int) {}\nfunc load(_ s: String) {}\n"}},
+            "Sources/Shop/A.swift:run",
+            "Sources/Shop/" + to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfFunctions, SwiftLabels,
+    ::testing::Values(function("one of two in the file", "free(b: 1)", "A.swift:free", "certain"),
+                      function("one of another file", "free(c: 1)", "B.swift:free", "certain"),
+                      function("and none of its own", "free(c: 1)", "A.swift:free", "none"),
+                      function("none that fits", "free(d: 1)", "A.swift:free", "candidate"),
+                      function("the same labels", "load(s)", "A.swift:load", "candidate"),
+                      function("in another file", "load(s)", "B.swift:load", "candidate")));
+
+/// Which initializer runs, in a class that has two and is built on one with two.
+EdgeCase initializer(const char* what, const std::string& call, const std::string& to,
+                     const char* expected) {
+    return {what,
+            {{"Till.swift", "class Till {\n  init(a: Int) {}\n}\n"},
+             {"More.swift", "extension Till {\n  convenience init(b: Int) {}\n}\n"},
+             {"Big.swift", "class Big: Till {\n  init(c: Int) { " + call + " }\n}\n"}},
+            "Big.swift:Big.init",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfInitializers, SwiftLabels,
+    ::testing::Values(
+        initializer("the base's", "super.init(a: 1)", "Till.swift:Till.init", "certain"),
+        initializer("not another's", "super.init(a: 1)", "More.swift:Till.init", "none"),
+        initializer("one that is added", "super.init(b: 1)", "More.swift:Till.init", "certain"),
+        initializer("by the type", "_ = Till.init(b: 1)", "More.swift:Till.init", "certain")));
+
+/// What a class method is called on: the class, or a value of it.
+EdgeCase of_class(const char* what, const std::string& call, const std::string& to,
+                  const char* expected) {
+    return {what,
+            {{"a.swift", "class Till { func open(_ s: String) {} }\nclass Big: Till {\n"
+                         "  class func open(_ n: Int) {}\n}\n"
+                         "func run(b: Big) { " +
+                             call + " }\n"}},
+            "a.swift:run",
+            "a.swift:" + to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfTheClass, SwiftLabels,
+    ::testing::Values(of_class("on the class", "Big.open(1)", "Big.open", "certain"),
+                      of_class("no instance's", "Big.open(1)", "Till.open", "none"),
+                      of_class("the method of a value", "Till.open(b)", "Till.open", "certain")));
+
+/// `self.open(n)` of a list, in a type whose own `open` takes `own` and that has a protocol's too.
+EdgeCase asked(const char* what, const std::string& own, const std::string& to,
+               const char* expected) {
+    return {what,
+            {{"a.swift", "struct Item {}\ntypealias Items = [Item]\n"
+                         "protocol Till { func open(_ x: [Item]) }\n"
+                         "extension Till { func open(_ x: [Item]) {} }\nstruct Big: Till {\n"
+                         "  func open(_ x: " +
+                             own + ") {}\n  func run(n: Items) { self.open(n) }\n}\n"}},
+            "a.swift:Big.run",
+            "a.swift:" + to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WhatAProtocolAsksFor, SwiftLabels,
+    ::testing::Values(asked("is not what takes one of them", "Item", "Big.open", "candidate"),
+                      asked("may be meant beside it", "Item", "Till.open", "candidate"),
+                      asked("nor what takes a number", "Int", "Big.open", "candidate"),
+                      asked("is what takes the list", "[Item]", "Big.open", "certain"),
+                      asked("may be, by another name", "Items", "Big.open", "certain")));
+
+} // namespace

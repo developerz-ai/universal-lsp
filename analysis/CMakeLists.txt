@@ -262,6 +262,7 @@ add_library(ulsp_analysis
     src/resolve/members_apart.cpp
     src/resolve/records.cpp
     src/resolve/record_entries.cpp
+    src/resolve/record_imports.cpp
     src/resolve/reexports.cpp
     src/resolve/packed_edges.cpp
     src/resolve/resolve_file.cpp

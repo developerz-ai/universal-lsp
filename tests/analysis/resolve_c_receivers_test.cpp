@@ -104,6 +104,12 @@ TEST(CReceivers, AVariableNamedAsItsTypeHasIt) {
               Targets{"main.c:1"});
     EXPECT_EQ(uses("struct node { int n; };\nint run(struct node *node) { return node->n; }\n"),
               Targets{"main.c:1"});
+    const std::string two = "typedef struct { int n; } node;\ntypedef struct { int n; } other;\n";
+    EXPECT_EQ(uses(two + "int run(void) { node *node = 0; return node->n; }\n"),
+              Targets{"main.c:1"});
+    // Of another type it has nothing of the one it is called as.
+    EXPECT_EQ(uses(two + "int run(other *node) { return node->n; }\n"),
+              (Targets{"? main.c:2", "main.c:2"}));
 }
 
 // One that is declared elsewhere says nothing here: `node` is a tag, and no type of its own.

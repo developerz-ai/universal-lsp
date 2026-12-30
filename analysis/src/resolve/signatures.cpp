@@ -272,7 +272,7 @@ std::optional<TypeIn> Signatures::given_bare(const Outcome& callee, std::string_
         // Two of a name are no overloads.
         return one ? PythonUses(in_).given_by(callee.targets.front()) : std::nullopt;
     }
-    if (!one && !several(callee)) {
+    if (callee.targets.empty() || (!one && !several(callee))) {
         return std::nullopt;
     }
     if (in_.self_.language != "kotlin") {

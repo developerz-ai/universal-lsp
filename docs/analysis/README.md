@@ -585,7 +585,9 @@ count as changed.
   as in a type checker; [known-limits.md](known-limits.md#types-of-a-value) has what that costs. The
   question is asked for the class it is read of (`PythonUses::read_of`): of two classes below one, what
   the first gives itself says nothing of the second. Where more than 64 classes write the name, the
-  older rule holds, that of the other languages: any write on an unknown object makes a guess.
+  older rule holds, that of the other languages: any write on an unknown object makes a guess. A
+  reference whose edge counts such a write for nothing is kept (`Resolver::trusted_refs`): a rename
+  asks about it.
 - **A class that a Python name holds** (`FileTypes::class_itself`): after `kind = Store`, in the body
   of a class or in a variable, `kind()` makes a Store and `kind.make()` is the class's. `Defs::type`
   says `Store .`, the class itself, to other files, and a call of what holds anything else gives

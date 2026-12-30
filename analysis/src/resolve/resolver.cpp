@@ -400,4 +400,11 @@ std::span<const ProvenRef> Resolver::proven_refs(FileId file) const {
     return ws_->records[file].proven_refs;
 }
 
+std::span<const std::uint32_t> Resolver::trusted_refs(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::trusted_refs", file);
+    }
+    return ws_->records[file].trusted_refs;
+}
+
 } // namespace ulsp::analysis::resolve

@@ -46,6 +46,12 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
                   const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
                   const std::stop_token& stop);
 
+/// Adds to `sites` the uses that an edge is certain of and a rename is not
+/// (index/trusted_sites.hpp), and takes the proof from those that are there. Of a buffer that is
+/// not what was indexed the place is where it stood then.
+void add_trusted(Places& places, const FilesByUri& files, const Symbol& symbol,
+                 std::vector<Site>& sites);
+
 /// Drops of `sites`, all that the rename writes, those that the index proves to mean a definition
 /// that is none of them, whatever they were found by (index/proven_elsewhere.hpp). What the scopes
 /// say of `own` stays.

@@ -198,6 +198,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
+    rec.trusted_refs.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {
         switch (o.kind) {
@@ -263,6 +264,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
+            ws.on_trust = false;
             auto o = lookup.resolve(r);
             if (rec.language == "python" && !o.found()) {
                 if (auto value = PythonUses(lookup).value(r); value.found()) {
@@ -286,6 +288,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
             proven.add(r, o);
+            if (ws.on_trust && o.certain()) {
+                rec.trusted_refs.push_back(r);
+            }
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {

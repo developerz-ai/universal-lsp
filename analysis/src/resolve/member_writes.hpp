@@ -106,10 +106,19 @@ private:
     Table<Kin> heirs_;
 };
 
+/// Who gives a member something else than the code that its type was compared with.
+enum class WrittenBy : std::uint8_t {
+    nobody,
+    /// Python: who does so on an object of no known class (MemberWrite::object). Taken for nobody,
+    /// and noted (Workspace::on_trust).
+    stranger,
+    another,
+};
+
 /// Per file, member asked about and the class that it is read of, for one batch: the answer and the
 /// names it depends on.
 struct WrittenAnswer {
-    bool written = false;
+    WrittenBy by = WrittenBy::nobody;
     std::vector<Sid> asked;
 };
 

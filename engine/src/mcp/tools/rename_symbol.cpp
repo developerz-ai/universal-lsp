@@ -16,6 +16,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/trusted_sites.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
@@ -236,6 +237,15 @@ private:
         for (const auto& use : uses_.again) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
                                                           Site::Kind::definition, use.code});
+        }
+        for (const auto& s : indexer::trusted_sites(snap_, node_)) {
+            const auto* text = text_of(s.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            const auto at = indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
+            found[{s.file, at.begin}] = {s.file, at.begin, s.line + 1, Site::Kind::trusted,
+                                         line_at(*text, at.begin)};
         }
         for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
             const auto* text = text_of(site.file, f);

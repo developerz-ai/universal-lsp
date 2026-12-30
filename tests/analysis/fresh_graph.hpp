@@ -63,7 +63,7 @@ struct Answers {
 };
 
 /// What `g` answers. Not what the keyword labels of the files `unlabelled` name, nor which of
-/// their references are proven.
+/// their references are proven or taken on trust.
 inline Answers answers(const graph::CodeGraph& g, const Project& files,
                        const std::set<std::string>& unlabelled) {
     const auto& resolver = g.resolver();
@@ -107,6 +107,11 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
                 out.edges.push_back({.from = {.path = path, .line = row.reference},
                                      .kind = "means",
                                      .to = place(row.to)});
+            }
+            for (const auto reference : resolver.trusted_refs(*file)) {
+                out.edges.push_back({.from = {.path = path, .line = reference},
+                                     .kind = "trusted",
+                                     .to = {.path = path}});
             }
         }
         const auto kept = resolver.resolution(*file);

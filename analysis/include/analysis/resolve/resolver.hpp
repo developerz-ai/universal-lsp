@@ -108,6 +108,10 @@ public:
     /// By reference: every one of a name in a scope where they do not all mean the same. Of any
     /// other the edges of the scope say it.
     std::span<const ProvenRef> proven_refs(FileId file) const;
+    /// The references of Python that are certain as a type checker is: another file writes the
+    /// attribute they go through, on an object that nobody tells the class of. An answer goes by
+    /// their edges; who writes a name anew asks.
+    std::span<const std::uint32_t> trusted_refs(FileId file) const;
 
 private:
     /// Else a file that comes is no news to any: of a first index all resolve as it is.

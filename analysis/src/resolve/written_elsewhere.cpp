@@ -238,7 +238,8 @@ bool few_have(Workspace& ws, Sid name, Sid spoken) {
 }
 
 /// `reads`: the class that the member is read of, that of `member` or one below it.
-bool written(Workspace& ws, FileId home, const Member& member, Sid reads, std::vector<Sid>& asked) {
+WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
+                  std::vector<Sid>& asked) {
     const auto name = ws.strings.intern(member.name);
     asked.push_back(name);
     const auto spoken = ws.records[home].speech;
@@ -272,12 +273,12 @@ bool written(Workspace& ws, FileId home, const Member& member, Sid reads, std::v
         (member.klass.empty() && // the module writes its own by an import of itself
          std::ranges::binary_search(ws.records[home].member_writes,
                                     MemberWrite{.member = name, .on = unknown}))) {
-        return true;
+        return WrittenBy::another;
     }
     for (const auto& w : ws.member_writes.writers(name)) { // all of them, now
         if (MemberWrite::of_class(w.on) && ws.records[w.file].speech == spoken &&
             may_be(w.file, w.on, python)) {
-            return true;
+            return WrittenBy::another;
         }
     }
     // A class below gives the member a value of its own (`api = Fake()` in its body, a Ruby
@@ -297,16 +298,18 @@ bool written(Workspace& ws, FileId home, const Member& member, Sid reads, std::v
             const bool field = there.def_qname[e.ref.def] != name;
             const bool same = member.klass == kLuaGlobals ? !field && !ws.file_local(e) : field;
             if ((ruby || (lua && same)) && e.ref.file != home) {
-                return true;
+                return WrittenBy::another;
             }
             continue;
         }
         const auto on = there.def_name[parent];
         if (may_be(e.ref.file, on, false) && (ruby || !relations || !relations->below(on))) {
-            return true;
+            return WrittenBy::another;
         }
     }
-    return false;
+    return given && written_on_any(ws, name, MemberWrite::object, spoken, home, 1)
+               ? WrittenBy::stranger
+               : WrittenBy::nobody;
 }
 
 } // namespace
@@ -333,12 +336,13 @@ bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
         const auto reads = below ? of->reads : declares;
         const auto [it, fresh] = ws.written_answers.try_emplace({home, std::string(one), reads});
         if (fresh) {
-            it->second.written = written(ws, home, member, reads, it->second.asked);
+            it->second.by = written(ws, home, member, reads, it->second.asked);
         }
         consulted.insert(it->second.asked.begin(), it->second.asked.end());
-        if (it->second.written) {
+        if (it->second.by == WrittenBy::another) {
             return true;
         }
+        ws.on_trust = ws.on_trust || it->second.by == WrittenBy::stranger;
     }
     return false;
 }
@@ -351,13 +355,18 @@ bool written_by_others(Workspace& ws, FileId home, std::uint32_t offset, std::st
     if (home != ws.asking) { // an offset says nothing of another file's strings
         return written_elsewhere(ws, home, members, consulted);
     }
-    const auto known = ws.written_here.find(offset);
-    if (known != ws.written_here.end()) {
-        return known->second; // and all that it depends on is among the file's by then
-    }
-    const bool out = written_elsewhere(ws, home, members, consulted);
-    ws.written_here.emplace(offset, out);
-    return out;
+    auto known = ws.written_here.find(offset);
+    if (known == ws.written_here.end()) {
+        const bool before = std::exchange(ws.on_trust, false);
+        const bool another = written_elsewhere(ws, home, members, consulted);
+        const auto by = another       ? WrittenBy::another
+                        : ws.on_trust ? WrittenBy::stranger
+                                      : WrittenBy::nobody;
+        ws.on_trust = before;
+        known = ws.written_here.emplace(offset, by).first;
+    } // else all that it depends on is among the file's by then
+    ws.on_trust = ws.on_trust || known->second == WrittenBy::stranger;
+    return known->second == WrittenBy::another;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -126,6 +126,9 @@ struct Resolved {
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
     std::vector<ProvenRef> proven_refs; // by reference (proven_refs.hpp)
+    /// The references with a certain edge that rests on what a class gives its objects, where a
+    /// file writes the same on an object of no known class (WrittenBy::stranger); ascending.
+    std::vector<std::uint32_t> trusted_refs;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;

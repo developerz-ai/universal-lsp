@@ -5,8 +5,7 @@
 #define ULSP_ENGINE_SRC_INDEX_CODE_BEFORE_HPP
 
 #include "analysis/extract/rules.hpp"
-
-#include <tree_sitter/api.h>
+#include "index/syntax_text.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +13,9 @@
 #include <string_view>
 
 namespace ulsp::indexer {
+
+/// Whether `code` may end with a comment that needs no line of its own.
+bool closes_a_comment(std::string_view code);
 
 struct Accessor {
     enum class Kind : std::uint8_t { none, member, path };
@@ -23,11 +25,14 @@ struct Accessor {
 
 class CodeBefore {
 public:
-    /// `root` is of the tree that reads the text there, null where nobody has one: a comment is not
-    /// told from code then. `quotes_lost`: extract::quotes_lost_at() of it.
+    /// Where nobody has a tree of the text: a comment is not told from code then.
+    CodeBefore(std::string_view text, const analysis::extract::ReceiverRules& rules)
+        : text_(text), rules_(rules) {}
+
+    /// `tree`, one of `read`, is what reads the text there. Both must outlive this.
     CodeBefore(std::string_view text, const analysis::extract::ReceiverRules& rules,
-               TSNode root = {}, std::uint32_t quotes_lost = 0)
-        : text_(text), rules_(rules), root_(root), quotes_lost_(quotes_lost) {}
+               const SyntaxText& read, const SyntaxText::Tree& tree)
+        : text_(text), rules_(rules), read_(&read), tree_(&tree) {}
 
     /// Where the code before `at` ends: past blanks, and the comments among them.
     std::size_t end(std::size_t at) const;
@@ -49,8 +54,8 @@ private:
 
     std::string_view text_;
     const analysis::extract::ReceiverRules& rules_;
-    TSNode root_;
-    std::uint32_t quotes_lost_;
+    const SyntaxText* read_ = nullptr;
+    const SyntaxText::Tree* tree_ = nullptr;
 };
 
 } // namespace ulsp::indexer

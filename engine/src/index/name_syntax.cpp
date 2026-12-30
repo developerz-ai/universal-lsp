@@ -103,16 +103,15 @@ const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
 std::size_t NameSyntax::code_before(std::uint32_t at) {
     const auto& rules = language_.rules().receivers;
     const auto end = CodeBefore(text_, rules).end(at);
-    const auto line = text_.substr(0, end).substr(text_.substr(0, end).rfind('\n') + 1); // npos + 1
-    // The tree is asked only where something there may be a comment.
-    const bool may_comment = std::ranges::any_of(
-        std::to_array<std::string_view>({"//", "*/", "--", "]]"}),
-        [&](std::string_view mark) { return line.find(mark) != std::string_view::npos; });
+    const auto code = text_.substr(0, end);
+    // The tree is asked only where something there may be a comment. The line is read by the first
+    // name of the next one alone: all of a program may be on one.
+    const bool first = text_.substr(end, at - end).find('\n') != std::string_view::npos;
+    const auto line = first ? code.substr(code.rfind('\n') + 1) : std::string_view{}; // npos + 1
+    const bool may_comment = closes_a_comment(code) || line.find("//") != std::string_view::npos ||
+                             line.find("--") != std::string_view::npos;
     const Tree* tree = may_comment ? covering(static_cast<std::uint32_t>(end - 1)) : nullptr;
-    return tree == nullptr || !tree->tree
-               ? end
-               : CodeBefore(text_, rules, ts_tree_root_node(tree->tree.get()), tree->quotes_lost)
-                     .end(at);
+    return tree == nullptr || !tree->tree ? end : CodeBefore(text_, rules, parsed(), *tree).end(at);
 }
 
 const analysis::parse::LocalsIndex* NameSyntax::locals(const Tree& tree) {
@@ -252,8 +251,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     if (ts_node_is_null(node)) {
         return {};
     }
-    const CodeBefore before(text_, tree.language->rules().receivers,
-                            ts_tree_root_node(tree.tree.get()), tree.quotes_lost);
+    const CodeBefore before(text_, tree.language->rules().receivers, parsed(), tree);
     const auto spans = [&](TSNode at) {
         return ts_node_start_byte(at) == begin && ts_node_end_byte(at) == end;
     };

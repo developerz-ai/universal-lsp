@@ -18,6 +18,7 @@ set(_suites
     agent
     base_names
     before_a_name
+    block_heads
     budget
     call_sites
     conformance

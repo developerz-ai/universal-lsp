@@ -16,6 +16,7 @@
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -240,6 +241,33 @@ TEST(EngineMappedFile, FifoWithNoWriterIsAnIoErrorNotAHang) {
     const auto file = MappedFile::open(fifo); // a blocking open() never returns here
     ASSERT_FALSE(file.has_value());
     EXPECT_EQ(file.error().code(), ErrorCode::io);
+}
+#endif
+
+#if defined(__linux__)
+// Reading a page the system cannot give is a signal: who maps a file asks first.
+TEST(EngineMappedFile, APageThatIsGoneIsKnownBeforeItIsRead) {
+    const TempDir dir;
+    const auto page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
+    const auto size = MappedFile::mmap_threshold * 4 + 3;
+    const auto path = dir.write("cache.bin", pattern(size));
+    const auto file = MappedFile::map(path);
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    EXPECT_TRUE(file.value().readable());
+    std::filesystem::resize_file(path, 2 * page);
+    if (file.value().readable()) {
+        GTEST_SKIP() << "before Linux 5.14 nobody can ask: no MADV_POPULATE_READ";
+    }
+    EXPECT_TRUE(file.value().readable(0, 2 * page));
+    EXPECT_TRUE(file.value().readable(page + 1, page - 1));
+    EXPECT_FALSE(file.value().readable(page + 1, page));
+    EXPECT_FALSE(file.value().readable(size - 1, 1));
+    EXPECT_TRUE(file.value().readable(size, 0));
+    EXPECT_TRUE(file.value().readable(size - 1, 2)) << "past the mapping: not its to say";
+    const auto copy = MappedFile::open(path);
+    ASSERT_TRUE(copy.has_value());
+    std::filesystem::resize_file(path, 0);
+    EXPECT_TRUE(copy.value().readable());
 }
 #endif
 

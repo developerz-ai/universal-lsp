@@ -120,6 +120,8 @@ where no edge says why, or whose files were not all read.
 | `languages.<id>.files`, `languages.<id>.symbols`, `languages.<id>.parse_errors`, `languages.<id>.unparsed`, `languages.<id>.failed` | integer  | as above                                                                                                                                               |
 | `failures`                                                                                                                          | array?   | every file whose extraction failed; it is indexed without symbols                                                                                      |
 | `failures[].path`, `failures[].reason`                                                                                              | string   | the file, and why                                                                                                                                      |
+| `unparsed_files`                                                                                                                    | array?   | up to 20 of the files skipped on purpose, first those in a language that has callers                                                                   |
+| `unparsed_files[].path`, `unparsed_files[].reason`                                                                                  | string   | the file, and why                                                                                                                                      |
 
 ## `init`, `index`, `sync`, `settle`
 
@@ -289,6 +291,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `risk.tests`               | integer                     | how many `tests` has: 0 is "none found". The level goes by proven tests alone                                          |
 | `not_indexed`              | array                       | files of the diff the index does not have                                                                              |
 | `not_indexed[]`            | string                      | a path                                                                                                                 |
+| `taken_whole`              | array                       | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed       |
+| `taken_whole[]`            | string                      | a path                                                                                                                 |
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
@@ -302,34 +306,36 @@ Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci
 true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` is not 0,
 or `all` is true and `total` 0.
 
-| Field                 | Type              | Meaning                                                                                               |
-| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`  |
-| `paths[]`             | string            | a path                                                                                                |
-| `total`               | integer           | how many there are of them                                                                            |
-| `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file    |
-| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
-| `sure[]`              | string            | a path                                                                                                |
-| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that     |
-| `by_association[]`    | [symbol](#symbol) | -                                                                                                     |
-| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
-| `not_indexed`         | array             | files given that the index does not have                                                              |
-| `not_indexed[]`       | string            | a path                                                                                                |
-| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
-| `tests_not_indexed[]` | string            | a path                                                                                                |
-| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`           |
-| `unlisted[]`          | string            | a path                                                                                                |
-| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
-| `documents[]`         | string            | a path                                                                                                |
-| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |
-| `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
-| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |
-| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route     |
-| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it    |
-| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path    |
-| `no_test_rule[]`      | string            | a language's id                                                                                       |
-| `index`               | [index](#index)   | the index the answer is from                                                                          |
+| Field                 | Type              | Meaning                                                                                                          |
+| --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`             |
+| `paths[]`             | string            | a path                                                                                                           |
+| `total`               | integer           | how many there are of them                                                                                       |
+| `truncated`           | boolean           | `--limit` cut `paths`                                                                                            |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file               |
+| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
+| `sure[]`              | string            | a path                                                                                                           |
+| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |
+| `by_association[]`    | [symbol](#symbol) | -                                                                                                                |
+| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true                  |
+| `not_indexed`         | array             | files given that the index does not have                                                                         |
+| `not_indexed[]`       | string            | a path                                                                                                           |
+| `taken_whole`         | array             | files of the diff that do not have its lines, as they were indexed: every definition of them is taken as changed |
+| `taken_whole[]`       | string            | a path                                                                                                           |
+| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
+| `tests_not_indexed[]` | string            | a path                                                                                                           |
+| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
+| `unlisted[]`          | string            | a path                                                                                                           |
+| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |
+| `documents[]`         | string            | a path                                                                                                           |
+| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure             |
+| `doubts[]`            | [symbol](#symbol) | -                                                                                                                |
+| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                                    |
+| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                |
+| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it               |
+| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path               |
+| `no_test_rule[]`      | string            | a language's id                                                                                                  |
+| `index`               | [index](#index)   | the index the answer is from                                                                                     |
 
 ## `path`
 
@@ -577,6 +583,8 @@ Exit 1: one that should go was left.
 | `workspaces[].index.languages.<id>.files`, `workspaces[].index.languages.<id>.symbols`, `workspaces[].index.languages.<id>.parse_errors`, `workspaces[].index.languages.<id>.unparsed`, `workspaces[].index.languages.<id>.failed` | integer  | -                                                                                                                                                                                        |
 | `workspaces[].index.failures`                                                                                                                                                                                                      | array    | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.failures[].path`, `workspaces[].index.failures[].reason`                                                                                                                                                       | string   | -                                                                                                                                                                                        |
+| `workspaces[].index.unparsed_files`                                                                                                                                                                                                | array    | as in [index](#index)                                                                                                                                                                    |
+| `workspaces[].index.unparsed_files[].path`, `workspaces[].index.unparsed_files[].reason`                                                                                                                                           | string   | -                                                                                                                                                                                        |
 | `workspaces[].index.left_out_source`, `workspaces[].index.left_out[].tracked`, `workspaces[].index.left_out[].source`                                                                                                              | integer  | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.left_out`                                                                                                                                                                                                      | array    | as in [index](#index)                                                                                                                                                                    |
 | `workspaces[].index.left_out[].path`, `workspaces[].index.left_out[].by`, `workspaces[].index.left_out[].bring_back`, `workspaces[].index.git_index_problem`                                                                       | string   | as in [index](#index)                                                                                                                                                                    |

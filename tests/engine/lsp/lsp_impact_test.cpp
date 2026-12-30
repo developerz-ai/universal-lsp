@@ -52,6 +52,20 @@ TEST_F(LspImpact, ALineOfAPartialClassIsAChangeOfTheClass) {
     EXPECT_TRUE(items[0].require("name").as_string().ends_with("Desk.Make")) << dump(r);
 }
 
+// Of lines that the file does not have nobody knows which definition they are.
+TEST_F(LspImpact, AFileThatADiffDoesNotFitChangesWholeAndIsNamed) {
+    const Reply r =
+        request("ulsp/impact", R"({"diff":"--- a/pkg/lone.py\n+++ b/pkg/lone.py\n@@ -3 +3 @@\n)"
+                               R"(-        return 7\n+        return 8\n"})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    const auto whole = r.result().field("takenWhole");
+    ASSERT_TRUE(whole.present()) << dump(r);
+    ASSERT_EQ(whole.elements().size(), 1U) << dump(r);
+    EXPECT_EQ(whole.elements()[0].as_string(), "pkg/lone.py");
+    EXPECT_EQ(r.result().require("seeds").as_uint32(), 6U)
+        << "the file, Lone, Other, the two _aid and _spare: " << dump(r);
+}
+
 TEST_F(LspImpact, NoTestFoundIsUnknown) {
     const Reply r = request("ulsp/impact", R"({"symbol":"_spare"})");
     ASSERT_EQ(r.error(), 0) << r.message();

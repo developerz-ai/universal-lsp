@@ -47,6 +47,18 @@ inline std::optional<std::string> read_config_if_exists(const std::filesystem::p
     return read_text_if_exists(path);
 }
 
+/// The same for a file at `relative` to `root` that git reads its rules from (`.gitignore`,
+/// `.gitattributes`): none in a link, a directory or a pipe of that name, as git has it.
+inline std::optional<std::string> read_git_rules(const std::filesystem::path& root,
+                                                 const std::filesystem::path& relative) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(root / relative, ec);
+    if (!std::filesystem::is_regular_file(status) || !core::stays_beneath(root, relative)) {
+        return std::nullopt;
+    }
+    return read_config_if_exists(root / relative);
+}
+
 /// The same for ulsp's own files at `relative` to a workspace root, which an error
 /// quotes: through a link, a repository would have it quote a file from elsewhere.
 inline std::optional<std::string> read_own_config(const std::filesystem::path& root,

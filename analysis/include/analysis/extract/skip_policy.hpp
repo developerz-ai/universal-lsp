@@ -17,15 +17,12 @@ std::string_view to_string(SkipReason reason) noexcept;
 struct SkipPolicy {
     /// Larger files are not parsed: the engine does not even index them (workspace/defaults.hpp).
     std::size_t max_bytes = std::size_t{4} << 20;
-    /// Minified: some line at least this long ...
-    std::size_t minified_line_bytes = 1000;
-    /// ... and an average line length at least this long. Both, so one long
-    /// generated table in an otherwise normal file still parses.
-    std::size_t minified_average_line = 200;
+    bool read_minified = false;
 };
 
-/// SkipReason::none when `bytes` should be parsed. Binary: a NUL byte in the
-/// first 8 KiB. Minified: judged on the first 64 KiB.
+/// SkipReason::none when `bytes` should be parsed. Binary: a NUL byte in the first 8 KiB.
+/// Minified: long lines, of 4 KiB and more, and either next to nothing beside them or half of the
+/// text packed code. A source with a picture, a table or a paragraph on one line is a source.
 SkipReason classify(std::string_view bytes, const SkipPolicy& policy = {});
 
 } // namespace ulsp::analysis::extract

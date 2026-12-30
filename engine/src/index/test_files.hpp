@@ -127,7 +127,8 @@ public:
     std::vector<std::string> languages_without_a_rule() const;
 
     /// Whether `path`, which the index does not have, may be a test that stands below `root`: no
-    /// plugin reads it, or it was left out. One that was deleted is none.
+    /// plugin reads it, or it was left out. One that was deleted is none, and a link is not
+    /// followed: its name says whether it may.
     bool may_be_unseen(const std::filesystem::path& root, const std::string& path) const;
 
 private:

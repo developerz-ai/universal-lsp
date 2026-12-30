@@ -23,11 +23,8 @@ protected:
             spit(repo() / name, text);
         }
         EXPECT_EQ(run({"init"}).exit, Exit::ok);
-        const auto n = std::to_string(line);
         const auto r = line == 0 ? run({"affected", path})
-                                 : run({"affected", "--diff", "-"}, "--- a/" + path + "\n+++ b/" +
-                                                                        path + "\n@@ -" + n + " +" +
-                                                                        n + " @@\n-x\n+y\n");
+                                 : run({"affected", "--diff", "-"}, line_diff(repo(), path, line));
         EXPECT_EQ(r.exit, Exit::ok) << r.err;
         EXPECT_EQ(r.err, "");
         return r.out;

@@ -4,18 +4,18 @@ index: epoch 2 · pending 0 files
 
 path 1: 2 hops
    function kp_top (pkg/kpaths.py:13) #0a1ecd
-     13	def kp_top():
+     14	    kp_short()
  → function kp_short (pkg/kpaths.py:5) #2ad62b  [calls]
-     5	def kp_short():
+     6	    return kp_target()
  → function kp_target (pkg/kpaths.py:1) #5eb60c  [calls]
      1	def kp_target():
 
 path 2: 3 hops
    function kp_top (pkg/kpaths.py:13) #0a1ecd
-     13	def kp_top():
+     15	    return kp_long()
  → function kp_long (pkg/kpaths.py:9) #f8724a  [calls]
-     9	def kp_long():
+     10	    return kp_short()
  → function kp_short (pkg/kpaths.py:5) #2ad62b  [calls]
-     5	def kp_short():
+     6	    return kp_target()
  → function kp_target (pkg/kpaths.py:1) #5eb60c  [calls]
      1	def kp_target():

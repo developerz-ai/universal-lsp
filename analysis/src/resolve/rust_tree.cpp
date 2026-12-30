@@ -191,28 +191,39 @@ const std::set<RustItem>& RustTree::parents_of(FileId file) {
 
 std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
     const FileFacts& facts = *files_.facts(file);
+    const auto& defs = facts.defs;
     const auto path = files_.path(file);
-    const auto here = paths::dirname(path);
+    const auto moved = [&](std::uint32_t module) {
+        return (defs.modifiers[module] & extract::modifier::relocated) != 0;
+    };
+    std::vector<std::uint32_t> modules{def}; // and those around it
+    for (auto up = defs.parent[def]; up != kNone; up = defs.parent[up]) {
+        modules.push_back(up);
+    }
+    // Each has a folder in that of the one around it, called as the module or as its `#[path]`
+    // says. Of the outermost alone a `#[path]` starts where the file lies, whatever that is called.
+    const bool beside = is_root(file) || paths::basename(path) == "mod.rs" || moved(modules.back());
+    std::optional<std::string> place(beside ? paths::dirname(path)
+                                            : paths::without_extension(path));
+    for (; place && !modules.empty(); modules.pop_back()) {
+        const auto module = modules.back();
+        const auto name = moved(module) ? facts.receiver_of(module) : facts.str(defs.name[module]);
+        place = defs.kind[module] != DefKind::module || name.empty() // which is not told
+                    ? std::nullopt
+                    : paths::join(*place, name);
+    }
     std::set<RustItem> out;
-    const auto add = [&](std::string_view dir, std::string_view relative) {
-        if (const auto found = at(dir, relative)) {
+    const auto add = [&](const std::string& its) {
+        if (const auto found = files_.file(its)) {
             out.emplace(*found, kNone);
         }
     };
-    if ((facts.defs.modifiers[def] & extract::modifier::relocated) != 0) {
-        if (facts.defs.parent[def] == kNone) { // else it is beside the folder of its module
-            add(here, facts.receiver_of(def));
-        }
-        return out;
+    if (place && moved(def)) {
+        add(*place);
+    } else if (place) {
+        add(*place + ".rs");
+        add(*place + "/mod.rs");
     }
-    std::string below(facts.str(facts.defs.qualified_name[def])); // `a::till`
-    for (auto cut = below.find("::"); cut != std::string::npos; cut = below.find("::")) {
-        below.replace(cut, 2, "/");
-    }
-    const auto dir =
-        is_root(file) || paths::basename(path) == "mod.rs" ? here : paths::without_extension(path);
-    add(dir, below + ".rs");
-    add(dir, below + "/mod.rs");
     return out;
 }
 

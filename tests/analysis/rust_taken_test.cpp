@@ -248,6 +248,27 @@ INSTANTIATE_TEST_SUITE_P(
               0,
               kT}));
 
+// `#[path]` on a module in `mod a { }` starts at the folder of `a`, whatever file that is in.
+const std::string kChosen = "pub mod a {\n    #[path = \"chosen.rs\"]\n    pub mod b;\n}\n";
+
+INSTANTIATE_TEST_SUITE_P(OfAPathInAModule, RustTaken,
+                         testing::Values(Asked{"of the root",
+                                               {{"src/lib.rs", kChosen + "pub mod user;\n"},
+                                                {"src/a/chosen.rs", "pub struct T;\n"},
+                                                {"src/chosen.rs", "pub struct T;\n"},
+                                                {kUser, "use crate::a::b::T;\n"}},
+                                               kUser,
+                                               0,
+                                               "src/a/chosen.rs:T"},
+                                         Asked{"of a file that is no mod.rs",
+                                               {{"src/hub.rs", kChosen},
+                                                {"src/hub/a/chosen.rs", "pub struct T;\n"},
+                                                {"src/a/chosen.rs", "pub struct T;\n"},
+                                                {kUser, "use crate::hub::a::b::T;\n"}},
+                                               kUser,
+                                               0,
+                                               "src/hub/a/chosen.rs:T"}));
+
 INSTANTIATE_TEST_SUITE_P(
     NotHere, RustTaken,
     testing::Values(

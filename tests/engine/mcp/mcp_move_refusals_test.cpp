@@ -78,11 +78,18 @@ TEST_F(EngineMcpMoveRefusals, ADirectoryIntoItself) {
     refuses("src/till", "src/till/old", "src/till/old is inside of what is to be moved");
 }
 
+// A preview is of what is known. A write asks the disk, and is of the text that was saved.
 TEST_F(EngineMcpMoveRefusals, AFileThatChangedSinceItWasIndexed) {
     begin({{"src/util.ts", "export const a = 1\n"}, {"src/a.ts", "import './util'\n"}});
     files_["src/a.ts"] = "// saved\nimport './util'\n";
     write_all(files_); // and no watcher says so
-    refuses("src/util.ts", "src/lib/util.ts", "src/a.ts changed on disk since it was indexed");
+    const auto preview = move("src/util.ts", "src/lib/util.ts");
+    EXPECT_NE(preview.text.find("src/a.ts changed on disk since it was indexed"), std::string::npos)
+        << preview.text;
+    expect_all(files_, preview.text);
+    const auto r = move("src/util.ts", "src/lib/util.ts", R"(,"apply":true)");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/a.ts", "// saved\nimport './lib/util'\n"}}, r.text);
 }
 
 // In these languages the path is a part of what the file declares.

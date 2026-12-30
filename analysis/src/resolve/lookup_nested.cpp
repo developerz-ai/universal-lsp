@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
+#include "python_name.hpp"
 #include "python_scopes.hpp"
 #include "quoted_programs.hpp"
 #include "records.hpp"
@@ -55,7 +56,9 @@ bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
 
 Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     const auto program = facts_.quoted_at(at_);
-    const auto rows = (program == extract::kNone ? self_.by_name : *self_.quoted).find(name);
+    const auto rows = program != extract::kNone    ? self_.quoted->find(name)
+                      : self_.language == "python" ? python_rows(ws_, file_, name, context)
+                                                   : self_.by_name.find(name);
     if (rows.empty()) {
         return {};
     }

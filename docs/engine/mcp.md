@@ -254,6 +254,13 @@ The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: tru
 preview and apply print the same diff; every call writes one `audit` line to the
 cache directory's log (`tool=… target=… apply=… result=…`).
 
+**With `apply: true` the disk is asked, not the watcher alone**
+([how, and what it costs](filesystem-changes.md#a-call-that-writes-asks-the-disk)): the edit is planned
+on every file as it is, one saved a moment ago too. When that is not what the preview of the same call
+showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
+same call then writes it. Lines that moved, another use listed or a longer `keep` are no such change;
+another edit is. An `apply` with no preview before it writes what it plans.
+
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
@@ -593,6 +600,13 @@ them and decides:
   directory for every use in it.
 - `allow_heuristic: true` renames every one that is not kept. A definition among them is renamed with
   what overrides it and with every use of it, which the answer lists apart.
+
+A write asks more than an answer does. In Python `self.gate.shut()` of a Box that gives itself a
+`Gate()` is certain, and `relations` lists it so, though another file has `box.gate = other` of a
+`box` that nobody tells the class of ([analysis/README.md](../analysis/README.md), "What an object
+is given"). A `rename` of any `shut` that is a method lists that use as a question, and so does an
+`edit_symbol` that takes one away (`engine/src/index/trusted_sites.hpp`). An editor's rename is
+refused, of a parameter too that such a call names (`self.gate.shut(hard=1)`).
 
 Neither passes what nobody looked at: with files still pending, or a search that did not get to its
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how

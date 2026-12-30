@@ -323,11 +323,8 @@ TEST_P(SavedLanguages, AChangeReadsWhatItMeansAndNoOther) {
         EXPECT_TRUE(expected.contains(each)) << each;
     }
     files[path] = text;
-    std::set<std::string> unlabelled;
-    for (const auto& [other, unused] : files) {
-        unlabelled.insert(other);
-    }
-    EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "");
+    const auto kept = test::kept_of(opened.graph, files);
+    EXPECT_EQ(test::differs(opened.graph, files, kept, opened.extracted), "");
 }
 
 INSTANTIATE_TEST_SUITE_P(Each, SavedLanguages,
@@ -393,11 +390,8 @@ TEST(SavedFiles, WhoInheritsAClassIsFoundByTheWordsOfAFile) {
         opened.read_by(path, text);
         auto files = before;
         files[path] = text;
-        std::set<std::string> unlabelled;
-        for (const auto& [other, unused] : before) {
-            unlabelled.insert(other);
-        }
-        EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "") << path;
+        const auto kept = test::kept_of(opened.graph, files);
+        EXPECT_EQ(test::differs(opened.graph, files, kept, opened.extracted), "") << path;
     }
 }
 

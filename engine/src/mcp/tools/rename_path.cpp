@@ -174,11 +174,13 @@ private:
         BoundedDiff diff(std::max(least, room > taken_up ? room - taken_up : 0));
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
+        std::vector<std::string> writes; // for is_news
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
             const FilePlan of_file{file, its.text, its.edits};
             auto after = edit::apply_edits(its.text, its.edits);
             edits += its.edits.size();
+            writes.push_back(written_in(snap_.files()[file]->path, its.text, its.edits));
             return refuses(env_, request_, of_file, after, f) ? std::nullopt
                                                               : std::optional(std::move(after));
         };
@@ -235,10 +237,17 @@ private:
                           core::counted(edits, "edit") + " in " +
                           core::counted(plan_.files.size(), "file");
         const auto look = to_look_at(plan_);
-        if (!asked_.apply) {
+        for (const auto& [from, to] : carried_.moves) {
+            writes.push_back(std::string(from).append("\n").append(to));
+        }
+        const bool news = is_news(env_, request_, std::move(writes));
+        if (!asked_.apply || news) {
             f.status = "preview";
             f.summary = request_.target + ": " + what + " planned; nothing written";
             offer_apply(f, request_.again);
+            if (news) {
+                refuse_news(f, request_, what);
+            }
         } else {
             const auto done = edit::move_files(env_.root, moves, replacements, carried_.directories,
                                                request_.fault);

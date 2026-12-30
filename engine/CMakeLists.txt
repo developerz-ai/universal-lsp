@@ -437,6 +437,7 @@ add_library(ulsp_index
     src/index/reference_sites.cpp
     src/index/single_refs.cpp
     src/index/proven_elsewhere.cpp
+    src/index/trusted_sites.cpp
     src/index/protobuf.cpp
     src/index/query_edge.cpp
     src/index/query_graph.cpp

@@ -87,6 +87,22 @@ public:
     /// the top of a module both have to be the one.
     Outcome as_type(Outcome o, std::string_view name, std::uint32_t enclosing);
 
+    /// What the member `name` of a value of type `in` is where an annotation may have said that
+    /// type at a place where its name means another than in the end (extract::kReadBetween): one of
+    /// what each of the two classes has. Nothing where they are one.
+    std::optional<Outcome> of_either_type(const TypeIn& in, std::string_view name,
+                                          extract::RefContext context);
+
+    /// What a call of `callee` gives: of a variable or an attribute (`object`: of whom), a Store
+    /// where it holds the class (`kind = Store`). Nothing where it holds anything else, whose
+    /// `__call__` nobody asks for.
+    std::optional<TypeIn> given_by(SymRef callee, const TypeIn* object = nullptr);
+
+    /// Of whom `member` is read where `object` is of a class below the one that declares it:
+    /// `self.client` in one of a thousand tests, another of which gives itself another client.
+    /// None where it is of that class, or nobody knows of which.
+    std::optional<ReadOf> read_of(SymRef member, const TypeIn& object);
+
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.
@@ -150,6 +166,9 @@ private:
     std::optional<FileId> module_called(Sid name, std::uint32_t enclosing);
     /// Import `row` gives the name what one lookup in the module finds.
     bool plainly_taken(Sid name, std::uint32_t row);
+    /// The arm of an `if` or a `try` that code of `enclosing` stands in, by a place of it, where a
+    /// statement in one binds the name; else kNone.
+    std::uint32_t in_arm(Sid name, std::uint32_t enclosing) const;
     /// One value for all the code between the same two statements.
     std::uint32_t between(Sid name, std::uint32_t at) const;
 

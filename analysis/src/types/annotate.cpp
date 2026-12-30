@@ -162,6 +162,33 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
     }
 }
 
+/// Python: `Store .` of a value that is a class which the file defines or imports. A builtin's
+/// members are nobody's here.
+class HeldClasses {
+public:
+    HeldClasses(const FileTypes& types, const extract::FileFacts& facts)
+        : types_(types), facts_(facts) {}
+
+    /// Empty for any other value.
+    std::string of(TermId type) {
+        auto held = types_.class_itself(type);
+        if (!held.empty() && ours_.empty()) { // few files have one
+            for (const auto* names : {&facts_.imports.bound_names, &facts_.defs.name}) {
+                for (const auto name : *names) {
+                    ours_.emplace(facts_.str(name));
+                }
+            }
+        }
+        const auto name = std::string_view(held).substr(0, held.find(' '));
+        return ours_.contains(name) ? held : std::string{};
+    }
+
+private:
+    const FileTypes& types_;
+    const extract::FileFacts& facts_;
+    std::set<std::string, std::less<>> ours_;
+};
+
 } // namespace
 
 void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
@@ -212,6 +239,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                (on == extract::kObjectOfKey || on == "window");
     };
     const bool python = types.rules().style == Style::python;
+    HeldClasses classes(types, facts);
     // How often the module gives a name a value that is no definition's.
     StringMap<std::size_t> given;
     for (std::uint32_t k = 0; python && k < facts.literals.size(); ++k) {
@@ -274,6 +302,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                 say(std::string(extract::kUndecided), extract::TypeVia::type);
             } else if (beside == Beside::lacks) {
                 refs.receiver_type[r] = add(extract::kOthersLack);
+            } else if (auto cls = classes.of(type);
+                       !cls.empty() && cls.substr(0, cls.find(' ')) != on) {
+                say(locals.seen_from(at, in, std::move(cls)), extract::TypeVia::member_path);
             }
         }
     }
@@ -347,6 +378,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         } else if (auto path = elsewhere(type); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));
+        } else if (auto cls = python ? classes.of(type) : std::string{}; !cls.empty()) {
+            say(i, *it->second, seen(std::move(cls))); // `kind = Store`
         }
     }
     implemented(types, locals, facts, add);

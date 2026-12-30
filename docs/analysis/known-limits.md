@@ -541,10 +541,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute is declared by an assignment to `self` alone.** `self.side = 1`,
-  `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
-  first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
-  another object is given (`box.side = 1`) declare none.
+- **Python: an attribute is declared by an assignment to `self`, or to the `cls` that a method is
+  called on.** `self.side = 1`, `self.a, self.b = pair`, `for self.side in all` and `with far() as
+  self.side` declare one, at the first in `__init__`, else at the first, and so does `cls.side = 1`
+  in a method whose first parameter is `cls` (Django's `setUpTestData`). `setattr(self, "side", 1)`
+  and what another object is given (`box.side = 1`, the `cls` of `contribute_to_class(self, cls,
+  name)`) declare none.
 - **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
   `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
   constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is
@@ -769,12 +771,14 @@ Each of these breaks the program, and nothing in the answer says so.
 A value nothing types has no type, whatever its name is given later (`types/doubts.hpp`). In Python,
 JavaScript, Lua and Ruby a member that nothing declares has a type for certain only while no other
 file, and no class that may share an object with its own, writes one of that name
-(`resolve/member_writes.hpp`). A list's element has one only while the list is just read by index.
-Then:
+(`resolve/member_writes.hpp`); in Python what is written on an object that nobody knows the class of
+does not count against what a method gives its own. A list's element has one only while the list is
+just read by index. Then:
 
-- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
-  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
-  `local api = make()` of another file counts as a write of the global `api`.
+- **More is uncertain than has to be.** A `None` or a test's fake written into `box.api`, where `box`
+  is known to be a Box, and in the other three languages where it is not, makes every
+  `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a `local api = make()` of another
+  file counts as a write of the global `api`.
 - **Python: an object is taken for no module unless something says so.** A module's variable
   (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
   `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
@@ -789,16 +793,24 @@ Then:
   `__init__` by `super()`, others by `cls(**kwargs)` or under a second name, and none of those is
   seen. Write `query: Query | None = None` and it is certain. Untyped as well: what an unannotated
   function yields, to a `for` or by `@contextmanager` to a `with`.
-- **Python: a class held in an attribute makes nothing.** After `kind = Store` in a class's body, with
-  an imported `Store`, `self.kind()` has no type. Django's `self.client.force_login(user)` is the
-  common case (`client_class = Client`, `cls.client = cls.client_class()`), a guess in 193 places, and
-  the class alone would prove none of them. These stand in the way as well (measured by writing them
-  out of the source, some of them together): `cls.client = ...` declares no attribute; `response.client = self` and `issue.client = user` are writes to an object
-  that nothing types, the second one's class being imported; four test classes give `self.client`
-  another client, which makes it a guess in every other class too; and `SimpleTestCase` has 2,200
-  classes below it, more than the 512 that are looked through (`Relations::reached`), so whatever
-  else has a `client`, a method of the autoreloader too, counts as one of them. With all of them out
-  of the way 165 are certain.
+- **Python: who writes an attribute behind the back of its class is not seen.** After `self.client =
+  Client()` in a method, `self.client` is a Client for certain, though another file has
+  `response.client = self` with a `response` of no known type. Type checkers take it so as well: the
+  class says what its objects hold ([README](README.md), "What an object is given"). It is wrong where
+  such an object is one of the class and is given something else, a test's fake most likely. Django,
+  Spark and Home Assistant have 1,190 such writes to an attribute that some class gives itself. Of 97
+  that were read none was wrong: 91 are to an object of another class or to a mock, four give the
+  object what it has, and two, a mock for what a function of the file makes, say whose object it is
+  and count. In the file of the class they all count, as they do for what its body has (`till =
+  Till()`), where a framework may put another thing into each object, and for a name that more than 64
+  classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
+  the class is not seen.
+- **Python: a class held in an attribute is one class only while nobody below holds another.**
+  `client_class = Client` and `self.client_class()` make a Client, also for a class below in another
+  file, whatever a class beside that one holds. In the class that has the attribute it is a guess once
+  one below has its own, or once there are more than 512 of them (`Relations::reached`): `self.client`
+  of Django is a guess in `SimpleTestCase` itself, and certain in a test class with few below it. What
+  an object gives that is called (`till()` with a `Till.__call__`) has no type.
 - **Python: `Child().me().run()` is `Child.run`, where `Base.me` returns `self`**; but where it
   returns `[self]`, a list of whichever, `run` of the element is a guess in another file.
 - **TypeScript, JavaScript: `this` in an object or a function that a member gives** (`{ it: this }`,
@@ -834,18 +846,33 @@ Then:
   `globals()[name] = ..`, `setattr` on a module, and what a module's `__getattr__` gives. `run =
   None` under an `if` or a `try` is left out on purpose: nobody calls it. A `lambda` at the top
   counts as code that runs where it stands, and so its name is what was bound above it. A name that
-  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that an
-  `__all__` is changed by another name (`names = __all__`) or by a function that is handed it.
-- **Python: what is called on a parameter goes by the module's last binding of its type.** After
-  `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is the class's,
-  for certain, though Python before 3.14 reads the annotation as the import's; the annotation itself
-  is a guess between the two. Pinned: `PythonNames`, `PythonAnnotations`.
+  a star brings and a builtin has (`open`) takes the builtin's place. Nor is it seen that another
+  module changes an `__all__` (`kit.__all__.append("run")`).
+- **Python: a type that a module binds twice, with an annotation of it between, is either class.**
+  After `def go(till: Till)` between an import of `Till` and a `class Till`, `till.open()` is of both,
+  as Python before 3.14 reads the annotation as the import's. So is `Till().open()` in any function of
+  that file, which reads no annotation: nothing tells which of them a type was read from. A star
+  counts as an import of what its module has, and one of a library of everything.
+  `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
+  read. Pinned: `PythonAnnotations`.
+- **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
+  package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
+  package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:
+  `script/countries.py` of Home Assistant, `from hassfest.serializer import ..`, is started by its path
+  and means the folder beside it. Of 296 such statements in Home Assistant, Django and Spark 9 are
+  guesses for it, each to the right one. A file that puts a folder on `sys.path` itself is not read
+  for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
+  without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
+  with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a
-  condition (`if fast: run = quick.run`). In ten projects (29,900 files) that is 333 of 1,074,000
-  uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71 in Django.
-  Pinned: `PythonNames`; held to Python by `bin/qa python-names`.
+  condition (`if fast: run = quick.run`). What stands in the same arm as the class means that one
+  (`extract::PythonArms`); what stands outside, or in a second `if NEW:` further down, either. An
+  arm in a loop, or of an `except*`, is not told apart. In ten projects (29,900 files) that was 333
+  of 1,074,000 uses that were proven before the rule was: 173 in Home Assistant, 82 in FastAPI, 71
+  in Django, 23 of FastAPI's in the arm itself. Pinned: `PythonNames`, `PythonArms`; held to Python
+  by `bin/qa python-names`.
 - **Python: what stands in for a library's object is a guess.** After `except ImportError: db =
   _Db()`, `db.open()` lists the `open` of the classes of the file; after `db = other()` it lists
   nothing, as whichever `open` the workspace has says nothing of it. Where the name is a value of

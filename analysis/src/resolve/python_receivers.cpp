@@ -47,7 +47,12 @@ Outcome PythonUses::or_assigned(Outcome o, std::string_view receiver, std::strin
         !in_.held_in_function(first, enclosing)) {
         // `class Till` below the import: the statements at the top say which of the two it is.
         const auto* has = this->bound(bound, context, enclosing);
-        if (has == nullptr || has->one()) {
+        // Of one variable above the import nobody says which of its values it has there.
+        const auto variable = [&](SymRef def) {
+            return extract::keeps_its_values(in_.rec(def.file).surface().defs.kind[def.def]);
+        };
+        if (has == nullptr ||
+            (has->one() && (o.found() || std::ranges::none_of(has->defs, variable)))) {
             return o;
         }
     }
@@ -236,7 +241,7 @@ Outcome PythonUses::member(Outcome o, std::string_view receiver, std::string_vie
     // Most are `self`, a variable or a class of the file: nothing that the module says is another,
     // and nobody else has a say.
     if (const auto& its = python_name(in_.ws_, in_.file_, sid);
-        !its.imported && !its.of_package && in_.self_.star_exports.empty() &&
+        !its.imported && !its.of_package && !its.in_arms && in_.self_.star_exports.empty() &&
         its.only_defined == (its.defined || its.given)) {
         return o;
     }

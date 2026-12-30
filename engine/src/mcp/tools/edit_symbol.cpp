@@ -14,6 +14,7 @@
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/write_plan.hpp"
@@ -117,6 +118,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
     }
     for (const auto& s : indexer::settled_sites(snap, node, detail::name_scan(env, scan_limit))) {
         add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
+    }
+    for (const auto& s : indexer::trusted_sites(snap, node)) {
+        add(s.file, s.begin, s.line + 1, "  (uncertain)");
     }
     for (const auto& s : indexer::accessor_sites(snap, node)) {
         add(s.file, s.begin, s.line + 1, "  (an accessor of it, in another language)");

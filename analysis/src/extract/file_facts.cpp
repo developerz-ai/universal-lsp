@@ -168,7 +168,7 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     }
     if (language.id() == "python" && !status.cancelled) {
         for (const auto& value : detail::python_values(root, bytes)) {
-            collector.add_value(value.label, value.name);
+            collector.add_value(value.label, value.name, value.text);
         }
     }
 

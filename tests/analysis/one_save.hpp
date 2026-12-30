@@ -13,8 +13,6 @@
 #include <iterator>
 #include <memory>
 #include <ostream>
-#include <ranges>
-#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -36,9 +34,11 @@ struct Save {
     Changes changes = Changes::answers;
 };
 
-/// What `files` say of the project: their edges, and what their names and imports came to. Of
-/// several definitions of one name in a file, which one is meant, not at what line.
-inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& files) {
+/// What `files` say of the project: their edges, those of them that a rename asks about all the
+/// same, and what their names and imports came to. Of several definitions of one name in a file,
+/// which one is meant, not at what line.
+inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& files,
+                                     const Kept& kept) {
     const auto& resolver = g.resolver();
     const auto named = [&](resolve::SymRef at) {
         std::string out(resolver.path(at.file));
@@ -64,10 +64,13 @@ inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& f
                           std::to_string(static_cast<int>(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
-        const auto kept = resolver.resolution(*file);
-        out.push_back(path + " parked=" + std::to_string(kept.parked) +
-                      " external=" + std::to_string(kept.external));
-        for (const auto& import : kept.imports) {
+        for (const auto reference : trusted(g, kept, path)) {
+            out.push_back(path + " trusts #" + std::to_string(reference));
+        }
+        const auto its = resolver.resolution(*file);
+        out.push_back(path + " parked=" + std::to_string(its.parked) +
+                      " external=" + std::to_string(its.external));
+        for (const auto& import : its.imports) {
             for (const auto target : import.targets) {
                 out.push_back(path + " imports " + std::string(resolver.path(target)));
             }
@@ -82,10 +85,10 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
     ExtractedFiles extracted;
     auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
     load(*graph, files, extracted);
-    std::set<std::string> unlabelled;
+    Kept kept;
     if (start == Start::restored) {
+        kept = kept_of(*graph, files);
         graph = restored(*graph, files, extracted);
-        std::ranges::copy(files | std::views::keys, std::inserter(unlabelled, unlabelled.end()));
     }
     auto& updated = *graph;
     auto others = files; // the save writes none of them
@@ -95,7 +98,7 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
     const auto told = [&] {
         auto out = waits(updated, others);
         if (save.changes != Save::Changes::waits) {
-            auto said = says(updated, others);
+            auto said = says(updated, others, kept);
             if (save.changes == Save::Changes::answers) {
                 return said;
             }
@@ -114,9 +117,9 @@ inline void leaves_what_a_fresh_graph_says(const Save& save, Start start) {
         }
     }
     for (const auto file : updated.settle()) {
-        unlabelled.erase(std::string(updated.resolver().path(file)));
+        kept.erase(std::string(updated.resolver().path(file)));
     }
-    EXPECT_EQ(differs(updated, files, unlabelled, extracted), "");
+    EXPECT_EQ(differs(updated, files, kept, extracted), "");
     if (save.changes == Save::Changes::nothing) {
         EXPECT_EQ(told(), before);
     } else {

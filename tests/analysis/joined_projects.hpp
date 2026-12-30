@@ -204,6 +204,22 @@ inline const Project kLuaModules{
     {"pkg/real.lua", "local Real = {}\nlocal Kit = {}\nfunction Real.shut() end\n"
                      "function Kit.shut() end\nreturn Real\n"}};
 
+/// What a class gives its objects, and who writes the same on one of theirs, on one of another
+/// class, or on one that nobody tells the class of: that write changes no edge, only what a rename
+/// asks about (Resolver::trusted_refs).
+inline const Project kStrangers{
+    {"s/kit.py", "class Till:\n    def open(self): ...\n    def shut(self): ...\n"
+                 "class Fake:\n    def open(self): ...\n"},
+    {"s/keep.py", "from s.kit import Till\nclass Keep:\n    kind = Till\n    def __init__(self):\n"
+                  "        self.till = Till()\n        self.spare = self.kind()\n"
+                  "    def go(self):\n        self.till.open()\n        self.spare.shut()\n"},
+    {"s/tall.py", "from s.keep import Keep\nclass Tall(Keep):\n    def went(self):\n"
+                  "        self.till.open()\n        self.till.shut()\n"
+                  "def run(keep: Keep):\n    keep.till.open()\n    keep.spare.open()\n"},
+    {"s/put.py", "def put(keep, x):\n    keep.till = x\n    keep.spare = x\n"},
+    {"s/give.py", "from s.keep import Keep\nfrom s.kit import Fake\ndef give(keep: Keep, box):\n"
+                  "    box.till = keep\n    box.till.open()\n    keep.spare = Fake()\n"}};
+
 } // namespace ulsp::analysis::test
 
 #endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

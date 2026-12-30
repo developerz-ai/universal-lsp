@@ -53,6 +53,7 @@ Sections:
 | RECORDS            | path → facts key, graph node ids                                                           | answers                     |
 | KEYWORD_TARGETS    | Python keyword-label reference rows, each with its callee's node id and parameter row      | navigation                  |
 | PROVEN_REFS        | what each reference of a name in a function is proven to mean, where not all mean the same | navigation, rename          |
+| TRUSTED_REFS       | Python reference rows whose certain edge counts a write on an unknown object for nothing   | rename, `edit_symbol`       |
 | VIEW (29 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency        | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model               | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems         | going live (integrating)    |
@@ -69,9 +70,9 @@ and decodes no body for it.
 After the docs it has where the file's comments and strings are (`analysis/extract/prose.hpp`),
 some 3 bytes for each: that a name stands in a comment is most of what such a scan would parse a
 file to find out. Rust and pages have none.
-Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS, KEYWORD_TARGETS and
-PROVEN_REFS are cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
-it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
+Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS, KEYWORD_TARGETS,
+PROVEN_REFS and TRUSTED_REFS are cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame
+each (level 3) when it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
 a third of their size as a frame. Their payloads decode when an open, a query or the
 resolver needs them. VIEW remains mapped directly from its 8-byte-aligned pack chunks.
 A format change bumps `ulix_format`, which starts a new cache. That number is all that tells

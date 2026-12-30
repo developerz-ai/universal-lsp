@@ -7,6 +7,7 @@
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "lua_modules.hpp"
+#include "one_of.hpp"
 #include "paths.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
@@ -36,37 +37,6 @@ bool binds_once(const FileRecord& record) {
     return record.unseen_names == extract::UnseenNames::es_module || language == "python" ||
            language == "lua" || language == "luau" || language == "zig" || language == "gdscript";
 }
-
-/// What several imports of one name give together.
-class OneOf {
-public:
-    /// Of an import that names no file here.
-    void add_from_outside(const Outcome& found) {
-        add(found);
-        external_ = external_ || !found.found();
-    }
-
-    void add(const Outcome& found) {
-        missed_ = missed_ || !found.certain();
-        refs_.insert(refs_.end(), found.targets.begin(), found.targets.end());
-    }
-
-    Outcome outcome() {
-        auto o = Outcome::of(std::move(refs_), graph::Provenance::resolved);
-        if (missed_) {
-            o.demote();
-        }
-        if (o.kind == Outcome::Kind::none && external_) {
-            o.kind = Outcome::Kind::external;
-        }
-        return o;
-    }
-
-private:
-    std::vector<SymRef> refs_;
-    bool external_ = false;
-    bool missed_ = false;
-};
 
 } // namespace
 
@@ -124,6 +94,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     const auto rows = imports_in_view(any_case ? consult(php_folded(text)) : name, enclosing, held);
     OneOf one_of;
     const bool exclusive = rows.size() > 1 && binds_once(self_);
+    if (exclusive && rows.size() > kMostImports) {
+        return none_of_them();
+    }
     auto scope = extract::kNone;
     const bool scoped = !self_.import_scopes.empty();
     const auto in_scope = [&](std::uint32_t row) {
@@ -372,6 +345,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
     std::vector<std::uint32_t> held;
     const auto rows = imports_in_view(receiver, enclosing, held);
     const bool exclusive = rows.size() > 1 && binds_once(self_);
+    if (exclusive && rows.size() > kMostImports) {
+        return none_of_them();
+    }
     OneOf one_of;
     for (const auto row : rows) {
         const auto& imp = self_.imports[row];

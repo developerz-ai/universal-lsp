@@ -15,6 +15,7 @@ namespace ulsp::cache::resolve_layout {
 inline constexpr std::uint8_t external_flag = 1U << 0U;
 inline constexpr std::uint8_t wildcard_flag = 1U << 1U;
 inline constexpr std::uint8_t declaring_only_flag = 1U << 2U;
+inline constexpr std::uint8_t perhaps_flag = 1U << 3U;
 
 inline constexpr auto last_edge_kind = static_cast<std::uint8_t>(analysis::graph::kLastEdgeKind);
 inline constexpr auto last_provenance =

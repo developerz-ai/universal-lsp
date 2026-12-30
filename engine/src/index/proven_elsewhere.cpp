@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "index/name_subject.hpp"
 #include "index/single_refs.hpp"
+#include "index/trusted_sites.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -135,7 +136,8 @@ std::vector<std::size_t> proven_elsewhere(const IndexSnapshot& snap, std::string
             // `{ depth }` is two, the key and the variable: one of them is reason enough.
             const auto& nodes = meant.of(r, refs.enclosing[r]);
             auto& all = elsewhere.try_emplace(place->second, true).first->second;
-            all = all && !nodes.empty() && std::ranges::all_of(nodes, std::ref(left_alone));
+            all = all && !nodes.empty() && !on_trust(snap, file, r) &&
+                  std::ranges::all_of(nodes, std::ref(left_alone));
         }
     }
     std::vector<std::size_t> out;

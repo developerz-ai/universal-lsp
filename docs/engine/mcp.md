@@ -555,6 +555,26 @@ the one, `$this->kind` the other. Whatever found a place, one that is proven to 
 which stays is not written, `allow_heuristic` or not: the answer lists it under `left as they are,
 proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.hpp`).
 
+**A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
+is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
+well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias Shop.Desk`, `{Low,
+One}` in braces and `get "/", One, :open` in a `scope "/", Shop.Desk`. A name that `as:` gives stays.
+`new_name` is the whole name of a module whose statement says its whole name: `One` takes it out of
+`Shop.Desk`, and the answer says so. The modules that stand in it go along; `Shop.Desk.Till.Far` with
+a `defmodule` of its own keeps its name. `apply` is refused, with each place listed
+
+- as unproven, which `allow_heuristic` writes: where the name is bound to two modules, where a macro's
+  `quote` has the `alias` (there, and in a file that has `use` of a module of the workspace), and in a
+  template of its own file, whose aliases are those of the module that has it;
+- as `named there in another spelling`, which only `keep` passes: `{Low, Till}` when Till leaves their
+  parent, `__MODULE__.Till` in a `quote`, `Till.Far` and `__MODULE__.Far` of a module that keeps its
+  name;
+- where the new name `is something else there too`.
+
+A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
+`Desk.Till` inside `namespace Shop`. No edit is made of those: they are listed as another spelling
+(`engine/src/index/module_spellings.hpp`).
+
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
 { run }; module.exports = api`, Lua's `M.run = run; return M`), which is a name of its own. It goes

@@ -3,6 +3,7 @@
 // rename_path.cpp.
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "index/module_spellings.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_otherwise.hpp"
@@ -52,7 +53,9 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     }
     const auto& t = snap.symbols();
     const std::string old_name(t.name(*row));
-    if (!identifier(p.new_name) || p.new_name == old_name) {
+    // A module of Elixir is called `Shop.Desk.Till`.
+    if (!indexer::module_may_be_called(snap, *row, p.new_name).value_or(identifier(p.new_name)) ||
+        p.new_name == old_name) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
                           "pass a valid identifier different from \"" + old_name + "\"");
     }

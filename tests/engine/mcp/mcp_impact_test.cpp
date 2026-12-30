@@ -160,6 +160,19 @@ TEST_F(EngineMcpImpactTests, WhatTheDiffRenamesIsLookedForByTheNameItHad) {
         << "no handle names what is gone: " << r.text;
 }
 
+// The header counts lines that an output limit took away: the answer is about a part of the diff.
+TEST_F(EngineMcpImpactTests, ADiffThatIsCutInAHunkSaysSo) {
+    index({});
+    const std::string diff = R"("diff":"--- a/pkg/crew.py\n+++ b/pkg/crew.py\n@@ -1,6 +1,6 @@\n)"
+                             R"( class Crew:\n     def _aid(self):\n-        return 1\n")";
+    const auto r = call("impact", "{" + diff + "}");
+    EXPECT_TRUE(has(r, "Crew._aid (pkg/crew.py:2)")) << r.text;
+    EXPECT_TRUE(has(r, "; the diff is cut short\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nthe diff is cut short at pkg/crew.py: ")) << r.text;
+    const auto tests = call("impact", "{" + diff + R"(,"list":"tests"})");
+    EXPECT_TRUE(has(tests, "the diff is cut short at pkg/crew.py: ")) << tests.text;
+}
+
 // Three lines of a test call it, and no edge says so: the headline and the risk said "0 tests",
 // and an agent changed the method without running the one file that tests it.
 TEST_F(EngineMcpImpactTests, ATestThatOnlyWritesTheNameIsPossibleInEveryAnswer) {

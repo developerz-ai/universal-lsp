@@ -350,6 +350,9 @@ std::vector<std::string> script_spellings(const StaleImport& import, const Layou
 namespace ulsp::edit {
 
 std::string declarations_of(std::string_view path) {
+    if (path.ends_with(".py")) {
+        return std::string(path) + "i";
+    }
     const auto extension = detail::extension_of(detail::name_of(path));
     const auto declared = extension == ".js" || extension == ".jsx" ? ".d.ts"
                           : extension == ".mjs"                     ? ".d.mts"

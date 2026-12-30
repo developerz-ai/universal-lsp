@@ -4,6 +4,7 @@
 #include "name_uses_fixture.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -110,6 +111,58 @@ TEST_F(NameNoProof, WhatAFunctionDefinesMayBeSeenOutsideIt) {
                  {"b.py", "import a\nopen_it(1)\n"}},
                 "open_it",
                 "b.py:2"}});
+}
+
+/// A file of `package`, below `directory`.
+std::pair<std::string, std::string> jvm(const std::string& directory, const std::string& language,
+                                        const std::string& file, const std::string& package,
+                                        const std::string& code) {
+    const std::string end = language == "java" ? ";\n\n" : "\n\n";
+    const std::string extension = language == "kotlin" ? "kt" : language;
+    return {"src/" + directory + "/" + language + "/" + file + "." + extension,
+            "package " + package + end + code + "\n"};
+}
+
+// `src/main` and `src/test` are of one package, and code sees all of its own bare.
+TEST_F(NameNoProof, ADirectoryIsNoPackage) {
+    const auto use = [](const std::string& language, const std::string& code,
+                        const std::string& package = "shop") {
+        const std::string coin = language == "java" ? "public class Coin {}" : "class Coin";
+        const auto test = jvm("test", language, "desk/Use", package, code);
+        return Case{
+            code, {jvm("main", language, "Coin", "shop", coin), test}, "Coin", test.first + ":3"};
+    };
+    all_told({use("kotlin", "val k = load(Coin::class)"),
+              use("kotlin", "@With(Coin::class)\nclass T"),
+              use("scala", "object T { val k = load(classOf[Coin]) }"),
+              use("scala", "object T { def f(all: List[Coin]) = 1 }"),
+              use("scala", "object T { def f(x: Any) = x match { case _: Coin => 1 } }"),
+              // `package shop` and `package desk` below it are written so too.
+              use("scala", "object T { val k = load(classOf[Coin]) }", "shop.desk"),
+              use("java", "@With(Coin.class) class T {}")});
+    none_told({use("kotlin", "val k = load(Coin::class)", "mall"),
+               use("scala", "object T { val k = load(classOf[Coin]) }", "shopping")});
+    // One directory may have files of several, and then an import says which is meant.
+    none_told({{"beside it",
+                {{"a.kt", "package shop\n\nclass Coin\n"},
+                 {"b.kt", "package mall\n\nval k = load(Coin::class)\n"}},
+                "Coin",
+                "b.kt:3"}});
+}
+
+// Whoever inherits from a type sees those in it bare, wherever it is.
+TEST_F(NameNoProof, ATypeInABaseIsOfNoPackage) {
+    all_told({{"scala",
+               {jvm("main", "scala", "Till", "shop", "class Till { class Coin }"),
+                jvm("main", "scala", "mall/Use", "mall",
+                    "class Desk extends shop.Till { val k = classOf[Coin] }")},
+               "Coin",
+               "src/main/scala/mall/Use.scala:3"}});
+    none_told({{"no relative",
+                {jvm("main", "scala", "Till", "shop", "class Till { class Coin }"),
+                 jvm("main", "scala", "mall/Use", "mall", "class Desk { val k = classOf[Coin] }")},
+                "Coin",
+                "src/main/scala/mall/Use.scala:3"}});
 }
 
 } // namespace

@@ -38,6 +38,8 @@ const std::vector<std::pair<std::string, std::string>> kStatements{
     {"one that takes it back", "from .back import *\n"},
 };
 
+const std::string kBase = "class Base:\n    side = 1\n";
+
 class PythonSaves : public testing::TestWithParam<std::size_t> {};
 
 TEST_P(PythonSaves, LeaveWhatAFreshGraphSays) {
@@ -144,5 +146,55 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"app/__init__.py", "import views\nfrom lib import run\n\n\n" + kRun},
                     {"views.py", "from app import run\n" + kGo}},
                    {{"app/__init__.py", "from lib import run\nimport views\n\n\n" + kRun}}}));
+
+/// kit.py has `Box` in one order of its statements, and then in another.
+struct PastAClass {
+    const char* what;
+    std::string before;
+    std::string after;
+};
+
+class PythonOrder : public testing::TestWithParam<PastAClass> {};
+
+// Who guesses at `x.side` asks each class that has a `side` for its base, by the names that are
+// there where the class stands. An import that is moved past it changes no answer yet, but from
+// then on who asked waits for where the import leads: here to a lib.py that comes.
+TEST_P(PythonOrder, IsAskedForAgain) {
+    const auto& [what, before, after] = GetParam();
+    test::Project files{{"kit.py", before}, {"use.py", "def go(x):\n    return x.side\n"}};
+    test::ExtractedFiles extracted;
+    graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+    test::load(graph, files, extracted);
+    for (const auto& [path, text] :
+         {std::pair<std::string, std::string>("kit.py", after), {"lib.py", kBase}}) {
+        files[path] = text;
+        test::feed(graph, path, text, extracted);
+        (void)graph.settle();
+        EXPECT_EQ(test::differs(graph, files, {}, extracted), "") << what << ", " << path;
+    }
+}
+
+/// A class with a `side` that is built on `base`.
+std::string box(const std::string& base, const std::string& name = "Box") {
+    return "class " + name + "(" + base +
+           "):\n    def __init__(self, side):\n        self.side = side\n";
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    PastAClass, PythonOrder,
+    testing::Values(PastAClass{"an import goes above it", box("lib.Base") + "import lib\n",
+                               "import lib\n" + box("lib.Base")},
+                    PastAClass{"an import goes below it", "import lib\n" + box("lib.Base"),
+                               box("lib.Base") + "import lib\n"},
+                    PastAClass{"a star goes above it", box("Base") + "from lib import *\n",
+                               "from lib import *\n" + box("Base")},
+                    PastAClass{"a star goes below it", "from lib import *\n" + box("Base"),
+                               box("Base") + "from lib import *\n"},
+                    PastAClass{"it goes past one of two",
+                               "from far import Base\n" + box("Base") + "from lib import Base\n",
+                               "from far import Base\nfrom lib import Base\n" + box("Base")},
+                    PastAClass{"it changes places with another",
+                               box("lib.Base") + "import lib\n" + box("lib.Base", "Door"),
+                               box("lib.Base", "Door") + "import lib\n" + box("lib.Base")}));
 
 } // namespace

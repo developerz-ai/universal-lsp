@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/added_definitions.hpp"
 
 #include <algorithm>
 #include <set>
@@ -195,6 +196,17 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         }
         // `Ref<T&>` is renamed with `Ref`, or neither compiles; an overload is another.
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
+            return NameVerdict::open;
+        }
+        const DefinitionOf here{file_, facts_.get(), d};
+        if (is_script(language_->id()) &&
+            std::ranges::any_of(subject.parts(), [&](const SymbolPart& part) {
+                const auto file = snap_.row_file(part.row);
+                const DefinitionOf its{file, &snap_.files()[file]->extracted->surface(),
+                                       snap_.row_def(part.row)};
+                return adds_to(snap_, words_.root(), here, its) ||
+                       adds_to(snap_, words_.root(), its, here);
+            })) {
             return NameVerdict::open;
         }
         // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.

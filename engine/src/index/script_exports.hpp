@@ -65,6 +65,10 @@ public:
     Exports of(const analysis::extract::FileFacts& facts, std::uint32_t file, std::uint32_t import,
                std::string_view item, std::string rest = {});
 
+    /// What the module that `file` calls `spec` hands out as `item`.
+    Exports of_module(const analysis::extract::FileFacts& facts, std::uint32_t file,
+                      std::string_view spec, std::string_view item);
+
 private:
     using Facts = analysis::extract::FileFacts;
 
@@ -90,6 +94,7 @@ private:
     };
 
     const Facts& facts(std::uint32_t file) const;
+    Exports all(); // of the steps to go
     void go(Step step);
     void look(const Step& step);
     /// Goes on from `step` with what import `import` of its file takes: `item` of its module.

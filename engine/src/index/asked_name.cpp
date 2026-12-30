@@ -2,6 +2,7 @@
 
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/added_definitions.hpp"
 #include "index/single_refs.hpp"
 
 #include <algorithm>
@@ -49,8 +50,12 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     if (subject.member && !subject.owner.empty()) {
         by_type_[subject.owner].push_back(symbol);
     }
-    if (std::ranges::any_of(subject.nodes,
-                            [&](std::uint32_t node) { return of_any_type(snap_, node); })) {
+    if (std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
+            const auto& ref = snap_.graph().ref(node);
+            return of_any_type(snap_, node) ||
+                   adds_to_another(snap_.files()[ref.file]->extracted->surface(),
+                                   snap_.row_def(ref.row));
+        })) {
         of_any_type_.push_back(symbol);
     }
 }

@@ -81,6 +81,20 @@ Exports ScriptExports::of(const FileFacts& facts, std::uint32_t file, std::uint3
     asking_ = file;
     own_ = &facts;
     follow({.file = file, .item = {}, .rest = std::move(rest)}, import, item);
+    return all();
+}
+
+Exports ScriptExports::of_module(const FileFacts& facts, std::uint32_t file, std::string_view spec,
+                                 std::string_view item) {
+    asking_ = file;
+    own_ = &facts;
+    for (const auto there : NamedFiles(snap_, file, root_).of(spec)) {
+        go({.file = there, .item = std::string(item), .rest = {}});
+    }
+    return all();
+}
+
+Exports ScriptExports::all() {
     while (!next_.empty()) {
         const auto step = std::move(next_.back());
         next_.pop_back();

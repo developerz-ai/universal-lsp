@@ -478,6 +478,7 @@ add_library(ulsp_index
     src/lsp/service.cpp
     src/lsp/syntax.cpp
     src/lsp/types.cpp
+    src/lsp/unsaved.cpp
     src/lsp/wire.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_env.cpp

@@ -642,7 +642,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `extends` edge is a guess. What such a base has beside a method of the class makes a call of both
   a guess too, but a method that only it has is not found by the bare name: `open(file:)` in a class
   that has an `open(url:)` leads to that as a guess, and in one that has none nowhere. Nor is it
-  told what one of several overloads in another file gives. Pinned: `SwiftLabels`,
+  told what one of several overloads in another file gives, also where both say `-> Kot`: that the
+  `Kot` of one file is the one of the other is a guess as well. Pinned: `SwiftLabels`,
   `OverloadsOfABase`.
 - **Dart: the class that a mixin is `on`** is no base of it: `shut()` in `mixin Mix on Till` is a guess
   at the `shut` of `Till`, or nothing where many are called so.
@@ -652,8 +653,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
-  type is told it is of that alone, and C's `node *node` is of the type of its name: a variable of
-  the function that no other type is bound to. Pinned: `CppValueNames`,
+  type is told it is of that alone, and C's `node *node` is of the type of its name, where this
+  file declares it so. Pinned: `CppValueNames`,
   `resolve_cpp_value_names_test.cpp`, `CReceivers`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain

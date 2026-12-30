@@ -204,7 +204,15 @@ INSTANTIATE_TEST_SUITE_P(
                           kFromKit + kGive + kTill),
                     moved("and from there", kFromKit + kGive + kTill, kFromKit + kTill + kGive),
                     moved("the file says which it is", kFromKit + kGive + kTill,
-                          "from __future__ import annotations\n" + kFromKit + kGive + kTill)));
+                          "from __future__ import annotations\n" + kFromKit + kGive + kTill),
+                    moved("a class that names none comes between", kFromKit + kTill + kGive,
+                          kFromKit + "class Low:\n    pass\n\n\n" + kTill + kGive),
+                    test::Save{
+                        "a star above it has one from now on",
+                        {{"kit.py", "LIMIT = 3\n"},
+                         {"use.py", "from kit import *\n\n\n" + kGive + kTill},
+                         {"far.py", "from use import give\n\n\ndef go():\n    give().open()\n"}},
+                        {{"kit.py", kTill}}}));
 
 const std::string kBox = "\n    class Box(Till):\n        pass\n\n";
 /// It runs once the module is read, and finds what stands below it too.

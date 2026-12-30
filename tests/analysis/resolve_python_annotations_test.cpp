@@ -151,6 +151,41 @@ INSTANTIATE_TEST_SUITE_P(
                  "a.py:Till.open",
                  "candidate"}));
 
+const std::string kLow = "class Low:\n    pass\n\n\n";
+
+/// What `go` of use.py calls, where `text` stands below a star of kit.py and has a Till of its own.
+EdgeCase starred(const char* what, const std::string& kit, const std::string& text,
+                 const std::string& expected) {
+    return {what,
+            {{"kit.py", kit}, {"use.py", "from kit import *\n\n\n" + text}},
+            "use.py:go",
+            "use.py:Till.open",
+            expected};
+}
+
+// A star binds what its module has, and a class that only stands between the two reads neither.
+INSTANTIATE_TEST_SUITE_P(
+    BelowAStar, PythonAnnotations,
+    ::testing::Values(opened("an import, and what stands between names none", kLow, "use.py",
+                             "certain", "", kGoes),
+                      starred("of a module that has none", "LIMIT = 3\n", kLow + kOpens + kGoes,
+                              "certain"),
+                      starred("of one that has none, and read above the class", "LIMIT = 3\n",
+                              kGoes + kOpens, "certain"),
+                      starred("of a module that has one", kOpens, kLow + kOpens + kGoes, "certain"),
+                      starred("of one that has one, and read above the class", kOpens,
+                              kGoes + kOpens, "candidate"),
+                      EdgeCase{"of a library",
+                               {{"use.py", "from lib import *\n\n\n" + kLow + kOpens + kGoes}},
+                               "use.py:go",
+                               "use.py:Till.open",
+                               "certain"},
+                      EdgeCase{"of a library, and read above the class",
+                               {{"use.py", "from lib import *\n\n\n" + kGoes + kOpens}},
+                               "use.py:go",
+                               "use.py:Till.open",
+                               "candidate"}));
+
 const std::string kKinds = "class Till:\n    class Kind:\n        pass\n";
 
 /// What `line` names of `m` and `p`, which use.py takes for the modules `a` and `pkg` above it and

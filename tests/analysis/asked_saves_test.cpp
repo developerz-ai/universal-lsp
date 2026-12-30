@@ -202,6 +202,13 @@ const std::vector<test::Save> kSaves{
       {"low.py", "from mid import Mid\n\nclass Low(Mid):\n    def run(self): ...\n\n"
                  "def go():\n    Low().up().run()\n"}},
      {{"top.py", kTop + "        return Other()\n"}}},
+    // What stands above the last definition of the name is no news, nor is it asked for: the one
+    // that comes below has the name.
+    {"PythonAnImportComesAboveTheLastDefinition",
+     {{"web/store.py", "load = 1\ndef load(id): ...\n"},
+      {"web/api.py", "from web.store import load\n\ndef show(id):\n    return load(id)\n"}},
+     {{"web/store.py", "load = 1\nfrom web.store import load\ndef load(id): ...\n"}},
+     test::Save::Changes::nothing},
     // The macro of `on!` is written in a module of one whose file is not there yet.
     {"RustTheFileOfAMacroModuleComes",
      {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},

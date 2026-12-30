@@ -481,7 +481,8 @@ struct ExtractContext {
     /// The same for where its prose is (extract/prose.hpp). Not of a page, nor of Rust.
     std::string* prose = nullptr;
     /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
-    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty, but for
+    /// DefExtents::types.
     DefExtents* extents = nullptr;
 };
 

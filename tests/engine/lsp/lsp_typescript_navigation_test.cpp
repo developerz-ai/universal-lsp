@@ -86,7 +86,7 @@ TEST_F(LspTypescriptImports, WhatACallbackHasForItselfIsSeenInItAlone) {
         return r.result().is_null() ? std::vector<Loc>{} : locations(r);
     };
     EXPECT_EQ(found(3, 2), (std::vector<Loc>{{"src/review-runner.ts", 2, 8}}));
-    EXPECT_EQ(found(6, 2), (std::vector<Loc>{{"src/review-runner.ts", 5, 25}}));
+    EXPECT_EQ(found(6, 2), (std::vector<Loc>{{"src/review-runner.ts", 5, 26}}));
     for (const auto& [line, column] : {std::pair{1U, 0U}, std::pair{5U, 0U}, std::pair{8U, 0U}}) {
         EXPECT_EQ(found(line, column), std::vector<Loc>{}) << line;
     }

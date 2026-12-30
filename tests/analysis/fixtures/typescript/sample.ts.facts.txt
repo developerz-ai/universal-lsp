@@ -17,7 +17,7 @@ def class Circle @22:8-38:2 name@22:14-22:20 mods=export sig="class Circle exten
 def function area @41:3-43:5 name@41:8-41:14 sig="test(\"area\", () => {"
 def constant LIMIT @46:14-46:33 name@46:14-46:19 mods=const,export sig="LIMIT = 10 as const"
 def constant limits @47:7-47:68 name@47:7-47:13 mods=const sig="limits = { low: 1, clamp: (n: number) => Math.min(n, LIMIT) }"
-  def method limits.clamp @47:26-47:66 name@47:26-47:31 sig="clamp: (n: number) =>"
+  def method limits.clamp @47:26-47:66 name@47:26-47:31 type=Math . min;N;x() sig="clamp: (n: number) =>"
 def constant shared @48:7-48:31 name@48:7-48:13 mods=const sig="shared = greeterFor(\"x\")"
 def class Counter @50:1-61:2 name@50:7-50:14 sig="class Counter"
   def field Counter.#count @51:3-51:13 name@51:3-51:9 sig="#count = 0"

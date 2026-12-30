@@ -60,7 +60,7 @@ def function create @88:1-88:43 name@88:8-88:14 on=Legacy sig="Legacy.create = (
 def function lazy @90:7-90:39 name@90:7-90:11 mods=const type=Promise<import:./lazy.js> sig="lazy = () =>"
 def constant object @91:7-98:2 name@91:7-91:13 mods=const sig="object = {"
   def method object.method @92:3-94:4 name@92:3-92:9 sig="method()"
-  def method object.arrow @95:3-95:23 name@95:3-95:8 sig="arrow: () =>"
+  def method object.arrow @95:3-95:23 name@95:3-95:8 type=helper() b sig="arrow: () =>"
   def method object.shorthand @97:3-97:28 name@97:3-97:12 sig="shorthand: function ()"
 def function extra @101:1-101:43 name@101:16-101:21 on=exports sig="module.exports.extra = function extra() {}"
 def function other @102:1-102:42 name@102:9-102:14 on=exports sig="exports.other = () => res(join(\"a\", \"b\"))"

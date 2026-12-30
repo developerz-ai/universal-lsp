@@ -129,8 +129,9 @@ INSTANTIATE_TEST_SUITE_P(
              "certain"),
         base("by a type of its own",
              "interface RowMaker { new (): Row }\ndeclare var Row: RowMaker;\n", "certain"),
-        base("what a function gives may make another", "const Row = mixin(Object);\n", "candidate"),
+        // Of a class with a base that is not known nothing is guessed: a library's has it.
+        base("what a function gives may make another", "const Row = mixin(Object);\n", "none"),
         base("nor is that known of a class of the file",
-             "class Till { shut() {} }\nconst Row = Till;\n", "candidate")));
+             "class Till { shut() {} }\nconst Row = Till;\n", "none")));
 
 } // namespace

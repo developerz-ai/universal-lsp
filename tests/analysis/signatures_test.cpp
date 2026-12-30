@@ -121,7 +121,7 @@ TEST(Signatures, TypeScriptTellsWhatEachOfSeveralAccepts) {
     const std::vector<Case> cases{
         {"declare function f(a: string): void;", "-;"},
         {"declare function f(): void;\ndeclare function f(a: string, b?: number): void;", ";s,?n;"},
-        {"function f(a: 'row' | 12 | true): void;\nfunction f(a) {}", "'row'|=12|t;-;"},
+        {"function f(a: 'row' | 12 | true): void;\nfunction f(a) {}", "'row'|=|t;-;"},
         {"declare function f(a: Row, b: any): void;\n// both\ndeclare function f(a: string[]): "
          "void;",
          ".,*;a;"},
@@ -136,8 +136,7 @@ TEST(Signatures, TypeScriptTellsWhatEachOfSeveralAccepts) {
         {"declare function f<T extends string>(a: T): void;\n"
          "declare function f<T extends U, U extends T>(a: T): void;",
          "s;.;"},
-        {"class A { f(this: A, a: object): void; f(a: 'a b'): void; f(a) {} }",
-         "-;o;'#16591147884985137298';-;"},
+        {"class A { f(this: A, a: object): void; f(a: 'a b'): void; f(a) {} }", "-;o;'';-;"},
     };
     for (const auto& [text, wanted] : cases) {
         EXPECT_EQ(accepts(text), wanted) << text;

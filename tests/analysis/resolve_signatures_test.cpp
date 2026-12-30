@@ -252,6 +252,19 @@ TEST_P(ASignatureIsSaved, LeavesWhatAFreshGraphSays) {
     test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
 }
 
+// JavaScript keeps no word of what its calls pass: `find()` in it is not a call of nothing.
+TEST(SeveralSignaturesInJavaScript, NothingIsToldOfACall) {
+    const EdgeCase nothing{"nothing",
+                           {{"types.ts", kTypes},
+                            {"find.ts", "import { Desk, Row, Till } from './types';\n" + kByCount},
+                            {"use.js", "import { find } from './find';\nexport function go() {\n"
+                                       "  find('a').run();\n}\n"}},
+                           "use.js:go",
+                           "types.ts:Row.run",
+                           "candidate"};
+    EXPECT_EQ(test::edge(nothing), "candidate");
+}
+
 const std::string kUse = "import { find } from './find';\nexport function go() {\n"
                          "  find('a').run();\n}\n";
 

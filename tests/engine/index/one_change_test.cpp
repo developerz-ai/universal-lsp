@@ -12,15 +12,16 @@
 #include <map>
 #include <random>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace ulsp::test {
 namespace {
 
-class OneChangeTest : public IndexFixture, public testing::WithParamInterface<std::uint32_t> {
+class OneChangeFixture : public IndexFixture {
 protected:
-    OneChangeTest() {
+    OneChangeFixture() {
         for (int i = 0; i < 30; ++i) {
             spit(repo() / module_path(i), module(i));
         }
@@ -251,10 +252,20 @@ private:
     int made_ = 0;
 };
 
-TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
+class OneChangeTest : public OneChangeFixture, public testing::WithParamInterface<std::uint32_t> {};
+
+using CheckpointWindow = std::tuple<std::uint32_t, int>;
+using CheckpointParams = testing::WithParamInterface<CheckpointWindow>;
+
+class CheckpointChain : public OneChangeFixture, public CheckpointParams {};
+
+constexpr int window = 8;
+
+TEST_P(CheckpointChain, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
+    const auto [seed, start] = GetParam();
     open()->settle(); // saved as it closes
-    Edits edits(GetParam());
-    for (int round = 0; round < 24; ++round) {
+    Edits edits(seed);
+    for (int round = 0; round < start + window; ++round) {
         std::string what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());
         for (std::size_t more = edits.below(8); more >= 6; --more) {
             what += ", " + edits.one(repo(), sources());
@@ -262,6 +273,11 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         const auto report = open()->settle();
         ASSERT_FALSE(report.apply.materialized) << what << "\n" << report.apply.resolved_anew;
         ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
+        // Rebuild the same checkpoint chain up to this window. The preceding windows check
+        // the prefix against the fresh and reloaded answers, so don't repeat those comparisons.
+        if (round < start) {
+            continue;
+        }
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);
         ASSERT_EQ(got.size(), expected.size()) << what << "\n" << difference(got, expected);
@@ -273,6 +289,13 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         ASSERT_TRUE(saved == expected) << "saved, " << what << "\n" << difference(saved, expected);
     }
 }
+
+auto checkpoint_windows() {
+    const auto seeds = testing::Values(1U, 2U, 3U, 4U, 5U);
+    return testing::Combine(seeds, testing::Values(0, window, 2 * window));
+}
+
+INSTANTIATE_TEST_SUITE_P(Seeds, CheckpointChain, checkpoint_windows());
 
 // One process that goes on, as a daemon does: each save is taken in on top of the last, and now and
 // then saved.

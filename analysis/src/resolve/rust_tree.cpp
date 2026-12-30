@@ -97,12 +97,12 @@ const std::vector<FileId>& RustTree::roots(FileId file) {
     std::set<RustItem> seen{{file, kNone}};
     for (auto next = seen; !next.empty() && seen.size() < most;) {
         std::set<RustItem> up;
-        for (const auto [each, def] : next) {
+        for (const auto& [each, def] : next) {
             if (is_root(each)) {
                 out.insert(each);
                 continue;
             }
-            for (const auto parent : parents_of(each)) {
+            for (const auto& parent : parents_of(each)) {
                 if (seen.insert({parent.first, kNone}).second) {
                     up.emplace(parent.first, kNone);
                 }
@@ -115,7 +115,7 @@ const std::vector<FileId>& RustTree::roots(FileId file) {
 
 std::set<RustItem> RustTree::above(const std::set<RustItem>& modules) {
     std::set<RustItem> out;
-    for (const auto [file, def] : modules) {
+    for (const auto& [file, def] : modules) {
         const auto* const facts = files_.facts(file);
         if (def == kNone) {
             const auto& parents = parents_of(file);
@@ -149,7 +149,7 @@ const RustTree::Declared& RustTree::declared_in(FileId file) {
         if (!rust_out_of_line(*facts, d)) {
             continue;
         }
-        for (const auto [each, _] : files_of(file, d)) {
+        for (const auto& [each, _] : files_of(file, d)) {
             if (each != file) {
                 known->second[each].emplace(file, facts->defs.parent[d]);
             }

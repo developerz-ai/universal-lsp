@@ -10,22 +10,36 @@
  * measured twice, at the merge base and as they are now, and each pin is moved by the same
  * ratio. That is ADVICE only, never a failure: two compilers do not answer a change alike, and
  * with no count of the runner's own at the base the ratio can refuse what CI accepts.
+ * If the archived base cannot build the benchmark, report that the ratio is unavailable.
+ * The candidate must still build and measure successfully, and CI still judges the pins.
  *
  * A change that reaches no kernel builds nothing. The base is measured once per commit and
  * compiler (tmp/micro).
  */
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { isAbsolute, relative, sep } from 'node:path';
 
 import { lockBuild } from '../lib/build-turn.ts';
 import { cli } from '../lib/cli.ts';
-import { run, runOrThrow } from '../lib/cmd.ts';
+import { attach, run, runOrThrow } from '../lib/cmd.ts';
 import { changedFiles, REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step, warn } from '../lib/log.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { type Baseline, PerfGateError, parseBaseline } from './gate.ts';
 import { affectedKernels, KERNEL_SOURCES, type Measured, verdicts } from './micro.ts';
 
 const PINS = 'bench/baselines/micro.json';
 const BENCH = 'build/perf/tests/engine/perf/engine_micro_bench';
+const BUILD = ['cmake', '--build', '--preset', 'perf', '--target', 'engine_micro_bench'];
+
+export class MicroBuildError extends PerfGateError {
+  constructor(
+    root: string,
+    readonly exitCode: number,
+  ) {
+    super(`${BUILD.join(' ')} in ${root} exited ${exitCode}`);
+  }
+}
 
 type Counts = Record<string, number>;
 
@@ -68,9 +82,14 @@ export async function verdictOf(
   now: Measured,
   pins: Pins,
   ratio: () => Promise<string[]>,
-): Promise<{ binding: boolean; refused: string[] }> {
+): Promise<{ binding: boolean; refused: string[] } | { unavailable: string }> {
   if (now.toolchain === pins.toolchain) return { binding: true, refused: refusedOnPins(now, pins) };
-  return { binding: false, refused: await ratio() };
+  try {
+    return { binding: false, refused: await ratio() };
+  } catch (error) {
+    if (!(error instanceof MicroBuildError)) throw error;
+    return { unavailable: error.message };
+  }
 }
 
 async function measure(bench: string, kernelsFrom: string): Promise<Measured> {
@@ -88,10 +107,8 @@ async function measure(bench: string, kernelsFrom: string): Promise<Measured> {
 
 async function build(root: string): Promise<string> {
   await runOrThrow(['cmake', '--preset', 'perf'], root);
-  await runOrThrow(
-    ['cmake', '--build', '--preset', 'perf', '--target', 'engine_micro_bench'],
-    root,
-  );
+  const code = await attach(BUILD, root);
+  if (code !== 0) throw new MicroBuildError(root, code);
   return `${root}/${BENCH}`;
 }
 
@@ -101,25 +118,38 @@ const output = async (argv: string[]) => {
   return done.stdout;
 };
 
-/** The kernels at `commit`, built from its own files beside this checkout's. */
+async function unpackBase(commit: string, tree: string): Promise<void> {
+  await output(['sh', '-c', 'git archive "$1" | tar -x -C "$2"', 'sh', commit, tree]);
+}
+
+/** Keep archived test sources out of this checkout, even if killed during the build. */
+export async function measureArchivedBase(
+  commit: string,
+  unpack = unpackBase,
+  count = async (tree: string, base: string) => (await measure(await build(tree), base)).metrics,
+): Promise<Counts> {
+  using scratch = scratchDir('ulsp-micro-');
+  const fromCheckout = relative(realpathSync(REPO_ROOT), realpathSync(scratch.dir));
+  if (!isAbsolute(fromCheckout) && !fromCheckout.startsWith(`..${sep}`)) {
+    throw new PerfGateError(`${scratch.dir} is inside the checkout; set TMPDIR outside it`);
+  }
+  await unpack(commit, scratch.dir);
+  return await count(scratch.dir, commit);
+}
+
+/** The kernels at `commit`, with only their counts cached in this checkout. */
 async function measureBase(commit: string): Promise<Counts> {
   const compiler = Bun.hash(await output(['c++', '--version'])).toString(16);
-  const known = `${REPO_ROOT}/tmp/micro/${commit}-${compiler}.json`;
-  const tree = `${REPO_ROOT}/tmp/micro/base`;
+  const cache = `${REPO_ROOT}/tmp/micro`;
+  const known = `${cache}/${commit}-${compiler}.json`;
   const all: Counts = existsSync(known) ? await Bun.file(known).json() : {};
   const wanted = affectedKernels(await changedFiles(commit), Object.keys(KERNEL_SOURCES));
   if (wanted.every((kernel) => `${kernel}.instructions` in all)) return all;
   step(`measuring the merge base ${commit.slice(0, 9)}`);
-  rmSync(tree, { recursive: true, force: true });
-  mkdirSync(tree, { recursive: true });
-  try {
-    await output(['sh', '-c', 'git archive "$1" | tar -x -C "$2"', 'sh', commit, tree]);
-    const counts = { ...all, ...(await measure(await build(tree), commit)).metrics };
-    await Bun.write(known, JSON.stringify(counts));
-    return counts;
-  } finally {
-    rmSync(tree, { recursive: true, force: true });
-  }
+  const counts = { ...all, ...(await measureArchivedBase(commit)) };
+  mkdirSync(cache, { recursive: true });
+  await Bun.write(known, JSON.stringify(counts));
+  return counts;
 }
 
 async function main(): Promise<number> {
@@ -138,7 +168,7 @@ async function main(): Promise<number> {
   using _held = await lockBuild('perf', 'micro-estimate.ts');
   const now = await measure(await build(REPO_ROOT), commit);
   const pins = parseBaseline(await Bun.file(`${REPO_ROOT}/${PINS}`).json(), PINS) as Pins;
-  const { binding, refused } = await verdictOf(now, pins, async () =>
+  const verdict = await verdictOf(now, pins, async () =>
     likelyRefused(
       await measureBase(commit),
       now.metrics,
@@ -146,6 +176,15 @@ async function main(): Promise<number> {
       pins.metrics,
     ),
   );
+  if ('unavailable' in verdict) {
+    warn(
+      `Micro estimate unavailable: the merge base ${commit.slice(0, 9)} did not build. ` +
+        `The candidate benchmark ran; no ratio was compared. CI judges the pinned counts.\n` +
+        verdict.unavailable,
+    );
+    return 0;
+  }
+  const { binding, refused } = verdict;
   if (refused.length === 0) {
     ok(
       binding
@@ -168,4 +207,12 @@ async function main(): Promise<number> {
   return 1;
 }
 
-if (import.meta.main) process.exit(await main());
+if (import.meta.main) {
+  try {
+    process.exit(await main());
+  } catch (error) {
+    if (!(error instanceof MicroBuildError)) throw error;
+    fail(error.message);
+    process.exit(error.exitCode);
+  }
+}

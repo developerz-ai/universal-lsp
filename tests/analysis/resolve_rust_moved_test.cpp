@@ -149,6 +149,19 @@ TEST(RustMoved, ItsModulesLieBesideIt) {
     expect_no(found, "-> src/other/real/b.rs");
 }
 
+TEST(RustMoved, AChildOfAMovedModuleFindsItsParentAndCrate) {
+    const auto found =
+        edges({{"src/lib.rs", "#[path = \"moved/parent.rs\"]\nmod parent;\nfn root() {}\n"
+                              "fn run() { parent::child::f(); }\n"},
+               {"src/moved/parent.rs", "pub mod child;\nfn near() {}\n"},
+               {"src/moved/child.rs", "pub fn f() { super::near(); crate::root(); }\n"},
+               {"src/moved/parent/child.rs", kF}});
+    expect(found, "src/lib.rs:run -calls[resolved]-> src/moved/child.rs:f");
+    expect(found, "src/moved/child.rs:f -calls[resolved]-> src/moved/parent.rs:near");
+    expect(found, "src/moved/child.rs:f -calls[resolved]-> src/lib.rs:root");
+    expect_no(found, "-> src/moved/parent/child.rs");
+}
+
 // `#[cfg(unix)] #[path = "unix.rs"] mod sys;` beside another for Windows: the build picks.
 TEST(RustMoved, SeveralFilesOfOneModuleAreCandidates) {
     const std::string use = "fn run() { sys::f(); }\n";

@@ -131,7 +131,7 @@ const std::vector<test::Save> kSaves{
     {"PythonAModuleComesThatItsPackageHides",
      {{"p/__init__.py", "LIMIT = 3\n"}, {"p/lib/index.py", "import lib\n"}},
      {{"p/lib.py", "def f(): ...\n"}},
-     true}};
+     test::Save::Changes::waits}};
 
 class ShownSaves : public testing::TestWithParam<test::Save> {};
 

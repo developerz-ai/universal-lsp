@@ -167,7 +167,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
-            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
+            resolve_rust_crates_test.cpp resolve_rust_starts_test.cpp resolve_php_magic_test.cpp resolve_namesake_classes_test.cpp resolve_overloads_give_test.cpp resolve_base_order_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp

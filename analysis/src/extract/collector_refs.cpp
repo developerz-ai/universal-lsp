@@ -4,6 +4,7 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "argument_counts.hpp"
 #include "associations.hpp"
+#include "checked_classes.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
@@ -155,7 +156,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // ECMAScript: where a name an import binds is read. It is no local's there, which
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
-    const bool checks = script && source_.find("instanceof") != std::string_view::npos;
+    CheckedClasses checked(script ? source_ : std::string_view{});
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -368,10 +369,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               ? ruby_mixed_into(r.name, source_)
                               : TSNode{};
         const bool mixes = owned || singleton || !ts_node_is_null(into);
+        const bool as_value =
+            script && ((r.context == RefContext::inherit && script_base(r.name)) ||
+                       (r.context == RefContext::read && checked.has(r.name)));
         const std::uint8_t mixin =
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
-            : script                           ? script_mark(r.name, r.context, checks)
+            : script                           ? (as_value ? kBaseValue : std::uint8_t{0})
             : r.context == RefContext::inherit ? mixed_in(f.language, r.name)
             : r.context == RefContext::call    ? arguments_passed(f.language, r.name, source_)
             : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)

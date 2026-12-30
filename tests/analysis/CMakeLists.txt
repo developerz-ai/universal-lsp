@@ -441,8 +441,9 @@ ulsp_add_test(analysis_cancellation_test
 # among the steps of parsing its file: a suite of its own, which does not count those.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES language_load_steps_test.cpp query_steps_test.cpp route_patterns_steps_test.cpp
-                stop_steps_test.cpp text_steps_test.cpp xml_doc_steps_test.cpp
+        SOURCES language_load_steps_test.cpp node_steps_test.cpp query_steps_test.cpp
+                route_patterns_steps_test.cpp stop_steps_test.cpp text_steps_test.cpp
+                xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter)

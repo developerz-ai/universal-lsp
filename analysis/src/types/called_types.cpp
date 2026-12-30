@@ -159,9 +159,7 @@ CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view arra
         solver_.name(result, named(store_.term(result), std::move(ways)));
     }
     for (auto each : store.passed().came()) {
-        const auto kind = store.term(each.term).kind;
-        if (kind == TermKind::foreign || kind == TermKind::external ||
-            (kind == TermKind::nominal && store.name(store.term(each.term).name).ends_with(')'))) {
+        if (may_be_given(each.term)) {
             each.variable = store.find(each.variable);
             came_.push_back(each);
         }
@@ -169,11 +167,20 @@ CalledTypes::CalledTypes(TypeStore& store, Solver& solver, std::string_view arra
     std::ranges::stable_sort(came_, {}, &Came::variable);
 }
 
+bool CalledTypes::may_be_given(TermId type) const {
+    const Term& t = store_.term(type);
+    return t.kind == TermKind::foreign || t.kind == TermKind::external ||
+           (t.kind == TermKind::nominal && store_.name(t.name).ends_with(')'));
+}
+
 TermId CalledTypes::of(TermId origin, TermId type) {
     if (came_.empty() || store_.term(type).kind == TermKind::unknown) {
         return type; // in doubt, for one
     }
     const auto solved = store_.shallow(origin);
+    if (!may_be_given(solved)) {
+        return type;
+    }
     const auto out = named(solved, origin, 0);
     return out == solved ? type : out;
 }

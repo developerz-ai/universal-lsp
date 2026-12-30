@@ -35,12 +35,14 @@ std::vector<TSNode> every_node(TSNode root) {
 
 void expect_parents(const std::vector<TSNode>& nodes) {
     parse::ParentCache cache;
-    for (const TSNode node : nodes) {
-        const TSNode expected = ts_node_parent(node);
-        // Through the seam the extractor uses, and so through the cache.
-        ASSERT_TRUE(ts_node_eq(parse::parent_of(node), expected))
-            << ts_node_type(node) << " at " << ts_node_start_byte(node) << "-"
-            << ts_node_end_byte(node);
+    for (const bool again : {false, true}) { // looked for, then remembered
+        for (const TSNode node : nodes) {
+            const TSNode expected = ts_node_parent(node);
+            // Through the seam the extractor uses, and so through the cache.
+            ASSERT_TRUE(ts_node_eq(parse::parent_of(node), expected))
+                << ts_node_type(node) << " at " << ts_node_start_byte(node) << "-"
+                << ts_node_end_byte(node) << (again ? ", asked again" : "");
+        }
     }
 }
 

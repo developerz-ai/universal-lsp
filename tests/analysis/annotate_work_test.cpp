@@ -55,4 +55,26 @@ TEST(AnnotateWork, ManySwiftStructsWritingAnArrayCostTheirCount) {
         << few << " tree steps at " << kFew << " structs, " << many << " at " << 4 * kFew;
 }
 
+// What stands behind `this.row` is asked of each file that sets a property to an object of a class
+// it declares: an `=`, which no comment starts with. The list of the comments is the whole tree.
+TEST(AnnotateWork, APropertyThatIsSetNeedsNoListOfTheComments) {
+    std::string rest;
+    for (int i = 0; i < 300; ++i) {
+        rest += "export function f" + std::to_string(i) + "(a: number) { return g(a, [1, 2]); }\n";
+    }
+    const auto steps = [&](const std::string& behind) {
+        const auto text = "class Row {}\nclass Desk {\n  row: Row;\n  set() { this.row" + behind +
+                          " = new Row(); }\n}\n" + rest;
+        (void)test::extract("typescript", ""); // loads the language and its queries before counting
+        test::reset_tree_reads();
+        const auto facts = test::extract("typescript", text);
+        const auto counted = test::tree_reads().steps();
+        EXPECT_FALSE(facts.partial);
+        EXPECT_EQ(writes(facts, "row"), 1U);
+        return counted;
+    };
+    constexpr std::uint64_t kNodes = 300 * 20; // fewer than the text has
+    EXPECT_GE(steps(" /* its own */"), steps("") + kNodes);
+}
+
 } // namespace

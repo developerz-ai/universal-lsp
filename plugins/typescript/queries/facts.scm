@@ -79,23 +79,32 @@
 ([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
 ; Constants of a module: `const` at its top level, exported or not. Functions
-; are functions (tags.scm) and `require` is an import. What is at the top is asked of the
-; declaration's parent: a pattern that starts at `(program ...)` keeps a match open until the file
-; ends, and tree-sitter compares all open matches at every node.
-((lexical_declaration kind: "const" (variable_declarator name: (identifier) @name value: [
+; are functions (tags.scm) and `require` is an import. What starts at `(program ...)` is run
+; apart from the rest, and only as deep as it reaches (parse/rooted_patterns.hpp).
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.constant) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
-((lexical_declaration kind: "const" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.constant) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block)
+    (parenthesized_expression)]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression)]) @definition.constant))])
+((program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant))])
   (#not-eq? @_callee "require"))
+
 ; `const Square = class extends Shape { ... }` declares a class.
-((lexical_declaration kind: "const" (variable_declarator name: (identifier) @name
-    value: (class)) @definition.class) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (class)) @definition.class)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (class)) @definition.class))])
 ; `module.exports = { load() {}, save: () => {} }`: the module's functions, imported by
 ; name; those of any other object are methods, reached through it.
 ((assignment_expression
@@ -171,47 +180,75 @@
     arguments: (arguments . (string (string_fragment) @literal.sql_table))))
 ; Variables of a module: `let` and `var` at its top level, with a value that is
 ; no function (tags.scm has those) or with none.
-([
-  (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name value: [
+(program [
+  (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
     (parenthesized_expression)]) @definition.variable)
-  (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name !value) @definition.variable)
+  (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
     (parenthesized_expression)]) @definition.variable)
-  (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable)] @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
-([
-  (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name
+  (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable)
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression)]) @definition.variable))
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression)]) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable))])
+((program [
+  (lexical_declaration "let" (variable_declarator name: (identifier) @name
     value: (call_expression function: (_) @_callee)) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)] @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block)
+    value: (call_expression function: (_) @_callee)) @definition.variable)
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.variable))])
   (#not-eq? @_callee "require"))
 ; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
 ; level: each name it binds. From `require` they are imports, `@definition.skip`. The
 ; value stands after the names: no pattern goes through the names and waits for it.
-((lexical_declaration kind: "const" (variable_declarator
+((program [
+  (lexical_declaration "const" (variable_declarator
     name: [
       (object_pattern [
         (shorthand_property_identifier_pattern) @name
         (pair_pattern value: (identifier) @name)
         (rest_pattern (identifier) @name)])
-      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.constant) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block)
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator
+    name: [
+      (object_pattern [
+        (shorthand_property_identifier_pattern) @name
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.constant))])
   (#has-field? @definition.constant value))
-((lexical_declaration (variable_declarator
+((program [
+  (lexical_declaration (variable_declarator
     name: [
       (object_pattern [
         (shorthand_property_identifier_pattern) @name
         (pair_pattern value: (identifier) @name)
         (rest_pattern (identifier) @name)])
-      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block)
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable)
+  (export_statement (lexical_declaration (variable_declarator
+    name: [
+      (object_pattern [
+        (shorthand_property_identifier_pattern) @name
+        (pair_pattern value: (identifier) @name)
+        (rest_pattern (identifier) @name)])
+      (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
   (#has-field? @definition.variable value))
 ((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
   (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"`])"))
@@ -661,15 +698,20 @@
   (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
 (type_alias_declaration name: (type_identifier) @name) @definition.type
 (enum_declaration name: (identifier) @name) @definition.enum
-((lexical_declaration kind: "const" (variable_declarator name: (identifier) @name value: [
-    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
-([
-  (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name value: [
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant))])
+(program [
+  (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
     (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name value: [
-    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable)] @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable)
+  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable))
+  (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.variable))])
 (public_field_definition
   name: [(property_identifier) (private_property_identifier)] @name) @definition.field
 ; `static readonly LIMIT = 8`: one value, the class's.
@@ -692,15 +734,16 @@
   (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
 ; `declare const NAME: string`, which another tool puts there, and what a `.d.ts` says of its file:
 ; `export const repo: Repo;`, `export declare let open: Repo;`.
-([
-  (lexical_declaration kind: "const" (variable_declarator name: (identifier) @name !value) @definition.constant)
-  (ambient_declaration . "declare" . (lexical_declaration kind: "const"
-    (variable_declarator name: (identifier) @name) @definition.constant))] @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
-((ambient_declaration . "declare" . [
-  (lexical_declaration kind: "let" (variable_declarator name: (identifier) @name) @definition.variable)
-  (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]) @_top
-  (#has-parent? @_top program export_statement) (#not-has-ancestor? @_top statement_block))
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant)
+  (ambient_declaration . "declare" . (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant))
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name !value) @definition.constant))
+  (export_statement (ambient_declaration . "declare" . (lexical_declaration "const" (variable_declarator name: (identifier) @name) @definition.constant)))])
+(program [
+  (ambient_declaration . "declare" . (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable))
+  (ambient_declaration . "declare" . (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable))
+  (export_statement (ambient_declaration . "declare" . (lexical_declaration "let" (variable_declarator name: (identifier) @name) @definition.variable)))
+  (export_statement (ambient_declaration . "declare" . (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)))])
 
 ; A local of the name is what is called, not a function elsewhere.
 [

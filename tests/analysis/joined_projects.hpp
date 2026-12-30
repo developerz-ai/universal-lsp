@@ -188,6 +188,22 @@ inline const Project kTypePlaces{
                    "extension Out {\n  func go(k: Kit) -> Int { return k.size() }\n}\n"
                    "func use(o: Out, k: Out.Kit) -> Int { return k.size() }\n"}};
 
+/// Tables that `require` hands on: a module that is another one, one that adds to it, a third file
+/// that adds to the table of a module, and other tables of the same name.
+inline const Project kLuaModules{
+    {"glob.lua", "Glob = {}\nfunction Glob.open() end\nreturn Glob\n"},
+    {"globmore.lua", "function Glob.shut() end\n"},
+    {"hand.lua", "return require('pkg.real')\n"},
+    {"kit.lua", "local Kit = {}\nfunction Kit.open() end\nreturn Kit\n"},
+    {"main.lua", "local Kit = require('kit')\nlocal Real = require('hand')\n"
+                 "local more = require('more')\nlocal Glob = require('glob')\n"
+                 "local function run()\n  Kit.open()\n  Kit.shut()\n  Real.shut()\n"
+                 "  more.open()\n  more.shut()\n  Glob.shut()\nend\n"},
+    {"more.lua", "local Kit = require('kit')\nfunction Kit.shut() end\nreturn Kit\n"},
+    {"other.lua", "local Kit = {}\nfunction Kit.shut() end\nreturn Kit\n"},
+    {"pkg/real.lua", "local Real = {}\nlocal Kit = {}\nfunction Real.shut() end\n"
+                     "function Kit.shut() end\nreturn Real\n"}};
+
 } // namespace ulsp::analysis::test
 
 #endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

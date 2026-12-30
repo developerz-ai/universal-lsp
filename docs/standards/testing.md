@@ -218,3 +218,7 @@ bin/dev asan [regex]            # the same under ASan + UBSan
 bin/dev golden [regex]          # rewrite golden files, list what changed; review the diff in the PR
 bun test scripts/               # the repo tooling's own tests
 ```
+
+The regex is ctest's, over `<target>.<Suite>.<Test>`, and ctest's is CMake's: no `\d`, `\w` or `{2}`, no lookahead.
+There `\d` is the letter d, and such a regex found nothing after a build of everything. It is refused at once, with
+what to write instead, and so is a `^name` that no `CMakeLists.txt` under `tests/` registers.

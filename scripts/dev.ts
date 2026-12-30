@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { lockBuild, onRunner, takeTurn } from './lib/build-turn.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, quietly, run, runOrThrow, stillRunning } from './lib/cmd.ts';
+import { unreadable } from './lib/ctest-regex.ts';
 import { fuzzArgv, fuzzTargets } from './lib/fuzz.ts';
 import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
@@ -18,6 +19,8 @@ import { planEnv, planWorkers } from './lib/mem-budget.ts';
 import { partArg, partOf } from './lib/part.ts';
 import { runPool } from './lib/pool.ts';
 import { presetNames } from './lib/presets.ts';
+import { sourceTree } from './lib/source-tree.ts';
+import { noSuite, suiteNames } from './lib/suite-names.ts';
 import { languageParams, plainTests, suitesOf } from './lib/suites.ts';
 import { lastFailed } from './lib/test-run.ts';
 import { selectTargets } from './lib/test-targets.ts';
@@ -80,6 +83,15 @@ async function compile(preset: string, held: TreeLock, targets: string[] = []) {
     REPO_ROOT,
     held.fds,
   );
+}
+
+/**
+ * Stops at a regex that finds nothing whatever is built. Before anything else: it used to be said
+ * after a build of every target, 20 minutes, and after the wait for a turn.
+ */
+function refuseRegex(regex: string | undefined, usage: string) {
+  const why = regex && (unreadable(regex) ?? noSuite(regex, suiteNames(sourceTree(REPO_ROOT))));
+  if (why) usageExit(why, usage);
 }
 
 /**
@@ -258,6 +270,7 @@ const suiteOf = (preset: string) =>
   async function run(this: Command, { args: [regex], switches }: Parsed) {
     const rerun = switches.has('--rerun-failed');
     if (rerun && regex !== undefined) usageExit('--rerun-failed selects by itself', this.usage);
+    refuseRegex(regex, this.usage);
     process.exit(await test(preset, regex, { rerun }));
   };
 
@@ -308,6 +321,7 @@ export const COMMANDS: Command[] = [
     args: [0, 1],
     builds: true,
     async run({ args: [regex] }) {
+      refuseRegex(regex, this.usage);
       process.env.ULSP_UPDATE_GOLDEN = '1';
       process.exit(await test('dev', regex, { golden: true }));
     },

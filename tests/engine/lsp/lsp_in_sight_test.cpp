@@ -67,6 +67,7 @@ TEST_F(LspInSight, OfAnotherTypeIsThatTypes) {
         << refusal(spot("bay/new.ts", "veer"));
     auto theirs = places("bay/new.ts", {1, 2, 3});
     theirs.push_back(spot("bay/two.ts", "veer"));
+    theirs.push_back(spot("bay/typed.ts", "veer")); // on the disk
     EXPECT_EQ(renamed(spot("bay/two.ts", "veer")), theirs) << refusal(spot("bay/two.ts", "veer"));
     EXPECT_EQ(callers("bay/new.ts"), (Places{spot("bay/new.ts", "own")}));
     for (const auto& from : places("bay/new.ts", {1, 2, 3})) {

@@ -35,6 +35,13 @@ bool may_not_say_its_bases(std::string_view language) {
     return is_script(language) || language == "python" || language == "php" || language == "ruby";
 }
 
+/// Whether what stands in no type is read of a value there: a file of GDScript is a class, and a
+/// package of Perl. A function of Scala that is in none is an extension.
+bool had_by_values(std::string_view language, NodeKind kind) {
+    return language == "gdscript" || language == "perl" ||
+           (language == "scala" && kind == NodeKind::function);
+}
+
 } // namespace
 
 bool base_word(std::string_view word, std::string_view language) {
@@ -51,10 +58,6 @@ bool self_word(std::string_view word, std::string_view language) {
            (word == "new.target" && is_script(language));
 }
 
-bool functions_are_methods(std::string_view language) {
-    return language == "gdscript" || language == "perl";
-}
-
 /// `x.run`, `x::run`, whatever `x` is.
 NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                std::uint32_t begin) {
@@ -63,8 +66,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const bool path = place.kind == Place::Kind::path;
     const auto& spoken = place.language == nullptr ? *language_ : *place.language;
+    const auto kind = snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row];
     // Declared in a type.
-    const bool any = subject.member || subject.nested || functions_are_methods(spoken.id());
+    const bool any = subject.member || subject.nested || had_by_values(spoken.id(), kind);
     if (place.receiver == "?") {
         return any || path                ? NameVerdict::open
                : handed_on_whole(subject) ? NameVerdict::presumed
@@ -184,14 +188,16 @@ NameVerdict FileNames::own(const NameSubject& subject, const Place& place, std::
     const auto spoken = place.language == nullptr ? language_->id() : place.language->id();
     const bool above = base_word(place.receiver, spoken);
     const auto types = types_around(begin);
-    if (types.empty() && functions_are_methods(spoken)) {
+    const auto kind = snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row];
+    const bool had = had_by_values(spoken, kind);
+    if (types.empty() && had) {
         const bool another = std::ranges::any_of(subject.namesakes(), [&](const auto& other) {
             return snap_.row_file(other.first) == file_ && other.second.empty();
         });
         return another && !above ? NameVerdict::explained : NameVerdict::open;
     }
     if (types.empty() || (!subject.member && !(above && subject.inherited))) {
-        return subject.member || subject.nested ? NameVerdict::open : NameVerdict::explained;
+        return subject.member || subject.nested || had ? NameVerdict::open : NameVerdict::explained;
     }
     const auto type = types.front();
     if (type == subject.owner) {
@@ -211,6 +217,12 @@ NameVerdict FileNames::own(const NameSubject& subject, const Place& place, std::
     }
     if (subject.owner.empty() || related(type, subject)) {
         return NameVerdict::open; // no owner: a module's method, of whatever includes it
+    }
+    if (written_on(subject)) {
+        const auto told = by_type(type, subject);
+        return told == ByType::open      ? NameVerdict::open
+               : told == ByType::another ? NameVerdict::explained
+                                         : NameVerdict::presumed;
     }
     // `self.run = run` in a method declares it, and a base this workspace does
     // not have may: either way it is another type's.

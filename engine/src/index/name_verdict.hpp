@@ -384,13 +384,21 @@ private:
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
     /// What the type `written` here, of a value, says of the member of it that is named so.
     ByType by_type(std::string_view written, const NameSubject& subject);
-    /// Whether type `name`, one of this workspace, has a member of the subject's name, or a base
-    /// that is not here and may.
+    /// Whether type `name`, one of this workspace, or a base of it has another member of the
+    /// subject's name.
     bool gives_one(std::string_view name, const NameSubject& subject) const;
+    /// Whether a base of it is not here, and may have whatever there is.
+    bool built_on_unseen(std::string_view name) const;
     /// Whether the module that has the subject is handed on as a value, whose members are then
     /// read from anything.
     bool handed_on_whole(const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
+    /// What the subject is written on, where that is an extension: `IServices` of C#'s
+    /// `this IServices services`, "" where no one name says it. Of Swift's, one whose type is not
+    /// of this workspace. Nothing for any other.
+    std::optional<std::string_view> written_on(const NameSubject& subject) const;
+    /// Whether this workspace has a type `name` in the subject's language.
+    bool of_ours(std::string_view name, const NameSubject& subject) const;
     /// Whether the subject is a method that others of its name may stand beside in a type: for
     /// other arguments, which nobody compares.
     bool overloads(const NameSubject& subject) const;

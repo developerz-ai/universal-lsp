@@ -54,10 +54,6 @@ bool self_word(std::string_view word, std::string_view language);
 /// Those of them that mean what the type is built on, and never that type: `super`, `parent`.
 bool base_word(std::string_view word, std::string_view language);
 
-/// A language whose functions are methods of the file or package they stand in: `till.open()` calls
-/// one, though nothing around it is a type.
-bool functions_are_methods(std::string_view language);
-
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_PLACE_VERDICT_HPP

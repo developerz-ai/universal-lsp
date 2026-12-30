@@ -144,6 +144,14 @@ bool worked_out(std::string_view type, std::string_view language) {
            std::ranges::find(kNames, type) != kNames.end();
 }
 
+/// Whether nothing is built on `type`, one of the language: only a value of it has its extensions.
+bool stands_alone(std::string_view type, std::string_view language) {
+    static constexpr auto kNames = std::to_array<std::string_view>(
+        {"Array", "Bool", "Character", "Data", "Date", "Dictionary", "Double", "Float", "Int",
+         "Set", "String", "Substring", "UInt", "URL", "UUID"});
+    return language == "swift" && std::ranges::find(kNames, type) != kNames.end();
+}
+
 /// Where each name before the one at `at` begins, the nearest first: `Gate`, then `ns` of
 /// `ns::Gate<T>::run`.
 std::vector<std::size_t> scopes_before(std::string_view text, std::size_t at) {
@@ -287,6 +295,26 @@ std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_
     return guessed ? std::string_view{} : receiver_type(ref);
 }
 
+bool FileNames::of_ours(std::string_view name, const NameSubject& subject) const {
+    const auto& t = snap_.symbols();
+    return std::ranges::any_of(snap_.exact(name), [&](Row row) {
+        return t.name(row) == name && names_type(t.kind[row]) &&
+               speech(t.language(row)) == speech(subject.language);
+    });
+}
+
+std::optional<std::string_view> FileNames::written_on(const NameSubject& subject) const {
+    const auto& t = snap_.symbols();
+    const Row row = snap_.graph().ref(subject.nodes.front()).row;
+    if ((t.flags[row] & analysis::index::symbol_flags::extension) != 0) {
+        const auto& facts = snap_.files()[snap_.row_file(row)]->extracted->surface();
+        return last_part(facts.receiver_of(snap_.row_def(row)));
+    }
+    return subject.language == "swift" && subject.member && !of_ours(subject.owner, subject)
+               ? std::optional<std::string_view>(subject.owner)
+               : std::nullopt;
+}
+
 /// Whether one of the types is a base of the other, or they are one.
 bool FileNames::related(std::string_view type, const NameSubject& subject) const {
     return related_types(snap_, type, subject.owner);
@@ -367,12 +395,17 @@ bool FileNames::same_template(std::string_view qualified, const NameSubject& sub
 }
 
 bool FileNames::gives_one(std::string_view name, const NameSubject& subject) const {
+    return std::ranges::any_of(built_on(snap_, name),
+                               [&](std::string_view each) { return subject.namesake_in(each); });
+}
+
+bool FileNames::built_on_unseen(std::string_view name) const {
     const auto& t = snap_.symbols();
     return std::ranges::any_of(built_on(snap_, name), [&](std::string_view each) {
-        return subject.namesake_in(each) || std::ranges::any_of(snap_.exact(each), [&](Row row) {
-                   return t.name(row) == each && names_type(t.kind[row]) &&
-                          snap_.base_names().open_ended(snap_, snap_.row_node(row));
-               });
+        return std::ranges::any_of(snap_.exact(each), [&](Row row) {
+            return t.name(row) == each && names_type(t.kind[row]) &&
+                   snap_.base_names().open_ended(snap_, snap_.row_node(row));
+        });
     });
 }
 
@@ -388,8 +421,13 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
         return it->second;
     }
     const auto& t = snap_.symbols();
+    // An extension is a member of what it is written on, and of what is built on that: where it is
+    // of another workspace, nothing here says of a type from outside that it is not.
+    const auto on = written_on(subject);
+    const bool foreign = on && !stands_alone(*on, subject.language) && !of_ours(*on, subject);
     const auto may_be = [&](std::string_view word) {
-        return related(word, subject) || type_parameter(text_, word);
+        return related_types(snap_, word, on ? *on : std::string_view(subject.owner)) ||
+               type_parameter(text_, word);
     };
     if (any_word(written, may_be)) {
         return ByType::open;
@@ -419,10 +457,14 @@ ByType FileNames::by_type(std::string_view written, const NameSubject& subject) 
     if (workspace && (rows.empty() || brought)) {
         // A type of ours, and not related. Where neither it nor a base of it has such a member the
         // value is taken for something else there: `if (door is Till) door.open()`.
-        it->second = gives_one(type, subject) ? ByType::another : ByType::presumed;
+        const bool own = gives_one(type, subject);
+        const bool unseen = !own && built_on_unseen(type);
+        it->second = !own && foreign && (unseen || on->empty()) ? ByType::open
+                     : own || unseen                            ? ByType::another
+                                                                : ByType::presumed;
         return it->second;
     }
-    const bool another = !holds_any(type, language_->id()) && !brought &&
+    const bool another = !foreign && !holds_any(type, language_->id()) && !brought &&
                          !worked_out(type, language_->id()) && !inherits_outside(type, subject) &&
                          !any_place(text_, type, [&](std::string_view rest, std::size_t) {
                              return any_word(arguments(rest), may_be);

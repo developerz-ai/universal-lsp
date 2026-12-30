@@ -11,7 +11,6 @@
 #include <optional>
 #include <set>
 #include <string_view>
-#include <system_error>
 
 namespace ulsp::workspace {
 namespace {
@@ -375,12 +374,9 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
 }
 
 ConfigText ConfigText::read(const fs::path& workspace_root) {
-    const fs::path gitattributes = workspace_root / ".gitattributes";
-    std::error_code ec;
-    const bool linked = fs::is_symlink(fs::symlink_status(gitattributes, ec)); // git reads none
     return {read_own_config(workspace_root, "ulsp.toml"),
             read_own_config(workspace_root, fs::path(".ulsp") / "config.toml"),
-            linked ? std::string() : read_config_if_exists(gitattributes).value_or("")};
+            read_git_rules(workspace_root, ".gitattributes").value_or("")};
 }
 
 Config Config::load(const fs::path& workspace_root, std::string root_prefix) {

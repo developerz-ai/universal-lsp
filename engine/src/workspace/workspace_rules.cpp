@@ -8,6 +8,7 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <utility>
 
@@ -24,7 +25,8 @@ void Workspace::rebuild_ignores() {
             continue;
         }
         const std::string dir = prefix_.substr(0, slash);
-        if (auto text = read_config_if_exists(git_->work_root / dir / ".gitignore")) {
+        if (auto text =
+                read_git_rules(git_->work_root, std::filesystem::path(dir) / ".gitignore")) {
             top = tree->adopt(
                 std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
         }

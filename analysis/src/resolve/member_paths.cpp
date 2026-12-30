@@ -5,6 +5,7 @@
 #include "global_types.hpp"
 #include "lookup.hpp"
 #include "providers.hpp"
+#include "python_uses.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
@@ -46,7 +47,7 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
         if (!taker.empty() && (certain || callee.closed)) {
             at = FunctionTypes(*this).taken(callee.targets, parameter);
         } else if (certain) {
-            at = type_of(callee.targets.front());
+            at = PythonUses(*this).given_by(callee.targets.front());
         }
     } else if (path.starts_with(extract::kClassItself) &&
                variable_named(extract::untagged(base), here.enclosing)) {

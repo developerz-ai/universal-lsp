@@ -377,6 +377,7 @@ const std::map<std::string, const test::Project*> kProjects{
     {"routes", &kRoutes},
     {"shared_packages", &test::kSharedPackages},
     {"shown", &test::kShown},
+    {"strangers", &test::kStrangers},
     {"type_places", &test::kTypePlaces}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
@@ -398,7 +399,8 @@ TEST_P(RandomSavesOfProjects, LeaveWhatAFreshGraphSays) {
 
 INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("a_crate_of_scopes", "php_scopes",
-                                                          "python_scopes", "python_uses"),
+                                                          "python_scopes", "python_uses",
+                                                          "strangers"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -477,7 +479,7 @@ INSTANTIATE_TEST_SUITE_P(
                                      "confined", "crates", "factories", "frameworks", "given_items",
                                      "headers", "macros", "modules", "overrides", "php_scopes",
                                      "python_scopes", "python_uses", "routes", "shared_packages",
-                                     "shown", "type_places"),
+                                     "shown", "strangers", "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

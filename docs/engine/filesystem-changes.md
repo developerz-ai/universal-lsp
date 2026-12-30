@@ -98,14 +98,15 @@ parsed (`Workspace::read_as`) and the event finds a difference (`read_race_test.
 What this does not cover:
 
 - **Degraded watch** (the watch limit is hit): a directory without a watch is looked at by each
-  `settle` a client asks for and every 30 s (plus one quiet period), not by any other request.
-  `status` names the problem.
+  `settle` a client asks for, by each call that writes (next section) and every 30 s (plus one quiet
+  period), not by any other request. `status` names the problem.
 - **A directory that cannot be read**: it becomes readable without an event. The next walk
   of the workspace finds it; until then `status` counts it as unreadable. What is known of it
   stays, for it is not empty (at a limit of open files that is every directory), and where there
   is something, a `settle` that a client asks for and any event below it look again
   (`unlisted_test.cpp`). A root that cannot be opened, with nothing known of it, is an error.
-- **A change made by another machine** on a network mount: the kernel here reports none.
+- **A change made by another machine** on a network mount, or behind a container's: the kernel here
+  reports none. Only a call that writes, and a walk, find it.
 - **A directory created in a burst, with no request**: inotify reports nothing below it
   until the batch that watches it, so the quiet period counts from its creation and the
   burst can take two or three batches. None is missed: the watch comes before the listing.
@@ -280,6 +281,23 @@ bytes: one `TSInputEdit`, then an incremental reparse. The safety net is
 `InteractiveTree`'s — a full reparse every 50 edits, and in debug builds a fresh
 parse compared after every incremental one. On django's `query.py` (2.6k lines)
 this takes the parse out of a save: 100M → 6M instructions, the save 276M → 180M.
+
+### A call that writes asks the disk
+
+An answer can miss what no event told of: it says how fresh it is, and the next one is better. A
+write on that answer leaves the use it missed pointing at nothing. So a tool call with `apply: true`
+has its host list every directory and stat every file before it plans (`Demand::everywhere`,
+`Workspace::look_everywhere`): one seam, where each tool's arguments are read. It is the walk that a
+branch switch costs, and no file is read whose stat
+[proves it](#when-a-stat-shows-that-a-file-did-not-change). More than 256 changed files are left
+pending, and a rename, a move or a delete refuses while there are any.
+
+Counted with `strace` on Linux: 3,001 stats and 159 listings for 3,000 files in 159 directories, 20,001
+and 1,051 for 20,000 in 1,051, and no file opened. A call that takes the watcher's word makes about 30
+stats. What another process saves while the call plans is seen in the files it edits, each compared
+again before it is replaced, and in no other: a use written into a new file in that moment is missed.
+
+Held by `mcp_unseen_write_test.cpp`, with a watcher that says nothing.
 
 ## The settle request
 

@@ -17,6 +17,14 @@ bool is_angled(const extract::FileFacts& facts, std::uint32_t row) {
     return std::ranges::binary_search(facts.cpp->angled, row);
 }
 
+bool of_pythons_library(std::string_view module) {
+    return of_the_library(module);
+}
+
+bool of_the_system(std::string_view spec) {
+    return detail::system_header(spec);
+}
+
 ImportFiles::ImportFiles(const parse::LanguageRegistry& languages, const ProjectConfig& config)
     : ws_(std::make_unique<Workspace>(languages, std::string{})) {
     ws_->config = config;

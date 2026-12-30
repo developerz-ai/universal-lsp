@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <iterator>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -62,10 +61,37 @@ struct Answers {
     std::vector<std::string> lines; // one an edge as the graph's sink has it, and one a file
 };
 
-/// What `g` answers. Not what the keyword labels of the files `unlabelled` name, nor which of
-/// their references are proven.
-inline Answers answers(const graph::CodeGraph& g, const Project& files,
-                       const std::set<std::string>& unlabelled) {
+/// The references that a file takes on trust (Resolver::trusted_refs), by path: of the files that a
+/// graph was restored with and has not resolved since. It has none of them, and the engine goes by
+/// its own records there (indexer::ResolvedTables), as they were when they were saved.
+using Kept = std::map<std::string, std::vector<std::uint32_t>>;
+
+/// Those of the file at `path`: what a rename asks about, whoever resolved it last.
+inline std::vector<std::uint32_t> trusted(const graph::CodeGraph& g, const Kept& kept,
+                                          const std::string& path) {
+    if (const auto at = kept.find(path); at != kept.end()) {
+        return at->second;
+    }
+    const auto file = g.resolver().find(path);
+    if (!file) {
+        return {}; // a build file, or one that is gone
+    }
+    const auto rows = g.resolver().trusted_refs(*file);
+    return {rows.begin(), rows.end()};
+}
+
+/// What is kept of each of `files` when `g` is saved, which has `before` of its own.
+inline Kept kept_of(const graph::CodeGraph& g, const Project& files, const Kept& before = {}) {
+    Kept out;
+    for (const auto& [path, text] : files) {
+        out.emplace(path, trusted(g, before, path));
+    }
+    return out;
+}
+
+/// What `g` answers. Not what the keyword labels of the files `kept` name, nor which of their
+/// references are proven.
+inline Answers answers(const graph::CodeGraph& g, const Project& files, const Kept& kept) {
     const auto& resolver = g.resolver();
     const auto place = [&](resolve::SymRef at) {
         if (at.file == resolve::kNoFile) {
@@ -94,7 +120,7 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
                                  .to = place(e.to)});
         }
         for (const auto& k : resolver.keyword_targets(*file)) {
-            if (unlabelled.contains(path)) {
+            if (kept.contains(path)) {
                 break;
             }
             out.edges.push_back({.from = {.path = path, .line = k.reference},
@@ -102,18 +128,23 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
                                  .number = k.parameter,
                                  .to = place(k.callee)});
         }
-        if (!unlabelled.contains(path)) {
+        if (!kept.contains(path)) {
             for (const auto& row : resolver.proven_refs(*file)) {
                 out.edges.push_back({.from = {.path = path, .line = row.reference},
                                      .kind = "means",
                                      .to = place(row.to)});
             }
         }
-        const auto kept = resolver.resolution(*file);
-        std::string line = path + " parked=" + std::to_string(kept.parked) +
-                           " over_cap=" + std::to_string(kept.over_cap) +
-                           " external=" + std::to_string(kept.external);
-        for (const auto& import : kept.imports) {
+        for (const auto reference : trusted(g, kept, path)) {
+            out.edges.push_back({.from = {.path = path, .line = reference},
+                                 .kind = "trusted",
+                                 .to = {.path = path}});
+        }
+        const auto its = resolver.resolution(*file);
+        std::string line = path + " parked=" + std::to_string(its.parked) +
+                           " over_cap=" + std::to_string(its.over_cap) +
+                           " external=" + std::to_string(its.external);
+        for (const auto& import : its.imports) {
             std::vector<std::string> targets;
             for (const auto t : import.targets) {
                 targets.emplace_back(resolver.path(t));
@@ -121,7 +152,8 @@ inline Answers answers(const graph::CodeGraph& g, const Project& files,
             std::ranges::sort(targets);
             line += " | import '" + import.original + "' as '" + import.implicit_binding + "'" +
                     (import.external ? " external" : "") + (import.wildcard ? " wildcard" : "") +
-                    (import.declaring_only ? " declaring_only" : "");
+                    (import.declaring_only ? " declaring_only" : "") +
+                    (import.perhaps ? " perhaps" : "");
             for (const auto& t : targets) {
                 line += " " + t;
             }
@@ -172,14 +204,17 @@ inline std::vector<std::string> waits(const graph::CodeGraph& g, const Project& 
 }
 
 /// How `updated` falls short of a graph built afresh from `files`: empty when it does not.
-/// `unlabelled`: its files restored and not resolved since, whose labels and proven references the
-/// engine's own records keep (indexer::ResolvedTables).
-inline std::string differs(const graph::CodeGraph& updated, const Project& files,
-                           const std::set<std::string>& unlabelled, ExtractedFiles& extracted) {
+/// `kept`: of its files restored and not resolved since.
+inline std::string differs(const graph::CodeGraph& updated, const Project& files, const Kept& kept,
+                           ExtractedFiles& extracted) {
     graph::CodeGraph fresh{ulsp::analysis::parse::LanguageRegistry::builtin()};
     load(fresh, files, extracted);
-    const auto mine = answers(updated, files, unlabelled);
-    const auto theirs = answers(fresh, files, unlabelled);
+    Kept own; // the same files
+    for (const auto& [path, rows] : kept) {
+        own.emplace(path, trusted(fresh, {}, path));
+    }
+    const auto mine = answers(updated, files, kept);
+    const auto theirs = answers(fresh, files, own);
     return only_in(mine.edges, theirs.edges, "  stale   ") +
            only_in(mine.lines, theirs.lines, "  stale   ") +
            only_in(theirs.edges, mine.edges, "  missing ") +

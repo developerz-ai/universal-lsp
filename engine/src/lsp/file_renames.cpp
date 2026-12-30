@@ -157,9 +157,30 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
             }
         }
     }
+    for (const auto& move : moves.request.moves) {
+        // A script that imports it is right without them. Whoever reads the types is not.
+        const auto beside = edit::declarations_of(move.from);
+        if (snap->file_index(move.from) && !beside.empty() && snap->file_index(beside) &&
+            edit::path_after(moves.request.moves, beside) == beside) {
+            show(service, Tone::warning,
+                 beside + " has the declarations of " + move.from + ", and stays: move it too");
+        }
+    }
     if (!plan.open.empty()) {
         show(service, Tone::warning,
              places_of(*snap, plan.open, "cannot be followed to where the file goes"));
+    }
+    if (!plan.may_be.empty()) {
+        show(service, Tone::info,
+             places_of(*snap, plan.may_be, "nothing here can place, and may be of what moves"));
+    }
+    if (!plan.own.empty()) {
+        show(service, Tone::warning,
+             core::counted(plan.own.size(), "path") + " in what moves " +
+                 (plan.own.size() == 1 ? "leads" : "lead") +
+                 " elsewhere from the new place: " + some_of(plan.own.size(), [&](std::size_t i) {
+                     return plan.own[i].path + ":" + std::to_string(plan.own[i].line);
+                 }));
     }
     if (!plan.ahead.empty()) {
         show(service, Tone::info,

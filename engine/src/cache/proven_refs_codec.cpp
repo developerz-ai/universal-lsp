@@ -54,4 +54,38 @@ decode_proven_refs(std::string_view bytes, std::uint32_t records, std::uint64_t 
     return out;
 }
 
+std::string encode_trusted_refs(const std::vector<indexer::RecordPtr>& records) {
+    ByteWriter w;
+    for (std::uint32_t i = 0; i < records.size(); ++i) {
+        const auto& rows = records[i]->resolved.trusted_refs;
+        if (!rows.empty()) {
+            w.varint(i);
+            columns::put_column(w, std::vector<std::uint64_t>(rows.begin(), rows.end()));
+        }
+    }
+    return w.take();
+}
+
+std::map<std::uint32_t, std::vector<std::uint32_t>> decode_trusted_refs(std::string_view bytes,
+                                                                        std::uint32_t records) {
+    ByteReader r(bytes, "TRUSTED_REFS");
+    std::map<std::uint32_t, std::vector<std::uint32_t>> out;
+    while (!r.done()) {
+        const auto record = r.varint();
+        if (record >= records || (!out.empty() && record <= out.rbegin()->first)) {
+            r.fail("invalid record ordinal");
+        }
+        const auto references = columns::get_column<std::uint64_t>(r);
+        if (references.empty() || !std::ranges::is_sorted(references) ||
+            references.back() > 0xffffffffULL) {
+            r.fail("unordered references");
+        }
+        auto& rows = out[static_cast<std::uint32_t>(record)];
+        std::ranges::transform(references, std::back_inserter(rows), [](std::uint64_t reference) {
+            return static_cast<std::uint32_t>(reference);
+        });
+    }
+    return out;
+}
+
 } // namespace ulsp::cache

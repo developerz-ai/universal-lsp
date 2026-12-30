@@ -222,6 +222,10 @@ public:
     /// (Workspace::look_at_unwatched); how many there are.
     std::size_t look_at_unwatched();
 
+    /// Has the next `catch_up` compare the whole disk with the file table
+    /// (Workspace::look_everywhere).
+    void look_everywhere();
+
     /// Moves watcher events into the workspace without integrating them;
     /// publishes the new pending set when the disk moved. Drops an undecodable
     /// cache, as `catch_up` does.

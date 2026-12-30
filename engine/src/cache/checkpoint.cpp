@@ -31,6 +31,7 @@ enum Section : std::uint8_t {
     search_section = 10,
     keyword_targets_section = 12,
     proven_refs_section = 13,
+    trusted_refs_section = 14,
 };
 
 constexpr std::uint8_t records_format = 1;
@@ -208,6 +209,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     if (const auto proven = encode_proven_refs(records); !proven.empty()) {
         ulix.add(proven_refs_section, encode_cold_block(proven));
     }
+    if (const auto trusted = encode_trusted_refs(records); !trusted.empty()) {
+        ulix.add(trusted_refs_section, encode_cold_block(trusted));
+    }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -350,6 +354,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
         auto proven = decode_proven_refs(
             stored_proven ? decode_cold_block(*stored_proven, proven_scratch) : std::string_view{},
             n, out.state.meta.node_end);
+        std::string trusted_scratch;
+        const auto stored_trusted = file.section(trusted_refs_section);
+        auto trusted =
+            decode_trusted_refs(stored_trusted ? decode_cold_block(*stored_trusted, trusted_scratch)
+                                               : std::string_view{},
+                                n);
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
@@ -397,6 +407,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                     r.fail("record '" + rec->path + "' is no source and has proven references");
                 }
                 rec->resolved.proven_refs = std::move(found->second);
+            }
+            if (const auto found = trusted.find(i); found != trusted.end()) {
+                if (config) {
+                    r.fail("record '" + rec->path + "' is no source and has trusted references");
+                }
+                rec->resolved.trusted_refs = std::move(found->second);
             }
             if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);

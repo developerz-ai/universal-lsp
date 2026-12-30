@@ -29,8 +29,9 @@ protected:
     std::map<std::string, std::vector<std::string>> edits(const Reply& r) const {
         std::map<std::string, std::vector<std::string>> out;
         const auto changes = r.result().require("changes");
-        for (const std::string file : {"src/main.ts", "src/log.ts", "src/config.ts",
-                                       "test/config.test.ts", "src/lib/tools.ts"}) {
+        for (const std::string file :
+             {"src/main.ts", "src/log.ts", "src/config.ts", "test/config.test.ts",
+              "src/lib/tools.ts", "src/desk.js", "src/typed.ts"}) {
             const auto list = changes.field(uri(file));
             if (!list.present()) {
                 continue;
@@ -46,6 +47,16 @@ protected:
             }
         }
         return out;
+    }
+
+    /// A message to the person with `part` in it.
+    static auto message_of(const std::string& part) {
+        return [part](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage" &&
+                   m.require("params").require("message").as_string().find(part) !=
+                       std::string_view::npos;
+        };
     }
 
     using Edits = std::map<std::string, std::vector<std::string>>;
@@ -116,6 +127,52 @@ TEST_F(LspFileRename, AnImportThatIsWrittenAlreadyIsSaid) {
     EXPECT_NE(said.find("1 import that led nowhere will lead to the moved file: src/config.ts:1"),
               std::string::npos)
         << said;
+}
+
+class LspScriptRename : public LspFileRename {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/till.js", "export const till = 1;\n");
+        spit(repo() / "src/till.d.ts", "export const till: number;\n");
+        for (const std::string name : {"desk.js", "typed.ts"}) {
+            spit(repo() / "src" / name, "import { till } from './till.js';\n");
+        }
+        LspFileRename::SetUp();
+    }
+};
+
+// Node runs the script, and its importer goes with that. TypeScript reads the declarations, which
+// the editor leaves where they are.
+TEST_F(LspScriptRename, WithoutItsDeclarations) {
+    const std::vector<std::string> moved{"0:22-31 ./lib/till.js"};
+    const auto alone = will_rename({{"src/till.js", "src/lib/till.js"}});
+    ASSERT_EQ(alone.error(), 0) << alone.message();
+    EXPECT_EQ(edits(alone), (Edits{{"src/desk.js", moved}}));
+    // Said before the answer.
+    EXPECT_TRUE(log_.has(
+        message_of("src/till.d.ts has the declarations of src/till.js, and stays: move it too")));
+    EXPECT_TRUE(
+        log_.has(message_of("1 import cannot be followed to where the file goes: src/typed.ts:1")));
+
+    const auto said = log_.count(message_of(""));
+    const auto both =
+        will_rename({{"src/till.js", "src/lib/till.js"}, {"src/till.d.ts", "src/lib/till.d.ts"}});
+    ASSERT_EQ(both.error(), 0) << both.message();
+    EXPECT_EQ(edits(both), (Edits{{"src/desk.js", moved}, {"src/typed.ts", moved}}));
+    EXPECT_EQ(log_.count(message_of("")), said);
+}
+
+// An alias that nothing here knows, and what the moved file says of its place.
+TEST_F(LspFileRename, WhatMayBeOfItIsSaid) {
+    open(uri("src/config.ts"), "import { log } from '@/log';\n", "typescript");
+    open(uri("src/log.ts"), "import { main } from './main';\nvi.mock('./main');\n", "typescript");
+    const auto r = will_rename({{"src/log.ts", "lib/log.ts"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    for (const std::string part :
+         {"1 import cannot be followed to where the file goes: src/config.ts:1",
+          "1 path in what moves leads elsewhere from the new place: src/log.ts:2"}) {
+        EXPECT_FALSE(log_.wait(message_of(part), part).empty());
+    }
 }
 
 TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {

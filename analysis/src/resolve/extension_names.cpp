@@ -125,7 +125,7 @@ void QualifiedNames::erase_extensions(FileId file, const FileRecord& record) {
 }
 
 const Extensions* QualifiedNames::extensions(Sid family, Sid name, FileRecords& records) {
-    reads.note(name);
+    reads.note(name, "extensions");
     bring_name(name);
     const auto it = extensions_.find(family_key(family, name));
     if (it == extensions_.end()) {

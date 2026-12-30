@@ -2,8 +2,11 @@
 
 #include "engine/core/hash.hpp"
 #include "index/proven_elsewhere.hpp"
+#include "index/trusted_sites.hpp"
 #include "lsp/rename_refusals.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <set>
 #include <vector>
 
@@ -85,6 +88,25 @@ void settle_sites(Service& service, const FilesByUri& files, const std::vector<S
         }
         leave(sites[s], left);
     }
+}
+
+void add_trusted(Places& places, const FilesByUri& files, const Symbol& symbol,
+                 std::vector<Site>& sites) {
+    if (files.empty()) {
+        return;
+    }
+    const auto& snap = *symbol.snap;
+    const auto trusted = indexer::trusted_sites(snap, snap.row_node(symbol.row));
+    if (trusted.empty()) {
+        return;
+    }
+    for (const auto& s : trusted) {
+        if (const auto text = places.file(*symbol.folder, snap.files()[s.file]->path)) {
+            const auto end = static_cast<std::uint32_t>(text->locator->text().size());
+            sites.push_back({*text, {std::min(s.begin, end), std::min(s.end, end)}, false});
+        }
+    }
+    unique_sites(sites); // of two at one place the one that is not proven stays
 }
 
 void leave_proven_elsewhere(const FilesByUri& files, const Symbol& symbol,

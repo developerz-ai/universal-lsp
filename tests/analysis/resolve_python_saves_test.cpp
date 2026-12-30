@@ -184,6 +184,28 @@ INSTANTIATE_TEST_SUITE_P(
                     {"src/tests/use.py", "from shop import run\n" + kGo}},
                    {{"src/tests/shop.py", ""}}}));
 
+const std::string kTill = "class Till:\n    def open(self):\n        return 1\n\n\n";
+const std::string kGive = "def give() -> Till:\n    return KEPT[0]\n\n\n";
+const std::string kFromKit = "from kit import Till\n\n\n";
+
+/// far.py calls what `give` of use.py gives, whose text is `before` and then `after`.
+test::Save moved(const char* what, const std::string& before, const std::string& after) {
+    return {what,
+            {{"kit.py", kTill},
+             {"use.py", before},
+             {"far.py", "from use import give\n\n\ndef go():\n    give().open()\n"}},
+            {{"use.py", after}}};
+}
+
+// An annotation is read where it stands, or once the module is there (extract::read_between).
+INSTANTIATE_TEST_SUITE_P(
+    OfATypeBoundTwice, PythonSave,
+    testing::Values(moved("a function is moved between the two", kFromKit + kTill + kGive,
+                          kFromKit + kGive + kTill),
+                    moved("and from there", kFromKit + kGive + kTill, kFromKit + kTill + kGive),
+                    moved("the file says which it is", kFromKit + kGive + kTill,
+                          "from __future__ import annotations\n" + kFromKit + kGive + kTill)));
+
 // Who guesses at `self.side` asks each class that has a `side` for its base, by the names that are
 // there where the class stands. An import that is moved past it changes no answer yet, but who
 // asked waits for where the import leads from then on: here to the file itself.

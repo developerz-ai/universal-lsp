@@ -28,6 +28,7 @@ struct FileFacts;
 
 namespace ulsp::analysis::resolve {
 
+enum class BaseRow : std::uint32_t;
 struct FileRecord;
 struct Outcome;
 struct Workspace;
@@ -113,6 +114,10 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 /// come first, so csharp_visible_type decides, not the lexical scope.
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing);
+/// Swift: the classes that base `row` of `file`, which is in no module and has nothing that proves
+/// one, most likely names. None in a module, where the files of it have that or nobody.
+std::vector<SymRef> swift_likely_bases(Workspace& ws, FileId file, BaseRow row,
+                                       FlatSet<Sid>& consulted);
 /// How near the project of `other` is to that of `file`, cached per batch.
 CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
 /// `def` is in no namespace.

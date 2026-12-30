@@ -2,6 +2,7 @@
 
 #include "asked.hpp"
 #include "cpp_lookup.hpp"
+#include "imports.hpp"
 #include "overrides.hpp"
 #include "quoted_programs.hpp"
 #include "swift_labels.hpp"
@@ -194,6 +195,12 @@ std::vector<SymRef> Overloads::set_aside(std::vector<SymRef>& found) const {
     return std::exchange(found, {});
 }
 
+void Overloads::prefer_taking(std::vector<SymRef>& found) const {
+    if (auto refused = set_aside(found); !refused.empty()) {
+        found = std::move(refused);
+    }
+}
+
 std::vector<SymRef> Overloads::above(const std::vector<SymRef>& own,
                                      std::vector<SymRef> inherited) const {
     const auto most = [&](SymRef t) {
@@ -382,18 +389,24 @@ void Overloads::add_inherited(const Asked& of, std::string_view name, RefContext
         const auto& record = in_.rec(at.file);
         Lookup there(in_.ws_, at.file, record.surface(), in_.consulted_, in_.stems_);
         for (const auto row : record.bases.find(at.def)) {
-            const auto base = there.proven_base(row);
-            // One that is not here says nothing, and a C# class has no method of an interface's.
-            if (!base || (language == "csharp" && is_interface(*base) && !is_interface(cls)) ||
-                !asked.insert({base->file, base->def}).second) {
-                continue;
-            }
-            in_.ws_.candidates_examined.step(); // a class asked
-            classes.push_back(*base);
-            const auto members = in_.direct_members(*base, name, context, false);
-            for (const auto member : members) {
-                if (inherits(of, member) && stands_beside(member, found, members)) {
-                    found.push_back(member);
+            const auto proven = there.proven_base(row);
+            // One that is not here says nothing, one of Swift that most likely is stays a doubt.
+            const auto bases =
+                proven ? std::vector{*proven}
+                       : detail::swift_likely_bases(in_.ws_, at.file, row, in_.consulted_);
+            for (const auto base : bases) {
+                // A C# class has no method of an interface's.
+                if ((language == "csharp" && is_interface(base) && !is_interface(cls)) ||
+                    !asked.insert({base.file, base.def}).second) {
+                    continue;
+                }
+                in_.ws_.candidates_examined.step(); // a class asked
+                classes.push_back(base);
+                const auto members = in_.direct_members(base, name, context, false);
+                for (const auto member : members) {
+                    if (inherits(of, member) && stands_beside(member, found, members)) {
+                        found.push_back(member);
+                    }
                 }
             }
         }

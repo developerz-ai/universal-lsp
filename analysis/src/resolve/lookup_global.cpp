@@ -157,9 +157,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         std::vector<SymRef> others; // of another file: no use of theirs is in doubt for it
         move_miscounted(ws_, found, passed_, others);
         if (self_.language == "swift") {
-            if (auto refused = Overloads(*this).set_aside(found); !refused.empty()) {
-                found = std::move(refused); // none has the labels of the call
-            }
+            Overloads(*this).prefer_taking(found);
         }
     }
     certain = cpp_entities(found) || certain;

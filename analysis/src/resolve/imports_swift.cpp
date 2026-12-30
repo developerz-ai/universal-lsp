@@ -252,6 +252,31 @@ ImportResolution resolve_swift(const ImportRequest& r, FileSet& files) {
     return out;
 }
 
+std::vector<SymRef> swift_likely_bases(Workspace& ws, FileId file, BaseRow row,
+                                       FlatSet<Sid>& consulted) {
+    const auto& own = ws.records[file];
+    const auto base = own.base(row);
+    if (own.language != "swift" || ws.files.swift_home(file).in_target() ||
+        !base.receiver.empty()) {
+        return {};
+    }
+    const auto name = ws.strings.intern(base.name);
+    consulted.insert(name);
+    const auto entries = ws.names.by_name(name);
+    std::vector<SymRef> out;
+    for (std::size_t i = 0; i < entries.size() && entries.size() <= kCandidateCap; ++i) {
+        const auto& e = entries[i];
+        const auto& there = ws.records[e.ref.file];
+        ws.candidates_examined.step();
+        if (there.language == "swift" && extract::owns_members(e.kind) && !ws.file_local(e) &&
+            there.surface().defs.visibility[e.ref.def] != extract::Visibility::private_ &&
+            there.def_qname[e.ref.def] == name) {
+            out.push_back(e.ref);
+        }
+    }
+    return out;
+}
+
 } // namespace detail
 
 // Another target sees what is `public` there, what is `package` when it is in
@@ -375,9 +400,7 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
             found.push_back(e.ref);
         }
     }
-    if (auto refused = Overloads(*this).set_aside(found); !refused.empty()) {
-        found = std::move(refused); // none has the labels of the call
-    }
+    Overloads(*this).prefer_taking(found);
     // A module's own declaration shadows an imported one of the same name.
     prefer_swift_module(found);
     return Outcome::of(std::move(found), graph::Provenance::resolved);

@@ -84,6 +84,8 @@ public:
     /// Leaves of `found`, the methods of one class, those that take the call. When none does,
     /// leaves nothing and gives what the class has of the name.
     std::vector<SymRef> set_aside(std::vector<SymRef>& found) const;
+    /// The same of what several places have of the name; all of them where none takes the call.
+    void prefer_taking(std::vector<SymRef>& found) const;
     /// What a class means whose own methods are `own`, all set aside, when `inherited` take the
     /// call: its own, when it overrides one and says nothing of the default arguments.
     std::vector<SymRef> above(const std::vector<SymRef>& own, std::vector<SymRef> inherited) const;

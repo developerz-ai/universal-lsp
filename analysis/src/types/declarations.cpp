@@ -431,6 +431,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         }
     }
     scopes_.back().members = true;
+    scopes_.back().begins = ts_node_start_byte(ts_node_is_null(body) ? n : body);
     if ((index_.declarator_rows() || rules_.bare_members) && !solver_.klass(sym).bases.empty()) {
         scopes_.back().inherits = self;
     }

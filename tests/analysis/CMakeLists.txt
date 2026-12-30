@@ -227,6 +227,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_this_types_test.cpp resolve_flows_test.cpp resolve_own_methods_test.cpp
             members_apart_test.cpp resolve_kept_types_test.cpp
             resolve_signatures_test.cpp
+            resolve_hidden_functions_test.cpp
             resolve_call_results_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp

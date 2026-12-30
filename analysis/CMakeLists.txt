@@ -340,6 +340,7 @@ add_library(ulsp_analysis
     src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hidden_functions.cpp
     src/types/hints.cpp
     src/types/hoist.cpp
     src/types/infer.cpp

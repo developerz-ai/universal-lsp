@@ -247,6 +247,7 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             const auto gives = first.gives.empty() ? std::string_view{} : returned(c, source_);
             first.several = first.several || overloads_functions(rules_.style) ||
                             (!gives.empty() && gives != first.gives);
+            first.declared = script() ? kNoId : ts_node_start_byte(name);
         } else if (r->role == Role::function) {
             // One level deeper than here: the function's own variables are
             // generalized when its body is done (named_function).

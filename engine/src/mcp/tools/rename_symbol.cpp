@@ -100,7 +100,8 @@ public:
             notes += "kept as they are: " + std::to_string(kept) + "\n";
         }
         notes += left_lines(snap_, uses_) + stays_lines(snap_, keys_.stays) +
-                 elsewhere_lines(snap_, elsewhere_);
+                 elsewhere_lines(snap_, elsewhere_) +
+                 presumed_lines(snap_, uses_.presumed, sites_, elsewhere_);
         if (blocked && p_.apply) {
             f.status = "refused";
             f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";

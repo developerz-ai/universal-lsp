@@ -40,7 +40,8 @@ bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def)
             return false;
         }
         const auto as = analysis::extract::untagged(facts_->receiver_of(def));
-        return as.find_first_of(" (") != std::string_view::npos || !excludes(as, subject);
+        return as.find_first_of(" (") != std::string_view::npos ||
+               by_type(as, subject) == ByType::open;
     }
     const auto kind = snap_.symbols().kind[rows_[def]];
     return ours && (kind == NodeKind::method || kind == NodeKind::field);

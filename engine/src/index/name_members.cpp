@@ -47,7 +47,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const bool path = place.kind == Place::Kind::path;
     const bool any = subject.member || subject.nested; // declared in a type
     if (place.receiver == "?") {
-        return any || path ? NameVerdict::open : NameVerdict::explained;
+        return any || path                ? NameVerdict::open
+               : handed_on_whole(subject) ? NameVerdict::presumed
+                                          : NameVerdict::explained;
     }
     const auto root = first_part(place.receiver);
     const auto last = last_part(place.receiver);
@@ -131,8 +133,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         const auto seen = facts_->binding_at(bound, enclosing(at), at);
         if (seen.row && !holds_anything(spoken) && speech(spoken) != speech("typescript") &&
             root.size() == place.receiver.size()) {
-            if (excludes(facts_->str(facts_->bindings.type[*seen.row]), subject)) {
-                return NameVerdict::explained;
+            const auto told = by_type(facts_->str(facts_->bindings.type[*seen.row]), subject);
+            if (told != ByType::open) {
+                return told == ByType::another ? NameVerdict::explained : NameVerdict::presumed;
             }
         }
     }
@@ -153,8 +156,16 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         subject.namesakes(), [](const auto& other) { return !other.second.empty(); });
     // Go's `struct { Till }` has a field of the type's name, no definition of its own.
     const bool embedded = subject.type && spoken.id() == "go";
-    return value && !members && (embedded || module_is_value(spoken.id())) ? NameVerdict::open
-                                                                           : NameVerdict::explained;
+    if (value && !members && (embedded || module_is_value(spoken.id()))) {
+        return NameVerdict::open;
+    }
+    return value && handed_on_whole(subject) ? NameVerdict::presumed : NameVerdict::explained;
+}
+
+bool FileNames::handed_on_whole(const NameSubject& subject) {
+    return (is_script(language_->id()) || module_is_value(language_->id())) &&
+           std::ranges::any_of(subject.files,
+                               [&](std::uint32_t file) { return words_.hands_on(file); });
 }
 
 /// `self.run`: the object's own, which its type or a base of it declares.

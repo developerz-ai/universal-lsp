@@ -7,6 +7,7 @@
 #include "analysis/resolve/whole_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/base_names.hpp"
 #include "index/name_kin.hpp"
 #include "index/workspace_words.hpp"
 
@@ -222,12 +223,7 @@ std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_vi
         if (!until.empty() && out.back() == until) {
             break;
         }
-        for (const QueryEdge& e : g.out(node)) {
-            if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
-                e.kind == EdgeKind::implements) {
-                queue.push_back(e.node);
-            }
-        }
+        std::ranges::copy(snap.base_names().of(snap, node), std::back_inserter(queue));
     }
     return out;
 }

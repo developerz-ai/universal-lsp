@@ -11,6 +11,7 @@ namespace ulsp::indexer {
 enum class NameVerdict : std::uint8_t {
     known,     // a reference the index lists, or the symbol's own definition
     explained, // means something else
+    presumed,  // so too as far as what stands before it says, and nothing proves it
     quoted,    // a string that spells it
     along,     // the symbol by another definition: a constructor, or one more of its own
     again,     // a definition that may be the symbol's too, or a use of that one
@@ -33,6 +34,13 @@ enum class Has : std::uint8_t {
     either, // the subject or another of the name, and nothing says which
     subject,
     another, // a definition of the name that is not the subject's
+};
+
+/// What the written type of a value says of a member that it is asked for.
+enum class ByType : std::uint8_t {
+    open,     // it may be the subject's
+    presumed, // another's, though no type of this workspace that the value has gives one
+    another,
 };
 
 /// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of

@@ -288,9 +288,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
             const auto told = proven_type(subject, *ref);
             if (const auto type = told.empty() ? type_itself(*ref) : told; !type.empty()) {
                 const bool so = last_part(type) == subject.owner;
-                return so && of_its_owner(subject, type, begin) ? SiteMeaning::subject
-                       : !so && excludes(type, subject)         ? SiteMeaning::other
-                                                                : SiteMeaning::open;
+                return so && of_its_owner(subject, type, begin)           ? SiteMeaning::subject
+                       : !so && by_type(type, subject) == ByType::another ? SiteMeaning::other
+                                                                          : SiteMeaning::open;
             }
         }
         if (unspelled(*ref) || may_initialize(subject, begin)) {

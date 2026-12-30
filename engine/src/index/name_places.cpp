@@ -287,8 +287,10 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         if (may_initialize(subject, begin)) {
             return NameVerdict::open;
         }
-        if (language_->id() == "csharp" && excludes(place.receiver, subject)) {
-            return NameVerdict::explained; // `new Box { Level = 1 }`
+        if (language_->id() == "csharp") { // `new Box { Level = 1 }`
+            if (const auto told = by_type(place.receiver, subject); told != ByType::open) {
+                return told == ByType::another ? NameVerdict::explained : NameVerdict::presumed;
+            }
         }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;

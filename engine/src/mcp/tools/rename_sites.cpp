@@ -7,6 +7,9 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <map>
+#include <ranges>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -128,6 +131,47 @@ std::string elsewhere_lines(const indexer::IndexSnapshot& snap,
     return out.empty() ? out
                        : "left as they are, proven to mean another symbol of the name (" +
                              std::to_string(sites.size()) + "):\n" + out;
+}
+
+std::string presumed_lines(const indexer::IndexSnapshot& snap,
+                           const std::vector<indexer::NameUse>& uses,
+                           const std::vector<RenameSite>& sites,
+                           const std::vector<RenameSite>& elsewhere) {
+    constexpr std::size_t files = 20; // each on a line
+    constexpr std::size_t lines = 20; // of a file
+    std::set<std::pair<std::uint32_t, std::uint32_t>> told;
+    for (const auto* each : {&sites, &elsewhere}) {
+        for (const RenameSite& site : *each) {
+            told.emplace(site.file, site.begin);
+        }
+    }
+    std::map<std::string_view, std::set<std::uint32_t>> left; // by path
+    std::size_t count = 0;
+    for (const auto& use : uses) {
+        if (!told.contains({use.file, use.begin})) {
+            left[snap.files()[use.file]->path].insert(use.line + 1);
+            ++count;
+        }
+    }
+    if (count == 0) {
+        return {};
+    }
+    std::string out =
+        "left as they are, for what the name is read of there is taken to be something "
+        "else, and nothing proves it (" +
+        std::to_string(count) + "):\n";
+    for (const auto& [path, at] : left | std::views::take(files)) {
+        out += "- " + std::string(path) + ":";
+        std::string_view gap = " ";
+        for (const auto line : at | std::views::take(lines)) {
+            out += std::string(std::exchange(gap, ", ")) + std::to_string(line);
+        }
+        out += at.size() > lines ? ", +" + std::to_string(at.size() - lines) + " more\n" : "\n";
+    }
+    if (left.size() > files) {
+        out += "- +" + std::to_string(left.size() - files) + " more files\n";
+    }
+    return out + "fix: read those lines, and edit by hand what does mean this symbol\n";
 }
 
 edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,

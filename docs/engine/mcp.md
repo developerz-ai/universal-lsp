@@ -553,6 +553,16 @@ in the family, but for a `private` or a compiled language's `static` method, and
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
 
+A place that is not written, not listed as a question and not proven to be another's is still
+named, under `left as they are, for what the name is read of there is taken to be something else`:
+the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
+whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
+`if (door is Till) door.open()` with a `door: Named`. And it is `api.open` for a function `open`
+whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
+value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
+Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
+(`engine/src/index/base_names.hpp`): their methods of the name are listed.
+
 With a candidate
 reference, an unexplained use, another definition that may be the symbol's, files still
 pending, or a search the deadline cut, `apply` is `refused` and nothing is written; a preview

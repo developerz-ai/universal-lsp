@@ -322,9 +322,9 @@ void leave_renamed(const IndexSnapshot& snap, const NameFamily& family, const Na
 NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan) {
     auto each = unexplained_uses(snap, family.nodes, scan);
     NameUses out = std::move(each.front());
-    constexpr std::array lists{&NameUses::unexplained, &NameUses::along,  &NameUses::again,
-                               &NameUses::taken,       &NameUses::quoted, &NameUses::aliases,
-                               &NameUses::elsewhere};
+    constexpr std::array lists{&NameUses::unexplained, &NameUses::along,    &NameUses::again,
+                               &NameUses::taken,       &NameUses::presumed, &NameUses::quoted,
+                               &NameUses::aliases,     &NameUses::elsewhere};
     for (std::size_t i = 1; i < each.size(); ++i) {
         for (const auto list : lists) {
             std::ranges::move(each[i].*list, std::back_inserter(out.*list));
@@ -363,6 +363,12 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
     }
     leave_told(out.unexplained, told);
     leave_told(out.again, told);
+    for (const auto list : {&NameUses::unexplained, &NameUses::again}) {
+        for (const NameUse& use : out.*list) {
+            told.emplace(use.file, use.begin);
+        }
+    }
+    leave_told(out.presumed, told);
     return out;
 }
 

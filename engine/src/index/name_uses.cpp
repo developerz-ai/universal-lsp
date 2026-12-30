@@ -412,6 +412,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::ranges::sort(uses.quoted, by_place);
         std::ranges::sort(uses.along, by_place);
         std::ranges::sort(uses.again, by_place);
+        std::ranges::sort(uses.presumed, by_place);
         std::ranges::sort(uses.taken, by_place);
         std::ranges::sort(uses.aliases, by_place);
     }

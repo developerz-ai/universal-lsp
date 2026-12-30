@@ -379,8 +379,14 @@ private:
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
-    /// No value of the type `written` here has the subject as a member.
-    bool excludes(std::string_view written, const NameSubject& subject);
+    /// What the type `written` here, of a value, says of the member of it that is named so.
+    ByType by_type(std::string_view written, const NameSubject& subject);
+    /// Whether type `name`, one of this workspace, has a member of the subject's name, or a base
+    /// that is not here and may.
+    bool gives_one(std::string_view name, const NameSubject& subject) const;
+    /// Whether the module that has the subject is handed on as a value, whose members are then
+    /// read from anything.
+    bool handed_on_whole(const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
     /// Whether the subject is a method that others of its name may stand beside in a type: for
     /// other arguments, which nobody compares.
@@ -462,7 +468,7 @@ private:
     std::optional<Guest> guest_; // what guest() said last
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
-    std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+    std::map<std::pair<const NameSubject*, std::string>, ByType> typed_;
     std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
     std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };

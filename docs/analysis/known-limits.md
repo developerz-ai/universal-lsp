@@ -290,7 +290,9 @@ brackets are those of three folders of VS Code, unless another project is named.
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
   in such a class is a guess; behind another base that is written out, the other's. The variable in
-  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it. A rename of a method of
+  `B` asks about those of `A` all the same (`index/base_names.hpp`), but not where the class's own
+  head has the call, `class A(make_base(B))`, nor for PHP's `class_alias()`.
 
 ## What overrides what
 

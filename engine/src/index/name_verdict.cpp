@@ -205,10 +205,10 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.others != 0 && scope.others >= scope.ways) {
         return NameVerdict::explained;
     }
-    if (excludes(proven_type(subject, ref), subject)) {
-        return NameVerdict::explained;
-    }
-    return std::nullopt;
+    const auto told = by_type(proven_type(subject, ref), subject);
+    return told == ByType::another    ? std::optional(NameVerdict::explained)
+           : told == ByType::presumed ? std::optional(NameVerdict::presumed)
+                                      : std::nullopt;
 }
 
 bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {

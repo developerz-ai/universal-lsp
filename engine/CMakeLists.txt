@@ -354,6 +354,7 @@ add_library(ulsp_index
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
     src/index/asked_arity.cpp
+    src/index/base_names.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/graph_packing.cpp
@@ -374,6 +375,7 @@ add_library(ulsp_index
     src/index/name_pages.cpp
     src/index/handed_out.cpp
     src/index/module_objects.cpp
+    src/index/module_values.cpp
     src/index/name_family.cpp
     src/index/name_kin.cpp
     src/index/name_handed_on.cpp

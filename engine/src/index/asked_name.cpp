@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/added_definitions.hpp"
+#include "index/base_names.hpp"
 #include "index/single_refs.hpp"
 
 #include <algorithm>
@@ -18,11 +19,6 @@ using analysis::index::Row;
 using analysis::index::SymbolTable;
 
 namespace {
-
-bool inherits(EdgeKind kind) {
-    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
-           kind == EdgeKind::implements;
-}
 
 template <class Map, class Key>
 void add_found(const Map& map, const Key& key, std::vector<std::size_t>& out) {
@@ -142,9 +138,9 @@ std::optional<std::set<std::string_view>> AskedName::bases(std::string_view type
         if (const Row row = g.ref(reached[i]).row; row != kNoIndex && t.name(row) != type) {
             out.insert(t.name(row));
         }
-        for (const QueryEdge& e : g.out(reached[i])) {
-            if (inherits(e.kind) && seen.insert(e.node).second) {
-                reached.push_back(e.node);
+        for (const auto base : snap_.base_names().of(snap_, reached[i])) {
+            if (seen.insert(base).second) {
+                reached.push_back(base);
             }
         }
     }

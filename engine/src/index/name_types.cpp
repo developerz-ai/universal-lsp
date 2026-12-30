@@ -5,6 +5,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/callers.hpp"
+#include "index/base_names.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
@@ -107,6 +108,13 @@ std::string_view arguments(std::string_view rest) {
 /// `typedef`, `type Props = ...`: another name. Go's `type ID int` is a type of its own.
 bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
+}
+
+/// The types that say nothing of a value: what is asked of one was found out some other way.
+bool holds_any(std::string_view type) {
+    static constexpr auto kNames = std::to_array<std::string_view>(
+        {"Any", "AnyObject", "AnyRef", "Object", "any", "dynamic", "mixed", "object", "unknown"});
+    return std::ranges::find(kNames, type) != kNames.end();
 }
 
 /// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
@@ -341,14 +349,24 @@ bool FileNames::same_template(std::string_view qualified, const NameSubject& sub
            (astray(qualified, part) || astray(subject.qualified, ours));
 }
 
-bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
+bool FileNames::gives_one(std::string_view name, const NameSubject& subject) const {
+    const auto& t = snap_.symbols();
+    return std::ranges::any_of(built_on(snap_, name), [&](std::string_view each) {
+        return subject.namesake_in(each) || std::ranges::any_of(snap_.exact(each), [&](Row row) {
+                   return t.name(row) == each && names_type(t.kind[row]) &&
+                          snap_.base_names().open_ended(snap_, snap_.row_node(row));
+               });
+    });
+}
+
+ByType FileNames::by_type(std::string_view written, const NameSubject& subject) {
     const auto type = head(written);
     // No owner: a module's method, or one of a class without a name. What includes the
     // one and what the other is made from is not recorded as its type.
     if (type.empty() || !subject.member || subject.owner.empty()) {
-        return false;
+        return ByType::open;
     }
-    const auto [it, fresh] = excluded_.try_emplace({&subject, std::string(written)}, false);
+    const auto [it, fresh] = typed_.try_emplace({&subject, std::string(written)}, ByType::open);
     if (!fresh) {
         return it->second;
     }
@@ -357,7 +375,7 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         return related(word, subject) || type_parameter(text_, word);
     };
     if (any_word(written, may_be)) {
-        return false;
+        return ByType::open;
     }
     bool workspace = false;
     for (const Row row : snap_.exact(type)) {
@@ -371,25 +389,28 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
             kind == NodeKind::interface &&
             (subject.language == "go" || speech(subject.language) == speech("typescript"));
         if (alias || structural) {
-            return false;
+            return ByType::open;
         }
         workspace = workspace || names_type(kind);
     }
     if (companion(type)) {
-        return false;
+        return ByType::open;
     }
     const auto rows = binding(type);
     const bool brought = std::ranges::any_of(
         rows, [&](std::uint32_t row) { return !outside(facts_->str(facts_->imports.spec[row])); });
     if (workspace && (rows.empty() || brought)) {
-        it->second = true; // a type of ours, and not related
-        return true;
+        // A type of ours, and not related. Where neither it nor a base of it has such a member the
+        // value is taken for something else there: `if (door is Till) door.open()`.
+        it->second = gives_one(type, subject) ? ByType::another : ByType::presumed;
+        return it->second;
     }
-    it->second = !brought && !worked_out(type, language_->id()) &&
-                 !inherits_outside(type, subject) &&
-                 !any_place(text_, type, [&](std::string_view rest, std::size_t) {
-                     return any_word(arguments(rest), may_be);
-                 });
+    const bool another = !holds_any(type) && !brought && !worked_out(type, language_->id()) &&
+                         !inherits_outside(type, subject) &&
+                         !any_place(text_, type, [&](std::string_view rest, std::size_t) {
+                             return any_word(arguments(rest), may_be);
+                         });
+    it->second = another ? ByType::another : ByType::open;
     return it->second;
 }
 

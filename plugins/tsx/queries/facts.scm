@@ -675,6 +675,12 @@
 (ambient_declaration "global" (statement_block [
   (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
+; `declare const window: Desk`: one that is not the browser's (resolve/global_types.cpp). No other
+; name that is declared so is a definition.
+((program (ambient_declaration [
+  (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+  (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
+  (#eq? @name "window"))
 
 ; A local of the name is what is called, not a function elsewhere.
 [

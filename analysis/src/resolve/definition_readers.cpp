@@ -110,13 +110,9 @@ DefinitionReaders::Others& DefinitionReaders::others(Sid name) {
     const auto [at, fresh] = others_.try_emplace(name);
     if (fresh) {
         auto& out = at->second;
-        const auto family = ws_.records[file_].family;
-        for (const auto& e : ws_.names.by_name(name)) {
-            if (e.ref.file != file_) {
-                ++out.definitions;
-                out.type_or_value = out.type_or_value ||
-                                    (e.family == family &&
-                                     (extract::names_type(e.kind) || extract::holds_value(e.kind)));
+        for (const auto& e : ws_.names.by_name(name)) { // thousands, and as many files may come
+            if (e.ref.file != file_ && ++out.definitions > kLookedThrough) {
+                break;
             }
         }
         const auto& here = here_ ? *here_ : here_.emplace(definitions(before_, after_));
@@ -124,6 +120,18 @@ DefinitionReaders::Others& DefinitionReaders::others(Sid name) {
         out.here = known == here.end() ? 0 : known->second;
     }
     return at->second;
+}
+
+bool DefinitionReaders::type_or_value(Sid name) {
+    auto& known = others(name).type_or_value;
+    if (!known) {
+        const auto family = ws_.records[file_].family;
+        known = std::ranges::any_of(ws_.names.by_name(name), [&](const auto& e) {
+            return e.ref.file != file_ && e.family == family &&
+                   (extract::names_type(e.kind) || extract::holds_value(e.kind));
+        });
+    }
+    return *known;
 }
 
 bool DefinitionReaders::may_seek() {
@@ -178,7 +186,7 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     }
     const auto name = ws_.strings.intern(facts.str(defs.name[def]));
     const auto& there = others(name);
-    if (extract::holds_value(kind) && !there.type_or_value) {
+    if (extract::holds_value(kind) && !type_or_value(name)) {
         return false; // the first of a name some class has for a base (written_elsewhere)
     }
     const bool crowded = there.definitions > kLookedThrough;
@@ -201,7 +209,10 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     }
     // One name for two things: what another file has under it, and says is a class.
     const auto& elsewhere = alike(ws_.strings.intern(facts.str(defs.qualified_name[parent])));
-    if (!local || !elsewhere.empty()) {
+    // A body hides what it declares, and not the members of a type that is written there or in
+    // front of it: `make().scene` is one (holder_in_place).
+    const bool member = kind == extract::DefKind::field || kind == extract::DefKind::method;
+    if (!local || member || !elsewhere.empty()) {
         add_common(asked(name), asked(owner), dirty);
     }
     add_common(asked(name), elsewhere, dirty);
@@ -216,6 +227,9 @@ const FlatSet<FileId>& DefinitionReaders::importers() {
 }
 
 FlatSet<FileId> DefinitionReaders::find_importers() {
+    if (before_ == nullptr) { // it is new, and so is its id: no import was resolved to it
+        return {};
+    }
     std::vector<FileId> files;
     if (ws_.saved != nullptr && file_ < ws_.saved->files()) {
         ws_.saved->add_importers(file_, files);

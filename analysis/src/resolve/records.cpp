@@ -1,6 +1,7 @@
 #include "records.hpp"
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/python_names.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
 #include "paths.hpp"
@@ -77,6 +78,20 @@ static void rust_macro_calls(StringPool& strings, FileRecord& r) {
             block.calls.push_back(*macro);
         }
     }
+}
+
+/// FileRecord::module_words.
+static std::vector<std::pair<Sid, std::uint32_t>> module_words(StringPool& strings,
+                                                               const extract::FileFacts& facts) {
+    std::vector<std::pair<Sid, std::uint32_t>> out;
+    const auto& literals = facts.literals;
+    for (std::uint32_t k = 0; facts.language == "python" && k < literals.size(); ++k) {
+        if (const auto label = facts.str(literals.label[k]);
+            label == extract::kListedName || extract::gives_a_value(label)) {
+            out.emplace_back(strings.intern(facts.str(literals.value[k])), k);
+        }
+    }
+    return out;
 }
 
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
@@ -191,6 +206,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (auto confined = extract::confined(r.surface()); !confined.empty()) {
         r.confined.edit() = std::move(confined);
     }
+    if (r.unseen_names == extract::UnseenNames::es_module) {
+        drop_given_elsewhere(r.surface(), exports);
+    }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {
         std::vector<std::pair<Sid, std::uint32_t>> qualified;
@@ -218,9 +236,17 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     std::vector<std::pair<Sid, std::uint32_t>> bound;
     bound.reserve(im.bound_names.size());
     for (std::uint32_t k = 0; k < im.bound_names.size(); ++k) {
-        bound.emplace_back(ws.strings.intern(r.surface().str(im.bound_names[k])), k);
+        const auto name = r.surface().str(im.bound_names[k]);
+        bound.emplace_back(ws.strings.intern(name), k);
+        if (const auto first = extract::bound_name(r.surface(), k);
+            r.language == "python" && first != name) {
+            bound.emplace_back(ws.strings.intern(first), k);
+        }
     }
     r.bound = Index(std::move(bound));
+    if (auto words = module_words(ws.strings, r.surface()); !words.empty()) {
+        r.module_words.edit() = Index(std::move(words));
+    }
     if (r.language == "csharp" || r.language == "php") {
         // Not once it is resolved: a file that comes in the same batch asks for it before.
         r.import_scopes = import_namespaces(r.surface());
@@ -237,12 +263,15 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
                 break; // what the file or a target is called, no definition of it
             }
-            if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
+            if (!extract::made_of(r.surface().str(aliases.target[i])).empty()) {
+                r.made = i;
+            } else if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);
             }
         }
         r.reexports = r.reexports || !given.empty();
         r.exported_as = Index(std::move(given));
+        r.kept = kept_inside(ws.strings, r);
     }
     const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;
@@ -324,6 +353,22 @@ std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound) 
 bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported) {
     return exported == kDefaultExport ||
            (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
+}
+
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def) {
+    const auto& facts = r.surface();
+    const auto& defs = facts.defs;
+    if (r.unseen_names != extract::UnseenNames::es_module ||
+        defs.kind[def] != extract::DefKind::interface) {
+        return std::nullopt;
+    }
+    const auto rows = r.by_name.find(r.def_name[def]);
+    const auto at = std::ranges::find_if(rows, [&](std::uint32_t row) {
+        return (defs.kind[row] == extract::DefKind::constant ||
+                defs.kind[row] == extract::DefKind::variable) &&
+               defs.parent[row] == defs.parent[def] && facts.block_of(row) == facts.block_of(def);
+    });
+    return at == rows.end() ? std::nullopt : std::optional(*at);
 }
 
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {

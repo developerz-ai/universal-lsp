@@ -141,6 +141,11 @@ TEST_F(AskedName, WhoIsNotAskedHasNothingToSay) {
                     "export const till = { run(n: number) { return n; } };\n"},
         {"src/shop/Use.java", "package shop;\nclass Use {\n  Object make() {\n"
                               "    return new Other() { public void run(int n) {} };\n  }\n}\n"},
+        // Swift's overloads, one of them inherited: an edge goes to the nearest, whatever is given.
+        {"swift/Till.swift",
+         "class Till {\n  func run(with s: String) {}\n}\nclass Big: Till {\n"
+         "  func run(by n: Int) {}\n  func go() { self.run(with: \"x\") }\n}\n"
+         "class Bus {\n  func run() {}\n}\nfunc shut(b: Big) { b.run(with: \"k\") }\n"},
         // A field, a method and a function, by an interface nothing names.
         {"go/till.go", "package till\n\ntype Till struct{ total int }\n\n"
                        "func (t Till) run() int { return t.total }\n\nfunc run() int {\n"

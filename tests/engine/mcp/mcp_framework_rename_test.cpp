@@ -53,6 +53,25 @@ const std::vector<FrameworkRename>& framework_renames() {
         {"PytestFixtureOfElsewhere",
          "old",
          {{"tests/conftest.py", kStore}, {"apart/test_a.py", "def test_a(old):\n    old.save()\n"}},
+         false},
+        {"Factory",
+         "old",
+         {{"spec/factories.rb", "FactoryBot.define do\n  factory :old, class: \"Till\" do\n"
+                                "    factory :late\n  end\n  factory :door do\n    old\n"
+                                "    association :keeper, factory: :old\n  end\n"
+                                "  factory :kid, parent: :old\nend\n"},
+          {"app/till.rb", "class Till\nend\n"},
+          {"spec/a_spec.rb", "describe \"x\" do\n  let(:t) { create(:old, side: 1) }\n"
+                             "  it(\"goes\") { create_list(:old, 2) }\nend\n"},
+          {"spec/b_spec.rb", "describe \"y\" do\n  it(\"goes\") { FactoryBot.create('old') }\n"
+                             "  it(\"ends\") { ::FactoryBot.build(:old) }\nend\n"}},
+         true},
+        // Its class would be another one: `factory :fresh` makes a Fresh.
+        {"FactoryWhoseNameSaysItsClass",
+         "old",
+         {{"spec/factories.rb", "FactoryBot.define do\n  factory :old\nend\n"},
+          {"app/old.rb", "class Old\nend\n"},
+          {"spec/a_spec.rb", "describe \"x\" do\n  it(\"goes\") { create(:old) }\nend\n"}},
          false}};
     return kCases;
 }
@@ -151,6 +170,32 @@ TEST_F(EngineMcpFixtureRename, AKeywordOfTheNameStays) {
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_EQ(slurp(repo() / "test_a.py"),
               "def test_a(fresh):\n    keep(old=fresh, by=fresh.size)\n");
+}
+
+class EngineMcpFactories : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "app/till.rb", "class Till\n  def close\n  end\nend\n");
+        spit(repo() / "spec/factories.rb", "FactoryBot.define do\n  factory :till\nend\n");
+        spit(repo() / "spec/sale_spec.rb", "describe \"a sale\" do\n  let(:t) { create(:till) }\n  "
+                                           "it(\"ends\") { t.close }\nend\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpFactories, TieASpecToTheClassTheyMake) {
+    for (const std::string handle : {"app/till.rb:Till", "app/till.rb:Till::close"}) {
+        const auto r = call("impact", R"({"handles":[")" + handle + R"("]})");
+        EXPECT_NE(r.text.find("\ntests (1 proven"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("spec/sale_spec.rb"), std::string::npos) << r.text;
+    }
+}
+
+TEST_F(EngineMcpFactories, AreNamedWhereARenameOfTheClassLeavesThem) {
+    const auto r =
+        call("rename", R"({"handle":"app/till.rb:Till","new_name":"Desk","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("spec/factories.rb:2"), std::string::npos) << r.text;
 }
 
 class EngineMcpTestTitles : public ulsp::test::McpFixture {

@@ -114,6 +114,12 @@ ulsp_add_test(engine_daemon_host_log_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# What a loaded workspace does while nothing happens.
+ulsp_add_test(engine_daemon_quiet_host_test
+    SOURCES quiet_host_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 # What an answer the deadline cut short says, and what no request waits for.
 ulsp_add_test(engine_daemon_stale_answers_test
     SOURCES stale_answers_test.cpp

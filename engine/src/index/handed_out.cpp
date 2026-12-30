@@ -134,6 +134,7 @@ private:
             (snap_.symbols().flags[row] & analysis::index::symbol_flags::exported) != 0;
         bool ours = false;               // `module.exports = { open }`
         bool another = false;            // `module.exports = { open: other }`
+        bool defined = false;            // `exports.open = () => {}`: it has no other name
         std::set<std::string_view> held; // by whom a written place has it: `api.open()`
         for (const auto& [begin, place] : places) {
             const bool given = place.given && !place.another && gives(file, place);
@@ -143,6 +144,7 @@ private:
                                                   writes(file, {begin, begin + 1}));
             ours = ours || itself || (place.module && given);
             another = another || (place.module && place.given && !given && !itself);
+            defined = defined || (place.module && (place.defines || (itself && !given)));
             if (given && !place.module && through(file, place.holder)) {
                 held.insert(place.holder);
             }
@@ -159,7 +161,8 @@ private:
                 continue; // renamed as the definition it is, or not this one's
             }
             const bool by_module = place.module && (ours || guess);
-            const bool follows = (by_module && taken) || held.contains(place.holder) ||
+            const bool read = defined && !another && !place.given; // `exports.open()` beside it
+            const bool follows = (by_module && (taken || read)) || held.contains(place.holder) ||
                                  (guess && place.given && gives(file, place));
             if (follows) {
                 out_.follows.push_back(lines.use(file, begin, subject_.name.size()));

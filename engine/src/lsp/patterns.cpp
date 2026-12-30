@@ -113,15 +113,11 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
     if (!read.empty()) {
         return read;
     }
-    // What `import { make as build }` names is the module's, whatever is called so here.
-    const bool importing = std::ranges::any_of(
-        view->facts(stop).imports.range, [&](const analysis::extract::Range& range) {
-            return range.bytes.begin <= cursor.begin && cursor.begin < range.bytes.end;
-        });
     auto out = resolve(service, view, cursor, stop);
-    if (importing || (!local && cursor.kind != Cursor::Kind::definition &&
-                      std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
-        // `build()`: no edge has that name.
+    if (in_import(view->facts(stop), cursor) ||
+        (!local && cursor.kind != Cursor::Kind::definition &&
+         std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
+        // The file of `import * as till`, which resolve() leaves out.
         if (auto taken = imported(service, *view, cursor, stop)) {
             out = std::move(*taken);
         }

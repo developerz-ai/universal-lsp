@@ -219,9 +219,9 @@ std::vector<Command> setup_commands() {
          .details =
              "Downloads from GitHub, checks the signature and the sha256, and keeps the old\n"
              "binary for --rollback. A ulsp that no package manager owns does this by itself:\n"
-             "at most once a day, when a session starts, to the newest release of its major\n"
-             "version that is a day old. --version holds it at that one. Only `update`,\n"
-             "`plugin install` and `plugin update` use the network.",
+             "once a day, when a session starts, to the newest release of its major version\n"
+             "that is a day old, and again within hours after it failed. --version holds it\n"
+             "at that one. Only `update`, `plugin install` and `plugin update` use the network.",
          .flags = {{.name = "--check", .help = "say whether there is a newer release, no more"},
                    dry_run_flag("download and verify, replace nothing"),
                    {.name = "--channel",

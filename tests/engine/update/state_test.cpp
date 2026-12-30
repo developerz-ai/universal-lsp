@@ -25,6 +25,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
+using ulsp::test::spit;
 using ulsp::update::change_state;
 using ulsp::update::load_state;
 using ulsp::update::parse_utc;
@@ -40,14 +41,11 @@ std::string slurp(const fs::path& path) {
     return text.str();
 }
 
-void spit(const fs::path& path, std::string_view bytes) {
-    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
-}
-
 UpdateState every_field() {
     UpdateState state;
     state.notice = true;
     state.last_check = WallTime{1'766'600'000s};
+    state.failures = 3;
     state.automatic = false;
     state.pinned = *parse_version("1.0.1");
     state.skipped = *parse_version("1.0.2-beta.1");
@@ -136,6 +134,9 @@ TEST(EngineUpdateState, WhatIsNoStateIsAnErrorThatNamesTheFileAndIsLeftAsItIs) {
                                   R"({"last_check":-1})",
                                   R"({"last_check":9223372036854775807})",
                                   R"({"last_check":18446744073709551615})",
+                                  R"({"failures":"3"})",
+                                  R"({"failures":-1})",
+                                  R"({"failures":4294967296})",
                                   R"({"pinned":"latest"})",
                                   R"({"pinned":1})",
                                   R"({"skipped":""})",

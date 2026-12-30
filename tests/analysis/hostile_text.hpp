@@ -55,6 +55,12 @@ private:
     std::jthread timer_;
 };
 
+#if defined(__SANITIZE_THREAD__) // under which Luau's large file takes 10.1 s
+inline constexpr auto kTimeOfACase = 3 * parse::kMaxFileTime;
+#else
+inline constexpr auto kTimeOfACase = parse::kMaxFileTime;
+#endif
+
 /// Extracts and checks what comes back. A case has to be as small as every grammar gets to the
 /// end of: tree-sitter's error recovery is superlinear, and where it was cut short nothing is
 /// known of the facts. The limit is the one the engine gives a file, and the extractor's own
@@ -63,7 +69,7 @@ private:
 inline void expect_survives(const parse::Language& language, std::string_view text,
                             const extract::SkipPolicy& skip = kParseAnything) {
     const ulsp::core::ArenaScope scope;
-    const parse::TimeLimit limit(parse::kMaxFileTime);
+    const parse::TimeLimit limit(kTimeOfACase);
     const auto facts = extract::extract_file_facts(language, text,
                                                    {.registry = &parse::LanguageRegistry::builtin(),
                                                     .stop = {},

@@ -14,9 +14,10 @@
 
 namespace ulsp::analysis::extract::detail {
 
-/// Defs::parameters of `method`. Empty in a language where a class has one method of a name,
-/// and where they are not plainly said.
-std::string parameters_of(std::string_view language, TSNode method, std::string_view source);
+/// Defs::parameters of `method`, whose name is at byte `at`. Empty in a language where a class has
+/// one method of a name, and where they are not plainly said.
+std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
+                          std::uint32_t at);
 
 /// modifier::virtual_, override_ and final_ of a C++ member function: they stand before and
 /// behind its declarator, and `method` may be that declarator alone.
@@ -24,12 +25,12 @@ Modifiers cpp_virtual(TSNode method, std::string_view source);
 
 /// Defs::receiver of `item`: `named`, what a rule captured as @receiver, else the trait of the
 /// `impl` a Rust item is written in without its arguments, `Load` of `impl<T> Load<T> for
-/// Store`. Empty for anything else.
+/// Store`. Of a function of a script given_object(). Empty for anything else.
+std::string receiver_of(std::string_view language, DefKind kind, TSNode item, TSNode named,
+                        std::string_view source);
 /// Whether what a Kotlin extension is written for says more than its type: `List<Id>`, where a
 /// parameter of its own, `fun <T> List<T>.half()`, or a `*` says nothing.
 bool narrowed(TSNode item, TSNode receiver, std::string_view source);
-std::string receiver_of(std::string_view language, TSNode item, TSNode named,
-                        std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -270,7 +270,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (exported == extract::kWholeModule) { // no export of it, whatever one is called
                 return Outcome::park();
             }
-            const auto from = exporters(i, exported);
+            const auto from = exporters(i);
             const bool said = takes_default(self_.surface(), i, exported) && says_default(from);
             const bool by_default = exported == kDefaultExport && !said;
             auto o = in_exports(from,
@@ -426,7 +426,28 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
         auto item = exported_name(self_, row, receiver);
-        const bool said = takes_default(self_.surface(), row, item) && says_default(imp.targets);
+        const bool takes = takes_default(self_.surface(), row, item);
+        const bool said = takes && says_default(imp.targets);
+        if (self_.unseen_names == extract::UnseenNames::es_module && !said &&
+            (takes || item.empty())) {
+            // `export default new Till()`: a Till, whatever is called as the import is. `require`
+            // gives what CommonJS adds to it as well, `module.exports.open = ..`.
+            if (auto made = of_made(imp.targets, takes, name, context);
+                made.kind != Outcome::Kind::none) {
+                if (!made.found()) { // and never what the class of the name has for certain
+                    auto other = in_exports(imp.targets, name, context);
+                    other.demote_if([&](SymRef) { return takes; });
+                    other = other.found() ? other
+                                          : global(consult(name), context, true, false, enclosing);
+                    made = other.kind == Outcome::Kind::none ? made : other;
+                }
+                if (!exclusive) {
+                    return made;
+                }
+                one_of.add(made);
+                continue;
+            }
+        }
         const bool by_default = item == kDefaultExport && !said;
         item = said                            ? kDefaultExport
                : by_default                    ? ws_.strings.str(receiver)

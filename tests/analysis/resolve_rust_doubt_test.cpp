@@ -191,6 +191,50 @@ TEST(RustDoubtCfg, AConditionalUseAloneIsCertain) {
            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f");
 }
 
+// What a glob of a block finds under an `#[cfg]` is not there in every build: the module's is meant
+// in the others.
+TEST(RustDoubtCfg, AGlobOfAConditionalItemHidesNoneFurtherOut) {
+    const std::string lib = "mod a;\nmod b;\nuse crate::b::f;\n"
+                            "fn run() { use crate::a::*; f(); }\n";
+    const auto found =
+        edges({{"src/lib.rs", lib}, {"src/a.rs", "#[cfg(unix)]\n" + kF}, {"src/b.rs", kF}});
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/a.rs:f");
+    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 2]-> src/b.rs:f");
+    expect(edges({{"src/lib.rs", lib}, {"src/a.rs", kF}, {"src/b.rs", kF}}),
+           "src/lib.rs:run -calls[resolved]-> src/a.rs:f");
+}
+
+// Where a build has no `a`, `use crate::a::*;` is an error: whoever has the glob has what is in it.
+// In tokio each module stands in a macro that puts it under an `#[cfg]`.
+TEST(RustDoubtCfg, AGlobOfAConditionalModuleHidesWhatIsFurtherOut) {
+    for (const std::string a :
+         {"#[cfg(unix)]\nmod a;\n",
+          "macro_rules! on_unix { ($($i:item)*) => { $(#[cfg(unix)] $i)* } }\n"
+          "on_unix! { mod a; }\n"}) {
+        SCOPED_TRACE(a);
+        const auto found = edges({{"src/lib.rs", a + "mod b;\nuse crate::b::f;\n"
+                                                     "fn run() { use crate::a::*; f(); }\n"},
+                                  {"src/a.rs", kF},
+                                  {"src/b.rs", kF}});
+        expect(found, "src/lib.rs:run -calls[resolved]-> src/a.rs:f");
+        expect_no(found, "-> src/b.rs:f");
+    }
+}
+
+// `use a::f;` below `use crate::b as a;` starts at that one, and no longer at the module's `a`.
+TEST(RustDoubtCfg, AUseThatStartsAtOneOfItsBlockIsNotOfTheModule) {
+    for (const std::string attribute : {"", "#[cfg(unix)] "}) {
+        SCOPED_TRACE(attribute);
+        const auto found = edges({{"src/lib.rs", "mod a;\nmod b;\nfn run() { " + attribute +
+                                                     "use crate::b as a; use a::f; f(); }\n"
+                                                     "fn other() { use a::f; f(); }\n"},
+                                  {"src/a.rs", kF},
+                                  {"src/b.rs", kF}});
+        expect_no(found, "src/lib.rs:run -calls[resolved]");
+        expect(found, "src/lib.rs:other -calls[resolved]-> src/a.rs:f");
+    }
+}
+
 // What another file's answer read changes with an `#[cfg]` added to a function or
 // a `use` there: that file resolves again, as a fresh index would.
 TEST(RustDoubtCfg, AddingACfgReachesTheReaders) {

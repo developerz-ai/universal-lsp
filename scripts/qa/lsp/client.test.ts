@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { LspClient } from './client.ts';
+import { LspClient, ServerEnded } from './client.ts';
 
 /** A server that answers `shutdown` and then exits with `code` on `exit` (null: never). */
 const fakeServer = (code: number | null) => [
@@ -45,5 +45,20 @@ describe('LspClient.shutdown', () => {
       await client[Symbol.asyncDispose]();
     }
     expect(client.proc.signalCode).toBe('SIGKILL');
+  });
+});
+
+describe('LspClient.request', () => {
+  // A crash is not a slow answer: who asked hears of it at once, and which signal it was.
+  it('fails at once when the server ends under it, and for whoever asks later', async () => {
+    const dies = [
+      process.execPath,
+      '-e',
+      `process.stdin.once('data', () => process.kill(process.pid, 'SIGKILL'));`,
+    ];
+    await using client = new LspClient(dies, process.cwd(), {});
+    const asked = client.request('textDocument/hover', {}, 60_000);
+    await expect(asked).rejects.toThrow(ServerEnded);
+    await expect(client.request('shutdown', undefined, 60_000)).rejects.toThrow(/SIGKILL/);
   });
 });

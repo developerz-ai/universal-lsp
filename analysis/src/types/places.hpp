@@ -16,6 +16,11 @@
 
 namespace ulsp::analysis::types {
 
+/// `span` as the key of a map.
+constexpr std::uint64_t key(extract::Span span) noexcept {
+    return (std::uint64_t{span.begin} << 32U) | span.end;
+}
+
 class Places {
 public:
     /// Whether a name at a byte is that of a type which a class or a function around it declares:
@@ -44,6 +49,10 @@ private:
     std::vector<std::uint32_t> places_; // by definition; empty: the whole file is one place
     StringMap<std::vector<std::uint32_t>> words_; // where each first name of a path stands, sorted
 };
+
+/// `hint`, whose types written in place (extract::kInPlace, TypeScript's) are counted from the
+/// start of the file, as said in definition `in`.
+std::string counted_from(const extract::FileFacts& facts, std::uint32_t in, std::string hint);
 
 } // namespace ulsp::analysis::types
 

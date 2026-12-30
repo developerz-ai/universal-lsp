@@ -9,6 +9,7 @@
 #include "analysis/extract/rules.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/resolve/whole_names.hpp"
 #include "analysis/support/on_demand.hpp"
 #include "analysis/support/scoped_rows.hpp"
 #include "analysis/support/strings.hpp"
@@ -124,6 +125,7 @@ struct Resolved {
     std::vector<Sid> consulted;
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
+    std::vector<ProvenRef> proven_refs; // by reference (proven_refs.hpp)
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;
@@ -234,38 +236,7 @@ struct FileRecord : Resolved {
     }
 
     bool declares_import(std::string_view spec, std::uint32_t row) const {
-        const auto& f = surface();
-        spec = spec.starts_with("static ") ? spec.substr(7) : spec;
-        if (language == "php" && spec.starts_with(detail::kPhpFunction)) {
-            return php_folded(f.str(f.defs.qualified_name[row])) ==
-                   php_folded(detail::php_qualified(spec.substr(detail::kPhpFunction.size())));
-        }
-        if (language == "php") {
-            spec.remove_prefix(spec.starts_with(detail::kPhpConst) ? detail::kPhpConst.size() : 0);
-            if (spec.starts_with('\\')) {
-                spec.remove_prefix(1);
-            }
-            return f.str(f.defs.qualified_name[row]) == spec;
-        }
-        if (!f.package.empty()) {
-            if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
-                spec[f.package.size()] != '.') {
-                return false;
-            }
-            spec.remove_prefix(f.package.size() + 1);
-        }
-        // `import shop.Url.Companion.of`: what a companion has is its class's here.
-        constexpr std::string_view kCompanion = ".Companion.";
-        if (const auto at = language == "kotlin" ? spec.find(kCompanion) : std::string_view::npos;
-            at != std::string_view::npos) {
-            const auto name = f.str(f.defs.qualified_name[row]);
-            return name.starts_with(spec.substr(0, at)) &&
-                   name.substr(at) == spec.substr(at + kCompanion.size() - 1);
-        }
-        // `import shop.put` of `fun Box.put()`: an extension is imported without its receiver.
-        const bool extension = language == "kotlin" && f.defs.parent[row] == extract::kNone &&
-                               (f.defs.modifiers[row] & extract::modifier::receiver) != 0;
-        return f.str(extension ? f.defs.name[row] : f.defs.qualified_name[row]) == spec;
+        return resolve::declares_import(surface(), row, spec);
     }
 
     std::vector<Sid> def_name;
@@ -320,16 +291,28 @@ struct FileRecord : Resolved {
     std::vector<std::uint32_t> rust_macro_modules;
     /// Rust: the modules of the file itself whose `#[path]` says which file they are.
     std::vector<std::uint32_t> rust_moved;
-    /// Name -> the places of Imports::bound_names that bind it, of any import.
+    /// Name -> the places of Imports::bound_names that bind it, of any import. In Python both
+    /// `shop.tills` and `shop` of `import shop.tills`.
     Index bound;
+    /// Python: what the module's `__all__` lists, and what it gives a value that no definition
+    /// stands for -> rows of facts.literals (extract::says_of_a_module).
+    OnDemand<Index> module_words;
     /// The imports that hand on every name of their module (`export * from`).
     std::vector<std::uint32_t> star_exports;
     /// ECMAScript: names an export clause gives what is not `exports`' of that name, a
     /// definition called otherwise or an import -> rows of facts.namespace_aliases.
     Index exported_as;
+    /// The row of `export default new Till()` or `module.exports = new Till()` in them
+    /// (extract::made_of), which gives no definition a name.
+    std::uint32_t made = extract::kNone;
     /// Some statement hands on what is another's (`export * from`), or by another name:
     /// exports is not all.
     bool reexports = false;
+    /// Those of exports that no import takes (kept_inside), sorted.
+    std::vector<Sid> kept;
+
+    bool keeps(Sid name) const { return std::ranges::binary_search(kept, name); }
+
     /// Binding name -> rows of facts.bindings, by scope (the one index whose rows are
     /// not ascending).
     Index bindings;

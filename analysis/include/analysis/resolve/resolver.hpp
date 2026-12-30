@@ -105,8 +105,13 @@ public:
     const extract::FileFacts& surface(FileId file) const;
     std::vector<ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
+    /// By reference: every one of a name in a scope where they do not all mean the same. Of any
+    /// other the edges of the scope say it.
+    std::span<const ProvenRef> proven_refs(FileId file) const;
 
 private:
+    /// Else a file that comes is no news to any: of a first index all resolve as it is.
+    bool anybody_asked() const noexcept;
     /// A file's imports, resolved and indexed; returns their spec stems. Past `limit` the
     /// file is one of cut_short_.
     std::vector<std::string> resolve_imports(FileId file, std::chrono::milliseconds limit);

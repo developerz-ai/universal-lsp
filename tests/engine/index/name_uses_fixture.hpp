@@ -20,13 +20,16 @@ using Files = std::vector<std::pair<std::string, std::string>>;
 
 class NameUses : public IndexFixture {
 protected:
+    /// What load() asks: a suite that saves files afterwards has one that hears of it.
+    virtual std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() { return open(); }
+
     void load(const Files& files) {
         fs::remove_all(repo());
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
         clock_.pass(std::chrono::hours{1});
-        index_ = open();
+        index_ = index_to_ask();
         snap_ = index_->settle().snapshot;
     }
 
@@ -78,11 +81,27 @@ protected:
         return out;
     }
 
-    /// Every use the answer about `spec` names: by an edge, as what overrides it or it overrides,
-    /// as an import proven to take it, or as unexplained.
-    std::set<std::string> told(const std::string& spec) const {
+    /// The imports that are proven to take it, where no edge says so.
+    std::set<std::string> taken(const std::string& spec) const {
+        std::set<std::string> out;
+        for (const auto& use : scan(spec).taken) {
+            out.insert(at(use.file, use.line));
+        }
+        return out;
+    }
+
+    /// Every place of its name that the answer about `spec` tells of, in whichever list: one that
+    /// moves from one of them to another is not lost.
+    std::set<std::string> found(const std::string& spec) const {
         auto out = listed(spec);
+        out.merge(taken(spec));
         out.merge(unexplained(spec));
+        return out;
+    }
+
+    /// The same, and what overrides it or it overrides.
+    std::set<std::string> told(const std::string& spec) const {
+        auto out = found(spec);
         const auto& graph = snap_->graph();
         for (const auto& edges : {graph.in(node(spec)), graph.out(node(spec))}) {
             for (const auto& e : edges) {
@@ -91,9 +110,6 @@ protected:
                     out.insert(at(other.file, snap_->symbols().start_line[other.row]));
                 }
             }
-        }
-        for (const auto& use : scan(spec).taken) {
-            out.insert(at(use.file, use.line));
         }
         return out;
     }

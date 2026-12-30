@@ -151,6 +151,7 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .language = record.language,
             .entries = entries_seen(record),
             .reexports = reexports_of(ws.strings, facts),
+            .kept = record.kept,
             .imports = import_bindings(facts),
             .bases = inheritance(facts),
             .parameters = keyword_parameters(facts),
@@ -410,13 +411,15 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     }
     // A name it imports now comes from elsewhere: a lookup made through this
     // file's scope (a Tier 3 member path, a callee's declared type) named it.
-    dependents_of_bindings(ws, before.source ? &before.source->surface() : nullptr, facts,
-                           changed(before.imports, after.imports), dirty);
+    const auto& shared = rules_of(ws, record.language).provider_files;
+    dependents_of_bindings(ws, facts_of(before), facts, changed(before.imports, after.imports),
+                           std::ranges::find(shared, paths::basename(path)) != shared.end(), dirty);
     // And who is handed what this file imports (Providers::to_all) asked for it by the file.
     if (before.imports != after.imports ||
         (before.source && import_specs(before.source->surface()) != import_specs(facts))) {
         askers.add(std::string_view(brought_by(path)));
     }
+    dependents_of_statements(ws, id, facts_of(before), facts, dirty);
     // A C# `global using` puts a namespace in scope in every file: whoever asked
     // whether that namespace is (csharp_in_scope) resolves again.
     for (const auto spec : changed(before.project_usings, after.project_usings)) {
@@ -454,12 +457,18 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     for (const auto& parameter : changed(before.parameters, after.parameters)) {
         askers.add(std::get<1>(parameter));
     }
+    const bool known = told_apart(ws, before, after);
+    // What `export` is put on, or taken off, goes before what an `export *` has, or no more.
+    for (const auto name : changed(before.kept, after.kept)) {
+        if (!known || !readers.add_importing(name, dirty)) {
+            askers.add(name);
+        }
+    }
     if (after.reexports != before.reexports) {
         FlatSet<Sid> reexported;
-        const bool known = told_apart(ws, before, after);
         // A barrel hands on thousands of names, and one statement of it changed.
         std::vector<std::string> kept;
-        if (known) {
+        if (known || record.language == "python") { // whose lines say all that there is to it
             auto was = before.reexports;
             auto now = after.reexports;
             std::ranges::sort(was);

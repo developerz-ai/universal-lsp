@@ -63,7 +63,8 @@ struct Defs {
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
-    /// same of a callback's, which no definition is around, or one of several in a value. Empty
+    /// same of a callback's, which no definition is around, or one of several in a value, and
+    /// itself where that is a value with a name of its own (`later(function open() {})`). Empty
     /// for an item in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
@@ -71,7 +72,7 @@ struct Defs {
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
     /// of `impl Load for Store`; the protocol whose `defimpl` has an Elixir function. The type
     /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
-    /// `TEST_F(Till, Opens)`). Else empty; absent when all are.
+    /// `TEST_F(Till, Opens)`). The object of a script's function (given_to). Else empty, or absent.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -132,7 +133,8 @@ struct Refs {
     /// call names another module after it. A base of the singleton class of the class
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
-    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one.
+    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one. Of a read what
+    /// behind_colons() does. Of a read and a type in Python kReadThere or kReadLate.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
@@ -145,6 +147,11 @@ struct Refs {
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
         const bool told = context[row] == RefContext::call && mixin[row] != 0;
         return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+    }
+
+    /// Whether read `row` of Java or Kotlin is the name in `this::size`, `Till::size` or `::size`.
+    bool behind_colons(std::uint32_t row) const {
+        return context[row] == RefContext::read && mixin[row] != 0;
     }
 
     std::size_t size() const noexcept { return context.size(); }
@@ -210,7 +217,7 @@ struct Imports {
     /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
     /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
     /// default import (`import d from`: kDefault), for `const ns = require()`, or when `spec`
-    /// says it: Python and ECMAScript only.
+    /// says it: Python and ECMAScript only, and `C` of Solidity's `import {C as K}`.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
@@ -377,8 +384,18 @@ struct FileFacts {
     /// file, but of the module that an import calls so. kNone for none.
     std::uint32_t ambient_module(std::uint32_t def) const;
 
+    /// What an `export default` of TypeScript and JavaScript declares where it stands, ascending:
+    /// of `export default function open() {}` a module hands out its default, and no `open`.
+    std::vector<std::uint32_t> declared_defaults() const;
+
     /// Defs::block of `def`: empty when the whole of its parent sees it.
     Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
+
+    /// The name that reference `ref` writes: `Till` of PHP's `B\Till`, which is one reference.
+    std::string_view written(std::uint32_t ref) const {
+        const auto name = str(refs.name[ref]);
+        return language == "php" ? name.substr(name.rfind('\\') + 1) : name; // npos + 1 is 0
+    }
 
     /// Defs::receiver of `def`: empty when it names none.
     std::string_view receiver_of(std::uint32_t def) const {
@@ -425,7 +442,8 @@ struct FileFacts {
     std::size_t memory_bytes() const noexcept;
 };
 
-/// The innermost definition around byte `at`, or kNone.
+/// The innermost definition around byte `at`, or kNone, by the parents: behind a member that stands
+/// in a method (`self.x = x`) it is the class. DefinitionsAround tells of any place.
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// The least and the most arguments a function takes.

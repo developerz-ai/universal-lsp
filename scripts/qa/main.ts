@@ -57,6 +57,35 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./diff-codegraph.ts')).diffMain(args),
   },
   {
+    usage: 'bin/qa callers <directory> --as typescript|python [--functions N] [--seed S]',
+    about: 'who calls this, of ulsp and codegraph, judged by the compiler-made SCIP index',
+    valued: ['--as', '--functions', '--seed'],
+    args: [1, 1],
+    run: async (args) => (await import('./callers.ts')).callersMain(args),
+  },
+  {
+    usage:
+      'bin/qa renames <directory> --as typescript|python [--symbols N] [--seed S] [--against <ulsp>]',
+    about: 'what a rename would write, judged by the same index: wrong, silent or needlessly open',
+    valued: ['--as', '--symbols', '--seed', '--against'],
+    args: [1, 1],
+    run: async (args) => (await import('./renames.ts')).renamesMain(args),
+  },
+  {
+    usage: 'bin/qa typing [directory] [--changes N] [--files N] [--seed S]',
+    about: 'half-typed code of every language, indexed and asked about: does any end the process',
+    valued: ['--changes', '--files', '--seed'],
+    args: [0, 1],
+    run: async (args) => (await import('./typing.ts')).typingMain(args),
+  },
+  {
+    usage: 'bin/qa python-names [projects] [--seed S] [--show N]',
+    about: 'small Python projects drawn by a seed: which definition a name means, held to Python',
+    valued: ['--seed', '--show'],
+    args: [0, 1],
+    run: async (args) => (await import('./python-names.ts')).pythonNamesMain(args),
+  },
+  {
     usage: 'bin/qa recall <repo...> [--names N]',
     about: 'of the files that call a function by a text search, how many ulsp names and proves',
     valued: ['--names'],

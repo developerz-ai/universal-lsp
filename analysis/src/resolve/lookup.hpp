@@ -70,8 +70,7 @@ public:
     /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
-    /// The files each `use` of this Rust file goes through, set in `imports`, this
-    /// file's (rust_names.cpp).
+    /// The same of each `use` of this Rust file (rust_names.cpp).
     void rust_imports(std::vector<ImportResolution>& imports);
 
     /// A type name resolved to exactly one class-like definition, or nullopt.
@@ -110,8 +109,7 @@ private:
     /// What the scopes have of a bare name, macros aside.
     Outcome cpp_in_scope(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing, std::uint32_t call);
-    /// A name no scope shows: what the workspace has under it, and in C the one
-    /// function the linker finds.
+    /// A name no scope shows: what the workspace has of it, and in C what the linker finds.
     Outcome cpp_out_of_sight(std::string_view text, extract::RefContext context,
                              std::uint32_t enclosing);
     /// The macros called `text` of other files, none of which this one is seen to read.
@@ -119,8 +117,7 @@ private:
     /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     // cpp_given.cpp
-    /// Reference `ref`, or where it starts an argument of a macro (CppFacts::given), what
-    /// the macro makes of it.
+    /// Reference `ref`, or what a macro makes of the argument it starts (CppFacts::given).
     Outcome cpp_given(std::uint32_t ref);
     /// What the macros called that at `at_` make of argument `index`; empty: not known.
     std::optional<extract::MacroArgument> cpp_makes(Sid macro, std::uint32_t index, int depth = 0);
@@ -176,10 +173,8 @@ private:
     /// Of definitions in several modules, those of this file's own, else of
     /// the ones it imports; false when this file sees none of them.
     bool prefer_swift_module(std::vector<SymRef>& refs) const;
-    /// An import of this file shows `ref`.
-    bool swift_imports(SymRef ref) const;
-    /// Whether this file may name `ref`, by its access level.
-    Reach swift_sees(SymRef ref) const;
+    bool swift_imports(SymRef ref) const; // an import of this file shows it
+    Reach swift_sees(SymRef ref) const;   // whether its access level lets this file name it
     /// `o` without what this file may not name; a candidate where it is not sure.
     void limit_to_seen(Outcome& o) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
@@ -203,12 +198,14 @@ private:
     /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
+    /// All that they have by it, whatever a use can mean of that; `at`: see python_exports().
+    const Workspace::ExportWalk& exported(std::span<const FileId> of, Sid name, std::uint32_t at);
+    const Workspace::ExportWalk& asked(const Workspace::ExportWalk& walk); // from here
+    Outcome of_walk(const Workspace::ExportWalk&, extract::RefContext, bool called = false);
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
-    void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
-                      std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
-                      Workspace::ExportWalk& out);
-    /// This file's answer depends on the files statement (file << 32 | import) names.
-    void follow(std::uint64_t statement);
+    void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
+                      std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
+    void follow(std::uint64_t statement); // (file << 32 | import): the answer depends on its files
 
     CppKept cpp_kept_;
     int member_depth_ = 0; // kept across a base type's named static imports
@@ -265,9 +262,8 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
-    std::optional<TypeIn> type_of(SymRef target);
-    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// What `target` gives, a callee's type or a class's instance; `object`: `self` in it.
+    std::optional<TypeIn> type_of(SymRef target, const TypeIn* object = nullptr);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
     Outcome callee_of(std::string_view name, std::uint32_t enclosing);
     /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
@@ -285,7 +281,11 @@ private:
                                   int depth, bool static_only = false);
     /// member_of; where a call finds no method there, the field that may hold what it calls.
     std::vector<SymRef> called_on(SymRef owner, std::string_view name, extract::RefContext context);
-
+    /// Member `name` of what `this`, or `super`, is in `enclosing`, inside of `owner`.
+    Outcome of_this(SymRef owner, bool super, std::string_view name, extract::RefContext context,
+                    std::uint32_t enclosing);
+    /// The member `name` of its nearest base that has one, where each up to there is proven.
+    std::vector<SymRef> above(SymRef owner, std::string_view name, extract::RefContext context);
     /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
                                std::span<const SymRef> inherited) const;
@@ -299,14 +299,14 @@ private:
                 bool static_only, Asked<std::optional<std::vector<SymRef>>>& asked);
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
+    void drop_of_another(std::vector<SymRef>& members, SymRef owner); // members_apart.cpp
     Tri same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like ancestor, or the owner
     /// named by a qualified method (`impl Foo`, Go receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
-    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
-    /// class-like def of this file: only through the language's implicit
-    /// receiver (`receivers.implicit_self`), and in Ruby only in the innermost
-    /// class. TypeScript's `name` in a method is never its class's `name`.
+    /// Whether a bare name inside `enclosing` reaches the members of `cls`, a class-like def of
+    /// this file: only through the language's implicit receiver (`receivers.implicit_self`), and in
+    /// Ruby only in the innermost class. TypeScript's `name` in a method is never its class's.
     bool bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing);
     /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do: in each class-like
     /// scope around `enclosing`, then at the top (`cache::f` in `ulsp::cli`: `ulsp::cache::f`).
@@ -316,9 +316,7 @@ private:
 
     /// `o` without free functions where members_only says a value's member is never one.
     Outcome members(Outcome o) const;
-
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
-
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context,
                             std::uint32_t enclosing);
     // module_names.cpp
@@ -333,18 +331,19 @@ private:
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
     bool binds_module(std::uint32_t row, std::string_view bound) const;
-    /// The files import `row` may take `item` from; `submodule`, when given, gets the one
-    /// that is `item` itself (Python's `from pkg import mod`).
-    std::vector<FileId> exporters(std::uint32_t row, std::string_view item,
-                                  std::optional<FileId>* submodule = nullptr) const;
+    std::vector<FileId> exporters(std::uint32_t row) const; // the files of the module it names
     /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
     std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
-    /// `name` of the module this file's import binds to `module`.
+    /// `name` of the module this file's import binds to `module`, or to the start of it.
     Outcome module_member(std::string_view module, std::string_view name,
                           extract::RefContext context, std::uint32_t enclosing);
+    std::vector<FileId> modules_at(std::string_view path, std::uint32_t enclosing); // `z.iso`
     /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);
+    /// Member `name` of what one of `files` makes and hands on (extract::made_of); parked: untold.
+    Outcome of_made(std::span<const FileId> files, bool by_default, std::string_view name,
+                    extract::RefContext context);
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
@@ -353,8 +352,7 @@ private:
     /// The imports of `name` in the innermost scope around `enclosing` that has one, in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
-    /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
-    std::uint32_t place(std::uint32_t enclosing) const;
+    std::uint32_t place(std::uint32_t enclosing) const; // of a lookup there: at_, unless elsewhere
     // cpp_receivers.cpp, cpp_bases.cpp
     struct CppValue;
     /// Member `name` of what `expression` (extract/cpp_types.hpp) gives; none: class unproven.
@@ -369,9 +367,8 @@ private:
     std::vector<SymRef> cpp_members(SymRef cls, std::string_view name, extract::RefContext context,
                                     bool& doubt);
     bool cpp_using_other(SymRef cls, std::string_view name, std::span<const SymRef> found);
-    /// The members `name` of `cls` or of every base that has some; nullopt when
-    /// two bases have other ones, or one out of sight may have some. `bare`: as in
-    /// base_may_have().
+    /// The members `name` of `cls` or of every base that has some; nullopt when two bases have
+    /// other ones, or one out of sight may have some. `bare`: as in base_may_have().
     std::optional<std::vector<SymRef>> cpp_supplied(SymRef cls, std::string_view name,
                                                     extract::RefContext context, bool bare = false);
     /// What cpp_supplied() gives, one per class a lookup: null when it is nullopt.
@@ -380,6 +377,7 @@ private:
     using CppSupplied = std::shared_ptr<const CppMembers>;
     CppSupplied cpp_supplied(SymRef cls, std::string_view name, extract::RefContext context,
                              CppSupplyAsked& asked);
+    std::optional<Outcome> cpp_initialized(SymRef cls, std::string_view name);
     bool cpp_free_address();
     bool cpp_plain_address(SymRef cls);
     bool cpp_plain_address(SymRef cls, Asked<bool>& asked);
@@ -404,8 +402,7 @@ private:
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
     RustFound rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing);
-    /// Where the innermost block of the module around `at` begins that calls a macro
-    /// which may write items into it.
+    /// Where the innermost block around `at` begins whose macros may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
     RustOpaqueBlocks rust_opaque_blocks();
     bool rust_macro_renamed(Sid name); // a standard one may be another in this file
@@ -424,8 +421,7 @@ private:
     bool rust_impl_of(SymRef member, SymRef type);
     /// Of one type's methods of a name, its own and not a trait's, where rustc takes that.
     void prefer_inherent(std::vector<SymRef>& found) const;
-    /// The type the `impl` around definition `def` of this file is for, whose qualified
-    /// name is `name`.
+    /// The type that the `impl` around `def` of this file is for, qualified as `name`.
     std::optional<SymRef> rust_impl_type(std::uint32_t def, std::string_view name);
     /// What `value.name` may be, whatever the value's type: a method where it is called,
     /// else a field this module sees.
@@ -459,6 +455,8 @@ private:
     friend class PythonUses;
     friend class Overrides;
     friend class Constructors;
+    friend class FunctionTypes;
+    friend class GlobalTypes;
     friend class InheritedTypes;
     friend class Overloads;
     friend class PackagePaths;
@@ -488,6 +486,8 @@ private:
     FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
     FlatSet<Sid> rust_stems_;        // in stems_
     bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
+    Reading reading_ = Reading::either;             // of the read that is resolved
+    MemberSide side_ = MemberSide::either;          // whose members direct_members() gives
     const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle

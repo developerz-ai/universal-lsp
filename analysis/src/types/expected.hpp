@@ -1,7 +1,7 @@
-// What the code around an object literal says its type is: `{ tick() {} }` returned where a
-// `Clock` is declared, kept in a variable of that type, or given to a parameter of it. Its keys
-// are that type's members, its methods implement them (resolve/overrides.hpp) and take what
-// they take; no word at them says so.
+// What the code around an object literal, or a function without written types, says its type is:
+// `{ tick() {} }` returned where a `Clock` is declared, kept in a variable of that type, or given
+// to a parameter of it. Its keys are that type's members, its methods implement them
+// (resolve/overrides.hpp) and take what they take; no word at them says so.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_EXPECTED_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_EXPECTED_HPP
 
@@ -24,8 +24,8 @@ public:
 
     /// The keys of the object literal `n` are members of the type it is written for.
     void written_as(TSNode n, const NodeRule& r, int depth);
-    /// What the type of the object literal around `function` hands to its parameter `at`, or
-    /// kNoId: `ctx` of `{ run(ctx) {} }`.
+    /// What `function` is called with as its parameter `at`, by the type it or the object literal
+    /// around it is written for: `ctx` of `{ run(ctx) {} }`, `run((ctx) => {})`. Else kNoId.
     TermId handed_to(TSNode function, std::size_t at, int depth);
 
     /// The arguments of `call`, a method of `owner` or of nothing known (kNoId), are read next.
@@ -40,9 +40,12 @@ private:
     /// That type, or kNoId where the code around the literal, `around` others deep, says none.
     TermId written_for(TSNode literal, int depth, int around = 0);
     TermId look_around(TSNode literal, int depth, int around);
-    /// What `of` has at `step` of a member path, without null.
+    /// What `of` has at `step` of a member path, and that without null.
+    TermId as_said(TermId of, std::string_view step, TSNode at);
     TermId read(TermId of, std::string_view step, TSNode at);
     TermId present(TermId type, TSNode at);
+    /// The type of what is assigned to, `app.clock` or `this.clock`, or kNoId.
+    TermId held_in(TSNode place, int depth = 0);
     /// What the call takes that `n`, in the list `arguments`, is given to.
     TermId taken_by(TSNode arguments, TSNode n);
 

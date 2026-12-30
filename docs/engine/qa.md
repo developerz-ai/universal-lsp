@@ -22,9 +22,13 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa corpus [list\|fetch [--pin]]`     | The corpus in [`tests/corpus/manifest.json`](../../tests/corpus/manifest.json): GitHub tarballs pinned by commit + sha256, fetched into `~/.cache/ulsp-corpus` (`ULSP_CORPUS_DIR`).                                                                                                                                                                                                                                                                                                                                               |
 | `bin/qa smoke [repo...]`                  | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa big [project...] [--against bin]` | 22 large public projects at one commit each: a cold index, an agent's questions, places held to the code, an older binary beside it and what only that one finds. [real-projects.md](real-projects.md).                                                                                                                                                                                                                                                                                                                           |
+| `bin/qa typing [dir] [--changes N]`       | What an editor sends: every plugin's samples, or files of a directory, cut off or with a word missing. All are indexed, then the language server is asked all it offers about each. Any that ends the process is kept in `tmp/qa/<date>/typing/`, exit 1. It found two crashes of 1.5.1 in seconds.                                                                                                                                                                                                                               |
+| `bin/qa python-names [N] [--seed S]`      | What a name of a Python module means, held to Python: N small projects drawn by a seed (stars, cycles, `__all__`, a file named like a function, values, stand-ins for a module), run by `python3` whichever module is imported first, then indexed. A certain edge that some run did not take exits 1, and so does no edge where a run took one. [The rule](../analysis/README.md).                                                                                                                                               |
 | `bin/qa pull [project\|directory...]`     | Ten public projects at the two ends of a real pull ([`pulls.json`](../../tests/corpus/pulls.json)), or `--commits N` of a checkout's own history: index, two edits, the pull, the way back, then all of it under a daemon; every edge as a fresh index has it. [Below](#a-pull).                                                                                                                                                                                                                                                  |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
+| `bin/qa callers <dir> --as <language>`    | Who calls a function, asked of ulsp and codegraph and judged by neither: 2 × N functions drawn by a seed from the SCIP index of the project (`typescript`, `python`). Calling files found, files named wrongly, whole answers right. A measurement, no gate. [Below](#who-calls-it-binqa-callers).                                                                                                                                                                                                                                |
+| `bin/qa renames <dir> --as <language>`    | What a rename would write, judged by the same index: N symbols drawn by a seed, each previewed. Those it can apply, wrong lines, lines it says nothing of, lines that are open without need. `--against <ulsp>` asks an older build the same. Exits 1 on a wrong line. [Below](#what-a-rename-writes-binqa-renames).                                                                                                                                                                                                              |
 | `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
 | `bin/qa soak [minutes]`                   | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
 | `bin/qa load [minutes]`                   | One shared daemon, generated repositories (100 to 4000 files) opened cold together, agents that write files and ask for every one of them in the next calls, a session killed mid-request every 5 s. p50/p99 per repository, daemon memory over time; fails on a stale answer, a lost call, a repository never served, a run without a kill, or a daemon that died or is gone at the end.                                                                                                                                         |
@@ -227,6 +231,39 @@ It gates nothing. A text search takes `x.starts_with()` on a string for a call o
 `starts_with`, so a method whose name a library has too looks missed in most of its files, rightly.
 Read each file it prints as missed before you call it one: the free functions are the cleaner
 number. `tmp/qa/<date>/recall.json` has every answer.
+
+## Who calls it (`bin/qa callers`)
+
+`bin/qa callers ../hono --as typescript --functions 150` is the comparison to quote, for neither tool made
+the questions or the answers: scip-typescript is the TypeScript compiler and scip-python is Pyright. Half
+of the questions are functions that another file calls, half are ones that no other file uses, where the
+right answer is nothing. Same `--seed`, same questions.
+
+- **An answer is a set of files**, without the defining one. A file is found when the index has a call there,
+  and wrong when it has no use of the function there, nor of one that overrides it or that it overrides.
+- **What only ulsp's guesses name has its own row.** ulsp marks them, so they are not counted as found.
+- **Not judged**: a file that the index did not read, and a call that the index itself cannot tell, through
+  `any` or an untyped Python argument. A tool that finds such a call is told that it is wrong.
+- **The answers of both, question by question**, are in `tmp/qa/<date>/callers-<project>.json`: read what was
+  missed there before you believe a percentage.
+
+## What a rename writes (`bin/qa renames`)
+
+`bin/qa renames ../hono --as typescript --symbols 300 --against <the last release>` previews the rename of
+functions, methods, types and members that the SCIP index defines once, and applies none. It is the run
+before a change to `engine/src/index/name_*.cpp` goes out: what a rename writes wrongly compiles often enough.
+
+- **The symbol's** are the lines where the index has it, or one of its family: what overrides or implements the
+  same method, and a class with its constructor. A base that is a library's makes no family.
+- **A wrong line** is one that it writes, where the index has the name of others alone.
+- **A line it says nothing of** is the symbol's by the index, and neither written nor listed as open. What the
+  answer tells it leaves as it is, a string or a use of another, counts as not told.
+- **Open without need** is listed and the symbol's all the same. One such line and the rename is refused until
+  somebody has read it, so this number is what a stricter rule costs.
+- **Not judged**: a line where the index has nothing of the name, the key of an object (`{ kind: 1 }`: the
+  index does not say of which type), and what a long answer cut off.
+- **Told wrongly**: members that the index does not say are one. A class that implements a type written in place
+  (`type Escaped = { on: true }`, `class Node implements Escaped`), and most of what overrides a method in Python.
 
 ## Ground truth (`bin/qa scip`)
 

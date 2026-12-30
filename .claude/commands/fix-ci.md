@@ -1,6 +1,6 @@
 ---
 
-description: Pull the failing CI job, reproduce it locally with the scoped command, fix, push
+description: Reproduce a failing CI job here with the narrowest command, fix, push
 argument-hint: '[PR number]'
 allowed-tools: Bash, Read, Edit
 ---
@@ -18,7 +18,7 @@ allowed-tools: Bash, Read, Edit
    | Build + test        | `bin/dev test '^<the failing suite>\.'`                     |
    | ASan + UBSan (I/N)  | `bin/dev asan '^<the failing suite>\.'`                     |
    | Release build smoke | `bin/dev build release && bun run scripts/grammar-smoke.ts` |
-   | clang-tidy          | `bin/dev tidy --changed --enforced`                         |
+   | clang-tidy          | `bin/dev tidy --files <paths> --enforced`                   |
 
 3. Name the cause, and why the local check missed it. Fix it and every sibling,
    `bin/check --changed`, push once. If CI and `scripts/lib/gate.ts` disagree, that is the bug:

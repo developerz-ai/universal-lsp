@@ -1,0 +1,10 @@
+{
+  "corpus": "answers",
+  "box": "GitHub ubuntu-latest, release preset, run 52630668912 (of 10e8e51d, by bin/dev remote: the runner image, compiler and flags of ci.yml's release job)",
+  "toolchain": "gcc 15.2.0",
+  "metrics": {
+    "impact Searcher": { "value": 105911225, "tolerance": 0.1, "better": "lower" },
+    "relations GlobSet": { "value": 71490420, "tolerance": 0.1, "better": "lower" },
+    "explore DecompressionMatcher": { "value": 57769294, "tolerance": 0.1, "better": "lower" }
+  }
+}

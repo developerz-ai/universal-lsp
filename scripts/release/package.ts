@@ -18,12 +18,13 @@
  * `<dependency>.txt` per third_party/manifest.json row from the archive it compiled
  * (cmake/ThirdParty.cmake), so the notices are the built code's own.
  */
-import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { loadManifest } from '../vendor/manifest.ts';
+import { THREAD_STACK, threadStack } from './thread-stack.ts';
 
 export const TARGETS = [
   'linux-x64',
@@ -63,6 +64,15 @@ export async function packageTarget(input: PackageInput): Promise<string[]> {
   }
   if (statSync(input.binary).size === 0) {
     throw new Error(`package: ${input.binary} is empty`);
+  }
+  if (input.target.startsWith('linux-')) {
+    const stack = threadStack(readFileSync(input.binary));
+    if (stack < THREAD_STACK) {
+      throw new Error(
+        `package: the threads of ${input.binary} get ${stack} bytes of stack, not ${THREAD_STACK}: ` +
+          'less than a walk over nested code may take — see -z stack-size in cmake/ReleaseStatic.cmake',
+      );
+    }
   }
   if (!existsSync(input.debug)) {
     throw new Error(`package: no debug symbols at ${input.debug} — the build did not split them`);

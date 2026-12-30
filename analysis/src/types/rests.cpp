@@ -1,4 +1,5 @@
-// The open members that a type rests on (Doubts::rests), named for the resolver.
+// The open members that a type rests on (Doubts::rests), named for the resolver; and the names
+// that an import shares with another value.
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
@@ -50,6 +51,24 @@ std::string FileTypes::rests_on(TermId type) const {
         }
     }
     return out;
+}
+
+Beside FileTypes::beside_import(std::string_view path, std::string_view name,
+                                std::size_t given) const {
+    const auto dot = path.find('.');
+    const auto rest = dot == std::string_view::npos ? name : path.substr(dot + 1);
+    const auto member = rest.substr(0, rest.find('.'));
+    const auto& all = solver_.doubts().beside_import;
+    const auto beside = std::ranges::find_if(
+        all, [&](const auto& each) { return store_.name(each.first) == path.substr(0, dot); });
+    if (beside == all.end()) {
+        return Beside::nothing;
+    }
+    const auto& values = beside->second;
+    if (!std::ranges::all_of(values, [&](TermId value) { return solver_.lacks(value, member); })) {
+        return Beside::may_have;
+    }
+    return values.size() == given ? Beside::lacks : Beside::nothing;
 }
 
 } // namespace ulsp::analysis::types

@@ -49,6 +49,11 @@ const std::vector<TypeRename>& type_renames() {
          "#pragma once\nstruct |Till {\n  ~|Till() { shut(); }\n  void shut() {}\n"
          "  |Till& operator=(const Till& other) { return *this; }\n};\n",
          "till/use.cpp", "#include \"till.hpp\"\nvoid run() { Till till; }\n"},
+        {"CppInitializer", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {\n  Till(int n) {}\n  Till() : |Till(1) {}\n};\n"
+         "struct Low : Till {\n  Low() : |Till(2) {}\n};\n",
+         "till/use.cpp",
+         "#include \"till.hpp\"\nstruct Use : Till {\n  Use();\n};\nUse::Use() : Till{3} {}\n"},
     };
     return kCases;
 }
@@ -161,6 +166,34 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
     EXPECT_NE(std::string(reply.message()).find("may be this symbol's (till/b.cs:2)"),
               std::string::npos)
         << reply.message();
+}
+
+/// Two modules may each have a class of one name with a method of one name.
+class LspRivalRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/a.ts", till_);
+        spit(repo() / "till/b.ts", till_);
+        spit(repo() / "till/use.ts", use_);
+        LspNavigation::SetUp();
+    }
+
+    std::string till_ = "export class Till { shut() {} }\n";
+    std::string use_ = "import * as A from './a';\nimport * as B from './b';\n"
+                       "export function go(a: A.Till, b: B.Till) {\n  a.shut();\n  b.shut();\n}\n";
+};
+
+TEST_F(LspRivalRename, LeavesWhatIsProvenToBeTheOthers) {
+    const auto here = uri("till/a.ts");
+    open(here, till_, "typescript");
+    const auto reply =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                           position(0, 20) + R"(,"newName":"dock"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    std::string used = use_;
+    used.replace(used.find("a.shut"), 6, "a.dock");
+    EXPECT_EQ(edited(reply, uri("till/use.ts"), use_), used);
+    EXPECT_FALSE(reply.result().require("changes").field(uri("till/b.ts")).present());
 }
 
 /// What runs an operator is not found, so a rename of one would leave it behind.
@@ -294,6 +327,20 @@ TEST_F(LspFamilyRename, WhatHandsTheNameOnIsWritten) {
     EXPECT_EQ(edited(reply, uri("gate/index.ts"), index_), "export { Fresh } from './fake';\n");
 }
 
+// `export { low as Fake }` is a name that the hub chose: it stays, and so does who has it from
+// there.
+TEST_F(LspFamilyRename, WhatAModuleCallsSoAgainStays) {
+    const std::string hub = "import { Fake as low } from './fake';\nexport { low as Fake };\n";
+    const std::string use = "import { Fake } from './hub';\nexport const one = () => new Fake();\n";
+    spit(repo() / "gate/hub.ts", hub);
+    spit(repo() / "gate/use.ts", use);
+    settle_index();
+    const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/hub.ts"), hub), with(hub, "Fake as", "Fresh as"));
+    EXPECT_FALSE(reply.result().require("changes").field(uri("gate/use.ts")).present());
+}
+
 TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {
     const auto reply = rename("gate/pick.ts", pick_, "typescript", "pick(");
     ASSERT_EQ(reply.error(), 0) << reply.message();
@@ -391,6 +438,22 @@ TEST_F(LspFamilyRename, ADelegateStopsBoth) {
                   std::string::npos)
             << path << ": " << refused.message();
     }
+}
+
+// `Int` where its base says `T`: the override goes along, and neither's places are open for the
+// other.
+TEST_F(LspFamilyRename, ASwiftOverrideOfAGenericBasesMethodGoesAlong) {
+    const std::string base = "class Base<T> { func put(_ x: T) {} }\n"
+                             "class Own: Base<Int> { override func put(_ x: Int) {} }\n"
+                             "func f(o: Own) { o.put(1) }\n";
+    spit(repo() / "gate/Base.swift", base);
+    settle_index();
+    const auto reply = rename("gate/Base.swift", base, "swift", "put");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/Base.swift"), base),
+              "class Base<T> { func Fresh(_ x: T) {} }\n"
+              "class Own: Base<Int> { override func Fresh(_ x: Int) {} }\n"
+              "func f(o: Own) { o.Fresh(1) }\n");
 }
 
 // A base that only may declare the method stops the MCP tool, which can be told to go on.

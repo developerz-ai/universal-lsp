@@ -11,7 +11,12 @@
 #include "engine/index/name_uses.hpp"
 
 #include <cstdint>
+#include <set>
 #include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -39,7 +44,8 @@ struct NameFamily {
 NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const NameScan& scan);
 
 /// What each of the family is asked for, as one symbol's: a place is told once, and what is proven
-/// of one of them is of all.
+/// of one of them is of all. Here and in family_sites() what a rename leaves (by_another_name) is
+/// none of either.
 NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const NameScan& scan);
 
 /// The reference sites of the family (settled_sites), one a place: certain where it can mean
@@ -51,9 +57,34 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
-/// Whether the word at `begin` of `file` names two methods, so that a rename of either breaks who
-/// calls the other: `:total` of Ruby's `delegate :total, to: :cart`.
-bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin);
+/// The words that a rename cannot write, though they are of the name. It asks at each of its
+/// places: a file is gone through once for all of them.
+class SharedWords {
+public:
+    /// `snap` must outlive it.
+    explicit SharedWords(const IndexSnapshot& snap) : snap_(snap) {}
+
+    /// Whether the word at `begin` of `file` names two things, so that a rename of either breaks
+    /// who uses the other: `:total` of Ruby's `delegate :total, to: :cart` two methods, `:till` of
+    /// `factory :till` itself and the class it makes.
+    bool has(std::uint32_t file, std::uint32_t begin);
+
+    /// Whether it is another one that a framework runs the method `name` for (extract::kRun):
+    /// `perform_later` of `perform`. `file` is one of code, no config.
+    bool runs(std::uint32_t file, std::uint32_t begin, std::string_view name);
+
+private:
+    /// Of one file, by where they begin.
+    struct Words {
+        std::unordered_set<std::uint32_t> two;
+        std::set<std::pair<std::uint32_t, std::string_view>> run; // with the method's name
+    };
+
+    const Words& of(std::uint32_t file);
+
+    const IndexSnapshot& snap_;
+    std::unordered_map<std::uint32_t, Words> files_;
+};
 
 /// Whether `site`, one of family_sites() in a file of the text `text`, names the symbol without
 /// spelling its name, so that no rename can write it and each breaks it: `belongs_to :customer` of
@@ -70,7 +101,8 @@ bool loaded_by_its_file(const IndexSnapshot& snap, analysis::index::Row row);
 /// file out by the name it has: `module.exports = { open }`, `exports.open = open`, `return M`
 /// after `M.open = open`. The key is a name of its own, and who imports the file has that one.
 struct HandedOut {
-    /// Each is renamed too: a use in another file that imports this one is, and would name nothing.
+    /// Each is renamed too: a use in another file that imports this one is, and would name nothing;
+    /// or it reads a key that is the definition itself (`exports.open = () => {}`).
     /// A shorthand is written `{ start }` then, not `{ open: start }`.
     std::vector<NameUse> follows;
     /// Nobody who is written takes it from there: these stay, for who else reads the name (a

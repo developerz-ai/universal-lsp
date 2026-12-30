@@ -14,7 +14,7 @@ const WORD =
   /#\[(=*)\[[\s\S]*?\]\1\]|#[^\n]*|"(?:[^"\\]|\\[\s\S])*"|\[(=*)\[[\s\S]*?\]\2\]|[()]|[^\s()"#]+/g;
 const SOURCE = /^[\w./-]+\.(?:c|cc|cpp|h|hpp)$/;
 /** The commands whose sources are the list of what is built. */
-const LISTS = ['add_library', 'add_executable', 'target_sources', 'ulsp_add_test'];
+export const LISTS = ['add_library', 'add_executable', 'target_sources', 'ulsp_add_test'];
 /** `return` too, and nothing closes it: what follows stands in the condition that did not take it. */
 const OPENS = /^(?:if|foreach|while|function|macro|return)$/i;
 const CLOSES = /^end(?:if|foreach|while|function|macro)$/i;
@@ -44,10 +44,10 @@ interface Command {
   suite?: string;
 }
 
-function commands(text: string): Command[] {
+/** Each command of a CMakeLists.txt, in order: its name, and its words with every parenthesis. */
+export function callsOf(text: string): { name: string; args: string[] }[] {
   const words = [...text.matchAll(WORD)].map(([word]) => word).filter((word) => word[0] !== '#');
-  const found: Command[] = [];
-  let blocks = 0;
+  const calls: { name: string; args: string[] }[] = [];
   for (let i = 0; i < words.length; ) {
     const name = words[i] as string;
     const args: string[] = [];
@@ -59,6 +59,15 @@ function commands(text: string): Command[] {
       if (words[i] !== undefined) args.push(words[i] as string);
     } while (depth > 0 && i < words.length);
     i++;
+    calls.push({ name, args });
+  }
+  return calls;
+}
+
+function commands(text: string): Command[] {
+  const found: Command[] = [];
+  let blocks = 0;
+  for (const { name, args } of callsOf(text)) {
     if (OPENS.test(name)) blocks++;
     else if (CLOSES.test(name)) blocks--;
     const listed = blocks === 0 && LISTS.includes(name);

@@ -2,5 +2,7 @@
 # Build, run and inspect: one command per question you might have. The commands are
 # in scripts/dev.ts; `bin/dev help` lists them, `bin/dev <command> --help` explains one.
 set -euo pipefail
+# Paths are read relative to where you typed them (scripts/lib/repo-paths.ts).
+export BIN_DEV_CWD="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 exec bun run scripts/dev.ts "$@"

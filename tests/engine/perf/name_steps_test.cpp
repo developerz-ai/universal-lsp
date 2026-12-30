@@ -1,7 +1,11 @@
 // The scan for a name goes through the files that write it once, counted in steps (steps.hpp).
 // A module opened in every one of them is one symbol, not as many namesakes for each place.
+#include "../../analysis/held_clock.hpp"
 #include "../index/index_fixture.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/name_subject.hpp"
+#include "index/name_verdict.hpp"
 #include "index/workspace_words.hpp"
 #include "steps.hpp"
 
@@ -11,7 +15,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -20,6 +26,9 @@ namespace {
 
 class NameSteps : public IndexFixture {
 protected:
+    /// Steps are counted, and counting is slow: a file must not run out of time for that.
+    analysis::test::HeldClock held_;
+
     /// The steps of the scan for a Ruby `Shop` that each of `files` files opens. `from.Shop`
     /// is a value's member, which what else is called Shop decides.
     std::uint64_t steps_of_a_scan(int files) {
@@ -211,11 +220,11 @@ TEST_F(ManyUnused, NamesThatAreNoSingleWordAreFoundInOnePass) {
     EXPECT_LE(growth(cost, 30), linear);
 }
 
-// Hundreds of entities are made of one base and each has a `state`. Which of the others a
-// definition has to do with was looked for from the base down: too many, so every one was asked of
-// every other. Each has a few types above it.
-TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
-    const auto cost = [&](int classes) {
+/// A base and `classes` classes of it in one file, each with a `state`.
+class MembersOfOneBase : public NameSteps {
+protected:
+    /// The steps of asking about all of them at once.
+    std::uint64_t cost(int classes, bool unnamed) {
         fs::remove_all(repo());
         std::string code = "class Entity:\n    def state(self):\n        return 0\n";
         for (int i = 0; i < classes; ++i) {
@@ -233,10 +242,26 @@ TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
         std::vector<indexer::NameUses> uses;
         const auto taken =
             steps_of([&] { uses = indexer::unexplained_uses(*snap, asked, {.root = repo()}); });
-        EXPECT_TRUE(std::ranges::all_of(uses, [](const auto& each) { return each.unnamed(); }));
+        EXPECT_TRUE(
+            std::ranges::all_of(uses, [&](const auto& each) { return each.unnamed() == unnamed; }));
         return taken;
-    };
-    EXPECT_LE(growth(cost, 280), linear) << "past the 256 types that a walk goes";
+    }
+};
+
+// Hundreds of entities are made of one base and each has a `state`. Which of the others a
+// definition has to do with was looked for from the base down: too many, so every one was asked of
+// every other. Each has a few types above it.
+TEST_F(MembersOfOneBase, AreNotAskedAboutEachOther) {
+    EXPECT_LE(growth([&](int classes) { return cost(classes, true); }, 280), linear)
+        << "past the 256 types that a walk goes";
+}
+
+// Past its time nothing in a file is proven, so each place may be any of them, also those of which
+// as much was found as is looked for: 2,240 were gone through at 2,240 places.
+TEST_F(MembersOfOneBase, AreDoneWithOnceInAFileWhoseTimeIsUp) {
+    // It is up after some of the places: a file that has none at its first is not read at all.
+    const analysis::test::HeldClock late{std::chrono::milliseconds{100}};
+    EXPECT_LE(growth([&](int classes) { return cost(classes, false); }, 280), linear);
 }
 
 // Whether a script holds a template of another language was looked for in all of it, to be asked
@@ -287,6 +312,157 @@ TEST_F(ManyUnused, WhatTheDeadlineLeftIsWrittenDownOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 30), linear);
+}
+
+// A method that every class of a base overrides is renamed in all of them: what else has its name
+// was listed again for each, and what the classes of the file name as their bases read again.
+TEST_F(NameSteps, WhatAFamilyHasInCommonIsLookedUpOnce) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string code = "class Shape:\n    def area(self):\n        return 0\n";
+        for (int i = 0; i < classes; ++i) {
+            code += "\n\nclass S" + std::to_string(i) +
+                    "(Shape):\n    def area(self):\n        return 1\n";
+        }
+        spit(repo() / "app/shapes.py", code);
+        const auto index = open(options(scratch_.path() / ("family" + std::to_string(classes))));
+        const auto snap = index->settle().snapshot;
+        const auto area = snap->row_node(indexer::resolve_symbol(*snap, "Shape.area").front());
+        indexer::NameFamily family;
+        const auto taken =
+            steps_of([&] { family = indexer::name_family(*snap, area, {.root = repo()}); });
+        EXPECT_EQ(family.nodes.size(), static_cast<std::size_t>(classes) + 1);
+        EXPECT_EQ(family.together.size(), static_cast<std::size_t>(classes) + 1);
+        EXPECT_TRUE(family.outside.empty());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// A getter and its setter are one symbol, and of what else has the name each such pair kept a list
+// of its own: with 4,000 classes `map` of what is unused took 1.3 GB.
+TEST_F(NameSteps, WhatElseHasTheNameIsKeptOnceForAllOfIt) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string code;
+        for (int i = 0; i < classes; ++i) {
+            code += "export class Of" + std::to_string(i) +
+                    " {\n  get amount() { return 1; }\n  set amount(v) {}\n}\n";
+        }
+        spit(repo() / "src/all.ts", code);
+        const auto index = open(options(scratch_.path() / ("pairs" + std::to_string(classes))));
+        const auto snap = index->settle().snapshot;
+        const auto rows = indexer::resolve_symbol(*snap, "amount");
+        EXPECT_EQ(rows.size(), static_cast<std::size_t>(classes) * 2);
+        const indexer::NameScan scan{.root = repo()};
+        indexer::NamesakeLists lists;
+        indexer::SymbolParts parts(*snap, scan);
+        std::deque<indexer::NameSubject> subjects;
+        const auto taken = steps_of([&] {
+            for (const auto row : rows) {
+                subjects.emplace_back(*snap, snap->row_node(row), lists, parts);
+            }
+        });
+        EXPECT_EQ(subjects.back().parts().size(), 2U);
+        EXPECT_EQ(static_cast<std::size_t>(std::ranges::distance(subjects.back().namesakes())),
+                  rows.size() - 2);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// What a generated `models/index.ts` hands on was asked of each of its lines, and for each of them
+// every file it imports was gone through: 60 files that take the last of 2,000 cost 32 s.
+TEST_F(NameSteps, AFileThatHandsOnThousandsIsGoneThroughOnce) {
+    const auto cost = [&](int models) {
+        fs::remove_all(repo());
+        std::string barrel;
+        for (int i = 0; i < models; ++i) {
+            const auto n = std::to_string(i);
+            barrel += "export * from './m" + n + "';\n";
+            spit(repo() / ("models/m" + n + ".ts"), "export class M" + n + " {}\n");
+        }
+        spit(repo() / "models/index.ts", barrel);
+        const auto last = "M" + std::to_string(models - 1);
+        for (int i = 0; i < 4; ++i) {
+            spit(repo() / ("api/use" + std::to_string(i) + ".ts"),
+                 "import { " + last + " } from '../models';\n");
+        }
+        const auto index = open(options(scratch_.path() / ("barrel" + std::to_string(models))));
+        const auto snap = index->settle().snapshot;
+        const auto node = snap->row_node(indexer::resolve_symbol(*snap, last).front());
+        indexer::NameUses uses;
+        const auto taken = steps_of([&] {
+            uses = indexer::unexplained_uses(*snap, node, {.root = repo(), .indexed_words = true});
+        });
+        EXPECT_EQ(uses.taken.size(), 4U);
+        EXPECT_TRUE(uses.unexplained.empty());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 60), linear);
+}
+
+// Each line of a barrel was held against all that the barrel imports, once for the files that have
+// the name and once for the one it names.
+TEST_F(NameSteps, ABarrelOfModulesThatAllHaveTheNameIsGoneThroughOnce) {
+    const auto cost = [&](int modules) {
+        fs::remove_all(repo());
+        std::string barrel;
+        for (int i = 0; i < modules; ++i) {
+            const auto n = std::to_string(i);
+            barrel += "export * from './m" + n + "';\n";
+            spit(repo() / ("lib/m" + n + ".ts"), "export function shut() {}\n");
+        }
+        spit(repo() / "lib/index.ts", barrel);
+        const std::string use = "import { shut } from './lib';\n";
+        spit(repo() / "use.ts", use);
+        const auto index = open(options(scratch_.path() / ("shut" + std::to_string(modules))));
+        const auto snap = index->settle().snapshot;
+        const indexer::NameScan scan{.root = repo()};
+        indexer::NamesakeLists lists;
+        indexer::SymbolParts parts(*snap, scan);
+        const auto row = indexer::resolve_symbol(*snap, "lib/m0.ts:shut").front();
+        const indexer::NameSubject subject(*snap, snap->row_node(row), lists, parts);
+        indexer::WorkspaceWords words(*snap, repo(), "typescript");
+        indexer::FileNames names(*snap, *snap->file_index("use.ts"), use, words, {});
+        const auto at = static_cast<std::uint32_t>(use.find("shut"));
+        auto verdict = indexer::NameVerdict::known;
+        const auto taken = steps_of([&] { verdict = names.of(subject, at, at + 4); });
+        EXPECT_EQ(verdict, indexer::NameVerdict::open) << "each of them has one";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
+}
+
+// Which file an import names was looked for at each call of what it brings, among the edges to all
+// that the file defines: of 8,000 calls in one file 4,800 were left unproven after two seconds,
+// and a rename refused.
+TEST_F(NameSteps, WhatAnImportNamesIsLookedForOnceAFile) {
+    const auto cost = [&](int calls) {
+        fs::remove_all(repo());
+        spit(repo() / "app/till.py", "def total():\n    return 1\n");
+        std::string code = "from app.till import total\n";
+        for (int i = 0; i < calls; ++i) {
+            code += "\n\ndef f" + std::to_string(i) + "():\n    return total()\n";
+        }
+        spit(repo() / "app/use.py", code);
+        const auto index = open(options(scratch_.path() / ("calls" + std::to_string(calls))));
+        const auto snap = index->settle().snapshot;
+        const auto total = snap->row_node(indexer::resolve_symbol(*snap, "total").front());
+        std::vector<indexer::SitePlace> places;
+        for (const auto& site : indexer::reference_sites(*snap, total)) {
+            places.push_back({site.file, site.begin, site.certain});
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls) + 1);
+        std::vector<indexer::SiteMeaning> meanings;
+        const auto taken = steps_of(
+            [&] { meanings = indexer::site_meanings(*snap, total, places, {.root = repo()}); });
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::listed), calls);
+        // The import, which is read by itself.
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::subject), 1);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
 }
 
 } // namespace

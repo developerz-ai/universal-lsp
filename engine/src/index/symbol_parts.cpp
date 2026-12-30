@@ -1,5 +1,7 @@
 #include "engine/index/symbol_parts.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "engine/core/error.hpp"
@@ -13,6 +15,7 @@
 #include <iterator>
 #include <map>
 #include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -93,6 +96,7 @@ struct SymbolParts::Traits {
         const auto modifiers = facts.defs.modifiers[def];
         language = t.language(row);
         group = speech(language);
+        given_to = analysis::extract::given_alone(facts, def);
         role = indexer::role(t, row);
         kind_type = t.kind[row] == NodeKind::type;
         fixed = (modifiers & modifier::static_) != 0;
@@ -113,7 +117,8 @@ struct SymbolParts::Traits {
     }
 
     std::string_view language;
-    std::string_view group; // speech()
+    std::string_view group;    // speech()
+    std::string_view given_to; // `kit` of `kit.open = () => 1`, which is no `open` of the file
     KindRole role = KindRole::type;
     bool kind_type = false;
     bool fixed = false; // `static`
@@ -182,6 +187,9 @@ Kin kin(const IndexSnapshot& snap, Row a, Row b, const auto& of_a, const auto& o
     const auto& t = snap.symbols();
     if (a == b || t.qname_sid[a] != t.qname_sid[b] || of_a.group != of_b.group || !of_a.owned ||
         !of_b.owned || !compatible(of_a, of_b)) {
+        return Kin::none;
+    }
+    if (of_a.given_to != of_b.given_to || of_a.given_to == analysis::extract::kUndecided) {
         return Kin::none;
     }
     const bool here = snap.row_file(a) == snap.row_file(b);
@@ -331,13 +339,6 @@ bool SymbolParts::as_last(Row row) {
            (!traits(row).declarable() || bodiless(row) == bodiless(last_));
 }
 
-const analysis::extract::FileFacts& SymbolParts::facts(std::uint32_t file) {
-    if (facts_.second == nullptr || facts_.first != file) {
-        facts_ = {file, snap_.files()[file]->extracted->full()};
-    }
-    return *facts_.second;
-}
-
 const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& called) {
     if (as_last(row)) {
         return family_;
@@ -363,8 +364,11 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
     }
     last_ = row;
     family_.called = called;
-    family_.others = {called, &called->all}; // shared by the most symbols: those defined once
-    if (parts.size() > 1) {
+    // Shared, and the parts are left out by who goes through them (NameSubject::namesakes): of
+    // thousands of classes with a getter and a setter each would keep all others. But nobody goes
+    // through a namespace opened in a thousand files to find nothing else.
+    family_.others = {called, &called->all};
+    if (parts.size() > 1 && parts.size() * 2 > called->all.size()) {
         std::vector<Namesake> others;
         std::ranges::copy_if(called->all, std::back_inserter(others), [&](const Namesake& other) {
             return !std::ranges::binary_search(parts, other.first, {}, &SymbolPart::row);
@@ -375,16 +379,40 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
     return family_;
 }
 
-std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+bool SymbolParts::possible(const IndexSnapshot& snap, Row a, Row b) {
+    const auto& t = snap.symbols();
+    if (t.qname_sid[a] != t.qname_sid[b]) {
+        return false;
+    }
+    const Traits one(snap, a);
+    const Traits other(snap, b);
+    if (one.group == speech("cpp") && one.role == KindRole::callable) {
+        return one.role == other.role; // its linker alone puts a declaration and the code together
+    }
+    return kin(snap, a, b, one, other) != Kin::none &&
+           (!parts_say_so(snap, one) || (one.part && other.part));
+}
+
+std::vector<std::vector<SymbolPart>> other_parts(const IndexSnapshot& snap,
+                                                 std::span<const Row> rows, const NameScan& scan) {
     const auto& t = snap.symbols();
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
-    auto out = *parts.of(row, lists.of(snap, t.name(row), speech(t.language(row)))).parts;
-    const auto entity = snap.graph().entity(snap.row_node(row));
-    std::erase_if(out, [&](const SymbolPart& part) {
-        return std::ranges::find(entity, snap.row_node(part.row)) != entity.end();
-    });
+    std::vector<std::vector<SymbolPart>> out;
+    out.reserve(rows.size());
+    for (const Row row : rows) {
+        const auto called = lists.of(snap, t.name(row), speech(t.language(row)));
+        auto& others = out.emplace_back(*parts.of(row, called).parts);
+        const auto entity = snap.graph().entity(snap.row_node(row));
+        std::erase_if(others, [&](const SymbolPart& part) {
+            return std::ranges::find(entity, snap.row_node(part.row)) != entity.end();
+        });
+    }
     return out;
+}
+
+std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+    return std::move(other_parts(snap, std::array{row}, scan).front());
 }
 
 } // namespace ulsp::indexer

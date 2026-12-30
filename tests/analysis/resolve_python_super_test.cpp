@@ -125,6 +125,17 @@ TEST(PythonSuper, AClassThatIsNotHereMayHaveIt) {
         "Base.save?");
 }
 
+// So many have the name that the name alone says nothing: the base does, as a guess too.
+TEST(PythonSuper, OfABaseThatIsAGuessIsWhatThatHas) {
+    Files files{{"a.py", kBase}};
+    for (int k = 0; k < 40; ++k) {
+        files["other" + std::to_string(k) + ".py"] = kOther;
+    }
+    files["use.py"] = "try:\n    from a import Base\nexcept ImportError:\n    Base = object\n" +
+                      cls("Child(Base)", "save");
+    EXPECT_EQ(next(edges_of(files), "Child.save", "save"), "Base.save?");
+}
+
 TEST(PythonSuper, WhatPythonRefusesEndsInAGuess) {
     const auto edges = edges_of({{"a.py", kBase + cls("A(B)", "save") + cls("B(A)", "save") +
                                               cls("X(Base)") + cls("Y(Base, X)", "save")}});

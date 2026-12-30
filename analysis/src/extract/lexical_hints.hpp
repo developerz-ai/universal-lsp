@@ -29,6 +29,8 @@ struct MemberSyntax {
     bool type_call = false;
     /// `Acme\area()` (PHP), `\area()` from the global namespace.
     bool backslash = false;
+    /// `@lib.mark`: a decorator, whose `@` is no part of the name as in Ruby's `@repo`.
+    bool decorator = false;
     /// `::f()`, `::a::g()` from the global namespace.
     GlobalPath global = GlobalPath::none;
 };
@@ -57,6 +59,8 @@ struct Receiver {
     /// Spelled `Mod::m`, or a chain of capitalized names (`Geo.Circle.m`): a
     /// path qualifier, not a value.
     bool path = false;
+    /// `new Foo().m`: `text` is what it is made of.
+    bool made = false;
 };
 
 Receiver receiver_before(std::string_view source, TSNode name, MemberSyntax syntax);

@@ -51,8 +51,9 @@ public:
     /// says what they mean, and those that use it and do not write it (index/implied_uses.hpp).
     /// Whether they lead on.
     ///
-    /// A test's own is asked of tests alone, and its members of nobody: `x.calls` is the `calls`
-    /// of a class in a test where somebody has one, who wrote the name of that class.
+    /// A test's own is asked of tests alone, as a factory is that makes something for them, and its
+    /// members of nobody: `x.calls` is the `calls` of a class in a test where somebody has one, who
+    /// wrote the name of that class.
     bool read_names();
 
     /// The code at `begin` of `file` runs `node`, which was reached.

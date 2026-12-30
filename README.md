@@ -240,24 +240,28 @@ In seven more a compiler's own index says what every edge has to be:
 
 ulsp 1.5.0 and [CodeGraph](https://github.com/colbymchenry/codegraph) 1.6.7, on six of the seven
 repositories CodeGraph's own README measures itself on. Measured 2026-12-28 on one machine with 4 processors.
-The better one of a row is bold, where the difference is more than a tenth.
+The better one of a row is bold, where the difference is more than a tenth. The last two rows are of ulsp 1.6.0 and
+2026-12-29, on six projects of which two are the same.
 
-| What                                                    | ulsp                 | CodeGraph         |
-| ------------------------------------------------------- | -------------------- | ----------------- |
-| Memory with six projects open, already indexed          | **269 MB**           | 1,049 MB          |
-| First answer from no index, smallest project to largest | **0.37 s to 6.02 s** | 2.02 s to 29.66 s |
-| Processor time until that answer, on Django             | **16.6 s**           | 87.3 s            |
-| Processor time until that answer, on Alamofire          | 10.4 s               | **7.7 s**         |
-| Answers on Gin by the time of CodeGraph's first         | **986**              | 1                 |
-| Search once everything is indexed                       | **0.4 ms**           | 1.3 ms            |
-| Explore once everything is indexed                      | 9.0 ms               | **7.4 ms**        |
-| Who calls this? once everything is indexed              | 2.0 ms               | **0.9 ms**        |
-| Six agents at once, 348 questions                       | 0.55 s               | 0.57 s            |
+| What                                                         | ulsp                 | CodeGraph         |
+| ------------------------------------------------------------ | -------------------- | ----------------- |
+| Memory with six projects open, already indexed               | **269 MB**           | 1,049 MB          |
+| First answer from no index, smallest project to largest      | **0.37 s to 6.02 s** | 2.02 s to 29.66 s |
+| Processor time until that answer, on Django                  | **16.6 s**           | 87.3 s            |
+| Processor time until that answer, on Alamofire               | 10.4 s               | **7.7 s**         |
+| Answers on Gin by the time of CodeGraph's first              | **986**              | 1                 |
+| Search once everything is indexed                            | **0.4 ms**           | 1.3 ms            |
+| Explore once everything is indexed                           | 9.0 ms               | **7.4 ms**        |
+| Who calls this? once everything is indexed                   | 2.0 ms               | **0.9 ms**        |
+| Six agents at once, 348 questions                            | 0.55 s               | 0.57 s            |
+| Files that call a function, found, all six projects together | 89.6 %               | 84.6 %            |
+| Files named that do not use it                               | **2.3 %**            | 5.7 %             |
 
-**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster for one agent. For
+**Where CodeGraph is ahead:** once everything is indexed, it lists callers and explores faster for one agent. For
 six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
 quarter of the files. It also lists its uses without being asked, where ulsp leaves out the ones it only guessed
-(`--allow-heuristic` lists those, and was on here).
+(`--allow-heuristic` lists those, and was on here, but for the last two rows). On three of the six projects it finds more
+of the calling files, and on questions that had not come up while ulsp was built the two are level.
 
 <!-- /compared -->
 

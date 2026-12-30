@@ -2,7 +2,8 @@
 
 ulsp 1.5.0 and [CodeGraph](https://github.com/colbymchenry/codegraph) 1.6.7, on six of the seven
 repositories CodeGraph's own README measures itself on. Measured 2026-12-28 on one machine with 4 processors.
-The better one of a row is bold, where the difference is more than a tenth.
+The better one of a row is bold, where the difference is more than a tenth. The last two rows are of ulsp 1.6.0 and
+2026-12-29, on six projects of which two are the same.
 
 | What                                                                                          | ulsp                 | CodeGraph         |
 | --------------------------------------------------------------------------------------------- | -------------------- | ----------------- |
@@ -15,11 +16,14 @@ The better one of a row is bold, where the difference is more than a tenth.
 | [Explore](#once-everything-is-indexed) once everything is indexed                             | 9.0 ms               | **7.4 ms**        |
 | [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 2.0 ms               | **0.9 ms**        |
 | [Six agents at once](#six-agents-at-once), 348 questions                                      | 0.55 s               | 0.57 s            |
+| [Files that call a function](#who-calls-a-function), found, all six projects together         | 89.6 %               | 84.6 %            |
+| [Files named](#who-calls-a-function) that do not use it                                       | **2.3 %**            | 5.7 %             |
 
-**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster for one agent. For
+**Where CodeGraph is ahead:** once everything is indexed, it lists callers and explores faster for one agent. For
 six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
 quarter of the files. It also lists its uses without being asked, where ulsp leaves out the ones it only guessed
-(`--allow-heuristic` lists those, and was on here).
+(`--allow-heuristic` lists those, and was on here, but for the last two rows). On three of the six projects it finds more
+of the calling files, and on questions that had not come up while ulsp was built the two are level.
 
 ## Memory with several projects open
 
@@ -157,6 +161,39 @@ when the last agent has its last one. Median of 3 rounds.
 - **The minute** was measured once, in the first round. A run of the same day had 0.28 s to 0.26 s, so there is no
   winner in it.
 
+## Who calls a function
+
+Both tools are asked which other files call a function, and neither tool judges the answer: the calls are those that the
+index of the language's own compiler or checker has, [scip-typescript](https://github.com/sourcegraph/scip-typescript)
+and [scip-python](https://github.com/sourcegraph/scip-python). Half of the functions drawn have a caller in another file,
+half have none, and there the right answer is nothing. ulsp was built from the code of 1.6.0 before its version was set.
+
+| Project                                                                  | Language   | Questions | ulsp finds          | CodeGraph finds | ulsp names wrongly | CodeGraph names wrongly |
+| ------------------------------------------------------------------------ | ---------- | --------- | ------------------- | --------------- | ------------------ | ----------------------- |
+| [Hono](https://github.com/honojs/hono/tree/4eb101dd03e6)                 | TypeScript | 361       | 94.5 %, 415 of 439  | 77.9 %, 342     | 0.0 %, 0 of 471    | 6.0 %, 26 of 430        |
+| [Zod](https://github.com/colinhacks/zod/tree/b500a2ee9513)               | TypeScript | 400       | 81.1 %, 979 of 1207 | 66.4 %, 802     | 7.1 %, 75 of 1056  | 9.0 %, 80 of 892        |
+| [Excalidraw](https://github.com/excalidraw/excalidraw/tree/c2afe49b0c37) | TypeScript | 400       | 97.6 %, 722 of 740  | 94.2 %, 697     | 0.0 %, 0 of 729    | 1.8 %, 13 of 720        |
+| [tRPC](https://github.com/trpc/trpc/tree/31f6bb68c80c)                   | TypeScript | 400       | 94.5 %, 810 of 857  | 95.2 %, 816     | 0.7 %, 6 of 827    | 1.4 %, 12 of 874        |
+| [Django](https://github.com/django/django/tree/bb4be85f88aa)             | Python     | 400       | 86.4 %, 432 of 500  | 91.0 %, 455     | 2.4 %, 11 of 457   | 16.5 %, 93 of 563       |
+| [Scrapy](https://github.com/scrapy/scrapy/tree/686e4eb6b65b)             | Python     | 400       | 88.6 %, 499 of 563  | 94.3 %, 531     | 0.2 %, 1 of 502    | 1.1 %, 6 of 551         |
+
+- **The draw is a fresh one.** What ulsp missed of earlier draws was read, and some of it fixed for 1.6, so these
+  questions were drawn when that was done (`--seed 4`). 1,112 of the 2,361 had come up before all the same: a project has
+  only so many functions that another file calls. On the other 1,249 alone the two are level: ulsp finds 88.8 % and
+  CodeGraph 88.9 %.
+- **Scrapy had no part in that work.** It was chosen before anything was counted on it, and CodeGraph finds more there,
+  as it does on tRPC and Django.
+- **ulsp marks what it only guessed,** and none of that is counted here. With it, it finds 96.6 % of the files, and
+  49.4 % of what it names is wrong.
+- **What ulsp misses** is mostly a method called on a value whose type it does not know, such as what a function with
+  several signatures gives. On Django 25 of the 68 files are of one method, `self.client.force_login(user)` in the
+  tests.
+- **Some of what counts as wrong is right,** for both: where a module hands on a function of another one, as Zod's
+  `z.config()` or its `export { _void as void }`, the index files the call elsewhere.
+  On Zod, each of ulsp's 75 wrong files has a call of that name, or of the one it is exported by.
+- **Flask was left out.** Its package is under `src/`, where scip-python does not find what the tests import, so it calls
+  half of what either tool names wrong, `@app.route("/")` among it.
+
 ## How it was measured
 
 - **Scripts:** [`codegraph_bench.ts`](../../bench/codegraph_bench.ts) for the first answer,
@@ -210,7 +247,7 @@ On a machine with 8 older processors that other work shares, so no time here com
 - **VS Code,** the seventh and largest repository in CodeGraph's table. It was left out for its running
   time.
 - **How well an agent works with either.** CodeGraph publishes such a benchmark in its README.
-- One question for each repository is a check that the index works, not a measure of quality.
+- One question for each repository, in the tables of times, is a check that the index works, not a measure of quality.
 
 ## Run it yourself
 
@@ -222,6 +259,7 @@ tools=(--ulsp "$(which ulsp)" --codegraph "$(which codegraph)")
 bun run bench/codegraph_bench.ts checkouts --repos gin "${tools[@]}"
 bun run bench/open_projects_bench.ts checkouts --repos gin "${tools[@]}"   # Linux only
 bun run bench/early_answers_bench.ts checkouts/gin "${tools[@]}"           # Linux only
+bin/qa callers checkouts/hono --as typescript --seed 4   # who calls a function: a checkout of this repository
 ```
 
 Something wrong or unfair here? [Open an issue](https://github.com/developerz-ai/universal-lsp/issues) and it gets corrected on this page.

@@ -2,6 +2,7 @@
 
 #include "model_test_support.h"
 #include "persistence_image.h"
+#include "sanitizers.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
@@ -21,15 +22,6 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define GRAPH_LITE_TEST_ASAN 1
-#endif
-#endif
-#if defined(__SANITIZE_ADDRESS__) && !defined(GRAPH_LITE_TEST_ASAN)
-#define GRAPH_LITE_TEST_ASAN 1
-#endif
 
 extern "C" void graph_lite_test_enable_interposition();
 
@@ -178,7 +170,7 @@ TEST(GraphLitePersistence, RejectsSparseTailBeforeAllocation) {
     EXPECT_EQ(offset, 16u);
 }
 
-#if !defined(GRAPH_LITE_TEST_ASAN)
+#if !defined(GRAPH_LITE_TEST_ASAN) && !defined(GRAPH_LITE_TEST_TSAN)
 TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
     TempFile file("large-corrupt.bin");
     {

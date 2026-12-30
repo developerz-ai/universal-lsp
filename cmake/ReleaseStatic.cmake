@@ -35,6 +35,10 @@ if(ULSP_RELEASE_STATIC)
         # Fully static. The release build links musl (docker/release.Dockerfile), so
         # the binary runs on any distro and in a `scratch` container.
         add_link_options(-static)
+        # musl gives a thread what the binary asks for here, and 128 KiB where it asks for nothing:
+        # less than a walk of nested code may take (analysis/src/types/walk_limits.hpp). As much as
+        # Windows gives, on which the tests of deep input run. scripts/release/package.ts looks.
+        add_link_options("LINKER:-z,stack-size=1048576")
         # What ties a crash file to ulsp.debug (scripts/symbolize.ts). Not every
         # clang asks its linker for one.
         add_link_options("LINKER:--build-id=sha1")

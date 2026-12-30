@@ -18,6 +18,7 @@
 #include "checks.hpp"
 #include "expected.hpp"
 #include "generator_scopes.hpp"
+#include "unnamed_types.hpp"
 #include "walk_limits.hpp"
 
 #include <cstdint>
@@ -26,9 +27,6 @@
 #include <string>
 
 namespace ulsp::analysis::types::detail {
-
-/// The variable that is the type of `member` of `klass`.
-TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
 
 class Generator {
 public:
@@ -43,6 +41,7 @@ public:
 private:
     friend class Expected;
     friend class MacroTokens;
+    friend class UnnamedTypes;
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -55,6 +54,8 @@ private:
     /// A `declares` row: `value` read first; the names typed by `annotation`, as an element
     /// of `object`, or not at all; with `body`, in force there only.
     void declares(TSNode n, const NodeRule& r, int depth);
+    /// Python: `n` is the `store() as s` of a `with`, and is read.
+    bool enters(TSNode n, const NodeRule& r, int depth);
     /// The one name of a loop's `target` that is given an element; null for a pattern.
     TSNode element_name(TSNode target);
     /// What the array `subject` holds, read by `n`, an `index` or a loop.
@@ -94,14 +95,12 @@ private:
     Sym declare_nominal(std::string_view spelling, std::uint32_t at, bool generic = false);
     /// C: `node` of `struct node`, apart from a typedef of that name (extract::kTag).
     std::string tag_name(TSNode name) const;
-    /// `inherited`: the annotation a declaration gives each of its
-    /// declarators (Java `Store a, b;`), or kNoId.
-    /// The value of the whole expression, with `agreeing_writes`; else unknown.
+    /// The value of the whole expression, with `agreeing_writes`; else unknown. `inherited`: the
+    /// annotation a declaration gives each of its declarators (Java `Store a, b;`), or kNoId.
     TermId binding(TSNode n, const NodeRule& r, int depth, TermId inherited = kNoId);
 
-    /// More named children than one name and the `others` beside it (the
-    /// annotation, the value) account for: the `name` field may hold several
-    /// names. Counted, never walked: the usual node costs nothing.
+    /// More named children than one name and the `others` beside it (the annotation, the value)
+    /// account for: the `name` field may hold several. Counted, never walked: it costs nothing.
     bool holds_several(TSNode n, const NodeRule& r, std::uint32_t others) const {
         return !r.name.empty() && ts_node_named_child_count(n) > 1U + others;
     }
@@ -137,8 +136,7 @@ private:
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                        int depth);
     void named_function(TSNode n, const NodeRule& r, int depth);
-    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
-                    bool method = false);
+    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result);
     /// Declares the parameters; returns how many arguments they take. With
     /// `own`, they are the children of that node type of `list` (the function
     /// itself, Swift's), the rest of it no parameter.
@@ -176,8 +174,9 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
-    /// intersections.cpp: what stands in a body; the parts `A & B` names become bases of `sym`.
-    std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
+    /// TypeScript's `interface A {}` and `type A = {}` in a function: a type, and no value.
+    bool type_alone(TSNode n) const;
+    bool type_hides(std::string_view name) const; // one is nearer than any value of the name
     /// Rust: the type of the alias itself, for whoever reads a value of it.
     void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
@@ -263,6 +262,7 @@ private:
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
     void overwrite_name(TSNode n, std::string_view name);
+    void given(std::string_view name, TermId value = kNoId, bool by_import = false);
     /// `for x in all`: the name holds `value`, a variable that nothing else holds, from there
     /// on; `declares`: it may be a new one.
     void overwrite_with(TSNode target, TermId value, bool declares, int depth);
@@ -483,6 +483,7 @@ private:
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
     Expected expected_{*this};
+    UnnamedTypes unnamed_{*this};
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;
     /// What the switches around take apart, innermost last.

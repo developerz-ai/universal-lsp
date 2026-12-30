@@ -68,12 +68,15 @@ rpc::MutVal edges_json(rpc::MutDoc& doc, const IndexSnapshot& snap,
     const auto arr = doc.array();
     for (const auto& r : related | std::views::take(as_count(limit))) {
         const auto item = edge_json(doc, snap, r.node, r.edge);
-        if (!r.lines.empty()) {
-            const auto lines = doc.array();
-            for (const auto line : r.lines) {
-                doc.push(lines, doc.integer(line));
+        for (const auto& [name, at] :
+             {std::pair{"use_lines", &r.use.lines}, std::pair{"uncertain_lines", &r.use.open}}) {
+            if (!at->empty()) {
+                const auto lines = doc.array();
+                for (const auto line : *at) {
+                    doc.push(lines, doc.integer(line));
+                }
+                doc.set(item, name, lines);
             }
-            doc.set(item, "use_lines", lines);
         }
         doc.push(arr, item);
     }
@@ -293,12 +296,11 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
                 nodes.push_back((*list)[at].node);
             }
             told += nodes.size();
-            body +=
-                "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
-                (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
-                (nodes.size() == 1 ? use_lines((*list)[line.front()].lines, list == &rel.outgoing)
-                                   : "") +
-                "\n";
+            body += "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
+                    (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
+                    (nodes.size() == 1 ? use_lines((*list)[line.front()].use, list == &rel.outgoing)
+                                       : "") +
+                    "\n";
         }
         r.text += std::string(title) + " (" + shown_of(list->size(), told) +
                   more(uncertain, *list) + ")\n" + body;

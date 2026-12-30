@@ -60,12 +60,9 @@ describe('debug info', () => {
     const written = async (debug: string[]) => {
       const source = '/s/engine/src/a.cpp';
       const argv = ['c++', '-Wall', ...debug, '--gcc-install-dir=/g', '-c', source];
-      const fx = await fixture({
-        'b/compile_commands.json': JSON.stringify([
-          { directory: '/b', file: source, arguments: argv },
-        ]),
-      });
-      await writeTidyDatabase(`${fx.root}/b`, `${fx.root}/t`, '/s', ['engine/src/a.cpp']);
+      const fx = await fixture({});
+      const commands = [{ directory: '/b', file: source, arguments: argv }];
+      await writeTidyDatabase(commands, `${fx.root}/t`, '/s', ['engine/src/a.cpp']);
       const database = await Bun.file(`${fx.root}/t/compile_commands.json`).json();
       fx.dispose();
       return database;
@@ -199,7 +196,7 @@ describe.skipIf(!tools)("a GCC-built tree's precompiled header", () => {
       const refused = await tidy(`${root}/b`);
       expect(refused.code).not.toBe(0);
       expect(refused.stdout + refused.stderr).toContain('is not a clang PCH file');
-      await writeTidyDatabase(`${root}/b`, `${root}/b/tidy-db`, root, []);
+      await writeTidyDatabase(entries, `${root}/b/tidy-db`, root, []);
       expect((await tidy(`${root}/b/tidy-db`)).code).toBe(0);
       const forgot = await tidy(`${root}/b/tidy-db`, 'forgot.cpp');
       expect(forgot.stdout + forgot.stderr).toContain("undeclared identifier 'ONE'");

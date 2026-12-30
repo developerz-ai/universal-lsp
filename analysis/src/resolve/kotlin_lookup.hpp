@@ -39,8 +39,9 @@ class KotlinLookup {
 public:
     explicit KotlinLookup(Lookup& lookup);
 
-    /// What bare `name` is of the objects the lambdas around it run on; none: of none.
-    Outcome of_lambdas(std::string_view name, extract::RefContext context);
+    /// What bare `name` is of the objects the lambdas around it run on; none: of none. Where the
+    /// type of one is not told it may be that one's, or what it is without them.
+    Outcome of_lambdas(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
 
     /// The extensions of `name` that a value may take whose type `hint` says, and whose class has
     /// no such member that is told here. None: no scope shows one.
@@ -69,6 +70,7 @@ private:
         std::optional<SymRef> cls{}; // `type`, where a file here declares it
         bool sure = true;            // false: what is given the block may be another function
         bool spelled = true;         // false: no file writes `type`, a function of a library has it
+        bool library = false;        // of no type here: it has nothing that a bare name means
     };
 
     /// The classes of a hierarchy, and the names of the bases that are not here.
@@ -90,6 +92,14 @@ private:
         package,
         star,
     };
+
+    /// `name` in a block that runs on an object whose type nobody tells: a member of any class,
+    /// or what it is around the block; none where no class has such a member.
+    Outcome of_any_object(std::string_view name, extract::RefContext context,
+                          std::uint32_t enclosing);
+    /// `Companion.open()`: of the companions of the classes around.
+    Outcome of_own_companion(std::string_view name, extract::RefContext context,
+                             std::uint32_t enclosing);
 
     /// The innermost block around byte `at`, or kNone.
     std::uint32_t block_at(std::uint32_t at) const;

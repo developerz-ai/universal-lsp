@@ -54,8 +54,9 @@ What runs today:
   the unit of the memory target. At every engine release; on a PR only when it touches the
   gate itself (`bench/**`, `scripts/perf/**`, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
-  `tests/analysis/search_bench.cpp`, the workflow). The JSON and the table are the
-  run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
+  `tests/analysis/search_bench.cpp`, the workflow). What measured nothing is no pass: a name the
+  corpus does not have, a save that no settle took in, an index that is not whole, a time of 0. The
+  JSON and the table are the run's artifact and summary. Hosted runners differ by up to 2.7 in speed, so under the table
   stands the median change of all wall-clock rows, and each red one against it; the verdicts go by
   the pins alone, and a wall-clock pin is the median of several runs: one alone is of the fast kind
   of runner or of the slow, and red or loose by luck.
@@ -87,10 +88,19 @@ What runs today:
 - **Query cost (PR gate)**: `scripts/perf/query-growth.ts`, in `bin/check` and CI's release
   job. It runs `symbol`, `search`, `relations`, `impact` and `explore` on generated
   projects of 100 and 800 files under callgrind and bounds the instructions each further
-  file adds at 45k. Measured 22k to 36k; the `symbol` of #150, 30 times slower on a large
+  file adds at 40k. Measured 20k to 34k; the `symbol` of #150, 30 times slower on a large
   repository, 72k to 80k. The macro bench saw that one only after the merge. Nearly all of it is
   opening the index and comparing it with the disk. That an answer about tests decodes no file
   that has nothing to do with it is held in every suite, by `engine_steps_test` (`WalkSteps`).
+- **What an answer costs (PR gate)**: `scripts/perf/answer-cost.ts`, in `bin/check` and CI's release
+  job, some 20 s of it. The instructions of `impact Searcher`, `relations GlobSet` and
+  `explore DecompressionMatcher` on ripgrep, on one thread, are within 10 % of
+  `bench/baselines/answers.json`, or it fails; a count that moved, either way, is pinned again in the
+  PR that says why. `ulsp impact` was 31 % slower in 1.5, and passed, for its time has room for 50 %.
+  Here it is 14 % dearer (104.6 → 119.2 M, 1.4.0 and 1.5.1 as published), because one more file is
+  parsed; two runs of one binary are within 0.1 %, and the generated projects above count the same
+  in both versions. Not django, nor `explore Searcher` here: under callgrind they reach the eight
+  seconds an answer has and are cut. Another compiler's counts are not compared; in CI that fails.
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%
@@ -114,7 +124,9 @@ What runs today:
   generated workspace of 160 files and in one of 1,600, and counts: files parsed, resolved
   again and written anew, rows the next search indexes, bytes allocated. The first four must
   be equal; the bytes may grow by what a version copies per file. A step that starts to
-  visit every file fails there. What a host adds around the index — going live, checkpoints,
+  visit every file fails there. A Python project of 800 modules that all use one package, whose own
+  modules import each other, has a row for each edit of that package that is news to nobody: an
+  import, a function in the middle, a file that comes. What a host adds around the index — going live, checkpoints,
   the search — is `engine_save_bench <root> <body file> <export file> <exported name>`, by
   hand: it drives the `WorkspaceHost` a client talks to and prints CPU and wall per phase.
 - **Deterministic counters**: `engine_memory_test` pins heap bytes per warm-start phase and
@@ -1295,14 +1307,12 @@ record goes on with the encoded facts of its segment ([cache.md](cache.md#before
 | rails   | 31.6 → 31.7 s (+0.5%) | 372 → 323 MiB (−13%) |
 | laravel | 14.0 → 14.2 s (+1.9%) | 217 → 186 MiB (−14%) |
 
-Left for later: a chain of 4,000 calls takes 0.3 to 8 s (GCC), for each link waits for its arguments and
-each node is shown to all that wait. `wip/query-cursor` shows it only to those it can concern: 3 to 15
-times as fast in Swift, Kotlin, Go, Python, PHP and Java, hardly faster in TypeScript, C++ and Ruby, where
-the limit of 2,048 matches in progress (`kDefaultMatchLimit`) seems to be the second cause. Its first form
-decided patterns with an optional root wrongly, which only the generated queries showed and not the facts
-of ten projects. It needs a Swift part in the table above first: Alamofire, timed once, gained most.
+A chain of 4,000 calls takes 0.3 to 8 s (GCC), for each link waits for its arguments and each node is shown
+to all that wait. That stays so: a cursor that shows a node only to those it can concern (`wip/query-cursor`,
+taken out by eec7ba11) gained next to nothing on the projects measured, 4 % on okhttp, and its first form
+decided patterns with an optional root wrongly.
 
-Also left: locals and references in one walk over the tree (the query for locals is 10 to 14% of the
+Left for later: locals and references in one walk over the tree (the query for locals is 10 to 14% of the
 instructions), and what `RustGivenItems::read` does, 15% of tokio.
 
 Guards: `QuerySteps` in `analysis_steps_test`, `Injections.AFileWithoutTheNodesOfAPatternIsNotSearched`,
@@ -1389,38 +1399,6 @@ Limits that remain:
   name. That the watcher told of nothing is no proof that nothing was saved.
 - **For small questions threads cost more than they save.** `relations`, median of the first look at a name on
   one thread and on four, in one run: gin 0.25 and 0.38 ms, okhttp 0.97 and 1.08, tokio 1.04 and 1.11.
-- **The parses of `explore` run on one thread**, and they make its slowest answers.
-
-### Planned for 1.6: to parse ahead of a scan that has a limit
-
-`explore`, `impact` and `symbol` may parse so many bytes for a name. The limit goes to the files in their
-order, so each has to know what those before it took, and one thread does it all.
-
-Tried twice. For 1.3, files opened ahead were for nothing wherever a name ended inside a batch: twice the
-instructions for the [swift-nio question](#measured-a-first-explore-2026-12-27). For 1.5, files were judged by
-several threads and charged in order; what was learned of a file beyond the end of one search still reached the
-next one, by which thread was faster, so an answer could depend on it.
-
-The shape that is written and not merged: the scan of one thread stays as it is, and once it had to parse a
-file others read the next few ahead, each into a store of its own. The scan takes from there what it would
-have parsed the file for, and a store it never asks is dropped. Before it goes in:
-
-1. All engine tests pass with it, and the thread tests are clean under TSan.
-2. Two tests are red without it, each at its own assertion: that several threads parse at once, and that one
-   thread and four give the same answer 50 times where the first search ends early.
-3. Every answer of the replay is the same on one thread and on four.
-4. One in twenty first explores is at least a quarter faster on four threads, and the processor time of no
-   project, swift-nio among them, grows by more than a fifth.
-
-Measured as it was written (2026-12-28, one runner of 4 CPUs, three rounds by turns), all first explores of a
-project on four threads against one: it fails the last condition.
-
-| Project   | Time by the clock | Processor time |
-| --------- | ----------------- | -------------- |
-| django    | -6%               | +24%           |
-| okhttp    | -9%               | +39%           |
-| tokio     | -12%              | +36%           |
-| swift-nio | -12%              | +36%           |
-| hono      | -14%              | +44%           |
-| rack      | -14%              | +32%           |
-| gin       | +7%               | +15%           |
+- **The parses of `explore` run on one thread**, and they make its slowest answers. That stays so: to have
+  other threads parse the next files ahead (`wip/warm-latency`) took a third more processor time for a tenth
+  of the time in all first explores of six projects, on four threads against one, and gin was slower.

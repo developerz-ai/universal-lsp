@@ -75,7 +75,7 @@ describe('release-build.yml', () => {
     const read =
       '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
       'cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
-      'scripts/lib/windows-throws.ts';
+      'scripts/lib/windows-throws.ts scripts/release/thread-stack.ts';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );

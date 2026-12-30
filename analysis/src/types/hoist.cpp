@@ -235,6 +235,9 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
         if (r->role == Role::function && !ts_node_is_null(field(c, r->object))) {
             continue; // a method of its receiver's type, no name of this scope
         }
+        if (r->role == Role::function || r->role == Role::class_) {
+            given(text(name));
+        }
         const auto existing = scopes_.back().names.find(text(name));
         const bool known = existing != scopes_.back().names.end();
         if (r->role == Role::function && known) {
@@ -245,9 +248,10 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
             declare(text(name), {.type = seen(name, store_.fresh_var(solver_.level() + 1)),
                                  .annotated = false,
                                  .scheme = std::nullopt,
-                                 .arity = kNoId});
+                                 .arity = kNoId,
+                                 .hoisted = rules_.closed_classes});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
-            if (rules_.style == Style::c) {
+            if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`
                 continue;
             }

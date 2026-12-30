@@ -21,14 +21,23 @@
 ; the names a barrel file exports from another module. No names: all of them.
 (export_statement source: (string) @import.source) @import.reexport
 ; Without a source, `export { a, b as c }`: names of the module's own (exported_aliases).
+; `default` there is a word in the grammar of JavaScript and a name in that of TypeScript: `_`.
 (export_statement
   (export_clause [
-    (export_specifier alias: (_) @import.name)
-    (export_specifier name: (_) @import.name !alias)])) @import.reexport
+    (export_specifier alias: _ @import.name)
+    (export_specifier name: _ @import.name !alias)])) @import.reexport
 ; `export default till`, `export default class Till {}`: what the module calls its default.
 (export_statement "default" @import.name value: (identifier)) @import.reexport
 (export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
-(export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
+; `export default new Till()`, `module.exports = new kit.Till()`: what is made there has no name.
+(export_statement "default" @import.name
+  value: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+((assignment_expression
+  left: (member_expression property: (property_identifier) @import.name) @_exports
+  right: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+  (#eq? @_exports "module.exports"))
+(export_statement
+  (namespace_export "as" . _ @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration
    (variable_declarator
@@ -653,12 +662,9 @@
   "static" "readonly"
   name: [(property_identifier) (private_property_identifier)] @name) @definition.constant
 (property_signature name: (property_identifier) @name) @definition.field
-; Every use of a type: an annotation, a type argument, a union member, `as T`.
+; Every use of a type: an annotation, a type argument, a union member, `as T`. `x: ns.Store` names
+; `Store`, of the receiver `ns`, as `ns.Store[]` does.
 (type_identifier) @name @reference.type
-; `x: ns.Store` is one name, its whole path: type navigation follows it, and `x`
-; is never typed as a plain `Store`.
-(type_annotation (nested_type_identifier) @name) @reference.type
-(type_annotation (nested_type_identifier name: (type_identifier) @reference.skip))
 (internal_module name: (identifier) @name) @definition.module
 ; `declare module "bun" { }`: what an import takes from "bun", in as many files as say so.
 (module name: (string (string_fragment) @name)) @definition.module
@@ -669,6 +675,12 @@
 (ambient_declaration "global" (statement_block [
   (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
+; `declare const window: Desk`: one that is not the browser's (resolve/global_types.cpp). No other
+; name that is declared so is a definition.
+((program (ambient_declaration [
+  (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+  (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
+  (#eq? @name "window"))
 
 ; A local of the name is what is called, not a function elsewhere.
 [

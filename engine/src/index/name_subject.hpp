@@ -61,21 +61,22 @@ public:
     SymbolParts(SymbolParts&&) = delete;
     SymbolParts& operator=(SymbolParts&&) = delete;
 
+    /// Whether `a` and `b` may be parts of one symbol, by the index alone: never two of one name
+    /// in two modules or packages, nor two overloads but in C++.
+    static bool possible(const IndexSnapshot& snap, analysis::index::Row a, analysis::index::Row b);
+
     using List = std::shared_ptr<const std::vector<SymbolPart>>;
 
     /// What defines one symbol, itself too, and what else has its name; each by row.
     struct Family {
         List parts;
-        std::shared_ptr<const std::vector<Namesake>> others;
-        NamesakeLists::List called; // both
+        std::shared_ptr<const std::vector<Namesake>> others; // may have the parts too
+        NamesakeLists::List called;                          // both
     };
 
     /// That of `row`; `called` are the definitions of its name. The definitions of one symbol
     /// share one: a file can have thousands, and be asked about all of them.
     const Family& of(analysis::index::Row row, const NamesakeLists::List& called);
-
-    /// Those of the file asked about last are kept, and no others.
-    const analysis::extract::FileFacts& facts(std::uint32_t file);
 
 private:
     struct File;
@@ -96,7 +97,6 @@ private:
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     std::unique_ptr<File> file_;
-    std::pair<std::uint32_t, std::shared_ptr<const analysis::extract::FileFacts>> facts_{};
     /// bodiless of every definition of a file; empty for one that cannot be read.
     std::map<std::uint32_t, std::vector<bool>> bodiless_;
     analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
@@ -153,15 +153,15 @@ struct NameSubject {
 
     /// The other symbols of this name in its languages.
     auto namesakes() const {
-        return std::views::filter(*family_.others, [this](const Namesake& other) {
-            return !std::ranges::binary_search(rows_, other.first);
-        });
+        return std::views::filter(*family_.others,
+                                  [this](const Namesake& other) { return !own(other.first); });
     }
 
     /// The one of them that definition `row` is; null when it is none.
     const Namesake* namesake(analysis::index::Row row) const;
-    /// Whether one of them is declared in a type of that name.
+    /// Whether one of them is declared in a type of that name, and those that are.
     bool namesake_in(std::string_view name_of_type) const;
+    std::vector<analysis::index::Row> namesakes_in(std::string_view name_of_type) const;
 
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
@@ -185,7 +185,8 @@ struct NameSubject {
     bool crowded = false;             // crowded_name()
     /// A method or a field: reached through its owner, or bare inside it.
     bool member = false;
-    /// A constant or type declared in a type: reached both ways.
+    /// A constant or type declared in a type, reached both ways, or what a script gives an object:
+    /// `kit.open = () => 1`.
     bool nested = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
@@ -212,6 +213,12 @@ struct NameSubject {
     std::string confined;
 
 private:
+    /// Whether definition `row` is of this symbol, proven or not.
+    bool own(analysis::index::Row row) const {
+        return std::ranges::binary_search(rows_, row) ||
+               std::ranges::binary_search(parts(), row, {}, &SymbolPart::row);
+    }
+
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
@@ -223,6 +230,33 @@ private:
 /// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
+/// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word
+/// declares both, `attr_accessor :total`; false for a `def total=(v)`, which may be renamed with
+/// it or stay. Nothing for any other two.
+std::optional<bool> setter_of(const IndexSnapshot& snap, analysis::index::Row getter,
+                              analysis::index::Row setter);
+
+/// The type `row` is declared in, one outside its body too; kNoRow for none.
+analysis::index::Row type_of_member(const IndexSnapshot& snap, analysis::index::Row row);
+
+/// The names of the types that one called `type` is built on, itself first and the nearest before
+/// the others: up to one called `until`, and no more than some hundreds.
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view until = {});
+/// Whether `type` is `base`, or may be built on it: too many are in between to tell.
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base);
+/// Whether they are one, or one is built on the other.
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b);
+/// Swift: whether `a` and `b` are methods of one name, of one type or of related ones, that take
+/// other arguments. The labels say which of them a call means, and no edge has asked for those: one
+/// to `a` is no proof that `b` is not meant.
+bool told_by_labels(const IndexSnapshot& snap, analysis::index::Row a, analysis::index::Row b);
+
+/// Whether a function around `at` has a definition `name` that code there sees, none of `ours`: it
+/// stands before what the file imports or has itself, and a bare `name` may mean it.
+bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
+                       std::uint32_t at, std::span<const std::uint32_t> ours);
+
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
@@ -233,6 +267,19 @@ std::string_view template_part(std::string_view qualified);
 std::string_view owner_part(std::string_view qualified);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
+/// Languages in which how a name is written says whether a field is meant or a method: one never
+/// overrides the other, and `this.size` is not `this.size()`.
+bool fields_are_apart(std::string_view language);
+/// Languages in which a file is a module: what an import takes is another file's.
+bool files_are_modules(std::string_view language);
+/// Languages whose imports say a definition by its whole name (`com.shop.Till`, `App\Till`),
+/// whatever file that is in.
+bool says_whole_names(std::string_view language);
+/// Languages whose imports are followed to the definition that they take.
+bool links_exactly(std::string_view language);
+/// The definitions called `name` that `spec` of such an import says: overloads are several.
+std::vector<analysis::index::Row> named_whole(const IndexSnapshot& snap, std::string_view name,
+                                              std::string_view language, std::string_view spec);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

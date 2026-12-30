@@ -7,16 +7,22 @@ Five minutes? The table, [Fail one, fix one](#fail-one-fix-one) and
 | Question                                   | Command                     | Cost                                      |
 | ------------------------------------------ | --------------------------- | ----------------------------------------- |
 | did my last edit format + pass the guards? | `bin/check --files <paths>` | seconds                                   |
+| does the C++ I changed compile?            | `bin/dev parse`             | seconds a file, no build                  |
 | does this suite pass?                      | `bin/dev test <regex>`      | what it compiles, then seconds            |
 | may I push?                                | `bin/check --changed`       | a C++ change: 15 minutes of CPU           |
 | is the whole repo green here?              | `heavy bin/check`           | 17-47 min on every core; before a release |
 | can this be released?                      | `bin/check --deep`          | hours                                     |
 
 Answering an inner-loop question with an outer-loop command is the largest avoidable waste here: an
-agent pays it on **every edit**. **As a workstream of a large work you run the first row and single script
+agent pays it on **every edit**. **As a workstream of a large work you run the first two rows and single script
 tests, and [ask for the others](large-work.md#who-builds-the-coordinator-in-a-queue).**
 
 - `bin/check --files` narrows every step to the paths; only the repo guards read the whole tree.
+- `bin/dev parse [files]` gives the changed C++ files to the dev build's compiler, with its flags and
+  `-fsyntax-only`. A worktree that never built takes the flags of one that did, a new source those of its directory. A
+  header goes through its own source, or one that includes it, and it says how many others do: those, a missing symbol and what
+  the optimizer warns of are a build's to find. Of a deleted header, a source that still includes it is read. Where that compiler is gcc and clang is installed, clang reads each file
+  too: the runners and the release build with it, and it refuses things that gcc takes.
 - `bin/check --changed` formats and lints what changed, committed, uncommitted and untracked, and runs the
   script tests that can tell something of it: all of them for a script, a workflow, a document or the
   build, and for C++ and plugin rules the few that read those (`READS_PRODUCT` in `scripts/lib/narrow.ts`). When
@@ -124,7 +130,8 @@ devcontainer (`.devcontainer/`) has everything `bin/check` runs. `bin/dev help` 
   (`WarningsAsErrors` in `.clang-tidy`), on the sources the change reaches. Without `--enforced` it prints
   the advisory ones too. A source costs about 17 s of CPU the first time and nothing until one of its inputs changes;
   a widely included header reaches hundreds. The pinned 18 cannot read the C++ library of a much newer GCC: the
-  driver takes the newest installed one that parses, or names the package.
+  driver takes the newest installed one that parses, or names the package. `--files <paths>` lints those without a
+  build, as `bin/dev parse` reads them.
 - **the Micro gate** (`scripts/perf/micro-estimate.ts`), when the change reaches a kernel. On the pins'
   toolchain (`toolchain` in `bench/baselines/micro.json`) it fails as CI would. On another compiler it measures
   the kernels at the merge base and now, and only warns.

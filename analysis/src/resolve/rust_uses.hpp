@@ -29,6 +29,8 @@ struct RustUse {
     std::vector<std::string> path;
     /// The name it binds; empty for a glob and for `as _`.
     std::string bound;
+    /// Where in the text that name stands behind an `as`; kNone: there is none.
+    std::uint32_t bound_at = extract::kNone;
     bool glob = false;
 
     // Where it stands, for one of a file:
@@ -50,8 +52,18 @@ struct RustUse {
     bool of_crate = false;
 };
 
-/// The paths of one `use` as its text spells them. Pure.
-std::vector<RustUse> read_rust_use(std::string_view tree);
+/// The paths of one `use` as its text spells them; `places`, one for each: where each segment
+/// stands in it. Pure.
+std::vector<RustUse> read_rust_use(std::string_view tree,
+                                   std::vector<std::vector<std::uint32_t>>* places = nullptr);
+
+/// Those of import `row` of a file; of `extern crate a as b;` too, whose path begins as `::a` does,
+/// or, where `a` is `self`, with `crate`.
+std::vector<RustUse> read_rust_import(const extract::FileFacts& facts, std::uint32_t row,
+                                      std::vector<std::vector<std::uint32_t>>* places = nullptr);
+
+/// `std`, `core`: a crate that comes with the compiler, and that no manifest names.
+bool rust_sysroot(std::string_view name) noexcept;
 
 /// The uses of one file.
 struct RustUses {

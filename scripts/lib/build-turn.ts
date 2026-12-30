@@ -14,10 +14,10 @@
  * needs that tree and nobody else.
  */
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename } from 'node:path';
 
 import { shellWord } from './cmd.ts';
-import { REPO_ROOT } from './git.ts';
+import { mainCheckout, REPO_ROOT } from './git.ts';
 import { warn } from './log.ts';
 import {
   held,
@@ -38,16 +38,9 @@ const textOf = (path: string) => {
   try {
     return readFileSync(path, 'utf8');
   } catch {
-    return null; // No such file here: macOS, an old kernel, or a `.git` that is a directory.
+    return null; // No such file here: macOS, or an old kernel.
   }
 };
-
-/** The checkout that `root` is a worktree of; `root` itself when it is none. */
-export function mainCheckout(root: string): string {
-  const [, git] =
-    /^gitdir: (.+?)[\\/]worktrees[\\/][^\\/]+\s*$/.exec(textOf(join(root, '.git')) ?? '') ?? [];
-  return git !== undefined && basename(git) === '.git' ? dirname(resolve(root, git)) : root;
-}
 
 /** `argv` as a command that runs it on a GitHub runner, in the tree it is about. */
 export function onRunner(argv: string[]): string {

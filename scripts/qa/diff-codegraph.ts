@@ -9,7 +9,14 @@
  * it is not installed. Each tool gets its own scratch copy — codegraph's `init`
  * writes `.codegraph/` into the tree it indexes, and must never touch a real repo.
  */
-import { appendFileSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { has, run } from '../lib/cmd.ts';
@@ -25,6 +32,7 @@ import {
 } from './compare.ts';
 import { resolveTarget, type Target } from './corpus.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
+import { trackAll } from './lib/checkout.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { type Timed, timed } from './lib/proc.ts';
 import { sampleSymbols } from './lib/sample.ts';
@@ -97,6 +105,7 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   const ours = await snapshotTree(target.root, join(scratch.dir, 'ulsp'), target.subdir);
   const theirs = join(scratch.dir, 'codegraph', target.subdir ?? '');
   copyFiles(ours.root, ours.files, theirs);
+  if (existsSync(join(target.root, '.git'))) await trackAll(theirs); // as snapshotTree() has ours
   report.sourceSha256 = await snapshotIdentity(ours.root, ours.files);
   report.commit = await targetCommit(target);
   const version = await run(['codegraph', '--version']);

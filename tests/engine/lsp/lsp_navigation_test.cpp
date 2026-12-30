@@ -82,7 +82,7 @@ TEST_F(LspNavigation, RenameEditsEveryProvenSite) {
 }
 
 TEST_F(LspNavigation, RenameRefusesWhenAReferenceIsOnlyACandidate) {
-    // `store.get(...)`: `store` has no proven type, so the call is a candidate edge.
+    // `store.get(...)`: whoever calls serve() may give any `store`: a candidate edge.
     const auto service = uri("pkg/service.py");
     open(service, slurp(repo() / "pkg/service.py"), "python");
     const Reply from_use = request("textDocument/rename",

@@ -2,6 +2,8 @@
 
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/added_definitions.hpp"
+#include "index/single_refs.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -48,8 +50,12 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     if (subject.member && !subject.owner.empty()) {
         by_type_[subject.owner].push_back(symbol);
     }
-    if (std::ranges::any_of(subject.nodes,
-                            [&](std::uint32_t node) { return of_any_type(snap_, node); })) {
+    if (std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
+            const auto& ref = snap_.graph().ref(node);
+            return of_any_type(snap_, node) ||
+                   adds_to_another(snap_.files()[ref.file]->extracted->surface(),
+                                   snap_.row_def(ref.row));
+        })) {
         of_any_type_.push_back(symbol);
     }
 }
@@ -65,6 +71,9 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
         out.insert(out.end(), of_any_type_.begin(), of_any_type_.end());
     }
     for (const Row row : place.rows) {
+        if (setter(t.name(row), text_)) {
+            return std::nullopt; // `till.total = 1` is of `total=`, and `total` has to do with it
+        }
         const auto node = snap_.row_node(row);
         const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;
         // The cases of a template are renamed together, and with each its constructors.
@@ -78,7 +87,10 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
             add_found(by_node_, snap_.row_node(type), out);
             add_found(by_qualified_, t.qname_sid[type], out);
         }
-        if (!place.definition) {
+        // Swift: a link says a method of the name, and nobody asked for the labels
+        // (told_by_labels).
+        const bool nearest = t.language(row) == "swift" && analysis::graph::callable(t.kind[row]);
+        if (!place.definition && !nearest) {
             continue;
         }
         // What overrides a method answers for it, and the other way round.

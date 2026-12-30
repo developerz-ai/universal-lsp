@@ -25,6 +25,6 @@ Decoding and offset conversion are pure functions: test them exhaustively, with 
 and end of file. A test that writes to a loaded workspace needs a watcher that reports it
 (`docs/standards/testing.md`). A suite with threads has `LABELS concurrency`.
 
-You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: `bin/dev test '^engine_<what>'`;
+The coordinator runs it, from the `PROVE` lines of your report (`docs/standards/large-work.md`). Ask for: `bin/dev test '^engine_<what>'`;
 `bin/dev asan` of the same, as the memory bugs here read as wrong answers and not as crashes; `bin/dev tsan` where
 threads meet.

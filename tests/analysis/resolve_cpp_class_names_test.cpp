@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -168,6 +170,60 @@ TEST(CppClassNames, AClassWithAVariableBehindItsBodyKeepsItsName) {
             EXPECT_TRUE(has(out, edge + "\n")) << behind << ": " << edge << "\n" << out;
         }
     }
+}
+
+// Behind a constructor's `:` stands a field, a base or the class itself: a type is used there as
+// `Shape(1)` uses it.
+TEST(CppClassNames, AnInitializerNamesABase) {
+    const std::string far = "namespace shop {\nstruct Base { Base(int); };\n"
+                            "template <class T> struct Pile { Pile(T); };\n}\n"
+                            "struct Shape { Shape(int); };\n"
+                            "template <class T> struct Box { Box(T); };\n"
+                            "using Alias = Shape;\n";
+    const auto run = [&](const std::string& cls) {
+        return edges({{"far.hpp", "#pragma once\n" + far},
+                      {"main.cpp", "#include \"far.hpp\"\n" + cls + "\n"}});
+    };
+    const auto uses = [](const std::string& name) {
+        return "main.cpp:Run::Run -calls[resolved]-> far.hpp:" + name + "\n";
+    };
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {"struct Run : Shape { Run() : Shape(1) {} };", "Shape"},
+        {"struct Run : Shape { Run() : Shape{1} {} };", "Shape"},
+        {"struct Run : Shape { Run(); };\nRun::Run() : Shape(1) {}", "Shape"},
+        {"struct Run : shop::Base { Run() : shop::Base(1) {} };", "shop::Base"},
+        {"struct Run : shop::Base { Run() : Base(1) {} };", "shop::Base"},
+        {"struct Run : Box<int> { Run() : Box<int>(1) {} };", "Box"},
+        {"struct Run : Box<int> { Run() : Box(1) {} };", "Box"},
+        {"struct Run : shop::Pile<int> { Run() : shop::Pile<int>(1) {} };", "shop::Pile"},
+        {"template <class T> struct Run : Box<T> { Run() : Box<T>(1) {} };", "Box"},
+        {"struct Run : Alias { Run() : Alias(1) {} };", "Alias"},
+    };
+    for (const auto& [cls, name] : cases) {
+        const auto out = run(cls);
+        EXPECT_TRUE(has(out, uses(name))) << cls << "\n" << out;
+        EXPECT_FALSE(has(out, "Run::Run -writes")) << cls << "\n" << out;
+    }
+    const auto own = run("struct Run { Run(int); Run() : Run(1) {} };");
+    EXPECT_TRUE(has(own, "main.cpp:Run::Run -calls[resolved]-> main.cpp:Run\n")) << own;
+}
+
+TEST(CppClassNames, AnInitializerOfAnotherNameSaysNothingOfAType) {
+    const auto field = edges("struct Shape { Shape(int); };\n"
+                             "struct Run { int Shape; Run() : Shape(1) {} };\n");
+    EXPECT_TRUE(has(field, "Run::Run -writes[resolved]-> main.cpp:Run::Shape\n")) << field;
+    EXPECT_FALSE(has(field, "-> main.cpp:Shape\n")) << field;
+    // The base is a library's, whatever is called so here: a class, or another one's field.
+    for (const std::string base : {"lib::Shape", "lib::Shape<int>"}) {
+        const auto out = edges("struct Shape { Shape(int); };\nstruct Door { int Shape; };\n"
+                               "struct Run : " +
+                               base + " { Run() : Shape(1) {} };\n");
+        EXPECT_FALSE(has(out, "Run::Run -")) << base << "\n" << out;
+    }
+    // Known limit: the alias is not held against the base that the head names.
+    const auto alias = edges("struct Shape { Shape(int); };\nusing Alias = Shape;\n"
+                             "struct Run : Shape { Run() : Alias(1) {} };\n");
+    EXPECT_FALSE(has(alias, "Run::Run -")) << alias;
 }
 
 } // namespace

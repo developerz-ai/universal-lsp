@@ -51,8 +51,8 @@ std::optional<NameVerdict> FileNames::attribute_by_facts(const NameSubject& subj
         return NameVerdict::explained; // `till.total` reads it
     }
     const auto scope = refs.enclosing[ref];
-    const Reach& there = reach(subject, scope);
-    if (there.subject) {
+    const Reach there = reach_of(subject, ref);
+    if (there.listed) {
         return NameVerdict::known;
     }
     std::set<WrittenWay> ways;
@@ -61,7 +61,7 @@ std::optional<NameVerdict> FileNames::attribute_by_facts(const NameSubject& subj
             ways.insert(written_way(*facts_, each, there.guessed || subject.crowded));
         }
     }
-    if ((there.others != 0 && there.others >= ways.size()) ||
+    if ((there.others != 0 && (there.single || there.others >= ways.size())) ||
         excludes(proven_type(subject, ref), subject)) {
         return NameVerdict::explained;
     }

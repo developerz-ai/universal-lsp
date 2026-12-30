@@ -34,7 +34,8 @@ import {
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
-import { narrowToChange, narrowToFiles, repoPaths } from './lib/narrow.ts';
+import { narrowToChange, narrowToFiles } from './lib/narrow.ts';
+import { repoPaths } from './lib/repo-paths.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
 import { unfetchedGrammars } from './lint/grammar-array-aliasing.ts';
 

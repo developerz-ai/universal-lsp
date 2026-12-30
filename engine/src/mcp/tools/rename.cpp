@@ -125,8 +125,8 @@ public:
         if (kept != 0) {
             notes += "kept as they are: " + std::to_string(kept) + "\n";
         }
-        notes += detail::left_lines(snap_, uses_);
-        notes += detail::stays_lines(snap_, keys_.stays);
+        notes += detail::left_lines(snap_, uses_) + detail::stays_lines(snap_, keys_.stays) +
+                 detail::elsewhere_lines(snap_, elsewhere_);
         if (blocked && p_.apply) {
             f.status = "refused";
             f.summary = target_ + ": " + reason(open, pending) + "; nothing was written";
@@ -145,8 +145,8 @@ public:
         request.apply = p_.apply;
         request.again = again();
         request.notes = std::move(notes);
-        for (auto& [file, plan] : plans(open)) {
-            request.files.push_back(std::move(plan));
+        for (auto& [file, edits] : edits_of(open)) {
+            request.files.push_back({file, texts_.at(file), std::move(edits)});
         }
         f = detail::commit(env_, request);
         if (blocked && f.status == "preview") {
@@ -229,7 +229,7 @@ private:
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
                                                           Site::Kind::definition, use.code});
         }
-        for (auto& [place, site] : found) {
+        for (indexer::SharedWords shared(snap_); auto& [place, site] : found) {
             const auto* text = text_of(site.file, f);
             if (text == nullptr) {
                 return false;
@@ -237,7 +237,7 @@ private:
             if (site.kind == Site::Kind::candidate) {
                 site.code = detail::line_at(*text, site.begin);
             }
-            if (detail::spells_another(snap_, site.file, site.begin, old_name_)) {
+            if (detail::spells_another(snap_, shared, site.file, site.begin, old_name_)) {
                 if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
                     otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
                                           detail::line_at(*text, site.begin)});
@@ -261,8 +261,8 @@ private:
         std::erase_if(uses_.quoted, [&](const indexer::NameUse& use) { // `exports['open']`
             return keys_.along.contains({use.file, use.begin});
         });
-        proven_ =
-            static_cast<std::size_t>(std::ranges::count(sites_, Site::Kind::proven, &Site::kind));
+        elsewhere_ = detail::leave_proven_elsewhere(snap_, old_name_, p_.keep, sites_);
+        proven_ = std::ranges::count(sites_, Site::Kind::proven, &Site::kind);
         return true;
     }
 
@@ -278,8 +278,10 @@ private:
         return &it->second;
     }
 
-    std::map<std::uint32_t, detail::FilePlan> plans(const detail::OpenSites& open) {
-        std::map<std::uint32_t, detail::FilePlan> out;
+    /// By file. A plan has a copy of the text too, which no place may ask for: that is the file's
+    /// length for each of them.
+    std::map<std::uint32_t, std::vector<edit::TextEdit>> edits_of(const detail::OpenSites& open) {
+        std::map<std::uint32_t, std::vector<edit::TextEdit>> out;
         detail::OpenSites renamed;
         std::vector<indexer::SitePlace> places;
         for (const Site& s : sites_) {
@@ -297,11 +299,8 @@ private:
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
         for (std::size_t i = 0; i < renamed.size(); ++i) {
             const Site& s = *renamed[i];
-            auto& plan = out[s.file];
-            plan.file = s.file;
-            plan.before = texts_.at(s.file);
-            plan.edits.push_back(detail::name_edit(
-                snap_.files()[s.file]->path, plan.before, s.begin, old_name_,
+            out[s.file].push_back(detail::name_edit(
+                snap_.files()[s.file]->path, texts_.at(s.file), s.begin, old_name_,
                 keys_.along.contains({s.file, s.begin}) ? p_.new_name : spelled[i]));
         }
         return out;
@@ -391,11 +390,12 @@ private:
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;
     indexer::NameUses uses_;
-    std::vector<Site> sites_; // by file, then offset
+    std::vector<Site> sites_;     // by file, then offset
+    std::vector<Site> elsewhere_; // that are another's, whoever took them for ours
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     detail::RenamedKeys keys_;
-    std::size_t proven_ = 0;
+    std::ptrdiff_t proven_ = 0;
 };
 
 /// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is

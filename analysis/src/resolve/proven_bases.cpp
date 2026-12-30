@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -93,6 +94,13 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (qualifier.empty()) {
         auto provenance = graph::Provenance::resolved;
         at_ = ref.begin;
+        if (self_.language == "python" && enclosing != extract::kNone) {
+            // Read where the class stands, and an annotation is not (PythonUses::as_bound).
+            const auto o = by_name(name, extract::RefContext::inherit, enclosing);
+            const auto base = o.definition();
+            return o.provenance == provenance && base && base->def != extract::kNone ? base
+                                                                                     : std::nullopt;
+        }
         // A base is named from the scope around the class: in C++, looked up inside it, finding
         // the base would need the base; in the others what a class inherits is not seen in its
         // own head.
@@ -141,7 +149,11 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         imports_in_view(receiver, scope, held).size() != 1) {
         return std::nullopt;
     }
-    const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
+    auto base = imported_member(receiver, name, extract::RefContext::type, scope);
+    if (self_.language == "python") {
+        base = PythonUses(*this).member(std::move(base), qualifier, name,
+                                        extract::RefContext::inherit, scope);
+    }
     return base.provenance == graph::Provenance::resolved ? base.definition() : std::nullopt;
 }
 

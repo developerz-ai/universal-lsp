@@ -92,8 +92,38 @@ std::vector<std::uint32_t> confined(const FileFacts& facts) {
 bool of_a_block(const FileFacts& facts, std::uint32_t def) {
     const auto around = facts.defs.parent[def];
     const bool of_a_value = around != kNone && holds_value(facts.defs.kind[around]);
-    return !facts.block_of(def).empty() && !of_a_value && detail::holds_scripts(facts.language) &&
-           facts.language != "javascript";
+    const auto block = facts.block_of(def);
+    return !block.empty() && block.begin < facts.defs.range[def].bytes.begin && !of_a_value &&
+           detail::holds_scripts(facts.language) && facts.language != "javascript";
+}
+
+Span seen_within(const FileFacts& facts, std::uint32_t def) {
+    const auto around = facts.defs.parent[def];
+    const auto block = facts.block_of(def);
+    const bool of_a_function = around != kNone && callable(facts.defs.kind[around]);
+    return block.empty() && of_a_function ? facts.defs.range[around].bytes : block;
+}
+
+std::string_view given_to(const FileFacts& facts, std::uint32_t def) {
+    const auto object = facts.receiver_of(def);
+    if (facts.defs.kind[def] != DefKind::function || object.empty() ||
+        !detail::holds_scripts(facts.language)) {
+        return {};
+    }
+    return object.substr(object.front() == kVariableToo ? 1 : 0);
+}
+
+std::string_view given_alone(const FileFacts& facts, std::uint32_t def) {
+    return facts.receiver_of(def).starts_with(kVariableToo) ? std::string_view{}
+                                                            : given_to(facts, def);
+}
+
+std::string_view made_of(std::string_view target) {
+    constexpr std::string_view word = "new";
+    const auto type = target.starts_with(word) ? target.find_first_not_of(" \t\r\n", word.size())
+                                               : std::string_view::npos;
+    return type == std::string_view::npos || type == word.size() ? std::string_view{}
+                                                                 : target.substr(type);
 }
 
 bool free_method(const FileFacts& facts, std::uint32_t def) {

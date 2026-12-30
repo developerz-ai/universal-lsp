@@ -6,6 +6,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "analysis/resolve/python_bound.hpp"
 #include "analysis/resolve/saved.hpp"
 #include "autoload.hpp"
 #include "cargo_crates.hpp"
@@ -17,11 +18,13 @@
 #include "go_modules.hpp"
 #include "member_writes.hpp"
 #include "provided_as.hpp"
+#include "python_name.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "ruby_built_on.hpp"
 #include "rust_macro_blocks.hpp"
 #include "rust_paths.hpp"
+#include "walk_key.hpp"
 #include "work_count.hpp"
 
 #include <cstdint>
@@ -31,6 +34,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -131,6 +135,8 @@ struct Workspace {
     EditedFiles edited;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
+    /// The members that the reference being resolved passed over for the side they are of.
+    std::vector<SymRef> other_side;
     /// (file << 32 | import) -> the targets of a re-export statement. Valid
     /// for one Resolver::resolve() batch: no facts or config change inside one.
     FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;
@@ -142,12 +148,54 @@ struct Workspace {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
-        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
-        bool guessed = false;               // through a `default` taken for its name
+        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, each once
+        std::vector<FileId> made;           // whose default that is, FileRecord::made, each once
+        /// Through a `default` taken for its name, or where a Python module that is not here may
+        /// have it.
+        bool guessed = false;
+        // Python: modules that are read in a circle. It depends on what each one there runs, and
+        // is asked again and again (python_circle).
+        std::vector<FileId> circles;
+        // Python, of PythonBound.
+        bool several = false; // definitions of one or the other, whatever a use can mean of them
+        std::uint32_t folders = 0;
+        bool sure = false;
+        bool valued = false; // of what no definition here says a file here gives the value
+        bool handed = false; // PythonBound::valued: not the file that asks alone
+        bool given = false;  // the one that asks, and there is nothing else to guess at
+
+        /// The name is one module and nothing else. Of two `export *` that each have another by
+        /// it, or a value, it is neither.
+        bool one_module() const {
+            return modules.size() + folders == 1 && defs.empty() && !guessed;
+        }
+
+        /// In Python, one definition or one module. `lacks`: the values that the file itself gives
+        /// the name (`given`) are known not to be meant.
+        bool one(bool lacks = false) const {
+            const auto places = modules.size() + folders;
+            return (!guessed || (lacks && given)) &&
+                   (defs.empty() ? places == 1 : !several && places == 0);
+        }
+
+        /// In Python, what a module that is not here has, if anything.
+        bool outside() const { return guessed && !valued && empty() && folders == 0; }
+
+        /// Nothing here is known to have it.
+        bool empty() const { return modules.empty() && defs.empty(); }
     };
 
-    /// (files, name) -> its walk, for the same batch.
-    std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
+    /// (files, name, the place of a Python module that asks, else kNone) -> its walk, for the same
+    /// batch. Of a name that a function imports the place is where the first such statement begins.
+    std::unordered_map<WalkKey, ExportWalk, WalkHash, WalkEqual> export_walks;
+    /// What Python modules say of the names that were asked for, for the same batch.
+    PythonNameTable python_names;
+    FlatMap<FileId, std::vector<Sid>> python_circles; // python_circle()
+    /// Where Python imports lead, for the same batch.
+    PythonModules::Known python;
+    /// The Python modules that may run more files than before, until the next batch, each with
+    /// those that it ran (dependents_of_circles).
+    std::vector<std::pair<FileId, std::vector<FileId>>> python_ran;
     /// Where Rust paths lead, for the state of the files since the last change.
     RustPaths rust;
     /// Root file -> its C/C++ translation unit, for the same batch.
@@ -175,6 +223,8 @@ struct Workspace {
     std::uint64_t base_cycles = 0;
     /// The file whose references are being resolved, whichever file's scope is asked in.
     FileId asking = kNoFile;
+    /// One more for each file whose references were: what one consulted, the next has not.
+    std::uint64_t turn = 0;
     /// The file whose text spells the member being looked up, in whose language it is meant:
     /// `asking`, or one whose own text says what a definition of it holds (Lookup::type_of).
     FileId speaker = kNoFile;
@@ -208,6 +258,8 @@ struct Workspace {
 
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
+    /// written_by_others() of `asking`, by the string's offset.
+    FlatMap<std::uint32_t, bool> written_here;
 
     /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
     std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,
@@ -223,8 +275,12 @@ struct Workspace {
     void clear_answers() {
         edited.clear();
         written_answers.clear();
+        written_here.clear();
         reexport_targets.clear();
         export_walks.clear();
+        python_names.clear();
+        python_circles.clear();
+        python.clear();
         rust.clear();
         cpp_units.clear();
         cpp_functions.clear();

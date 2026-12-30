@@ -7,6 +7,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/patterns.hpp"
+#include "lsp/unsaved.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -117,7 +118,7 @@ std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std
     }
     best += around_a_type ? 1 : 0;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        const std::string_view name = facts.str(facts.refs.name[r]);
+        const std::string_view name = facts.written(r);
         const Span ident = identifier_in(view.text(), facts.refs.range[r].bytes, name);
         // `class Low(n: Int) : Box(n)`: the call stands at its `(`, and behind it is `n`.
         const bool touches = offset < ident.end ||
@@ -278,8 +279,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
         }
         return out;
     }
-    const bool python = facts.language == "python";
-    const auto tree = python ? view->tree() : analysis::parse::TreeHandle{};
+    const auto tree = facts.language == "python" ? view->tree() : analysis::parse::TreeHandle{};
     const bool selector = python_attribute_selector(cursor_node(tree, cursor));
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
@@ -302,6 +302,9 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                 out.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
             }
+            if (!indexed_text) {
+                hold_to_text(service, ctx, *view, cursor, source, stop, out);
+            }
         }
     }
     if (out.empty() && !selector) {
@@ -311,14 +314,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
                 live(d, true);
             }
         }
-    }
-    if (out.empty() && ctx.snap && !selector) {
-        // A common name can have thousands of same-family rows: stop at the cap
-        // instead of resolving every one of them.
-        for_same_name_rows(*ctx.snap, cursor.name, facts.language, [&](Row row) {
-            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            return out.size() < kMaxGuesses;
-        });
+        hold_in_sight(service, ctx, *view, cursor, stop, out);
     }
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
         return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);
@@ -376,7 +372,7 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         out.push_back(std::move(symbol));
         return out;
     }
-    return resolve_past_locals(service, view, cursor, stop);
+    return resolve_imported(service, view, cursor, stop);
 }
 
 std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop) {

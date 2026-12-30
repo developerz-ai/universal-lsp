@@ -81,10 +81,16 @@ enum class Narrow : std::uint8_t {
     or_default,
 };
 
+/// Constraint::member of an agree on what a function returns (Solver::agree); and of one where
+/// each value that is not known waits for what another function returns (Solver::finish).
+inline constexpr Sym kReturned = 1;
+inline constexpr Sym kReturnedInTurn = 2;
+
 struct Constraint {
     ConstraintKind kind = ConstraintKind::equal;
     TermId a = 0;
     TermId b = 0;
+    /// agree: kReturned, kReturnedInTurn, or 0.
     Sym member = 0;
     /// call: argument types in the solver's argument pool.
     std::uint32_t first = 0;

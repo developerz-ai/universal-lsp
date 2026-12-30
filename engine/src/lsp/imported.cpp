@@ -253,4 +253,29 @@ std::optional<std::vector<Symbol>> imported(Service& service, const DocView& vie
     return std::move(found.targets);
 }
 
+bool in_import(const FileFacts& facts, const Cursor& cursor) {
+    return std::ranges::any_of(facts.imports.range, [&](const analysis::extract::Range& range) {
+        return range.bytes.begin <= cursor.begin && cursor.begin < range.bytes.end;
+    });
+}
+
+std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
+                                     const std::stop_token& stop) {
+    std::vector<Symbol> out;
+    const bool importing = in_import(view->facts(stop), cursor);
+    if (!importing) {
+        out = resolve_past_locals(service, view, cursor, stop);
+        if (std::ranges::any_of(out, &Symbol::certain)) {
+            return out;
+        }
+    }
+    if (auto taken = imported(service, *view, cursor, stop)) {
+        out = std::move(*taken);
+        std::erase_if(out, [](const Symbol& s) { return s.module != kNone; });
+    } else if (importing) {
+        out = resolve_past_locals(service, view, cursor, stop);
+    }
+    return out;
+}
+
 } // namespace ulsp::lsp::detail

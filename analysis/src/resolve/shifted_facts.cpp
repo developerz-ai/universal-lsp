@@ -89,6 +89,11 @@ private:
         return a.size() == b.size();
     }
 
+    /// Python: an indented statement may not run (extract::TopBinding::sure).
+    static bool columns(const std::vector<Range>& a, const std::vector<Range>& b) {
+        return std::ranges::equal(a, b, {}, &Range::start_col, &Range::start_col);
+    }
+
     bool defs(const extract::Defs& a, const extract::Defs& b);
     bool refs(const extract::Refs& a, const extract::Refs& b);
     bool imports(const extract::Imports& a, const extract::Imports& b);
@@ -173,9 +178,9 @@ bool Comparison::files() {
                  cpp_a, arity, literals, tests, routes, bindings_a, code_spans, macro_blocks,
                  macro_names, given, snippets, snippet_languages, partial, syntax_errors, unparsed,
                  preproc_sensitive, skip] = a;
-    // Literals and Markdown code spans are searched, never resolved.
+    // Markdown code spans are searched, never resolved, and so are literals but for what those of
+    // Python say of a module (extract::says_of_a_module).
     static_cast<void>(strings); // through every StrRef
-    static_cast<void>(literals);
     static_cast<void>(code_spans);
     const auto& [owner, param_name, param_span, keyword] = params;
     const auto& [directive, statement, scope, scope_kind] = *directives;
@@ -186,19 +191,23 @@ bool Comparison::files() {
     const auto& [call, passed, function, least, most, taken, bare, shape] = *arity;
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
-           preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
-           moved(macro_blocks, b.macro_blocks) && same(macro_names, b.macro_names) &&
-           moved(given_text, b.given->text) && same(given_macro, b.given->macro) &&
-           same(given_outer, b.given->outer) && moved(snippets, b.snippets) &&
-           same(snippet_languages, b.snippet_languages) && refs(refs_a, b.refs) &&
-           imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) && same(call, b.arity->call) &&
-           same(passed, b.arity->passed) && same(function, b.arity->function) &&
-           same(least, b.arity->least) && same(most, b.arity->most) &&
-           same(taken, b.arity->parameters) && same(bare, b.arity->bare) &&
-           same(shape, b.arity->shape) && bindings(bindings_a, b.bindings) &&
-           same(owner, b.params.owner) && same(param_name, b.params.name) &&
-           same(keyword, b.params.keyword) && moved(param_span, b.params.span) &&
-           same(directive, b.namespace_directives->name) &&
+           preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip &&
+           (language != "python" ||
+            (columns(defs_a.range, b.defs.range) && columns(imports_a.range, b.imports.range) &&
+             same(literals.label, b.literals.label) && same(literals.value, b.literals.value) &&
+             moved(literals.range, b.literals.range))) &&
+           defs(defs_a, b.defs) && moved(macro_blocks, b.macro_blocks) &&
+           same(macro_names, b.macro_names) && moved(given_text, b.given->text) &&
+           same(given_macro, b.given->macro) && same(given_outer, b.given->outer) &&
+           moved(snippets, b.snippets) && same(snippet_languages, b.snippet_languages) &&
+           refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
+           same(call, b.arity->call) && same(passed, b.arity->passed) &&
+           same(function, b.arity->function) && same(least, b.arity->least) &&
+           same(most, b.arity->most) && same(taken, b.arity->parameters) &&
+           same(bare, b.arity->bare) && same(shape, b.arity->shape) &&
+           bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
+           same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
+           moved(param_span, b.params.span) && same(directive, b.namespace_directives->name) &&
            same(scope_kind, b.namespace_directives->scope_kind) &&
            moved(statement, b.namespace_directives->statement) &&
            moved(scope, b.namespace_directives->scope) && same(alias, b.namespace_aliases->name) &&

@@ -21,7 +21,7 @@ struct ReferenceSite {
     std::uint32_t begin = 0;
     std::uint32_t end = 0;
     /// The resolver proved this site means the symbol. False: a candidate or
-    /// heuristic edge, or a source that also reaches another same-name symbol.
+    /// heuristic edge, or one of a source that has a proven use and more of the name.
     bool certain = true;
     std::uint32_t source = 0; // the referencing dense node
     std::uint32_t line = 0;   // 0-based, of `begin`
@@ -35,26 +35,25 @@ struct ReferenceSite {
     std::string as{};
     /// Not `certain` for want of a look alone (settled_sites): nothing speaks against its edge.
     bool unread = false;
-    /// Not `certain` though its edge is: the source reaches another symbol of the name as well.
+    /// Not `certain` though its edge is, by another place of the source: this one the resolver
+    /// did not prove.
     bool shared = false;
+    /// It neither calls nor writes, by how it stands there (sites_between only).
+    bool reads = false;
 };
+
+/// Whether reference `ref` neither calls nor writes what it names: `const run = dock`. What is
+/// written may be a call: C++'s `: Till(1)`, Ruby's `till.level = 1`.
+bool only_reads(const analysis::extract::FileFacts& facts, std::uint32_t ref);
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover
 /// `obj.name` or a whole call); `span` itself when it is not there as a whole word.
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name);
 
-/// Whether the word at `begin` is another one that a framework runs the method `name` for
-/// (extract::kRun): `perform_later` of `perform`.
-bool run_for(const analysis::extract::FileFacts& facts, std::string_view name, std::uint32_t begin);
-
 /// Whether reference `ref` stands at the name of the method around it, which it is the call of:
 /// Ruby's `delegate :total, to: :cart`, called on what `cart` gives.
 bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref);
-
-/// The method whose name at `begin` is as well the name of what it calls on another object:
-/// `total` of Ruby's `delegate :total, to: :cart`. kNone: none stands there.
-std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin);
 
 /// Edges of code that uses what they lead to (not structure, not history). A method that
 /// overrides another does not: nothing in it names that one.
@@ -74,13 +73,33 @@ std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::ui
 /// the reads and writes in its function body it binds, sorted by file then offset.
 std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterRef parameter);
 
-/// References named `name` inside `source` (a definition, or a file's top level).
-void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
-                     bool certain, std::vector<ReferenceSite>& out);
+/// What an edge from a source to a symbol says of the references it stands for.
+enum class EdgeProof : std::uint8_t {
+    guess,  // each may mean the symbol
+    proven, // it means the symbol, or a definition asked about with it (whole_sets.hpp)
+};
+
+EdgeProof proof_of(const QueryEdge& edge) noexcept;
+
+/// Where `user`, a definition or a file's top level, writes `name`, which the definitions `used` of
+/// one symbol have, for an edge between the two. Certain where the resolver proved the place, to
+/// mean one of `used` or, as well as that, of `together`, what is asked about with it; what it
+/// proved to be another symbol is left out. The imports of the whole file too, and none of those
+/// is certain: what a statement takes no edge says.
+std::vector<ReferenceSite> sites_between(const IndexSnapshot& snap, std::uint32_t user,
+                                         std::span<const std::uint32_t> used, std::string_view name,
+                                         EdgeProof edge,
+                                         std::span<const std::uint32_t> together = {});
+
+/// References named `name` inside any of `sources`, whatever they mean: those of a file are gone
+/// through once for all of them, and a file of tests has thousands.
+void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> sources,
+                      std::string_view name, bool certain, std::vector<ReferenceSite>& out);
 
 /// Every reference site of dense node `node` (its definition excluded),
-/// sorted by file then offset, one per offset. `together`: nodes that the answer is about as
-/// well (NameFamily::together), so that a site which means one of them, whichever, is certain.
+/// sorted by file then offset, one per offset. None that is proven to mean another symbol.
+/// `together`: nodes that the answer is about as well (NameFamily::together), so that a site which
+/// means one of them, whichever, is certain.
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
                                            std::span<const std::uint32_t> together = {});
 

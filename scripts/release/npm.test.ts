@@ -176,6 +176,28 @@ describe.skipIf(!node || !hostTarget || process.platform === 'win32')('npm launc
     expect(ran.stderr).toEndWith(`${INSTALL}\n`);
   });
 
+  // npm lists a version minutes before each of its servers has the file, and says nothing of an
+  // optional package it did not get. npx then runs that copy for as long as the version stands.
+  it('takes a copy without its binary out of the npx cache, so that the next start is a new one', async () => {
+    const launcher = await project('_npx/b2052651d7535a7e', false);
+    const [own, scope] = [join(launcher, '../..'), join(launcher, '../../..')];
+    mkdirSync(join(scope, 'beside'));
+    const ran = await launch(launcher, ['serve', '--mcp']);
+    expectOneLine(ran, `npx got it without its binary, @developerz.ai/ulsp-${hostPlatform}`);
+    expect(ran.stderr).toEndWith(
+      `Fix: start it again, npx then gets both; or ${INSTALL.slice('Fix: '.length)}\n`,
+    );
+    expect(existsSync(own)).toBe(false);
+    expect(existsSync(join(scope, 'beside'))).toBe(true);
+  });
+
+  it.each(['missing', '_npx/app'])('takes nothing away from a project in %s', async (name) => {
+    const launcher = await project(name, false);
+    const ran = await launch(launcher, []);
+    expect(existsSync(launcher)).toBe(true);
+    expect(ran.stderr).toContain('was not installed');
+  });
+
   it('says the same when the binary does not run', async () => {
     const launcher = await project('broken', true);
     const binary = join(launcher, '../../..', `ulsp-${hostPlatform}`, 'bin', 'ulsp');

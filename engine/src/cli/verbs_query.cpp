@@ -291,7 +291,7 @@ Answer verb_relations(Session& s) {
     const auto group = indexer::nodes_of(*q.snap, rows);
     auto rel = indexer::relations(*q.snap, nodes, s.args().has("--allow-heuristic"), group);
     if (places.empty()) { // of several, which one a line uses is not told
-        indexer::tell_lines(*q.snap, rel, limit, scan);
+        indexer::tell_lines(*q.snap, rel, limit, scan, group);
     }
     auto r = render::relations(*q.snap, rel, limit, q.out, places);
     auto open = beside(s, indexer::open_uses_of_one(*q.snap, nodes, true, scan, scan.most_parsed));

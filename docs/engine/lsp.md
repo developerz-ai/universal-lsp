@@ -57,6 +57,17 @@ through its watcher; editors and agents that write files see changes without any
 `didChange` ([filesystem-changes.md](filesystem-changes.md)).
 `workspace/didChangeWatchedFiles` is a hint that asks each index to integrate now.
 
+An edge of the graph was proved of the text the index read. In a buffer that holds another, a
+reference goes on meaning what it did while it stands as it did: in the same definition, written the
+same way, on a value of the same type, below the same statements that say what its name is, and with
+the names of the file from where they came. So a comment above it changes nothing, nor do sorted
+imports; `from b import f` for `from a import f` does, and so does Python's `f()` once it has moved
+from between the two to below them. What any other reference means its own text says, for a jump,
+`references`, a rename and the call hierarchy alike (`engine/src/lsp/unsaved.hpp`); where the text
+does not tell, it is a guess, and a rename refuses. Two limits: what a buffer says of types is not
+carried into other files, which have the types of the index until it is saved; and the call
+hierarchy leaves out what a buffer has ceased to call, but does not find what it calls anew.
+
 Diagnostics do not wait for an index. What only the index knows, the
 [layer warnings](config.md#layers), is missing from those published while it was not complete:
 the first load, a reload, a large checkout. Such a document is looked at once more when the
@@ -141,7 +152,7 @@ one that no other client uses is unloaded after the grace period.
 | L2   | `textDocument/selectionRange`                               | named syntax nodes from the cursor out to the file                                                                                                                                                                                                                                             |
 | L2   | `textDocument/semanticTokens/full`, `/full/delta`, `/range` | from the plugin's `highlights.scm`; standard token types; never overlapping, split per line                                                                                                                                                                                                    |
 | L2   | `textDocument/publishDiagnostics` (push)                    | ERROR / MISSING nodes, plus certain Tier 3 type errors, published 150 ms after a document's last change, for that version                                                                                                                                                                      |
-| L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file, then same-name definitions anywhere (uncertain)                                                                                                              |
+| L3   | `definition`, `declaration`                                 | a local or a parameter from the document alone (below); else proven index edges, then a same-name definition visible in the file that the text there can mean, then same-name definitions anywhere (uncertain)                                                                                 |
 | L3   | `typeDefinition`                                            | the type a lexical binding names (`x: Foo`, `new Foo()`); null when the type is not known                                                                                                                                                                                                      |
 | L3   | `implementation`                                            | `implements` / `extends` / `overrides` edges into the symbol                                                                                                                                                                                                                                   |
 | L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
@@ -198,12 +209,21 @@ the index reads a member there and no construction.
 In Python it goes to the file from each name of `store.tills` in an import (`store` is the package's
 `__init__.py`) and from a name that an import binds to a module (`tills.open()`), and from
 `from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
-the imports of the packages between. It looks as Python does: at what the package defines, at what it
-imports itself (not in a function of it), and then at the file beside it that is called so. A renamed
-name of a library leads nowhere, whatever is called so here. Of two modules that an import may mean,
-and of a name that `try` and `except ImportError` both import, here or in a package between, none is
-taken. Nowhere either leads `from ...tills`, where that is above the workspace. A package's
-`from .tills import *` is not followed.
+the imports of the packages between. It looks as Python does: at the last statement of the package
+that binds the name, a definition, an import (not in a function of it) or a `from .tills import *`,
+and where none does at the file beside it that is called so.
+Where several can be the last, as of a name that `try` and `except ImportError` both import, each is
+named and none is proven, and so is one that an `import *` of a library further down may bring again
+([the rule](../analysis/README.md)). A renamed name of a library leads nowhere, whatever is called
+so here. An annotation leads to what the module has in the end, as a type checker reads it, and a
+base to what stands above it. `from ...tills` leads nowhere where that is above the workspace. An
+`import *` brings what a plain `__all__` lists, and may bring any name where that is put together.
+
+`hover`, `references`, `implementation`, `prepareCallHierarchy`, `ulsp/impact` and `rename` mean the
+same definition at a name in an import statement, and where only an alias has it, as `definition`
+does. They say nothing of a whole module. A rename from an alias (`Base`) is refused, for it is a
+name of that file alone; so is one of a name that an import may bring in place of the definition
+(`try: from fast import run`, `except ImportError: def run()`).
 
 **Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
 references, rename.
@@ -218,7 +238,8 @@ keywords, no guesses.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
-a site whose text is no longer the old name, or a use of the name no edge explains
+a site whose text is no longer the old name, a place asked at that means another of the name (one
+of the two in `lib.open() + open()`), or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`). The MCP `rename` tool shares both

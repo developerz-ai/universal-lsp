@@ -35,6 +35,25 @@ TEST(TextSteps, AGoNewLooksForItsBracketOnce) {
     }
 }
 
+#ifdef __linux__
+// Whoever reads that a count grew has to know where: here `n` times over a text that is `n` long.
+TEST(TextSteps, AGrowthThatIsTooMuchNamesItsFunctions) {
+    const auto cost = [](int n) {
+        const auto text = repeated(n, "new(a[b])\n");
+        return ulsp::test::steps_of([&] {
+            for (int i = 0; i < n; ++i) {
+                (void)parse::go_new_of_values(text);
+            }
+        });
+    };
+    testing::internal::CaptureStderr();
+    EXPECT_GT(ulsp::test::growth(cost, 10), ulsp::test::linear);
+    const auto said = testing::internal::GetCapturedStderr();
+    EXPECT_NE(said.find("steps at 80, "), std::string::npos) << said;
+    EXPECT_NE(said.find(" before: ulsp::analysis::parse::"), std::string::npos) << said;
+}
+#endif
+
 /// `"fooBar.fooBar. ..."`: each is asked, as a question about `fooBar` does.
 TEST(TextSteps, AStringOfOneLongPathIsWalkedForItsLastName) {
     using Asks = std::function<bool(std::string_view, std::size_t)>;

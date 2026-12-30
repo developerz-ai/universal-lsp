@@ -10,6 +10,17 @@ include(CheckLinkerFlag)
 check_cxx_compiler_flag("-ffile-prefix-map=/a=." ULSP_HAS_FILE_PREFIX_MAP)
 if(ULSP_HAS_FILE_PREFIX_MAP)
     add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
+    # From 4.12 on ccache (CCACHE_BASEDIR, below) hands the compiler paths relative to the build
+    # tree. From one in the checkout that is "../../engine/…", which repo_relative
+    # (engine/src/core/error.cpp) reads; from any other the checkout's own name is in it. Mapped
+    # there only: in the checkout the flags are the same for every worktree, and so its objects.
+    file(REAL_PATH "${PROJECT_SOURCE_DIR}" ulsp_real_source)
+    file(REAL_PATH "${CMAKE_BINARY_DIR}" ulsp_real_build)
+    cmake_path(IS_PREFIX ulsp_real_source "${ulsp_real_build}" ulsp_build_inside)
+    if(NOT ulsp_build_inside)
+        file(RELATIVE_PATH ulsp_from_build "${ulsp_real_build}" "${PROJECT_SOURCE_DIR}")
+        add_compile_options("-ffile-prefix-map=${ulsp_from_build}=.")
+    endif()
 endif()
 
 # A cached probe outlives the tool it found: uninstall ccache or mold and the next
@@ -96,6 +107,7 @@ if(WIN32 AND ULSP_PRECOMPILE)
 endif()
 
 function(ulsp_precompile target)
+    set_target_properties(${target} PROPERTIES ULSP_PRECOMPILED "${ARGN}") # tests/CMakeLists.txt
     if(NOT ULSP_PRECOMPILE)
         return()
     endif()

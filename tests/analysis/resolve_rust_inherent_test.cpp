@@ -49,6 +49,42 @@ TEST(RustInherent, APathNamesTheTypesOwnWhateverItTakes) {
     EXPECT_EQ(answer("pub fn load(n: u8) {}", "(&self)", "Store::load(1)"), "own");
 }
 
+// `<Store as Load>::load(x)` is what `Load::load(x)` is, whatever `load` the type has itself.
+TEST(RustInherent, APathThroughATraitNamesTheTraits) {
+    const auto called = [](const std::string& trait, const std::string& body) {
+        const auto edges = edges_of({{"src/lib.rs", "pub mod io;\nuse io::Load;\n"
+                                                    "pub struct Store<T>(T);\nimpl<T> Store<T> {\n"
+                                                    "  pub fn load(&self) { " +
+                                                        body + "; }\n}\n"},
+                                     {"src/io.rs", trait}});
+        const auto has = [&](const std::string& line) {
+            return edges.find("src/lib.rs:Store::load -calls" + line) != std::string::npos;
+        };
+        const bool own = has("[resolved]-> src/lib.rs:Store::load\n");
+        const bool its = has("[resolved]-> src/io.rs:Load::load\n");
+        return own == its ? edges : own ? std::string("own") : std::string("trait");
+    };
+    const std::string plain = "pub trait Load { fn load(&self) {} }\n";
+    EXPECT_EQ(called(plain, "Load::load(self)"), "trait");
+    EXPECT_EQ(called(plain, "<Self as Load>::load(self)"), "trait");
+    EXPECT_EQ(called(plain, "<Store<T> as Load>::load(self)"), "trait");
+    EXPECT_EQ(called(plain, "<Self as crate::io::Load>::load(self)"), "trait");
+    EXPECT_EQ(called(plain, "<T as Load>::load(&self.0)"), "trait");
+    EXPECT_EQ(called("pub trait Load<U> { fn load(&self) {} }\n", "<Self as Load<u8>>::load(self)"),
+              "trait");
+    EXPECT_EQ(called(plain, "Self::load(self)"), "own");
+    EXPECT_EQ(called(plain, "<Self>::load(self)"), "own");
+}
+
+TEST(RustInherent, APathThroughALibrarysTraitNamesNoneHere) {
+    const auto edges = edges_of({{"src/lib.rs", "use std::fmt;\npub struct Store;\nimpl Store {\n"
+                                                "  pub fn default() -> Store { <Self as "
+                                                "Default>::default() }\n"
+                                                "  pub fn fmt(&self, f: &mut fmt::Formatter) { "
+                                                "<Self as fmt::Display>::fmt(self, f); }\n}\n"}});
+    EXPECT_EQ(edges.find("-calls"), std::string::npos) << edges;
+}
+
 // `x.load()` tries what takes `x` before what takes `&x`.
 TEST(RustInherent, ATraitsThatTakesTheValueOtherwiseMayComeFirst) {
     EXPECT_EQ(answer("pub fn load(&self) {}", "(self)", "x.load()"), "either");

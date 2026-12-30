@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -109,6 +110,124 @@ TEST(ScriptImports, AModuleHandedOnUnderAName) {
     expect(found, "u.ts:d -calls[resolved]-> pow.ts:Box.open");
     expect(found, "u.ts:e -calls[resolved]-> pow.ts:Box.open");
     expect(found, "u.ts:f -calls[resolved]-> pow.ts:wrapped");
+}
+
+// `z.iso.date()`: z's module hands on another one as `iso`, two files down, and what that has is
+// meant, whatever else is called `iso` or `date`.
+TEST(ScriptImports, AModuleOfAModule) {
+    const auto found = edges(
+        {{"v4/iso.ts", "export function date() {}\n"
+                       "export class Day { run() {} static make() {} }\n"
+                       "export function day(): Day { return new Day(); }\n"
+                       "export const held = new Day();\n"},
+         {"other.ts", "export function date() {}\nexport class Day { run() {} static make() {} }\n"
+                      "class Iso { date() {} }\nexport class Till { iso = new Iso(); }\n"},
+         {"v4/external.ts", "export * as iso from './iso';\nimport * as two from './iso';\n"
+                            "export { two, two as three };\n"},
+         {"v4/index.ts", "import * as z from './external';\nexport * from './external';\n"
+                         "export { z, z as default };\n"},
+         {"index.ts", "export * from './v4/index';\n"},
+         {"u.ts", "import * as z from './index';\nimport { z as named } from './index';\n"
+                  "import whole from './v4/index';\nimport type { Till } from './other';\n"
+                  "function a() { z.iso.date(); }\nfunction b() { z.two.date(); }\n"
+                  "function c() { z.three.date(); }\nfunction d() { named.iso.date(); }\n"
+                  "function e() { whole.iso.date(); }\nfunction f(d: z.iso.Day) { d.run(); }\n"
+                  "function g() { new z.iso.Day().run(); }\nfunction h() { z.iso.Day.make(); }\n"
+                  "function i() { z.iso.day().run(); }\nfunction j() { z.iso.held.run(); }\n"
+                  "function k() { z.z.iso.date(); }\n"
+                  // None of these is that module's.
+                  "function l(z: any) { z.iso.date(); }\nfunction m(z: Till) { z.iso.date(); }\n"
+                  "function n() { z.date(); }\nfunction o() { named.none.date(); }\n"}});
+    for (const std::string by : {"a", "b", "c", "d", "e", "k"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> v4/iso.ts:date");
+    }
+    for (const std::string by : {"f", "g", "i", "j"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> v4/iso.ts:Day.run");
+    }
+    expect(found, "u.ts:h -calls[resolved]-> v4/iso.ts:Day.make");
+    expect(found, "u.ts:i -calls[resolved]-> v4/iso.ts:day");
+    expect(found, "u.ts:m -calls[resolved]-> other.ts:Iso.date");
+    for (const std::string by : {"l", "n", "o"}) {
+        expect_no(found, "u.ts:" + by + " -calls[resolved]");
+    }
+    expect_no(found, "[resolved]-> other.ts:date");
+}
+
+// `iso` of two `export *` is ambiguous where they mean two modules, whichever of them has a `date`,
+// or one a module and the other a value; and the same module by two ways is that one.
+TEST(ScriptImports, OfTwoModulesUnderOneNameNeitherIsProven) {
+    const auto found = edges(
+        {{"a/iso.ts", "export function date() {}\nexport class Day { run() {} }\n"},
+         {"b/iso.ts", "export function time() {}\n"},
+         {"a/index.ts", "export * as iso from './iso';\n"},
+         {"b/index.ts", "export * as iso from './iso';\n"},
+         {"c/index.ts", "export * as iso from '../a/iso';\n"},
+         {"v/index.ts", "export const iso = { time() {} };\n"},
+         {"two.ts", "export * from './a/index';\nexport * from './b/index';\n"},
+         {"value.ts", "export * from './a/index';\nexport * from './v/index';\n"},
+         {"same.ts", "export * from './a/index';\nexport * from './c/index';\n"},
+         {"u.ts", "import * as two from './two';\nimport { iso } from './two';\n"
+                  "import { iso as value } from './value';\nimport * as same from './same';\n"
+                  "import { iso as one } from './same';\n"
+                  "function a() { two.iso.date(); }\nfunction b() { iso.date(); }\n"
+                  "function c(d: two.iso.Day) { d.run(); }\nfunction d(d: iso.Day) { d.run(); }\n"
+                  "function e() { value.date(); }\n"
+                  "function f() { same.iso.date(); }\nfunction g() { one.date(); }\n"}});
+    for (const std::string by : {"a", "b", "c", "d", "e"}) {
+        expect_no(found, "u.ts:" + by + " -calls[resolved]");
+    }
+    for (const std::string by : {"f", "g"}) {
+        expect(found, "u.ts:" + by + " -calls[resolved]-> a/iso.ts:date");
+    }
+}
+
+// `export { f } from` goes before an `f` that an `export * from` of the module has, also where it
+// is of no file here.
+TEST(ScriptImports, WhatAModuleNamesGoesBeforeItsStars) {
+    const auto found =
+        edges({{"pow.ts", "export function open() {}\n"},
+               {"b.ts", "export * as till from './pow';\nexport function same() {}\n"
+                        "export function far() {}\n"},
+               {"a.ts", "export function same() {}\nexport class Till { static open() {} }\n"},
+               {"index.ts", "export { same, Till as till } from './a';\nexport * from './b';\n"},
+               {"outside.ts", "export { same } from 'lib';\nexport * from './b';\n"},
+               {"u.ts", "import { till, same, far } from './index';\n"
+                        "import { same as other, far as away } from './outside';\n"
+                        "function a() { till.open(); }\nfunction b() { same(); }\n"
+                        "function c() { far(); }\nfunction d() { other(); }\n"
+                        "function e() { away(); }\n"}});
+    expect(found, "u.ts:a -calls[resolved]-> a.ts:Till.open");
+    expect_no(found, "u.ts:a -calls[resolved]-> pow.ts:open");
+    expect(found, "u.ts:b -calls[resolved]-> a.ts:same");
+    expect(found, "u.ts:c -calls[resolved]-> b.ts:far");
+    expect_no(found, "u.ts:d -calls[resolved]");
+    expect(found, "u.ts:e -calls[resolved]-> b.ts:far");
+}
+
+// What a barrel has for itself is none of its exports: the import of who uses it went to that, for
+// certain.
+TEST(ScriptImports, WhatABarrelKeepsHidesNothingThatItHandsOn) {
+    const auto found = edges(
+        {{"a.ts", "export function open() {}\nexport function shut() {}\nexport class Till {}\n"},
+         {"star.ts", "export * from './a';\nfunction open() {}\ninterface Till { n: number }\n"
+                     "function shut() {}\nexport { shut };\n"
+                     "export function keep(t: Till) { open(); }\n"},
+         {"named.ts", "export { open } from './a';\nfunction open() {}\n"
+                      "export function keep() { open(); }\n"},
+         {"none.ts", "export * from './gen';\nfunction open() {}\nexport const keep = open;\n"},
+         {"u.ts", "import { open, shut, Till } from './star';\n"
+                  "import { open as named } from './named';\n"
+                  "import { open as none } from './none';\n"
+                  "function a() { open(); }\nfunction b() { shut(); }\n"
+                  "function c() { return new Till(); }\nfunction d() { named(); }\n"
+                  "function e() { none(); }\n"}});
+    expect(found, "u.ts:a -calls[resolved]-> a.ts:open");
+    expect(found, "u.ts:b -calls[resolved]-> star.ts:shut");
+    expect(found, "u.ts:c -instantiates[resolved]-> a.ts:Till");
+    expect(found, "u.ts:d -calls[resolved]-> a.ts:open");
+    expect_no(found, "u.ts:e -calls[resolved]");
+    expect(found, "star.ts:keep -calls[resolved]-> star.ts:open");
+    expect(found, "named.ts:keep -calls[resolved]-> named.ts:open");
 }
 
 // The definition that `export default` names is what others import without a name for it.
@@ -244,6 +363,134 @@ TEST(PythonNames, ANestedClassIsNoBareNameOfAMethod) {
                                        "    def m(self):\n        return str(42)\n"}});
     expect(found, "u.py:Outer.made -calls[resolved]-> u.py:Outer.str");
     expect_no(found, "u.py:Outer.m -calls");
+}
+
+// `import A hiding (f)` says which name of A is not meant.
+TEST(HaskellImports, AHiddenNameIsNotTaken) {
+    const std::string both = "f :: Int -> Int\nf x = x\ng :: Int -> Int\ng x = x\n";
+    const std::string use = "one :: Int -> Int\none x = f x\ntwo :: Int -> Int\ntwo x = g x\n";
+    std::string note = "{- but\n";
+    for (int i = 0; i < 20'000; ++i) {
+        note += "  a note\n";
+    }
+    const auto found =
+        edges({{"A.hs", "module A where\n" + both},
+               {"B.hs", "module B where\n" + both},
+               {"U.hs", "module U where\nimport A hiding (f)\nimport B (f)\n" + use},
+               {"V.hs",
+                "module V where\nimport A as X " + note + "-}\n  hiding (f, h)\nimport B\n" + use},
+               {"W.hs", "module W where\nimport A (f, hiding)\nimport B hiding (f)\n" + use}});
+    expect(found, "U.hs:one -calls[resolved]-> B.hs:f");
+    expect_no(found, "U.hs:one -calls[resolved]-> A.hs:f");
+    expect_no(found, "V.hs:one -calls[resolved]");
+    expect(found, "W.hs:one -calls[resolved]-> A.hs:f");
+}
+
+// A comment before the names may say `hiding` too, and hides none.
+TEST(HaskellImports, AWordOfACommentHidesNoName) {
+    const std::string both = "f :: Int -> Int\nf x = x\ng :: Int -> Int\ng x = x\n";
+    for (const std::string line :
+         {"import A {- hiding (g) -} (f)", "import A -- hiding (f)\n  (f)",
+          "import A as X {- not hiding -} {- hiding -} (f)", "import A (f) -- hiding (f)"}) {
+        const auto found = edges({{"A.hs", "module A where\n" + both},
+                                  {"B.hs", "module B where\n" + both},
+                                  {"U.hs", "module U where\n" + line +
+                                               "\nimport B hiding (f)\none :: Int -> Int\n"
+                                               "one x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> A.hs:f");
+    }
+    for (const std::string line :
+         {"import A {- g -} hiding (f)", "import A {- hiding (g) -} hiding {- (g) -} (f)",
+          "import A as X {- a -} {- b -}\n  hiding -- g\n  (f, hiding)"}) {
+        const auto found =
+            edges({{"A.hs", "module A where\n" + both},
+                   {"B.hs", "module B where\n" + both},
+                   {"U.hs", "module U where\n" + line +
+                                "\nimport B (f)\none :: Int -> Int\none x = f x\n"}});
+        expect(found, "U.hs:one -calls[resolved]-> B.hs:f");
+    }
+}
+
+// `import {Till as Box}`: `Box` is a name here, and `Till` is none.
+TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
+    const std::string a = "contract Till {}\nlibrary Sums { function add() internal {} }\n";
+    const std::string b = "contract Desk {}\nlibrary Rows { function add() internal {} }\n";
+    const std::string use = "contract One is Till { function run() public { Sums.add(); } }\n"
+                            "contract Two is Box { function run() public { Rest.add(); } }\n";
+    const auto two = edges({{"a.sol", a},
+                            {"b.sol", b},
+                            {"u.sol", "import {Till as Box, Sums as Rest} from \"./a.sol\";\n"
+                                      "import {Desk as Till, Rows as Sums} from \"./b.sol\";\n" +
+                                          use}});
+    expect(two, "u.sol:One -extends[resolved]-> b.sol:Desk");
+    expect(two, "u.sol:One.run -calls[resolved]-> b.sol:Rows.add");
+    expect(two, "u.sol:Two -extends[resolved]-> a.sol:Till");
+    expect(two, "u.sol:Two.run -calls[resolved]-> a.sol:Sums.add");
+    // Each other's, of one file.
+    const auto swapped =
+        edges({{"a.sol", a + "contract Box {}\n"},
+               {"u.sol", "import {Till as Box, Box as Till, Sums} from \"./a.sol\";\n"
+                         "contract One is Till { function run() public { Sums.add(); } }\n"
+                         "contract Two is Box {}\n"}});
+    expect(swapped, "u.sol:One -extends[resolved]-> a.sol:Box");
+    expect(swapped, "u.sol:Two -extends[resolved]-> a.sol:Till");
+    expect(swapped, "u.sol:One.run -calls[resolved]-> a.sol:Sums.add");
+}
+
+// Between any two words of it a comment may stand, or a line of spaces: what is bound is the same.
+TEST(SolidityImports, ACommentBetweenTheNamesChangesNone) {
+    const std::vector<std::string> all{"Till as Box, Desk",
+                                       "Till as /* a till */ Box, Desk",
+                                       "Till /* a till */ as Box, Desk",
+                                       "Till as // Desk as\n  Box, Desk",
+                                       "/* 1 */ Till /* 2 */ /* 3 */ as /* 4 */ Box /* 5 */, Desk",
+                                       "Till as" + std::string(200, ' ') + "Box, Desk",
+                                       "Till as Box, Desk /* a desk */",
+                                       "Till as Box, Desk // a desk\n"};
+    for (const auto& names : all) {
+        SCOPED_TRACE(names);
+        const auto f = test::extract("solidity", "import {" + names + "} from \"./a.sol\";\n");
+        std::map<std::string, std::string> bound; // what each is in its module
+        for (std::size_t k = 0; k < f.imports.bound_names.size(); ++k) {
+            bound.emplace(f.str(f.imports.bound_names[k]), f.str(f.imports.exported_names[k]));
+        }
+        EXPECT_EQ(bound, (std::map<std::string, std::string>{{"Box", "Till"}, {"Desk", ""}}));
+    }
+    const std::string sums = "library Till { function add() internal {} }\n"
+                             "library Box { function add() internal {} }\n";
+    for (const std::string between : {" /* a till */ ", " // a till\n"}) {
+        const auto found =
+            edges({{"a.sol", sums},
+                   {"u.sol", "import {Till as" + between +
+                                 "Box} from \"./a.sol\";\n"
+                                 "contract One { function run() public { Box.add(); } }\n"}});
+        expect(found, "u.sol:One.run -calls[resolved]-> a.sol:Till.add");
+    }
+}
+
+// `import shop.Till as Desk`, where shop has a `Desk` too, in the same file: `Desk.open()` is
+// Till's.
+TEST(RenamedImports, AreNotWhatTheirModuleCallsByThatName) {
+    const auto kotlin = edges(
+        {{"shop.kt", "package shop\nobject Till { fun open() {} }\nobject Desk { fun open() {} }\n"
+                     "class Row { companion object { fun of() {} } }\n"
+                     "class Line { companion object { fun of() {} } }\n"},
+         {"use.kt", "package use\nimport shop.Till as Desk\nimport shop.Row as Line\n"
+                    "fun one() { Desk.open() }\nfun two() { Line.of() }\n"},
+         {"plain.kt", "package plain\nimport shop.Desk\nimport shop.Line\n"
+                      "fun one() { Desk.open() }\nfun two() { Line.of() }\n"}});
+    expect(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Till.open");
+    expect(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Row.of");
+    expect_no(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect_no(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Line.of");
+    expect(kotlin, "plain.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect(kotlin, "plain.kt:two -calls[resolved]-> shop.kt:Line.of");
+    const auto scala = edges({{"shop.scala", "package shop\nobject Till { def open(): Int = 1 }\n"
+                                             "object Desk { def open(): Int = 1 }\n"},
+                              {"use.scala", "package use\nimport shop.{Till => Desk}\n"
+                                            "class Use { def one(): Int = Desk.open() }\n"}});
+    expect(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Till.open");
+    expect_no(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Desk.open");
 }
 
 } // namespace

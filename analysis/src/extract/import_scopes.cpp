@@ -90,6 +90,16 @@ Blocks blocks_of(Text language) {
     return {{}, false};
 }
 
+/// `new Till` of `new Till(1)` (made_of); empty for any other value.
+Text making(TSNode value, Text source) {
+    const auto type = field(value, "constructor");
+    if (type_of(value) != "new_expression" || ts_node_is_null(type)) {
+        return {};
+    }
+    const auto begin = ts_node_start_byte(value);
+    return source.substr(begin, ts_node_end_byte(type) - begin);
+}
+
 } // namespace
 
 bool holds_scripts(Text language) {
@@ -187,7 +197,12 @@ Text exported_name(TSNode name, Text source) {
         from = field(parent, "name");
     } else if (is == "default") { // `export default till`, `export default class Till {}`
         const auto value = field(parent, "value");
+        if (const auto made = making(value, source); !made.empty()) {
+            return made;
+        }
         from = ts_node_is_null(value) ? field(field(parent, "declaration"), "name") : value;
+    } else if (around == "member_expression") { // `module.exports = new Till()`
+        return making(field(parse::parent_of(parent), "right"), source);
     } else if (is == "shorthand_property_identifier_pattern" ||
                (around == "import_from_statement" && is != "wildcard_import")) {
         from = name;

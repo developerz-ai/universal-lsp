@@ -3,6 +3,11 @@
 // that are told, and a type that only stands in it lends it nothing: its member stays a guess.
 #include "edge_cases.hpp"
 
+#include <cstdint>
+#include <ostream>
+#include <string>
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -83,6 +88,55 @@ INSTANTIATE_TEST_SUITE_P(
                            "(b as any as All)[0].name()"),
                       here("not of a type about it", "type Both = Box<Named>;", "b.name()",
                            "named.ts:Named.name", "candidate")));
+
+/// A type and a constant of one name, which both have a `load`: two definitions that are called
+/// `Both.load`, and only their lines say which of them is meant.
+struct Beside {
+    std::string what;
+    std::string both; // the text of both.ts
+    std::string parameter;
+    std::uint32_t line; // of both.ts, where the `load` of a `parameter` is
+
+    friend void PrintTo(const Beside& c, std::ostream* out) { *out << c.what; }
+};
+
+class MembersBesideAConstant : public ::testing::TestWithParam<Beside> {};
+
+TEST_P(MembersBesideAConstant, AreTheOnesOfTheType) {
+    const auto& c = GetParam();
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"both.ts", c.both},
+                   {"use.ts", "import type { Both, Low } from './both';\nexport function run(b: " +
+                                  c.parameter + ") { b.load(); }\n"}});
+    const auto& r = g.resolver();
+    const auto use = r.find("use.ts");
+    ASSERT_TRUE(use);
+    std::vector<std::uint32_t> certain;
+    std::vector<std::uint32_t> guessed;
+    for (const auto& e : r.edges(*use)) {
+        if (graph::is_call(e.kind)) {
+            const bool sure = e.candidates == 0 && e.provenance == graph::Provenance::resolved;
+            (sure ? certain : guessed)
+                .push_back(r.surface(e.to.file).defs.name_range[e.to.def].start_line + 1);
+        }
+    }
+    EXPECT_EQ(certain, std::vector{c.line});
+    EXPECT_TRUE(guessed.empty()) << guessed.size();
+}
+
+const std::string kBoth = "function make(name: string, all: any): any { return all; }\n"
+                          "export interface Both { load(): void }\n"
+                          "export interface Low extends Both { low(): void }\n"
+                          "export const Both = make('Both', { load() {}, other() {} });\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    Script, MembersBesideAConstant,
+    ::testing::Values(Beside{"an interface has its own alone", kBoth, "Both", 2},
+                      Beside{"and hands on no more", kBoth, "Low", 2},
+                      Beside{"a type that is the constant's has the constant's",
+                             "export const Both = { load() {} };\n"
+                             "export type Both = typeof Both;\n",
+                             "Both", 1}));
 
 // Each of them, however deep the grammar nests the first: `((A & B) & C) & D`.
 TEST(AliasOfMany, InheritsFromEach) {

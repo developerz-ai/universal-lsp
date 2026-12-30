@@ -21,14 +21,23 @@
 ; the names a barrel file exports from another module. No names: all of them.
 (export_statement source: (string) @import.source) @import.reexport
 ; Without a source, `export { a, b as c }`: names of the module's own (exported_aliases).
+; `default` there is a word in the grammar of JavaScript and a name in that of TypeScript: `_`.
 (export_statement
   (export_clause [
-    (export_specifier alias: (_) @import.name)
-    (export_specifier name: (_) @import.name !alias)])) @import.reexport
+    (export_specifier alias: _ @import.name)
+    (export_specifier name: _ @import.name !alias)])) @import.reexport
 ; `export default till`, `export default class Till {}`: what the module calls its default.
 (export_statement "default" @import.name value: (identifier)) @import.reexport
 (export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
-(export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
+; `export default new Till()`, `module.exports = new kit.Till()`: what is made there has no name.
+(export_statement "default" @import.name
+  value: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+((assignment_expression
+  left: (member_expression property: (property_identifier) @import.name) @_exports
+  right: (new_expression constructor: [(identifier) (member_expression)])) @import.reexport
+  (#eq? @_exports "module.exports"))
+(export_statement
+  (namespace_export "as" . _ @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration
    (variable_declarator

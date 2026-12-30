@@ -46,3 +46,9 @@ def topped(‹ol›LIMIT, ‹or›RED):
         def first(self):
             return ‹or›RED
     return Held, Kind
+
+def taken(‹ta›kinds, ‹tl›lib, ‹tm›deep):
+    from lib.deep import kinds as other
+    from ..deep import kinds as another
+    import lib.deep as far, os.deep
+    return ‹ta›kinds, ‹tl›lib, ‹tm›deep, other, another, far

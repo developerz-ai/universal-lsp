@@ -17,6 +17,7 @@
 #include "lexical_hints.hpp"
 #include "nested_spans.hpp"
 #include "python_super.hpp"
+#include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "ruby_rebinds.hpp"
 #include "text_scan.hpp"
@@ -168,6 +169,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
     const bool kotlin = f.language == "kotlin";
+    // ECMAScript: where a name an import binds is read. It is no local's there, which
+    // leaves no reference (facts.scm).
+    const bool script = ecmascript(f.language);
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -175,6 +179,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
+                              .decorator = python || script,
                               .global = f.language == "cpp" || f.language == "rust"
                                             ? GlobalPath::after_operator
                                         : ruby ? GlobalPath::after_space
@@ -194,9 +199,6 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
-    // ECMAScript: where a name an import binds is read. It is no local's there, which
-    // leaves no reference (facts.scm).
-    const bool script = ecmascript(f.language);
     // Whose facts say of each receiver that it may be a local.
     const bool marked = go || java || f.language == "scala";
     std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);
@@ -215,6 +217,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
         const auto def = rows.by_name_span.find(key);
         const bool defined = def != rows.by_name_span.end() && !r.delegate &&
+                             r.context != RefContext::association && // `factory :till`, of a Till
                              !(r.key && r.context == RefContext::read) &&
                              !named_by_a_type(rows.kept[def->second]->node);
         if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {
@@ -384,7 +387,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 ? ruby_mixin(r.name, source_, singleton)
             : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
             : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
-                                            : std::uint8_t{0};
+            : context == RefContext::read && (kotlin || java) && behind_colons(source_, r.name)
+                ? std::uint8_t{1}
+            : python && (context == RefContext::read || context == RefContext::type)
+                ? in_annotation(source_, r.name, context, postponed_)
+                : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));
             owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
@@ -397,9 +404,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto handed_on =
             r.delegate ? handed_through(f, *r.delegate, named_around) : std::string{};
         const auto receiver_type = bare_call ? intern(ruby_blocks_around(r.name, source_))
-                                   : !handed_on.empty()  ? intern(handed_on)
-                                   : association         ? intern(association_name(r.name, source_))
-                                   : ts_node_is_null(of) ? StrRef{}
+                                   : !handed_on.empty() ? intern(handed_on)
+                                   : association        ? intern(association_name(r.name, source_))
+                                   : script && receiver.made ? intern(kMade)
+                                   : ts_node_is_null(of)     ? StrRef{}
                                                          : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =

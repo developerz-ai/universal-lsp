@@ -3,10 +3,13 @@
 // after `import * as api from "./api"`. One rule in every language where a file sees of
 // another only what it imports: the module's own export, then members of what that is.
 #include "ambient_modules.hpp"
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/types/rules.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_exports.hpp"
+#include "python_uses.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -100,6 +103,10 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
                 : modules.member(row, *first, outer.substr(dot + 1), RefContext::type, enclosing);
         return o.found();
     };
+    if (self_.language == "python" && dot == std::string_view::npos &&
+        PythonUses(*this).of_library(*first, enclosing)) {
+        return true;
+    }
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
         return self_.imports[row].external && !declared_here(row);
     });
@@ -131,36 +138,13 @@ bool Lookup::binds_module(std::uint32_t row, std::string_view bound) const {
            (!name || exported_name(self_, row, *name).empty());
 }
 
-std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,
-                                     std::string_view spec, const std::vector<FileId>& targets,
-                                     std::string_view item, std::optional<FileId>* submodule) {
-    if (language != "python") {
+std::vector<FileId> Lookup::exporters(std::uint32_t row) const {
+    const auto& targets = self_.imports[row].targets;
+    if (self_.language != "python" || targets.empty()) {
         return targets;
     }
-    // `from pkg import mod`: pkg/mod.py (or pkg/mod/__init__.py) is what `mod` is, and
-    // says no `mod` of its own.
-    const auto package = spec.substr(spec.rfind('.') + 1);
-    std::vector<FileId> out;
-    for (const auto file : targets) {
-        auto path = files.path(file);
-        path = paths::stem(path) == "__init__" ? paths::dirname(path) : path;
-        if (paths::stem(path) == item &&
-            (package.empty() || paths::basename(paths::dirname(path)) == package)) {
-            if (submodule != nullptr) {
-                *submodule = file;
-            }
-        } else {
-            out.push_back(file);
-        }
-    }
-    return out;
-}
-
-std::vector<FileId> Lookup::exporters(std::uint32_t row, std::string_view item,
-                                      std::optional<FileId>* submodule) const {
-    const auto spec = self_.surface().str(self_.surface().imports.spec[row]);
-    return module_exporters(ws_.files, self_.language, spec, self_.imports[row].targets, item,
-                            submodule);
+    // `from pkg import run, till`: pkg/run.py is what `run` may be, and says nothing of `till`.
+    return python_named(ws_, file_, row);
 }
 
 std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclosing, int depth) {
@@ -195,7 +179,62 @@ Outcome Lookup::module_member(std::string_view module, std::string_view name, Re
                               std::uint32_t enclosing) {
     // Not consulted: only an import of this file binds such a name.
     const auto bound = ws_.strings.find(module);
-    return bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
+    auto o = bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
+    if (self_.language == "python") {
+        o = PythonUses(*this).member(std::move(o), module, name, context, enclosing);
+    }
+    if (o.kind != Outcome::Kind::none || module.find('.') == std::string_view::npos) {
+        return o;
+    }
+    const auto files = modules_at(module, enclosing);
+    if (files.empty()) {
+        return o;
+    }
+    o = in_exports(files, name, context);
+    return o.kind == Outcome::Kind::none && context == RefContext::call
+               ? in_exports(files, name, RefContext::read) // `date = wrap(..)`
+               : o;
+}
+
+/// The files of the module that `path` leads to, each step proven: an import binds the first name
+/// to a module, which hands on another as the next (`export * as iso from './iso'`). None: it is
+/// no such path.
+std::vector<FileId> Lookup::modules_at(std::string_view path, std::uint32_t enclosing) {
+    constexpr auto max_names = 16; // a module may hand on itself
+    const auto dot = path.find('.');
+    const auto first = ws_.strings.find(path.substr(0, dot));
+    if (!first || std::ranges::count(path, '.') > max_names ||
+        self_.unseen_names != extract::UnseenNames::es_module) {
+        return {};
+    }
+    std::vector<std::uint32_t> held;
+    const auto rows = imports_in_view(*first, enclosing, held);
+    if (rows.size() != 1 || self_.imports[rows.front()].external) {
+        return {};
+    }
+    auto files = self_.imports[rows.front()].targets;
+    const auto into = [&](std::string_view name) {
+        in_exports(files, name, RefContext::type); // walks there, where another module may have it
+        const auto walk = ws_.export_walks.find(
+            WalkAsked{.files = files, .name = consult(name), .at = extract::kNone});
+        const bool one = walk != ws_.export_walks.end() && walk->second.one_module();
+        files = one ? walk->second.modules : std::vector<FileId>{};
+    };
+    if (const auto item = exported_name(self_, rows.front(), *first);
+        takes_default(self_.surface(), rows.front(), item)) {
+        if (!says_default(files)) {
+            return {};
+        }
+        into(kDefaultExport);
+    } else if (!item.empty() && item != extract::kWholeModule) {
+        into(item);
+    }
+    for (auto at = dot; at != std::string_view::npos && !files.empty();) {
+        const auto next = path.find('.', at + 1);
+        into(path.substr(at + 1, next == std::string_view::npos ? next : next - at - 1));
+        at = next;
+    }
+    return files;
 }
 
 Outcome Lookup::through_path(std::string_view path, std::string_view name, RefContext context,
@@ -235,12 +274,38 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
         return {};
     }
     if (const auto owner = type_at(path, enclosing)) {
-        return Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+        return Outcome::of(self_.unseen_names == extract::UnseenNames::es_module
+                               ? called_on(*owner, name, context)
+                               : member_of(*owner, name, context, 0),
+                           Provenance::resolved);
     }
     // `api.shared.get()`: a variable of the module.
     return held_member(
         module_member(path.substr(0, dot), path.substr(dot + 1), RefContext::read, enclosing), name,
         context);
+}
+
+std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
+    // Of what is named, `Door.open()`, where it is not asked for `this`.
+    const OfSide of(side_, side_ == MemberSide::either ? MemberSide::statics : side_);
+    if (const auto row = constant_beside(rec(owner.file), owner.def); row && of_value(context)) {
+        const SymRef constant{owner.file, *row};
+        if (auto held = held_member(Outcome::of({constant}, Provenance::resolved), name, context);
+            held.found()) {
+            return std::move(held.targets); // `const Kit: Shelf = make({ .. })`: what a Shelf has
+        }
+        owner = constant;
+    }
+    auto found = member_of(owner, name, context, 0);
+    if (found.empty() && context == RefContext::call && self_.callable_fields) {
+        // `Api.load()` of `class Api { static load = () => 1; }`
+        found = member_of(owner, name, RefContext::read, 0);
+        std::erase_if(found, [&](SymRef t) {
+            return t.def == extract::kNone ||
+                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
+        });
+    }
+    return found;
 }
 
 Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefContext context) {
@@ -271,6 +336,29 @@ Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefCont
     in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
     auto o = in.member_of_type(*held, name, context);
     return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
+}
+
+Outcome Lookup::of_made(std::span<const FileId> files, bool by_default, std::string_view name,
+                        RefContext context) {
+    consult(extract::kExports); // `default` is consulted where it is asked for
+    if (files.size() != 1 || rec(files.front()).made == extract::kNone || walks_ >= kMaxWalks) {
+        return {};
+    }
+    const auto file = files.front();
+    const auto& facts = rec(file).surface();
+    const auto& aliases = *facts.namespace_aliases;
+    const auto row = rec(file).made;
+    if (!by_default && facts.str(aliases.name[row]) != extract::kExports) {
+        return {}; // what `require` gives has it as its `default`
+    }
+    Lookup there(ws_, file, facts, consulted_, stems_);
+    there.at_ = aliases.statement[row].begin;
+    there.walks_ = static_cast<std::uint8_t>(walks_ + 1);
+    const auto type = extract::made_of(facts.str(aliases.target[row]));
+    auto o =
+        there.typed({.via = extract::TypeVia::type, .text = type}, name, context, extract::kNone);
+    const bool proven = o.closed || (o.certain() && o.provenance == Provenance::resolved);
+    return proven ? o : Outcome::park();
 }
 
 } // namespace ulsp::analysis::resolve

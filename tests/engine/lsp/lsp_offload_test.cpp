@@ -105,7 +105,7 @@ TEST_F(LspOffload, AnUnsavedBufferSurvivesAndStillWinsOverTheDisk) {
     open(doc, unsaved, "typescript");
     (void)diagnostics(doc, 1); // published: nothing of the opening is still under way
     const auto before = reference_lines(doc);
-    EXPECT_EQ(before, (std::set<std::int64_t>{1, 2})) << "the index's, at the buffer's lines";
+    EXPECT_EQ(before, (std::set<std::int64_t>{1, 2, 3})) << "the one nobody saved yet as well";
     offload();
 
     // Navigation goes through the reloaded index, placed by the buffer's lines.

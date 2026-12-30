@@ -141,14 +141,15 @@ public:
         return named ? of(std::move(*named), false) : Receiver{};
     }
 
-    /// What a call of `function` returns, a read of a field gives.
-    Receiver result(const std::optional<Declared>& function) {
-        if (!function) {
+    /// What a call of `function` returns, a read of a field gives; `on`: the object it is of.
+    Receiver result(const std::optional<Declared>& function,
+                    const std::optional<Declared>& on = {}) {
+        if (!function || ++results_ > kMostResults) {
             return {};
         }
         const auto& there = *function->in.facts;
         const auto type = analysis::extract::held(there.str(there.defs.type[function->def])).type;
-        return value(type, function->in, Owners::around(function->in, function->def));
+        return value(type, function->in, on ? on : Owners::around(function->in, function->def));
     }
 
     /// The member of `on` or of a base of it that a path step names; none when a type
@@ -198,11 +199,12 @@ private:
     }
 
     /// An instance of the type that `spelled` names in `from`: `Store`, `*Store`,
-    /// `Store<T>`, `Store?`.
+    /// `Store<T>`, `Store?`; `itself`, or what `self me()` gives of it.
     Receiver value(std::string_view spelled, const Source& from,
                    const std::optional<Declared>& itself) {
-        if (spelled == analysis::extract::kSelfType) {
-            return itself ? of(*itself, true) : Receiver{};
+        if (const auto end = std::min(spelled.find(' '), spelled.size());
+            spelled.substr(0, end) == analysis::extract::kSelfType) {
+            return itself ? along(spelled.substr(end), of(*itself, true)) : Receiver{};
         }
         spelled = analysis::extract::untagged(spelled);
         constexpr std::string_view kMarks = "&*?! ";
@@ -216,10 +218,10 @@ private:
         return named ? of(std::move(*named), true) : Receiver{};
     }
 
-    /// TypeVia::member_path: `Repo find()`, `Repo . build()`; C++: `s * .m()`.
-    Receiver along(std::string_view path) {
-        Receiver at;
-        bool first = true;
+    /// TypeVia::member_path: `Repo find()`, `Repo . build()`; C++: `s * .m()`. Or its steps
+    /// alone, from `at`.
+    Receiver along(std::string_view path, std::optional<Receiver> at = {}) {
+        path.remove_prefix(at && !path.empty() ? 1 : 0); // the space before them
         while (!path.empty()) {
             const auto space = path.find(' ');
             std::string_view step = path.substr(0, space);
@@ -227,26 +229,25 @@ private:
             if (step.starts_with('@') && step.size() > 1) {
                 continue; // where C++ looks the base up: here, or near enough
             }
-            if (first) {
+            if (!at) {
                 at = base(step);
-                first = false;
             } else if (step == analysis::extract::kClassItself) {
-                at.instance = false;
+                at->instance = false;
             } else if (step != "*" && step != "&") {
                 if (step.size() > 1 && step.starts_with('.')) {
                     step.remove_prefix(1);
                 }
                 const bool instance = step.ends_with("()~.");
                 const auto name = step.substr(0, step.find_first_of("(~"));
-                const auto found = member(at, name);
+                const auto found = member(*at, name);
                 // `new()~.`: an instance of the class, unless it has its own `new`.
-                at = found ? result(found) : instance ? of(at) : Receiver{};
+                at = found ? result(found, at->types.front()) : instance ? of(*at) : Receiver{};
             }
-            if (at.types.size() != 1) {
+            if (at->types.size() != 1) {
                 return {};
             }
         }
-        return at;
+        return at.value_or(Receiver{});
     }
 
     static Receiver of(const Receiver& type) { return {type.types, {}, true}; }
@@ -279,6 +280,9 @@ private:
     const FileFacts& facts_;
     std::uint32_t ref_;
     std::uint32_t at_;
+    /// Types lead to others, and round: `a() { return this.b(); }`, whose `b` gives `this.a()`.
+    static constexpr int kMostResults = 32;
+    int results_ = 0;
 };
 
 std::string_view directory(std::string_view path) {

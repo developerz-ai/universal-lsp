@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <utility>
 #include <variant>
 
@@ -67,13 +68,22 @@ std::string_view java_lang_type(std::string_view name) {
 }
 
 /// TypeScript, JavaScript: `member` has the qualified name of one of class `owner`, and is of
-/// another class: two callbacks of a file each have a `Fake`.
-bool of_another_block(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
+/// another thing: two callbacks of a file each have a `Fake`, and what `const Till = make({ open()
+/// {} })` is made of is nothing of the `interface Till` beside it.
+bool of_a_namesake(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
     const auto& facts = record.surface();
-    const auto cls = facts.defs.parent[member];
-    return record.unseen_names == extract::UnseenNames::es_module && cls != owner &&
-           cls != extract::kNone &&
-           (!facts.block_of(owner).empty() || !facts.block_of(cls).empty());
+    const auto of = facts.defs.parent[member];
+    if (record.unseen_names != extract::UnseenNames::es_module || of == owner ||
+        of == extract::kNone) {
+        return false;
+    }
+    const auto beside = [&](std::uint32_t type, std::uint32_t value) {
+        const auto kind = facts.defs.kind[value];
+        return facts.defs.kind[type] == DefKind::interface &&
+               (kind == DefKind::constant || kind == DefKind::variable);
+    };
+    return !facts.block_of(owner).empty() || !facts.block_of(of).empty() || beside(owner, of) ||
+           beside(of, owner);
 }
 
 std::string_view take_parameter(std::string_view& parameters) {
@@ -242,7 +252,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
         const bool any = !static_only || (elsewhere && !marks_statics(o.language));
         for (const auto row : o.named_beside(owner.def, consult(name))) {
             ++ws_.candidates_examined;
-            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row], reading_) &&
                 !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
@@ -271,7 +281,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             return kind != DefKind::field &&
                    (rust_accepts(context, kind) || rust_value_as_type(context, kind));
         }
-        return (o.members_only ? cpp_accepts : accepts)(context, kind) ||
+        return (o.members_only ? cpp_accepts(context, kind) : accepts(context, kind, reading_)) ||
                (calls_values && (kind == DefKind::enum_member || kind == DefKind::constant));
     };
     std::vector<SymRef> out_of_line;
@@ -283,7 +293,8 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
-        if (e.ref.file == owner.file && of_another_block(o, owner.def, e.ref.def)) {
+        if ((e.ref.file == owner.file && of_a_namesake(o, owner.def, e.ref.def)) ||
+            passed_over(ws_, e.ref, side_, owner.file)) {
             continue;
         }
         if (o.members_only) {
@@ -309,17 +320,7 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
     if (!local.empty()) {
         return local;
     }
-    // A member belongs to its own class declaration even when qualified names coincide.
-    std::erase_if(out_of_line, [&](SymRef member) {
-        const auto& target = rec(member.file);
-        const auto& facts = target.surface();
-        return std::ranges::any_of(target.by_name.find(o.def_name[owner.def]),
-                                   [&](std::uint32_t row) {
-                                       ++ws_.candidates_examined;
-                                       return extract::owns_members(facts.defs.kind[row]) &&
-                                              target.def_qname[row] == o.def_qname[owner.def];
-                                   });
-    });
+    drop_of_another(out_of_line, owner);
     return out_of_line;
 }
 
@@ -341,19 +342,6 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     return found;
 }
 
-std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
-    auto found = member_of(owner, name, context, 0);
-    if (found.empty() && context == RefContext::call && self_.callable_fields) {
-        // `Api.load()` of `class Api { static load = () => 1; }`
-        found = member_of(owner, name, RefContext::read, 0);
-        std::erase_if(found, [&](SymRef t) {
-            return t.def == extract::kNone ||
-                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
-        });
-    }
-    return found;
-}
-
 std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,
                                                        RefContext context, int depth,
                                                        bool static_only) {
@@ -361,7 +349,14 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
         return ruby().member(owner, name, context);
     }
     Asked<std::optional<std::vector<SymRef>>> asked;
-    return find_member(owner, name, context, depth, static_only, asked);
+    auto found = find_member(owner, name, context, depth, static_only, asked);
+    if (reading_ == Reading::value && self_.language == "php" && (!found || found->empty())) {
+        reading_ = Reading::either; // Laravel's `$user->posts` runs `posts()`
+        Asked<std::optional<std::vector<SymRef>>> again;
+        found = find_member(owner, name, context, depth, static_only, again);
+        reading_ = Reading::value;
+    }
+    return found;
 }
 
 std::optional<std::vector<SymRef>>
@@ -386,6 +381,19 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     const Overloads overloads(*this);
     const bool calls = call_ != nullptr && context == RefContext::call;
     auto refused = calls ? overloads.set_aside(found) : std::vector<SymRef>{};
+    // `p.x()` and `Point::x` of `record Point(int x)`, which has that method where it writes none:
+    // before an interface that asks for an `x()`.
+    if (o.language == "java" && (context == RefContext::call || reading_ == Reading::method) &&
+        std::ranges::none_of(found,
+                             [&](SymRef m) { return takes_no_arguments(rec(m.file), m.def); })) {
+        const auto reading = std::exchange(reading_, Reading::value);
+        const auto made = direct_members(owner, name, RefContext::read, static_only);
+        reading_ = reading;
+        std::ranges::copy_if(made, std::back_inserter(found), [&](SymRef member) {
+            return makes_accessor(rec(member.file), member.def) &&
+                   overloads.takes(member) == Tri::yes;
+        });
+    }
     // Kotlin: the extensions written on exactly this class are of its table too, beside
     // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;

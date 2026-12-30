@@ -107,8 +107,9 @@ int main(int argc, char** argv) {
     ulsp::session::WorkspaceRegistry workspaces(std::move(options));
     const ulsp::session::ProcessInfo process{"runner", 0, clock.now(), &clock};
     ulsp::session::Session session(workspaces, args[1], process);
-    if (!session.workspace("").settle({}, std::chrono::minutes{10}).snapshot) {
-        std::cerr << "the index for " << args[1] << " did not load within 10 minutes\n";
+    if (const auto settled = session.workspace("").settle({}, std::chrono::minutes{10});
+        !settled.snapshot || settled.timed_out) {
+        std::cerr << "the index for " << args[1] << " was not whole within 10 minutes\n";
         return 1;
     }
     const auto registry = mcp::code_tools(session, standing, {std::chrono::minutes{10}});

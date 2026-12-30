@@ -561,6 +561,8 @@ jobs:
       # it takes a version at once and serves it minutes later, each package for itself. At 1.0.0
       # the meta package was there 44 s before Linux and almost two minutes before Windows, and who
       # installed in between got a `ulsp` without its program (#429).
+      # Served means its file: 1.5.2 was listed, and in another part of the world the file of Linux
+      # was a 404 six minutes after npm took it. Nobody here can ask there, hence the last wait.
       - name: Publish the platform packages, then the meta package
         working-directory: packed
         run: |
@@ -572,11 +574,14 @@ jobs:
             exit 1
           fi
           spec_of() { tar -xOzf "$1" package/package.json | jq -r '.name + "@" + .version'; }
-          served() { [ "$(npm view "$1" version --prefer-online 2>/dev/null || true)" = "${1##*@}" ]; }
+          listed() { [ "$(npm view "$1" version --prefer-online 2>/dev/null || true)" = "${1##*@}" ]; }
+          served() {
+            listed "$1" && curl -fsSL -o /dev/null "$(npm view "$1" dist.tarball --prefer-online)"
+          }
           publish() {
             local tgz="$1" spec
             spec="$(spec_of "$tgz")"
-            if served "$spec"; then
+            if listed "$spec"; then
               echo "::notice::${spec} is already on npm; skipping"
               return
             fi
@@ -604,6 +609,7 @@ jobs:
             echo "::error::npm took these and does not serve them after 20 minutes: ${late[*]}. The meta package is not published, so nobody can install a ulsp without its program. Look at https://status.npmjs.org, then re-run this job: it goes on from here."
             exit 1
           fi
+          listed "$(spec_of "${meta[0]}")" || sleep 300
           publish "${meta[0]}"
 
   # The official MCP registry lists a stable release once npm has it: it reads the npm
@@ -724,3 +730,12 @@ jobs:
           if [ "$newest" = "$REF_NAME" ] && [ "$pulled" = false ]; then latest=(--latest); fi
           owner="${REPO%%/*}"
           bun run scripts/release/image.ts --dist dist --image "ghcr.io/${owner,,}/ulsp" --version "${REF_NAME#v}" "${latest[@]}"
+
+  # Last: what is public now, got on every system as its users get it. It stops nothing any more.
+  published:
+    name: Published
+    needs: [publish, npm, image]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/published.yml
+    with:
+      version: ${{ github.ref_name }}

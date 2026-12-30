@@ -272,8 +272,12 @@ describe('release + image workflows', () => {
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
+    // A whole workflow may upload one too, unless it only starts when the release is public.
+    const isPublic = (job: Job | undefined): boolean =>
+      needsOf(job).some((id) => id === 'publish' || isPublic(release[id]));
+    const called = (job: Job) => job.uses && !isPublic(job);
     const producers = Object.entries(release)
-      .filter(([id, job]) => id !== 'sign' && (uploads(job) || (job.uses && id !== 'mcp-registry')))
+      .filter(([id, job]) => id !== 'sign' && (uploads(job) || called(job)))
       .map(([id]) => id);
     expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
@@ -385,23 +389,17 @@ describe('release + image workflows', () => {
     expect(needsOf(release.homebrew)).toContain('manifests');
   });
 
-  it('lists a stable engine release in the MCP registry, once npm has it', () => {
-    const call = release['mcp-registry'];
-    expect(call?.uses).toBe('./.github/workflows/mcp-registry.yml');
-    expect(needsOf(call)).toEqual(['npm']);
-    expect(call?.if).toContain("needs.npm.result == 'success'");
-    expect(call?.if).toContain("!contains(github.ref_name, '-')");
-    // A release the registry lacks is listed by hand, one from before this job included.
-    expect(Object.keys(parsed['mcp-registry.yml'].on)).toEqual([
-      'workflow_call',
-      'workflow_dispatch',
-    ]);
-    // Nothing waits for it: a registry that is down holds back no channel.
-    expect(Object.values(release).flatMap(needsOf)).not.toContain('mcp-registry');
-  });
-
   const imageSteps = (release.image as Job).steps;
   const placing = imageSteps.at(-1)?.run ?? '';
+
+  it('gets the release from every public place at the end, and holds no right for it', () => {
+    expect(needsOf(release.published)).toEqual(['publish', 'npm', 'image']);
+    const { permissions, jobs } = Bun.YAML.parse(everyWorkflow['published.yml'] ?? '') as Workflow;
+    expect(permissions).toEqual({ contents: 'read' });
+    const systems = (job?: Job) => job?.strategy?.matrix?.include?.map(({ target }) => target);
+    expect(systems(jobs.get)).toEqual(systems(parsed['release-build.yml'].jobs.install));
+    expect(Object.values(jobs).filter((job) => job.permissions)).toEqual([]);
+  });
 
   it('makes the image of the signed tarballs, and only once the release is published', () => {
     // vX.Y.Z never moves and `latest` is a channel: neither may name a release that stays a draft.

@@ -146,8 +146,15 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     auto tested = field(n, r.present);
     TSNode condition{}; // a `tested` read for truth, not for null
     std::vector<bool> present(r.alternatives.size(), false); // which alternatives it has
+    const auto parts = all(n);
+    const auto behind_a_word = [&](const std::string& name) { // Python `a if c else b`: `else`
+        return index_.field_id(name) == 0 && std::ranges::any_of(parts, [&](const Child& c) {
+                   return !ts_node_is_named(c.node) && name == ts_node_type(c.node);
+               });
+    };
     for (std::size_t i = 0; i < r.alternatives.size(); ++i) {
-        if (r.alternatives[i].find_first_of("*?:=") != std::string::npos) {
+        if (r.alternatives[i].find_first_of("*?:=") != std::string::npos ||
+            behind_a_word(r.alternatives[i])) {
             placed.push_back(part(n, r.alternatives[i]));
             present[i] = !ts_node_is_null(placed.back());
         }
@@ -164,7 +171,7 @@ TermId Generator::branch(TSNode n, const NodeRule& r, int depth) {
     // What the sides after `a` of `a || b` or `a && b` are reached by.
     TermId guard = kNoId;
     auto after = Narrow::after_absent;
-    for (const auto& [c, held] : all(n)) {
+    for (const auto& [c, held] : parts) {
         if (!ts_node_is_named(c)) {
             continue;
         }

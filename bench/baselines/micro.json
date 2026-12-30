@@ -1,6 +1,6 @@
 {
   "corpus": "micro",
-  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145); search_build, search_query: run 49445200417 (PR 287: compressed postings, bounded top-k); types_python: run 51625001613 (PR 418: a loop's variable has a type, and what something else may change gives no certain edge); search_query.allocs: counted for 1.0 (a query keeps its plain words, and which of them stand side by side); load_*: run 51950377346 (PR 488: ten plugins have more rules, Ruby's query file two thirds more); load_haskell, load_julia: run 52060022407 (PR 505: their operators are definitions)",
+  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145); search_build, search_query: run 49445200417 (PR 287: compressed postings, bounded top-k); types_python: run 52460998656 (PR 544: `a or b` and `a if c else b`, skipped before, have a type, and so has what an attribute is given); search_query.allocs: counted for 1.0 (a query keeps its plain words, and which of them stand side by side); load_*: run 51950377346 (PR 488: ten plugins have more rules, Ruby's query file two thirds more); load_haskell, load_julia: run 52060022407 (PR 505: their operators are definitions)",
   "toolchain": "gcc 15.2.0",
   "metrics": {
     "position.instructions": { "value": 211104146, "tolerance": 0.03, "better": "lower" },
@@ -15,9 +15,9 @@
     "search_query.instructions": { "value": 361232708, "tolerance": 0.03, "better": "lower" },
     "search_query.allocs": { "value": 13114, "tolerance": 0.02, "better": "lower" },
     "search_query.alloc_bytes": { "value": 11994634, "tolerance": 0.02, "better": "lower" },
-    "types_python.instructions": { "value": 35367171, "tolerance": 0.03, "better": "lower" },
-    "types_python.allocs": { "value": 12953, "tolerance": 0.02, "better": "lower" },
-    "types_python.alloc_bytes": { "value": 2373851, "tolerance": 0.02, "better": "lower" },
+    "types_python.instructions": { "value": 40258191, "tolerance": 0.03, "better": "lower" },
+    "types_python.allocs": { "value": 15317, "tolerance": 0.02, "better": "lower" },
+    "types_python.alloc_bytes": { "value": 3113663, "tolerance": 0.02, "better": "lower" },
     "load_astro.instructions": { "value": 986299, "tolerance": 0.25, "better": "lower" },
     "load_astro.allocs": { "value": 279, "tolerance": 0.25, "better": "lower" },
     "load_astro.alloc_bytes": { "value": 64554, "tolerance": 0.25, "better": "lower" },

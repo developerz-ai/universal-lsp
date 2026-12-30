@@ -59,21 +59,24 @@ public:
     /// The tests that may use `node` by a guessed edge of its own, with where they write its name.
     void add_guesses_of(std::uint32_t node) {
         const auto name = snap_.symbols().name(snap_.graph().ref(node).row);
+        std::map<std::uint32_t, std::vector<std::uint32_t>> users; // by file
         for (const QueryEdge& e : uses_of(snap_, node)) {
             const NodeRef& user = snap_.graph().ref(e.node);
-            if (!is_dependency(e.kind) || certain(e) || e.node == node ||
-                proven_.contains(user.file) || !tests_.covers(user.file, user.row)) {
-                continue;
+            if (is_dependency(e.kind) && !certain(e) && e.node != node &&
+                !proven_.contains(user.file) && tests_.covers(user.file, user.row)) {
+                users[user.file].push_back(e.node);
             }
+        }
+        for (const auto& [file, nodes] : users) {
             std::vector<ReferenceSite> sites;
             if (files_.size() < most_with_lines) {
-                sites_in_source(snap_, e.node, name, false, sites);
+                sites_in_sources(snap_, nodes, name, false, sites);
             }
             for (const auto& site : sites) {
-                add(user.file, site.line, TestClue::guessed_edge);
+                add(file, site.line, TestClue::guessed_edge);
             }
             if (sites.empty()) {
-                add(user.file, std::nullopt, TestClue::guessed_edge);
+                add(file, std::nullopt, TestClue::guessed_edge);
             }
         }
     }

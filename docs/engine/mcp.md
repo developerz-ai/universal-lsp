@@ -415,8 +415,15 @@ languages too, a "none" names those that were read, and says nothing of the othe
 An import of the name is no line of its own where a proven edge from the same file is: that use
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
-`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
-An import that may take it from somewhere else is listed as unexplained.
+`from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`,
+`use super::Open` in a `mod tests` of the file itself, `import Shop.Till, only: [open: 1]`. It goes
+by the definition, not by the file: of a `make` beside a `Button.make`, `import { make }` takes the
+first alone.
+What a file hands on whole counts too (`export * from './a'`, `from .a import *`, but for a
+`_name`, which Python hands on for an `__all__` alone). An import that may take it from somewhere
+else is listed as unexplained, also where its module, or one behind a file that hands on, is a file
+the index has not (`./gen/till`, which git ignores), and where it takes another of the name with it
+(`import com.shop.total` of two `total`). One that takes another alone is no use and not told of.
 `rename` and `edit_symbol` go by every import.
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged
@@ -474,7 +481,8 @@ dependents are by file, each path once: first how many each file has, then
 
 `relations` ends the line of a user with where the use is, `at line 9` or `at lines 9, 14`, in the
 user's file; for `callees`, `at line 9 of the subject`. A name written twice on one line is one
-place: `app/a.py:3 (2 uses)`.
+place: `app/a.py:3 (2 uses)`. A function that is proven to call `till().open()` may write
+`other().open()` as well: `at line 9; uncertain at line 10`. The edge is proven by line 9 alone.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
@@ -512,14 +520,26 @@ call the same: its constructors in Java, C#, Dart and C++, its destructor, and t
 before a C++ member that stands outside it (`int Gate::run() {}`). A handle of one of them
 renames the type: none is renamed alone. An import statement that is proven to take the symbol is
 written too, also where its file only hands the name on: `export { open as start } from './a'`
-keeps `start`.
+keeps `start`. So does a name that a module chose and that is spelled as the symbol's:
+`export { start as open }`, or `pub use a::start as open;`, stays, and with it the imports and calls
+of who has it from there. A default export has no name, so `export { default as open }` is written.
+
+**Two of one name.** Two modules may each have a `Till.undock`, and one class a field, a static
+method or an overload beside the method. `till.undock()` is of the `Till` that is renamed where the
+name `Till` is proven to mean that one in this file, and it has nothing else called `undock`; where
+the resolver does not tell, it is listed (`engine/src/index/name_owners.cpp`). It tells a field from a
+method in Java, Kotlin, PHP and Rust, where `this.undock` is the one and `this.undock()` the other. Whatever found a place,
+one that is proven to mean a definition which stays is not written, `allow_heuristic` or not: the
+answer lists it under `left as they are, proven to mean another symbol of the name`
+(`engine/src/index/proven_elsewhere.hpp`).
 
 In JavaScript, TypeScript and Lua who imports a file calls a function by the key of what the file
 hands out (`module.exports = { run }`, `exports.run = run`, `export default { run }`, `const api =
 { run }; module.exports = api`, Lua's `M.run = run; return M`), which is a name of its own. It goes
 along, `{ start }`, exactly when a use through that file is written with it (`m.run()`). When nothing
 here takes it, it stays, `{ run: start }`, for a framework or a library's user may: the answer lists
-such an `exports.run`. A file that hands the function out in no way known (`expose(module, { run })`)
+such an `exports.run`. A key that is the definition itself (`exports.run = () => {}`, Lua's
+`function M.run()`) is renamed as one, and with it each `exports.run()` in the file. A file that hands the function out in no way known (`expose(module, { run })`)
 does not prove the uses of its importers: they are listed, and `apply` is refused without
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
@@ -764,10 +784,9 @@ has its turn, and the files to show are read before the first. `impact` and `sym
 time the same way. The summary's `source for 5` counts the symbols of which the answer has at least
 the first line; the others are under `Not shown above`.
 
-A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
-certain edge, from a scope that writes the name in more than one way, and stands in a file
-past the 1 MiB: nothing speaks against it, and `explore` did not look. The heading counts
-both.
+A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` stands in a
+function with a proven use of the symbol, is not proven itself, and is in a file past the 1 MiB:
+nothing speaks against it, and `explore` did not look. The heading counts both.
 
 A container that several files open (a C# partial class, a Ruby class) is one symbol in both
 sections, at the place that was ranked first, and used wherever any of its places is.

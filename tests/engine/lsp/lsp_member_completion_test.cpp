@@ -22,6 +22,13 @@ void PrintTo(const Case& c, std::ostream* out) {
     *out << c.name;
 }
 
+/// `far` of B gives what `me` of A gives, the object: each class in a file of its own.
+const std::map<std::string, std::string> kThis{
+    {"src/above.ts", "export class A {\n  me() { return this; }\n}\n"},
+    {"src/below.ts", "import { A } from \"./above\";\n"
+                     "export class B extends A {\n  far() { return this.me(); }\n}\n"
+                     "export class C extends B {\n  low() {}\n}\n"}};
+
 const std::vector<Case>& cases() {
     static const std::vector<Case> kCases{
         {"TypeScript",
@@ -97,6 +104,31 @@ const std::vector<Case>& cases() {
          "export function go() {\n  const service = new Service();\n  service.|\n}\n",
          {"repo", "run"},
          "(Service)"},
+        {"TypeScriptThisIsTheObject",
+         "src/me.ts",
+         "typescript",
+         "import { C } from \"./below\";\nexport function run(c: C) {\n  c.me().|\n}\n",
+         {"low", "far", "me"},
+         "",
+         kThis},
+        {"TypeScriptThisThroughAClassBetween",
+         "src/far.ts",
+         "typescript",
+         "import { C } from \"./below\";\nexport function run(c: C) {\n  c.far().|\n}\n",
+         {"low", "far", "me"},
+         "",
+         kThis},
+        // Broken code, for no class extends itself: a type that leads to another, and round.
+        {"TypeScriptTypesThatGoRound",
+         "src/round.ts",
+         "typescript",
+         "import { X } from \"./x\";\nexport function run(x: X) {\n  x.a().|\n}\n",
+         {},
+         "",
+         {{"src/x.ts", "import { Y } from \"./y\";\n"
+                       "export class X extends Y {\n  a() { return this.b(); }\n}\n"},
+          {"src/y.ts", "import { X } from \"./x\";\n"
+                       "export class Y extends X {\n  b() { return this.a(); }\n}\n"}}},
         {"TypeScriptEnum",
          "src/en.ts",
          "typescript",

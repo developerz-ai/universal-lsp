@@ -6,9 +6,12 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 
 /** mcp-registry.yml's publishing step, run as written, on a `gh` and a publisher that are stubs. */
-const workflow = Bun.YAML.parse(
-  await Bun.file(`${REPO_ROOT}/.github/workflows/mcp-registry.yml`).text(),
-) as { jobs: { publish: { steps: Array<{ name?: string; run?: string }> } } };
+const parsed = async (name: string) =>
+  Bun.YAML.parse(await Bun.file(`${REPO_ROOT}/.github/workflows/${name}`).text());
+const workflow = (await parsed('mcp-registry.yml')) as {
+  on: Record<string, unknown>;
+  jobs: { publish: { steps: Array<{ name?: string; run?: string }> } };
+};
 const script = workflow.jobs.publish.steps.find((step) => step.name === 'Publish')?.run ?? '';
 
 /** The step at `tag`, when the release's server.json says `version`. */
@@ -50,6 +53,21 @@ exit ${publishExit}`,
 }
 
 describe('mcp-registry.yml', () => {
+  it('lists a stable engine release, once npm has it', async () => {
+    type Job = { uses?: string; if?: string; needs?: string | string[] };
+    const release = ((await parsed('release.yml')) as { jobs: Record<string, Job> }).jobs;
+    const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
+    const call = release['mcp-registry'];
+    expect(call?.uses).toBe('./.github/workflows/mcp-registry.yml');
+    expect(needsOf(call)).toEqual(['npm']);
+    expect(call?.if).toContain("needs.npm.result == 'success'");
+    expect(call?.if).toContain("!contains(github.ref_name, '-')");
+    // A release the registry lacks is listed by hand, one from before this job included.
+    expect(Object.keys(workflow.on)).toEqual(['workflow_call', 'workflow_dispatch']);
+    // Nothing waits for it: a registry that is down holds back no channel.
+    expect(Object.values(release).flatMap(needsOf)).not.toContain('mcp-registry');
+  });
+
   it("publishes the release's server.json, after the login", async () => {
     const { code, calls, published } = await publish('v1.5.2', '1.5.2');
     expect(code).toBe(0);

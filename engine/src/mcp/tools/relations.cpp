@@ -140,9 +140,11 @@ std::vector<std::vector<std::size_t>> lines_of(const indexer::IndexSnapshot& sna
 
 /// `  at lines 9, 14` for each of `lines`: where the listed symbol uses the one it is reached
 /// from, or the subject uses it. An agent opens that next. "" where the use is of a hop between
-/// two others, a line tells of several, or the subject has several places to use it at.
+/// two others, a line tells of several, or the subject has several places to use it at. `group`:
+/// walk()'s.
 std::vector<std::string> where_used(const ToolEnv& env, indexer::SymbolNodes start,
-                                    std::string_view direction, const std::vector<Reached>& reached,
+                                    indexer::SymbolNodes group, std::string_view direction,
+                                    const std::vector<Reached>& reached,
                                     std::span<const std::vector<std::size_t>> lines) {
     const bool in = incoming(direction);
     std::vector<std::string> out(lines.size());
@@ -152,12 +154,13 @@ std::vector<std::string> where_used(const ToolEnv& env, indexer::SymbolNodes sta
         const Reached& r = reached[lines[i].front()];
         if (lines[i].size() == 1 && indexer::is_dependency(r.edge.kind) &&
             (in || (start.size() == 1 && r.from == start.front()))) {
-            edges.push_back(in ? indexer::UseEdge{r.node, r.from}
-                               : indexer::UseEdge{r.from, r.node});
+            edges.push_back(
+                {in ? r.node : r.from, in ? r.from : r.node, indexer::proof_of(r.edge)});
             at.push_back(i);
         }
     }
-    const auto used = indexer::use_lines(*env.snap, edges, detail::name_scan(env, 1));
+    const auto used = indexer::use_lines(*env.snap, edges, detail::name_scan(env, 1),
+                                         in ? group : indexer::SymbolNodes{});
     for (std::size_t k = 0; k < at.size(); ++k) {
         out[at[k]] = render::use_lines(used[k], !in);
     }
@@ -286,7 +289,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     for (const auto& r : reached) {
         uncertain += r.uncertain ? 1U : 0U;
     }
-    const auto used_at = where_used(env, start, p.direction, reached,
+    const auto used_at = where_used(env, start, group, p.direction, reached,
                                     std::span(lines).subspan(pg.begin, pg.end - pg.begin));
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
         const auto& r = reached[lines[i].front()];

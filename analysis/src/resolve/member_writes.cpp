@@ -1,6 +1,7 @@
 #include "member_writes.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "paths.hpp"
 #include "records.hpp"
 #include "workspace.hpp"
 
@@ -42,8 +43,71 @@ std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiv
     return d;
 }
 
-/// The name of the class whose instance row `r` writes a member of, or MemberWrite::any.
-Sid written_on(StringPool& strings, const FileRecord& record, std::uint32_t r) {
+/// What stands behind the last dot or space of `path`; all of it where there is none.
+std::string_view last_name(std::string_view path) {
+    return path.substr(path.find_last_of(" .") + 1); // npos + 1 is 0
+}
+
+/// Python: the modules whose variables a file may write, `till.api = other`. An import names one,
+/// `import_module()` and `sys.modules` give any. A parameter, an element or an attribute that
+/// nothing says is a module is taken for none (docs/analysis/known-limits.md).
+class Modules {
+public:
+    Modules(StringPool& strings, const extract::FileFacts& facts)
+        : strings_(strings), facts_(facts) {
+        const auto& im = facts.imports;
+        for (std::uint32_t i = 0; i < im.size(); ++i) {
+            for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+                const auto bound = facts.str(im.bound_names[k]);
+                const auto exported = facts.str(im.exported_names[k]);
+                const auto head = bound.substr(0, bound.find('.'));
+                named_[head].push_back(head != bound      ? head // `import shop.till`
+                                       : exported.empty() ? last_name(facts.str(im.spec[i]))
+                                                          : exported);
+            }
+        }
+    }
+
+    /// Those that row `r` may write a variable of (MemberWrite::on).
+    std::vector<Sid> at(std::uint32_t r) const {
+        const auto on = facts_.str(facts_.refs.receiver[r]);
+        std::vector<Sid> out;
+        if (const auto known = named_.find(on.substr(0, on.find('.'))); known != named_.end()) {
+            for (const auto name : known->second) { // `shop.till.api = other` is of `till`
+                out.push_back(named(on.find('.') == std::string_view::npos ? name : last_name(on)));
+            }
+        }
+        const auto path = extract::held(facts_.str(facts_.refs.receiver_type[r])).type;
+        const auto maker = last_name(path);
+        constexpr std::array<std::string_view, 5> makers{
+            "import_module", "__import__", "ModuleType", "module_from_spec", "importorskip"};
+        if (path.starts_with("sys . modules ") ||
+            std::ranges::find(makers, maker.substr(0, maker.find("()"))) != makers.end()) {
+            out.push_back(MemberWrite::any);
+        } else if (path.find(" . ") == path.find(' ') && maker != path &&
+                   path.find_first_of(")'") == std::string_view::npos) {
+            out.push_back(named(maker)); // `x = shop.till`
+        }
+        return out;
+    }
+
+private:
+    Sid named(std::string_view name) const { return MemberWrite::of_module(strings_.intern(name)); }
+
+    StringPool& strings_;
+    const extract::FileFacts& facts_;
+    /// By the first name an import binds: what each module it may be is called.
+    FlatMap<std::string_view, std::vector<std::string_view>> named_;
+};
+
+/// `till` of `shop/till.py` and of `shop/till/__init__.py`.
+std::string_view module_name(std::string_view path) {
+    return paths::stem(paths::stem(path) == "__init__" ? paths::dirname(path) : path);
+}
+
+/// The name of the class whose instance row `r` writes a member of, or one of the two that
+/// MemberWrite has for none.
+Sid whose(StringPool& strings, const FileRecord& record, std::uint32_t r) {
     const auto& facts = record.surface();
     if (record.language == "lua") {
         // `api = other`, `_G.api = other`; no `class` says what any other object is.
@@ -53,18 +117,20 @@ Sid written_on(StringPool& strings, const FileRecord& record, std::uint32_t r) {
     if (const auto own = own_class(facts, facts.str(facts.refs.receiver[r]), r); own != kNone) {
         return strings.intern(facts.str(facts.defs.name[own]));
     }
+    const auto unknown =
+        speech(record.language) == "python" ? MemberWrite::object : MemberWrite::any;
     // `box = Box(); box.api = other`, of a class this file defines: no alias of another's.
     const auto type = facts.str(facts.refs.receiver_type[r]);
     if (facts.refs.receiver_via[r] != extract::TypeVia::type || type.empty() ||
         !extract::held(type).members.empty()) {
-        return MemberWrite::any;
+        return unknown;
     }
     const auto whole = extract::wrapped(extract::untagged(type)).type;
     const auto name = strings.intern(whole.substr(whole.find_last_of(".:") + 1)); // npos + 1 is 0
     const auto rows = record.by_name.find(name);
     const bool here = std::ranges::any_of(
         rows, [&](std::uint32_t d) { return extract::names_type(facts.defs.kind[d]); });
-    return here ? name : MemberWrite::any;
+    return here ? name : unknown;
 }
 
 template <class T>
@@ -176,12 +242,14 @@ Member parted(std::string_view member) {
     return {.klass = path.substr(path.find_last_of(".:") + 1), .name = member.substr(dot + 1)};
 }
 
-/// Whether `count` files but `except` write `name` on an object of no class they tell. Of a saved
-/// workspace no more files are read than it takes: of a common name one or two.
-bool written_on_any(Workspace& ws, Sid name, Sid spoken, FileId except, std::size_t count) {
-    std::size_t files = 0; // MemberWrites has a write of no class once for each file
-    const auto enough = [&](FileId file, Sid on) {
-        if (on == MemberWrite::any && file != except && ws.records[file].speech == spoken) {
+/// Whether `count` files but `except` write `name` on what may be anything, or `on` that
+/// (MemberWrite::on). Of a saved workspace no more files are read than it takes: of a common name
+/// one or two.
+bool written_on_any(Workspace& ws, Sid name, Sid on, Sid spoken, FileId except, std::size_t count) {
+    std::size_t files = 0; // MemberWrites has a write of MemberWrite::any once for each file
+    const auto enough = [&](FileId file, Sid whose) {
+        if ((whose == MemberWrite::any || whose == on) && file != except &&
+            ws.records[file].speech == spoken) {
             ++files;
         }
         return files >= count;
@@ -192,9 +260,9 @@ bool written_on_any(Workspace& ws, Sid name, Sid spoken, FileId except, std::siz
         }
     }
     while (const auto file = ws.join_one_with(name)) {
-        if (std::ranges::binary_search(ws.records[*file].member_writes,
-                                       MemberWrite{.member = name}) &&
-            enough(*file, MemberWrite::any)) {
+        const auto writes = std::ranges::equal_range(ws.records[*file].member_writes, name, {},
+                                                     &MemberWrite::member);
+        if (std::ranges::any_of(writes, [&](const auto& w) { return enough(*file, w.on); })) {
             return true;
         }
     }
@@ -220,11 +288,19 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         }
         return relations->share(on);
     };
-    if (written_on_any(ws, name, spoken, home, 1)) {
+    // In Python what is of no class is a variable of the module.
+    const auto unknown =
+        member.klass.empty()
+            ? MemberWrite::of_module(ws.strings.intern(module_name(ws.files.path(home))))
+            : MemberWrite::object;
+    if (written_on_any(ws, name, unknown, spoken, home, 1) ||
+        (member.klass.empty() && // the module writes its own by an import of itself
+         std::ranges::binary_search(ws.records[home].member_writes,
+                                    MemberWrite{.member = name, .on = unknown}))) {
         return true;
     }
     for (const auto& w : ws.member_writes.writers(name)) { // all of them, now
-        if (w.on != MemberWrite::any && ws.records[w.file].speech == spoken &&
+        if (MemberWrite::of_class(w.on) && ws.records[w.file].speech == spoken &&
             may_be(w.file, w.on)) {
             return true;
         }
@@ -283,10 +359,21 @@ std::vector<MemberWrite> member_writes(StringPool& strings, const FileRecord& re
         return out;
     }
     const auto& facts = record.surface();
+    std::optional<Modules> modules;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (writes_member(facts, r)) {
-            out.push_back({.member = strings.intern(facts.str(facts.refs.name[r])),
-                           .on = written_on(strings, record, r)});
+        if (!writes_member(facts, r)) {
+            continue;
+        }
+        const auto member = strings.intern(facts.str(facts.refs.name[r]));
+        const auto on = whose(strings, record, r);
+        out.push_back({.member = member, .on = on});
+        if (on == MemberWrite::object) {
+            if (!modules) {
+                modules.emplace(strings, facts);
+            }
+            for (const auto each : modules->at(r)) {
+                out.push_back({.member = member, .on = each});
+            }
         }
     }
     sort_once(out);
@@ -360,7 +447,7 @@ std::span<const MemberWrites::Kin> MemberWrites::heirs(Sid base) const {
 }
 
 bool written_by_two(Workspace& ws, Sid name, FileId except) {
-    return written_on_any(ws, name, ws.records[except].speech, except, 2);
+    return written_on_any(ws, name, MemberWrite::any, ws.records[except].speech, except, 2);
 }
 
 bool kin_in_doubt(Workspace& ws, FileId file, Sid klass) {
@@ -384,6 +471,23 @@ bool written_elsewhere(Workspace& ws, FileId home, std::string_view members,
         }
     }
     return false;
+}
+
+bool written_by_others(Workspace& ws, FileId home, std::uint32_t offset, std::string_view members,
+                       FlatSet<Sid>& consulted) {
+    if (members.empty()) {
+        return false;
+    }
+    if (home != ws.asking) { // an offset says nothing of another file's strings
+        return written_elsewhere(ws, home, members, consulted);
+    }
+    const auto known = ws.written_here.find(offset);
+    if (known != ws.written_here.end()) {
+        return known->second; // and all that it depends on is among the file's by then
+    }
+    const bool out = written_elsewhere(ws, home, members, consulted);
+    ws.written_here.emplace(offset, out);
+    return out;
 }
 
 } // namespace ulsp::analysis::resolve

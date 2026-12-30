@@ -30,6 +30,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
+using ulsp::test::spit;
 using ulsp::update::detect_manager;
 using ulsp::update::Manager;
 
@@ -38,11 +39,6 @@ std::string slurp(const fs::path& path) {
     std::stringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-void spit(const fs::path& path, std::string_view bytes) {
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
 }
 
 TEST(EngineUpdateLocation, DetectsPackageManagersByPath) {

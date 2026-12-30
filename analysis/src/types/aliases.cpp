@@ -1,5 +1,6 @@
 // Types by another name or in another place: `type A = B`, read where it is first used, and
 // Rust's `impl<T> Shelf<T>`, which adds to a type declared elsewhere.
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -10,7 +11,8 @@ namespace ulsp::analysis::types::detail {
 
 bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    if (!r.field.empty() || annotation_rule(body) == nullptr) {
+    const bool member = script() && parse::type_of(body) == "lookup_type";
+    if (!r.field.empty() || (annotation_rule(body) == nullptr && !member)) {
         return false; // an object type: members, read like a class body
     }
     if (rules_.style == Style::rust) {
@@ -29,6 +31,26 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
         scope.aliases.emplace(name, store_.unknown());
     }
     return true;
+}
+
+bool Generator::type_alone(TSNode n) const {
+    const auto type = parse::type_of(n);
+    return rules_.style == Style::typescript && scopes_.size() > 1 &&
+           (type == "interface_declaration" || type == "type_alias_declaration");
+}
+
+bool Generator::type_hides(std::string_view name) const {
+    for (auto i = scopes_.size(); i-- > 1;) {
+        const auto& s = scopes_[i];
+        if (s.names.contains(name)) {
+            return false;
+        }
+        if (s.nominals.contains(name) || s.aliases.contains(name) ||
+            s.pending_aliases.contains(name)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 TermId Generator::expand_alias(std::size_t scope, std::string_view name, int depth) {

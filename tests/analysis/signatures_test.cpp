@@ -66,6 +66,107 @@ TEST(Signatures, KotlinAndSwift) {
             {"func f(a: Int, to b: String, _ c: [Int]) {}", "(a:Int,to:String,_:[Int])"}});
 }
 
+/// Defs::parameters of every definition of `text` called `f`, one behind the other.
+std::string typescript(const std::string& text) {
+    const auto facts = test::extract("typescript", text);
+    std::string out;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.str(facts.defs.name[d]) == "f") {
+            out += (out.empty() ? "" : " ") + std::string(facts.parameters_of(d)) + ";";
+        }
+    }
+    return out;
+}
+
+TEST(Signatures, TypeScriptSaysWhatAFunctionThatItTakesIsCalledWith) {
+    const std::vector<Case> cases{
+        {"function f(a: Deps, b: number, c?: Rule[]) {}", "(Deps,,Array<Rule>);"},
+        {"function f(cb: (c: Ctx, n: number) => void) {}", "(()<Ctx,>);"},
+        {"function f(cb: (this: Till, c: Ctx) => void) {}", "(()<Ctx>);"},
+        {"const f = (cb: ((c: Ctx) => void) | undefined) => {};", "(()<Ctx>);"},
+        {"function f(a: A | B | null, b: A | string, c: A | A) {}", "(|<A,B>,|<A,->,A);"},
+        // What the call decides, or nobody can say, is not told; nor is a union with such a part.
+        {"function f<T>(all: T[], cb: (x: T) => void) {}", ";"},
+        {"function f<T extends Row>(one: T, cb: (x: T) => void) {}", "(Row,);"},
+        {"function f(a: Row, cb: <T>(x: T, c: Ctx) => void) {}", "(Row,);"},
+        {"function f(a: Row, b: A | any, c: A | M[\"x\"]) {}", "(Row,,);"},
+        // One written in place says where it is, from the name on, and how long.
+        {"function f(p: { a: Scene }) {}", "({}:+5:12);"},
+        {"const f = (p: { a: Scene }) => {};", "({}:+8:12);"},
+        {"function f(cb: (p: { a: Scene }, q: {}) => void) {}", "(()<{}:+10:12,>);"},
+        {"function f(a: A | { b: B } | { c: C }) {}", "(|<A,->);"},
+        // The body of several signatures is none that a call sees.
+        {"function f(a: Row): void;\nfunction f(a: any) {}", "(Row); (:-);"},
+        {"export function f(a: Row): void;\n// both\nexport function f(a: any) {}", "(Row); (:-);"},
+        {"class A { f(a: Row): void; f(a: any) {} g(a: Row): void; }", "(Row); (:-);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
+// `(...args) => {}` crashed the extraction: the type of a rest parameter was read, and it has none.
+TEST(Signatures, TypeScriptTakesARestParameterWithoutAType) {
+    const std::vector<Case> cases{
+        {"const f: G = (...args) => {};", "(:G);"},
+        {"class A { f: G = (...args) => {}; }", "(:G);"},
+        {"class A { f(...args) {} }", ";"},
+        {"function f(a: Row, ...args) {}", "(Row,...);"},
+        {"function f(a: Row, cb: (...args) => void) {}", "(Row,);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
+TEST(Signatures, TypeScriptTakesATupleForSoManyParameters) {
+    const std::vector<Case> cases{
+        {"function f(...args: [Auth, /* or */ Handler]) {}", "(Auth,Handler);"},
+        {"function f(...args: [Auth, ...Handler[]]) {}", "(Auth,...Array<Handler>);"},
+        {"function f(a: Row, ...args: [b: Auth, ...all: Handler[]]) {}",
+         "(Row,Auth,...Array<Handler>);"},
+        {"function f(...args: [Auth, ...Handlers]) {}", "(Auth,...Handlers);"},
+        {"function f(...args: [Auth, ...string[]]) {}", "(Auth,...);"},
+        // Which place the last has, the call says.
+        {"function f(...args: [...Handler[], Auth]) {}", "(...Array<|<Handler,Auth>>);"},
+        {"function f(...args: [...[Auth, Handler], Row]) {}", "(Auth,Handler,Row);"},
+        {"function f(...args: [Row, ...all: [b: Auth, ...Handler[]]]) {}",
+         "(Row,Auth,...Array<Handler>);"},
+        {"function f(...args: [...[...Handler[]], Auth]) {}", "(...Array<|<Handler,Auth>>);"},
+        {"function f(...args: [Auth, ...Handler[], Handler]) {}", "(Auth,...Array<Handler>);"},
+        {"function f(...args: [Auth, ...Handlers, Handler]) {}", "(Auth,...);"},
+        {"interface f { (h: A): void; (...h: [B, ...A[]]): void }", "(|<A,B>,...Array<A>);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
+TEST(Signatures, TypeScriptSaysHowAValueOfATypeIsCalled) {
+    const std::vector<Case> cases{
+        {"type f = (c: Ctx, next: Next) => void;", "(Ctx,Next);"},
+        {"type f<E, P extends string> = G<E, P> | M | undefined;", "(:|<G<=>,M>);"},
+        {"type f<E> = G<E>;", "(:G<=>);"},
+        {"type f = G;", ";"}, // its base says so
+        {"type f = { a: A };", "(:-);"},
+        {"type f = A & B;", ";"},
+        {"interface f { a: A }", ";"},
+        {"interface f<T> { (listener: (e: T) => void, all?: any[]): void }", "(()<=>,);"},
+        // In each place what any of the signatures takes.
+        {"interface f<E> { (h: H<E>): void; (path: string, ...h: H<E>[]): void }",
+         "(|<H<=>,->,...Array<H<=>>);"},
+        {"interface f { (h: A): void; (...h: [A, A]): void }", "(A,A);"},
+        {"interface f { (h: A): void; (h: any): void }", ";"},
+        {"class A { f?: (c: Ctx) => void; }", "(Ctx);"},
+        {"class A { f: G = (c) => {}; }", "(:G);"},
+        {"class A { f: G; }", ";"}, // its Defs::type says so
+        {"interface A { f?: G | ((c: Ctx) => void) }", "(:|<G,()<Ctx>>);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
 TEST(Signatures, GoKeepsTheResults) {
     expect("go", "package p\n\ntype T struct{}\n\n", "\n",
            {{"func (t T) f() {}", "()()"},

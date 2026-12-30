@@ -4,15 +4,39 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/operator_names.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/resolve/whole_names.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <array>
+#include <deque>
+#include <iterator>
+#include <set>
 
 namespace ulsp::indexer {
 
+using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
+
+bool hidden_by_another(const analysis::extract::FileFacts& facts, std::string_view name,
+                       std::uint32_t at, std::span<const std::uint32_t> ours) {
+    using analysis::extract::DefKind;
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (facts.str(defs.name[d]) != name || defs.kind[d] == DefKind::method ||
+            defs.kind[d] == DefKind::field || !analysis::extract::given_alone(facts, d).empty()) {
+            continue; // no bare name means a member
+        }
+        const auto seen = analysis::extract::seen_within(facts, d);
+        if (seen.begin <= at && at < seen.end && std::ranges::find(ours, d) == ours.end()) {
+            return true;
+        }
+    }
+    return false;
+}
 
 std::string_view last_part(std::string_view chain) {
     const auto at = chain.find_last_of(".:\\> \t\r\n");
@@ -52,6 +76,39 @@ bool enforces_private(std::string_view language) {
 bool holds_anything(std::string_view language) {
     return language == "python" || language == "javascript" || language == "lua" ||
            language == "ruby" || language == "php";
+}
+
+bool fields_are_apart(std::string_view language) {
+    constexpr std::array<std::string_view, 4> those{"java", "kotlin", "php", "rust"};
+    return std::ranges::find(those, language) != those.end();
+}
+
+bool files_are_modules(std::string_view language) {
+    return language == "python" || speech(language) == speech("typescript");
+}
+
+bool says_whole_names(std::string_view language) {
+    constexpr std::array<std::string_view, 6> those{"java", "kotlin", "scala",
+                                                    "php",  "csharp", "elixir"};
+    return std::ranges::find(those, language) != those.end();
+}
+
+std::vector<Row> named_whole(const IndexSnapshot& snap, std::string_view name,
+                             std::string_view language, std::string_view spec) {
+    const auto& t = snap.symbols();
+    std::vector<Row> out;
+    for (const Row row : snap.exact(name)) {
+        const Row up = t.parent[row];
+        if (t.name(row) == name && speech(t.language(row)) == speech(language) &&
+            // Most methods are of a type that it does not say: their files are not looked at.
+            (up == analysis::index::SymbolTable::kNoRow ||
+             spec.find(t.name(up)) != std::string_view::npos) &&
+            analysis::resolve::declares_import(
+                snap.files()[snap.row_file(row)]->extracted->surface(), snap.row_def(row), spec)) {
+            out.push_back(row);
+        }
+    }
+    return out;
 }
 
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
@@ -130,18 +187,118 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
 }
 
 namespace {
+constexpr std::size_t kMostBases = 256;
+} // namespace
 
-/// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
-/// what is written before its name, and in no definition of another kind is anything read there.
-bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint32_t def) {
-    const auto begin = facts.defs.range[def].bytes.begin;
-    const auto end = facts.defs.name_range[def].bytes.begin;
-    return std::ranges::any_of(facts.refs.range, [&](const analysis::extract::Range& r) {
-        return begin <= r.bytes.begin && r.bytes.begin < end;
-    });
+std::vector<std::string_view> built_on(const IndexSnapshot& snap, std::string_view type,
+                                       std::string_view until) {
+    const auto& t = snap.symbols();
+    const auto& g = snap.graph();
+    std::deque<std::uint32_t> queue;
+    for (const Row row : snap.exact(type)) {
+        if (t.name(row) == type && names_type(t.kind[row])) {
+            queue.push_back(snap.row_node(row));
+        }
+    }
+    std::set<std::uint32_t> seen;
+    std::vector<std::string_view> out;
+    while (!queue.empty() && out.size() < kMostBases) {
+        const auto node = queue.front();
+        queue.pop_front();
+        if (!seen.insert(node).second) {
+            continue;
+        }
+        const auto row = g.ref(node).row;
+        out.push_back(row == kNoIndex ? std::string_view{} : t.name(row));
+        if (!until.empty() && out.back() == until) {
+            break;
+        }
+        for (const QueryEdge& e : g.out(node)) {
+            if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
+                e.kind == EdgeKind::implements) {
+                queue.push_back(e.node);
+            }
+        }
+    }
+    return out;
+}
+
+bool is_built_on(const IndexSnapshot& snap, std::string_view type, std::string_view base) {
+    if (type == base) {
+        return true;
+    }
+    const auto all = built_on(snap, type, base);
+    return all.size() >= kMostBases || std::ranges::find(all, base) != all.end();
+}
+
+bool related_types(const IndexSnapshot& snap, std::string_view a, std::string_view b) {
+    return is_built_on(snap, a, b) || is_built_on(snap, b, a);
+}
+
+namespace {
+
+/// Whether method `row` is proven to override `base`, or one that does.
+bool overrides(const IndexSnapshot& snap, Row row, Row base) {
+    const auto& g = snap.graph();
+    std::set<std::uint32_t> seen;
+    std::vector<std::uint32_t> above{snap.row_node(row)};
+    for (std::size_t i = 0; i < above.size(); ++i) {
+        for (const QueryEdge& e : g.entity_out(above[i], EdgeKind::overrides)) {
+            if (certain(e) && seen.insert(g.canonical(e.node)).second) {
+                above.push_back(e.node);
+            }
+        }
+    }
+    return seen.contains(g.canonical(snap.row_node(base)));
 }
 
 } // namespace
+
+bool told_by_labels(const IndexSnapshot& snap, Row a, Row b) {
+    const auto& t = snap.symbols();
+    const auto method = [&](Row row) {
+        return t.language(row) == "swift" && analysis::graph::callable(t.kind[row]);
+    };
+    const auto takes = [&](Row row) {
+        return snap.files()[snap.row_file(row)]->extracted->surface().parameters_of(
+            snap.row_def(row));
+    };
+    if (!method(a) || !method(b) || t.name(a) != t.name(b) || takes(a) == takes(b)) {
+        return false; // of a method that overrides another, too
+    }
+    const auto one = owner_of(t, a);
+    const auto other = owner_of(t, b);
+    return !one.empty() && !other.empty() && related_types(snap, one, other) &&
+           !overrides(snap, a, b) && !overrides(snap, b, a); // `set(_: Int)` that of a `Base<T>`
+}
+
+Row type_of_member(const IndexSnapshot& snap, Row row) {
+    const auto& t = snap.symbols();
+    const Row up = t.parent[row];
+    return up != analysis::index::SymbolTable::kNoRow && names_type(t.kind[up])
+               ? up
+               : member_of(snap, row);
+}
+
+std::optional<bool> setter_of(const IndexSnapshot& snap, Row getter, Row setter) {
+    const auto& t = snap.symbols();
+    const auto called = t.qualified_name(setter);
+    if (!called.ends_with('=') || t.language(setter) != "ruby" || t.language(getter) != "ruby" ||
+        called.substr(0, called.size() - 1) != t.qualified_name(getter)) {
+        return std::nullopt;
+    }
+    const auto defs = [&](Row row) -> const analysis::extract::Defs& {
+        return snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    };
+    const auto of_class = [&](Row row) {
+        return (defs(row).modifiers[snap.row_def(row)] & analysis::extract::modifier::static_) != 0;
+    };
+    if (of_class(getter) != of_class(setter)) {
+        return std::nullopt;
+    }
+    const auto begin = [&](Row row) { return defs(row).name_range[snap.row_def(row)].bytes.begin; };
+    return snap.row_file(getter) == snap.row_file(setter) && begin(getter) == begin(setter);
+}
 
 NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
                                       std::string_view group) {
@@ -198,20 +355,19 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`
         owner = std::string(owner_part(t.qualified_name(row)));
     }
-    if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
-        nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
-    }
     if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
         quoted = row;
     }
+    const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
+    const bool given = !analysis::extract::given_to(facts, snap.row_def(row)).empty();
+    nested = nested || given; // and who has the object calls it, wherever it was given
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
-                                          language != "ruby" && language != "php") {
+                                          !given && language != "ruby" && language != "php") {
         if (analysis::graph::callable(t.kind[parent])) {
             enclosing = parent;
         }
     }
-    const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
     file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:
@@ -242,16 +398,23 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
 
 const Namesake* NameSubject::namesake(Row row) const {
     const auto found = std::ranges::lower_bound(*family_.others, row, {}, &Namesake::first);
-    return found == family_.others->end() || found->first != row ||
-                   std::ranges::binary_search(rows_, row)
-               ? nullptr
-               : &*found;
+    return found == family_.others->end() || found->first != row || own(row) ? nullptr : &*found;
 }
 
 bool NameSubject::namesake_in(std::string_view name_of_type) const {
     const auto declared = family_.called->by_type.find(name_of_type);
     return declared != family_.called->by_type.end() &&
            std::ranges::any_of(declared->second, [&](Row row) { return namesake(row) != nullptr; });
+}
+
+std::vector<Row> NameSubject::namesakes_in(std::string_view name_of_type) const {
+    std::vector<Row> out;
+    if (const auto declared = family_.called->by_type.find(name_of_type);
+        declared != family_.called->by_type.end()) {
+        std::ranges::copy_if(declared->second, std::back_inserter(out),
+                             [&](Row row) { return namesake(row) != nullptr; });
+    }
+    return out;
 }
 
 bool NameSubject::has_node(std::uint32_t node) const {

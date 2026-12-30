@@ -119,6 +119,49 @@ TEST(TypeQualifiers, ACSharpTypeQualifierIsAReferenceNotARead) {
     expect_no(found, "-reads[resolved]-> a.cs:Item\n");
 }
 
+// `this.size` is a field, whatever method is called so: the class's own hid the field of its base,
+// and one beside the field made both a guess. `this::size` is the method.
+TEST(MemberReads, MeanNoMethodWhereACallIsWrittenAsOne) {
+    const auto java =
+        edges({{"a/Base.java", "package a;\nclass Base { int size; }\n"},
+               {"a/Till.java", "package a;\nclass Till extends Base {\n"
+                               "  int size() { return size; }\n  int own() { return this.size; }\n"
+                               "  Runnable ref() { return this::size; }\n"
+                               "  static int of(Till t) { return t.size; }\n}\n"},
+               {"a/Both.java", "package a;\nclass Both {\n  int count;\n"
+                               "  int count() { return this.count; }\n}\n"},
+               {"a/None.java", "package a;\nclass None extends lib.Far {\n"
+                               "  int depth() { return depth; }\n}\n"}});
+    for (const std::string from : {"size", "own", "of"}) {
+        expect(java, "a/Till.java:Till." + from + " -reads[resolved]-> a/Base.java:Base.size");
+    }
+    expect(java, "a/Till.java:Till.ref -reads[resolved]-> a/Till.java:Till.size");
+    expect(java, "a/Both.java:Both.count -reads[resolved]-> a/Both.java:Both.count");
+    expect_no(java, "-> a/None.java:None.depth");
+
+    const auto kotlin = edges({{"a.kt", "package a\n\nopen class Base { val size = 1 }\n"
+                                        "class Till : Base() {\n    fun size(): Int = size\n"
+                                        "    fun own() = this.size\n    fun ref() = this::size\n"
+                                        "    fun call() = this.size()\n}\n"
+                                        "class Held {\n    val run: () -> Int = { 1 }\n"
+                                        "    fun call() = this.run()\n}\n"}});
+    for (const std::string from : {"size", "own"}) {
+        expect(kotlin, "a.kt:Till." + from + " -reads[resolved]-> a.kt:Base.size");
+    }
+    expect(kotlin, "a.kt:Till.ref -reads[resolved]-> a.kt:Till.size");
+    expect(kotlin, "a.kt:Till.call -calls[resolved]-> a.kt:Till.size");
+    expect(kotlin, "a.kt:Held.call -calls[resolved]-> a.kt:Held.run");
+
+    // Laravel's `$this->ropes` runs `ropes()`, where nothing declares such a property.
+    const auto php = edges({{"a.php", "<?php\nclass Base { protected $size = 1; }\n"
+                                      "class Till extends Base {\n"
+                                      "  function size() { return $this->size; }\n"
+                                      "  function ropes() { return 1; }\n"
+                                      "  function all() { return $this->ropes; }\n}\n"}});
+    expect(php, "a.php:Till::size -reads[resolved]-> a.php:Base::size");
+    expect(php, "a.php:Till::all -reads[resolved]-> a.php:Till::ropes");
+}
+
 // `app.Run()` of a value nobody tells the type of may be of any class of the workspace, but not
 // what a class in another file keeps to itself.
 TEST(PrivateMembers, OfAnotherFileAreNoCandidates) {

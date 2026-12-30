@@ -31,6 +31,9 @@ public:
     /// definition.
     const std::vector<SymRef>& classes(SymRef cls) { return order(cls).classes; }
 
+    /// The classes that `cls` names as its bases, those that are a guess too.
+    const std::vector<SymRef>& named_bases(SymRef cls);
+
     /// The rows of the methods in the body of `cls`, in the order of its file.
     const std::vector<std::uint32_t>& methods(SymRef cls);
 
@@ -59,6 +62,7 @@ private:
     // Of one file's lookups: a class is asked by every `super()` in it.
     std::map<Key, Order> orders_;
     std::map<Key, Selves> selves_;
+    std::map<Key, std::vector<SymRef>> named_bases_;
     std::map<Key, std::vector<std::uint32_t>> methods_;
 };
 

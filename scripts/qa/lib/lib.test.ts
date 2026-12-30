@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { run } from '../../lib/cmd.ts';
 import { scratchDir } from '../../lib/scratch.ts';
 import { intFlag, parseArgs } from './args.ts';
+import { scipGitOverrides } from './checkout.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
 import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
@@ -196,6 +198,42 @@ describe('workspace', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  // Zod tracks packages/zod/package.json and its .gitignore names it: in a copy that was no
+  // checkout, ulsp and CodeGraph both went without the file that says where `zod/v4` is.
+  it('copies a checkout as one, with what it tracks in spite of its .gitignore', async () => {
+    using scratch = scratchDir('ulsp-checkout-');
+    const live = join(scratch.dir, 'live');
+    mkdirSync(live);
+    writeFileSync(join(live, '.gitignore'), 'package.json\nleft.ts\n');
+    for (const name of ['package.json', 'left.ts', 'main.ts']) writeFileSync(join(live, name), '');
+    const git = (cwd: string, ...args: string[]) =>
+      run(['git', ...args], cwd, { ...process.env, ...scipGitOverrides(process.env) });
+    await git(live, 'init', '-q');
+    await git(live, 'add', '-f', '.gitignore', 'package.json', 'main.ts');
+    const copy = await snapshotTree(live, join(scratch.dir, 'copy'));
+    expect((await git(copy.root, 'ls-files')).stdout).toBe('.gitignore\nmain.ts\npackage.json\n');
+    const plain = await snapshotTree(copy.root, join(scratch.dir, 'plain'));
+    expect(plain.files.sort()).toEqual(['.gitignore', 'main.ts', 'package.json']);
+  });
+
+  // git lists it until the deletion is staged, and whoever reads what is listed ends with ENOENT.
+  it('lists no file that is gone, and nothing that is none', async () => {
+    using scratch = scratchDir('ulsp-gone-');
+    const git = (...args: string[]) =>
+      run(['git', ...args], scratch.dir, { ...process.env, ...scipGitOverrides(process.env) });
+    await git('init', '-q');
+    mkdirSync(join(scratch.dir, 'dir.ts'));
+    symlinkSync('dir.ts', join(scratch.dir, 'link.ts'));
+    mkdirSync(join(scratch.dir, 'was'));
+    for (const name of ['gone.ts', 'here.ts', 'was/a.ts'])
+      writeFileSync(join(scratch.dir, name), 'x\n');
+    await git('add', '-A');
+    for (const name of ['gone.ts', 'was']) rmSync(join(scratch.dir, name), { recursive: true });
+    writeFileSync(join(scratch.dir, 'was'), 'now a file\n');
+    expect((await git('ls-files')).stdout).toBe('gone.ts\nhere.ts\nlink.ts\nwas/a.ts\n');
+    expect((await listFiles(scratch.dir)).sort()).toEqual(['here.ts', 'was']);
   });
 
   it('labels languages and counts lines', () => {

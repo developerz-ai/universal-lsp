@@ -3,6 +3,7 @@
 // said of functions the whole program starts from.
 #include "name_uses_fixture.hpp"
 
+#include <algorithm>
 #include <ostream>
 
 namespace ulsp::test {
@@ -153,13 +154,19 @@ TEST_P(NameAliases, AreTheImportsThatNameItOtherwise) {
 INSTANTIATE_TEST_SUITE_P(Languages, NameAliases, testing::ValuesIn(aliases()),
                          [](const auto& test) { return test.param.test; });
 
-// Every other language spells the name where it gives a new one, and that is the use the
-// scan or the graph has: an object's member is one of them.
+// Every other language spells the name where it gives a new one, and that is a use, proven by the
+// whole name that it is taken by: an object's member is one of them.
 TEST_F(NameUses, AScalaImportThatRenamesAnObjectsMemberIsAUse) {
     load({{"s/Till.scala", "package s\nobject Till { def openTill(): Int = 1 }\n"},
           {"t/Use.scala", "package t\nimport s.Till.{openTill => go}\n"
                           "object Use { def run(): Int = go() }\n"}});
-    EXPECT_EQ(unexplained("openTill"), (std::set<std::string>{"t/Use.scala:2"}));
+    const auto uses = scan("openTill");
+    ASSERT_EQ(uses.taken.size(), 1U);
+    EXPECT_EQ(at(uses.taken[0].file, uses.taken[0].line), "t/Use.scala:2");
+    EXPECT_TRUE(uses.unexplained.empty());
+    EXPECT_TRUE(std::ranges::any_of(snap_->graph().in(node("openTill")), [&](const auto& e) {
+        return e.kind == analysis::graph::EdgeKind::calls;
+    })) << "`go()`";
 }
 
 // The buffer an editor holds is what is read, on both sides.

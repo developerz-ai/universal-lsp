@@ -4,7 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -94,6 +97,23 @@ TEST(EngineAutoPolicy, AsksOnceADay) {
     EXPECT_FALSE(asks(-24h));
     EXPECT_TRUE(asks(-24h - 1s));
     EXPECT_TRUE(asks(-24h * 365));
+}
+
+TEST(EngineAutoPolicy, WaitsLongerAfterEachFailureInARowAndNeverLongerThanADay) {
+    const std::vector<std::chrono::hours> waits{24h, 1h, 4h, 16h, 24h, 24h};
+    for (std::uint32_t failures = 0; failures < waits.size(); ++failures) {
+        Situation s = free_one();
+        s.state.failures = failures;
+        s.state.last_check = now - waits[failures];
+        EXPECT_TRUE(decide(s).check) << failures;
+        s.state.last_check = now - waits[failures] + 1s;
+        EXPECT_FALSE(decide(s).check) << failures;
+        s.state.last_check = now + waits[failures]; // the clock was set back
+        EXPECT_FALSE(decide(s).check) << failures;
+        s.state.last_check = now + waits[failures] + 1s;
+        EXPECT_TRUE(decide(s).check) << failures;
+    }
+    EXPECT_EQ(ulsp::update::wait_after(std::numeric_limits<std::uint32_t>::max()), 24h);
 }
 
 TEST(EngineAutoPolicy, InstallsTheNewestStableReleaseOfItsMajorVersion) {

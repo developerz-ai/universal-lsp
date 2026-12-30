@@ -81,11 +81,15 @@ TEST(EnginePluginBudget, GigabyteStringHitsTheMemoryCap) {
     EXPECT_EQ(std::get<std::string>(ok.value()), "small");
 }
 
+// Lua raises an error by _longjmp, which clang's ThreadSanitizer does not see: the calls that it
+// left stay on the sanitizer's own stack, and thousands of errors are more than that holds.
+#if !defined(__SANITIZE_THREAD__)
 TEST(EnginePluginBudget, PcallCannotSwallowTheMemoryCap) {
     // Each refusal is caught, so the loop ends on the instruction budget instead.
     const Harness h("while true do pcall(string.rep, 'x', 1 << 30) end");
     expect_budget(h.call(), "instructions");
 }
+#endif
 
 TEST(EnginePluginBudget, GrowingTableHitsTheMemoryCapBeforeTheInstructionBudget) {
     const Budget budget{.instructions = INT_MAX, .memory_bytes = std::size_t{8} << 20U};

@@ -9,20 +9,23 @@
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
 #include "analysis/extract/block_scopes.hpp"
+#include "analysis/extract/definitions_around.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/index/python_files.hpp"
 #include "index/asked_name.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
+#include "index/named_files.hpp"
+#include "index/parse_budget.hpp"
+#include "index/script_exports.hpp"
 #include "index/spans_at.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -34,7 +37,13 @@
 #include <utility>
 #include <vector>
 
+namespace ulsp::analysis::resolve {
+struct RustTaken;
+}
+
 namespace ulsp::indexer {
+
+class IndexedRust;
 
 enum class NameVerdict : std::uint8_t {
     known,     // a reference the index lists, or the symbol's own definition
@@ -55,35 +64,13 @@ inline constexpr std::string_view module_function = "exports";
 /// a type parameter has as members its text does not say.
 bool type_parameter(std::string_view text, std::string_view name);
 
-/// The processor time an answer gives the names of one file (parse::TimeLimit), which is
-/// parsed again for them. An ordinary file takes milliseconds.
-inline constexpr std::chrono::milliseconds kNamesTime = std::chrono::seconds{2};
-
-/// What is left of NameScan::most_parsed.
-class ParseBudget {
-public:
-    explicit ParseBudget(std::size_t bytes) : left_(bytes) {}
-
-    /// Whether `bytes` more may be parsed, and takes them.
-    bool take(std::size_t bytes) {
-        if (bytes > left_) {
-            return false;
-        }
-        if (!endless()) { // several threads take from that one: not even the same number is written
-            left_ -= bytes;
-        }
-        return true;
-    }
-
-    /// There is no limit: any number of threads may take from it.
-    bool endless() const noexcept { return left_ == std::numeric_limits<std::size_t>::max(); }
-
-private:
-    std::size_t left_;
+/// What a file has at its top level under the subject's name.
+enum class Has : std::uint8_t {
+    untold,
+    either, // the subject or another of the name, and nothing says which
+    subject,
+    another, // a definition of the name that is not the subject's
 };
-
-/// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
-bool spec_names(std::string_view spec, std::string_view path);
 
 /// What an import whose text is `spec` binds to `bound`, where the path says it: `open` of
 /// Kotlin's `till.open` and of Rust's `till::{open as start, shut}`.
@@ -146,6 +133,10 @@ public:
     std::optional<SiteMeaning> meaning(const NameSubject& subject, std::uint32_t begin,
                                        bool certain, ParseBudget& budget);
 
+    /// Whether the name at `begin`, which means the subject, is another name of it that is spelled
+    /// like its own (by_another_name, name_uses.hpp): by the imports alone, no syntax is read.
+    bool by_another_name(const NameSubject& subject, std::uint32_t begin); // name_linked.cpp
+
     /// What a rename writes for the name at `begin`.
     std::string renamed(const NameSubject& subject, std::uint32_t begin,
                         const std::string& new_name);
@@ -168,6 +159,7 @@ private:
 
     struct Reach {
         bool subject = false;
+        bool listed = false;    // reference_sites() lists the place, by an edge of its scope
         bool along = false;     // the subject by another definition (NameVerdict::along)
         bool again = false;     // a definition that may be the subject's
         bool guessed = false;   // edges to others that are not certain
@@ -175,13 +167,29 @@ private:
         std::size_t others = 0; // by certain edges
         std::size_t proven = 0; // the same, with the subject
         std::size_t ways = 0;   // written_way() of its references
+        bool single = false;    // of one reference: what the index keeps of it by itself
     };
 
     void extract();
+
+    /// Whether the text is what was indexed: its references are those that the index has.
+    bool as_indexed() const { return content_ == snap_.files()[file_]->content; }
+
     NameSyntax& syntax();
     std::uint32_t node_of(std::uint32_t def) const;
     std::uint32_t enclosing(std::uint32_t offset) const;
+    // name_proven.cpp
+    /// By the edges of `scope`, which say it of all its references of the name together.
     const Reach& reach(const NameSubject& subject, std::uint32_t scope);
+    /// The same for reference `ref` alone, where the index keeps what that is proven to mean.
+    Reach reach_of(const NameSubject& subject, std::uint32_t ref);
+    /// Adds to `out` an edge to definition `to`, which has the subject's name, and to `others` what
+    /// it is called where that is no part of the subject.
+    void add_edge(Reach& out, std::set<std::string_view>& others, const NameSubject& subject,
+                  Row to, bool sure) const;
+    /// The definitions that reference `ref` is proven to mean, none where nothing is; nullopt
+    /// where the edges of its scope say it, or the file is not what was indexed.
+    std::optional<std::vector<Row>> proven_alone(std::uint32_t ref) const;
     /// In how many ways the code of `scope` writes `name` (written_way).
     std::size_t ways(const std::string& name, std::uint32_t scope, bool apart);
     /// The definitions of `name` that the references of `scope` mean, by certain edges alone and
@@ -200,11 +208,13 @@ private:
     };
 
     const Spelled& references(const std::string& name);
+    /// Fills in first_ and next_.
+    void chain_references();
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
 
     // name_runs.cpp
     /// The call of a method called `name` that definition `def` makes by its own name, which stands
-    /// at `begin` (delegator_at).
+    /// at `begin` (hands_on).
     std::optional<std::uint32_t> handed_on(std::uint32_t def, std::string_view name,
                                            std::uint32_t begin);
     /// Reference `ref` is written as no call of the name is, so its syntax does not say what it
@@ -268,9 +278,17 @@ private:
     /// The subject is private to a type `begin` is not in.
     bool out_of_reach(const NameSubject& subject, const Place& place, std::uint32_t begin) const;
     bool proves(const NameSubject& subject, const Place& place, std::uint32_t begin);
+    /// name_handed_on.cpp. Python: what `name` means at `begin` may be of no file of the subject,
+    /// by what else the top of this module or of another binds it to.
+    bool bound_elsewhere(const NameSubject& subject, std::string_view name, std::uint32_t begin);
+    /// Null in another language.
+    PythonFiles* python();
+    /// PythonFiles::read_early() of reference `ref`; nothing in another language.
+    std::optional<analysis::resolve::PythonBound> read_early(std::uint32_t ref);
     NameVerdict plain(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict through(const NameSubject& subject, const Place& place, std::uint32_t begin);
     NameVerdict own(const NameSubject& subject, std::string_view self, std::uint32_t begin);
+    bool may_initialize(const NameSubject& subject, std::uint32_t begin);
     // name_prefixes.cpp
     bool behind_its_package(const NameSubject& subject, std::string_view path) const;
     bool import_writes(std::string_view name, const NameSubject& subject);
@@ -285,15 +303,71 @@ private:
     std::optional<std::uint32_t> import_at(std::uint32_t begin, std::uint32_t end) const;
     /// What the subject's name in import statement `import` means, where it stands for itself.
     NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
-    /// Whether the place at bytes [begin, end) is in an import statement proven to take the
-    /// subject, or in the `__all__` that hands it on (name_handed_on.cpp).
-    bool takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
+    /// What the name at `begin` in an import statement means, in a file that is known to use the
+    /// subject: by whatever way, so the statement may still take another of the name. `open` too
+    /// where nobody knows of another.
+    SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
+    /// Whether the scope of import `import` has another way to the name: which runs is not told.
+    bool either_of(const NameSubject& subject, std::uint32_t import);
+    /// Whether the subject is declared in the scope that `import` stands in.
+    bool declared_beside(const NameSubject& subject, std::uint32_t import);
+    /// Whether code at `begin` finds the subject, declared around it, before any import.
+    bool nearer(const NameSubject& subject, std::uint32_t begin);
+    /// The definitions of the file that are the subject's.
+    const std::vector<std::uint32_t>& own_defs(const NameSubject& subject);
+    // name_linked.cpp
+    class Tally;
+    /// What import `import` binds to `imports.bound_names[at]`, in a language that
+    /// links_exactly(); nothing found where that is not said.
+    const Exports& exported(std::uint32_t import, std::uint32_t at);
+    /// Whether the one import that binds `name` at `begin` takes what a file of the subject calls
+    /// `there`; "": that file.
+    bool from_its_file(const NameSubject& subject, std::string_view name, std::string_view there,
+                       std::uint32_t begin);
+    bool augments(Row row, const Exports& exports);
+    bool holds(const Exported& each, const NameSubject& subject) const;
+    /// The whole name that import `import` says; "" where that is not told.
+    std::string whole_spec(std::uint32_t import) const;
+    std::optional<Has> linked_as(const NameSubject& subject, std::uint32_t import,
+                                 std::uint32_t at);
+    /// What import `import` takes in a language that says_whole_names(), and in Rust.
+    Has said_whole(const NameSubject& subject, std::uint32_t import);
+    Has taken_by_path(const NameSubject& subject, std::uint32_t import,
+                      std::optional<std::uint32_t> begin);
+    /// What that finds in Rust; `begin`: by the name that stands there.
+    analysis::resolve::RustTaken by_path(const NameSubject& subject, std::uint32_t import,
+                                         std::optional<std::uint32_t> begin);
+    IndexedRust& rust(); // of the index, or of this file as it is now
+    /// What of `taken` is the subject.
+    Has of_rust(const NameSubject& subject, const analysis::resolve::RustTaken& taken) const;
+    /// What import statement `import` takes by the subject's name, or binds to it, where the
+    /// language says which definition that is (links_exactly); of a script nothing where it does
+    /// neither, or takes a value that has no name there.
+    std::optional<Has> linked(const NameSubject& subject, std::uint32_t import);
+    /// What the place at bytes [begin, end), of an import statement or `__all__`, takes.
+    Has takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
+              std::uint32_t end);
+    /// Whether the name at bytes [begin, end) of a Rust `use`, also on the way of a path, is the
+    /// subject; nothing for any other place, and where nobody says.
+    std::optional<bool> by_use(const NameSubject& subject, const Place& place, std::uint32_t begin,
+                               std::uint32_t end);
+    /// What code means by the subject's name that import `import` binds: Rust's `use {a::Till,
+    /// b::Till as Other}` takes two that are called so, and calls one so.
+    std::optional<Has> called(const NameSubject& subject, std::uint32_t import);
+    /// Whether that may be the subject. `stated`: what the statement itself means by the name.
+    bool may_bind(const NameSubject& subject, std::uint32_t import, bool stated);
+    /// Whether code that writes the bare name, which `import` alone binds there, is proven to mean
+    /// the subject: then the statement takes it, by whatever way. `either`: it is known to take
+    /// another too, which no code may use then.
+    bool used_through(const NameSubject& subject, std::uint32_t import, bool either);
+    /// The same where the language says it by its files (name_handed_on.cpp).
+    Has handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
                std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its
     /// spelling names.
-    std::vector<std::uint32_t> targets(std::uint32_t import, bool sure = false) const;
+    const std::vector<std::uint32_t>& targets(std::uint32_t import, bool sure = false);
     bool outside(std::string_view spec);
     // name_bodies.cpp
     /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
@@ -312,16 +386,44 @@ private:
     /// `ID` in `Open.ID`, where `namespace Open` of TypeScript declares one and so may others.
     std::optional<SiteMeaning> by_namespace(const NameSubject& subject, std::uint32_t ref);
 
+    // name_owners.cpp
+    enum class Owner : std::uint8_t { the_subjects, another, untold, unwritten };
+    Owner owner(const NameSubject& subject, Row own, std::string_view written);
+    /// Whether the type called `written` at `begin` is the subject's, and has no other member of
+    /// the name: no overload, no field beside a method.
+    bool of_its_owner(const NameSubject& subject, std::string_view written, std::uint32_t begin);
+    bool alone_in_its_type(const NameSubject& subject);
+    /// Whether what `self.` before `begin` has can be nothing but the subject.
+    bool in_its_type(const NameSubject& subject, std::uint32_t begin);
+
     // name_elixir.cpp
-    /// The whole name of the module `written` at reference `ref`; "" where the file does not
-    /// say it one way.
-    std::string module_named(std::string_view written, std::uint32_t ref) const;
+    /// The whole name of the module `written` at byte `at`; "" where the file does not say it one
+    /// way.
+    std::string module_named(std::string_view written, std::uint32_t at) const;
+    /// The statement that takes the function whose name is at [begin, end), or all but that one:
+    /// `import Shop.Till, only: [open: 1]`.
+    std::optional<std::uint32_t> import_of_key(std::uint32_t begin, std::uint32_t end) const;
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
     /// No value of the type `written` here has the subject as a member.
     bool excludes(std::string_view written, const NameSubject& subject);
     bool related(std::string_view type, const NameSubject& subject) const;
+    /// Whether the subject is a method that others of its name may stand beside in a type: for
+    /// other arguments, which nobody compares.
+    bool overloads(const NameSubject& subject) const;
+    /// Whether `type`, which has a method of the name, inherits the subject beside it.
+    bool beside_its_own(std::string_view type, const NameSubject& subject) const;
+    /// Whether the subject's type inherits one beside the subject, which that does not override.
+    bool inherits_another(const NameSubject& subject) const;
+    /// Whether the resolver leaves reference `ref`, a bare name of Kotlin, between the subject and
+    /// a member of some class: `with(x) { open() }`, where nobody says what `x` is.
+    bool or_a_member(const NameSubject& subject, std::uint32_t ref) const;
+    /// Whether the labels of a Swift call at `begin` are none that the subject takes.
+    bool other_labels(const NameSubject& subject, std::uint32_t begin);
+    /// Whether `name` is Kotlin's `Companion`, or the `Factory` of a `companion object Factory`
+    /// here: what that has is known as its class's.
+    bool companion(std::string_view name) const;
     bool inherits_outside(std::string_view base, const NameSubject& subject) const;
     bool declares(std::string_view name);
     /// Whether the file defines a value of the subject's name at its top: what stands there bare
@@ -347,19 +449,33 @@ private:
     const analysis::parse::Language* language_ = nullptr;
     std::shared_ptr<const analysis::extract::FileFacts> facts_;
     std::vector<Row> rows_; // per definition of facts_, kNoIndex when not indexed
-    std::optional<analysis::extract::BlockScopes> blocks_; // out_of_group()'s, once asked
+    std::optional<analysis::extract::DefinitionsAround> around_; // of facts_
+    std::optional<analysis::extract::BlockScopes> blocks_;       // out_of_group()'s, once asked
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
+    /// The first reference by each name, and by reference the next of its name, kNone for none: a
+    /// lockfile is asked of as many names as it has references, and is gone through once for all.
+    analysis::FlatMap<std::string_view, std::uint32_t> first_;
+    std::vector<std::uint32_t> next_;
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
-    std::map<Row, bool> stand_ins_;                     // stands_for_another(), by row asked of
-    std::optional<SpansAt> names_;                      // of the definitions
-    std::vector<std::uint32_t> titles_;                 // of those, the tests by their titles
+    /// Of the import statements, by row: a file may call what one brings ten thousand times.
+    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    NamedFiles files_;
+    std::unique_ptr<PythonFiles> python_;
+    std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed
+    std::map<std::uint32_t, Exports> exported_; // by the name that is bound
+    std::map<const NameSubject*, std::vector<std::uint32_t>> own_defs_;
+    std::map<std::pair<const NameSubject*, std::uint32_t>, std::optional<Has>> linked_;
+    std::map<std::pair<const NameSubject*, std::uint32_t>, Has> called_;
+    std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
+    std::optional<SpansAt> names_;      // of the definitions
+    std::vector<std::uint32_t> titles_; // of those, the tests by their titles
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
 
@@ -374,6 +490,8 @@ private:
     std::map<std::pair<const NameSubject*, std::uint32_t>, Reach> reach_;
     std::map<std::pair<const AskedName*, std::uint32_t>, std::vector<Row>> meant_;
     std::map<std::pair<const NameSubject*, std::string>, bool> excluded_;
+    std::map<const NameSubject*, bool> alone_;            // alone_in_its_type()
+    std::map<std::pair<Row, std::string>, Owner> owners_; // by type and what is written
 };
 
 } // namespace ulsp::indexer

@@ -74,6 +74,7 @@ enum class RoleKind : std::uint8_t {
     import_source,
     import_prefix,
     import_name,
+    import_names,
     import_wildcard,
     test,
     test_suite,
@@ -126,13 +127,12 @@ public:
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
     /// Once a tree's matches are in: the names of each `@import.part` that is one of an
-    /// import are its names. Before find_locals.
+    /// import are its names, and so is the one at its place in `@import.names`. Before find_locals.
     void join_import_parts();
 
     /// A call of the macro `name` that the tree has not.
-    void add_macro_call(TSNode name) {
-        refs_.push_back({.context = RefContext::macro, .name = name});
-    }
+    void add_macro_call(TSNode name);
+    void add_value(std::string_view label, TSNode name); // of a Python module: python_values.hpp
 
     /// What is added from here on is of `language`, embedded in the file at `region`. A document
     /// keeps where each of its snippets is, a program where each that it quotes is.
@@ -153,7 +153,6 @@ public:
 
     /// Ruby: the example groups so far that describe a class. Before finalize().
     std::vector<Described> described() const; // ruby_examples.cpp
-
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
     /// `extents`: ExtractContext's; may be null.
@@ -186,6 +185,11 @@ private:
     void keep_provided();
     /// The definition whose decorator `node` stands in, or null.
     static TSNode decorated_by(TSNode node);
+    // ruby_factories.cpp
+    /// Ruby: what the calls say of factories: the names each has, who names one, and which class.
+    void find_factories(const FileFacts& f);
+    /// What names a factory for an instance.
+    FactoryNames factory_names() const;
     // collector_defs.cpp
     void keep_defs(Rows& rows, bool c_family);
     // collector_routes.cpp
@@ -337,7 +341,8 @@ private:
         parse::Cut name_cut{}; // `#strip! @import.name`
         bool project = false;  // @import.project: holds in every file of the project
         TSNode of{};           // the source its match, or its part, has; may be null
-        TSNode part{};         // what its row is about (part_imports())
+        TSNode part{};         // what its row is about: @import.part, else as part_imports() says
+        std::string_view exported{}; // what the module calls `name`: the @name beside it, if any
     };
 
     /// A name in an `@import.part`.
@@ -419,7 +424,8 @@ private:
     };
 
     std::vector<Snippet> snippets_;
-    bool quoted_ = false; // what add() is given is of a program quoted in a string
+    bool quoted_ = false;    // what add() is given is of a program quoted in a string
+    bool postponed_ = false; // Python: add_value() was given a kPostponed
     TSNode package_{};
     TSNode file_class_{};
     /// What other languages call a definition, and its name here (@name.elsewhere).
@@ -433,8 +439,9 @@ private:
     /// By node id: its statement, and the source there.
     std::pmr::unordered_map<const void*, std::pair<TSNode, TSNode>> import_parts_;
     std::pmr::vector<RawPartName> part_names_;
-    std::pmr::unordered_set<const void*> no_defs_;  // `@definition.skip`, by node id
-    std::pmr::unordered_set<const void*> implicit_; // `@definition.implicit`: names, by node id
+    std::pmr::vector<RawImportPiece> listed_imports_; // `name` is the list its name is in
+    std::pmr::unordered_set<const void*> no_defs_;    // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> implicit_;   // `@definition.implicit`: names, by node id
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawProvider> providers_;
     std::pmr::vector<TSNode> not_provided_; // @reference.provided.not

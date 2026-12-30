@@ -155,6 +155,10 @@ milliseconds, so a test fails once in a few hundred runs and passes alone.
 **Fix:** `core::move_file`, or `core::when_free` around another call that replaces
 (`engine/include/engine/core/move_file.hpp`): both try again for a second.
 `scripts/lint/file-moves.ts` bans a bare rename.
+
+A test that writes over such a file with an `std::ofstream` is refused without a word, goes on with
+the old bytes, and fails as if ulsp were wrong: a damaged cache that was "used". Write with
+`test::spit` (`tests/engine/core/spit.hpp`), which waits as well and then says what it could not write.
 _(2026-12)_
 
 ### Only Windows fails to link a test: `/failifmismatch: mismatch detected for '_ITERATOR_DEBUG_LEVEL'`
@@ -206,4 +210,29 @@ another (-25 %), and neither was the change.
 **Fix:** compare no row in which a parse was cut. Each has a `ts_parser_parse` and no `ts_tree_delete`: the
 command is in `tests/engine/mcp/replay_bench.cpp`. The inclusive cost of a function that parses nothing can
 be compared all the same.
+_(2026-12)_
+
+---
+
+### The published Linux binary ends on nested input that every test takes
+
+**Cause:** a walk that recurses, on a stack smaller than that of the tests. The binary links musl, whose
+threads had 128 KiB up to 1.5.2 (`/proc/<pid>/maps` of a daemon); those of glibc, which the tests run
+on, have 8 MiB. Found when a list in a list, 1,000 deep, ended `init` of a build before 1.6.
+**Fix:** `-z stack-size` in `cmake/ReleaseStatic.cmake`, checked by `scripts/release/package.ts`. A walk
+that goes as deep as its input is long still has to be a loop.
+_(2026-12)_
+
+---
+
+### `init` of one repository ends in a segmentation fault in `ts_node_named_child`
+
+**Cause:** Tree-sitter reads through a null node: `ts_node_named_child`, `ts_node_child_by_field_name`,
+`ts_node_type` and most others take the tree out of it unasked. A field is null where the grammar
+says it is optional and the code has none: the type of `...args` in `(...args) => {}`.
+**Fix:** Put the question into the helper that every reader of the file goes through (`field`,
+`first_child` in `extract/typescript_signatures.cpp`; `field`, `rule`, `text`, `type_of` in Tier 3),
+not at each caller. `parse::named_children` and `parse::node_text` ask already. A new form that is
+read for TypeScript goes into the sample of `half_typed_script_test.cpp`, which is extracted cut off
+at every byte and without each of its words.
 _(2026-12)_

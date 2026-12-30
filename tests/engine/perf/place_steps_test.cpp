@@ -8,6 +8,9 @@
 #include "engine/index/whole_sets.hpp"
 #include "index/named_programs.hpp"
 #include "index/test_files.hpp"
+#include "lsp/navigation.hpp"
+#include "lsp/rename_refusals.hpp"
+#include "mcp/tools/rename_otherwise.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -102,10 +105,34 @@ TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
         load(calls, {{"app/till.py", "def shut():\n    return 1\n\n\ndef evening():\n" +
                                          repeated(calls, "    shut()\n")}});
         const indexer::UseEdge edge{node("evening"), node("shut")};
-        std::vector<std::vector<std::uint32_t>> lines;
+        std::vector<indexer::UseLines> lines;
         const auto taken = steps_of(
             [&] { lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}); });
-        EXPECT_EQ(lines.front().size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Of a name whose uses in one function are not all proven the index keeps each, and is asked for
+// each.
+TEST_F(PlaceSteps, UsesOfOneFunctionThatAreNotAllProven) {
+    const auto cost = [&](int calls) {
+        load(calls, {{"app/till.py", "class Till:\n    def shut(self):\n        return 1\n\n\n"
+                                     "def till() -> Till:\n    return Till()\n\n\n"
+                                     "def evening(other):\n" +
+                                         repeated(calls, "    till().shut()\n"
+                                                         "    other.make().shut()\n")}});
+        const indexer::UseEdge edge{node("evening"), node("Till.shut")};
+        std::vector<indexer::ReferenceSite> sites;
+        std::vector<indexer::UseLines> lines;
+        const auto taken = steps_of([&] {
+            sites = indexer::reference_sites(*snap_, edge.used);
+            lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count_if(sites, &indexer::ReferenceSite::certain), calls);
+        EXPECT_EQ(lines.front().lines.size(), static_cast<std::size_t>(calls));
+        EXPECT_EQ(lines.front().open.size(), static_cast<std::size_t>(calls));
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
@@ -149,13 +176,76 @@ TEST_F(PlaceSteps, ATypeAskedByItsName) {
                                     "class Other:\n    tills = 2\n\n\ndef evening(x):\n" +
                                         repeated(uses, "    Kind.tills.shut()\n") +
                                         "    x.tills.shut()\n"}});
-        std::vector<indexer::ReferenceSite> sites;
-        const auto taken = steps_of(
-            [&] { sites = indexer::settled_sites(*snap_, node("Kind.tills"), {.root = repo()}); });
-        EXPECT_EQ(std::ranges::count(sites, true, &indexer::ReferenceSite::certain), uses);
+        const auto text = slurp(repo() / "app/kind.py");
+        // As of a buffer that is not the file: nothing is asked of what the index proves.
+        std::vector<indexer::SitePlace> places;
+        for (const auto& site : indexer::reference_sites(*snap_, node("Kind.tills"))) {
+            const auto at = indexer::identifier_in(text, {site.begin, site.end}, "tills");
+            places.push_back({site.file, at.begin, false});
+        }
+        std::vector<indexer::SiteMeaning> meanings;
+        const auto taken = steps_of([&] {
+            meanings = indexer::site_meanings(*snap_, node("Kind.tills"), places, {.root = repo()});
+        });
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::subject), uses);
         return taken;
     };
     EXPECT_LE(growth(cost, 250), linear);
+}
+
+// A rename asks at each of its places whether the word there names something else too, and all
+// references of the file were gone through for every one of them.
+TEST_F(PlaceSteps, WhetherAWordNamesTwoThings) {
+    const auto cost = [&](int calls) {
+        const auto text = "class Till\n  delegate :total, to: :cart\n\n  def evening\n" +
+                          repeated(calls, "    total()\n") + "  end\nend\n";
+        load(calls, {{"app/till.rb", text}});
+        lsp::detail::Symbol total;
+        total.snap = snap_;
+        total.name = "total";
+        const auto file = snap_->file_index("app/till.rb").value();
+        std::vector<indexer::SitePlace> places;
+        for (auto at = text.find("total()"); at != std::string::npos;
+             at = text.find("total()", at + 1)) {
+            places.push_back({file, static_cast<std::uint32_t>(at)});
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls));
+        const auto taken = steps_of([&] { lsp::detail::refuse_shared_words(total, places); });
+        places.push_back({file, static_cast<std::uint32_t>(text.find("total"))});
+        EXPECT_THROW(lsp::detail::refuse_shared_words(total, places), rpc::RpcError);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Nor does the rename tool go through them for each to know whether the word is another one, that a
+// framework runs the method for: `delay` of Celery's `run`.
+TEST_F(PlaceSteps, WhetherAWordRunsWhatIsRenamed) {
+    const auto cost = [&](int calls) {
+        const auto text = "class Resize:\n    def run(self):\n        return 1\n\n"
+                          "    def evening(self):\n        Resize().delay()\n" +
+                          repeated(calls, "        self.run()\n");
+        load(calls, {{"app/tasks.py", text}});
+        const auto file = snap_->file_index("app/tasks.py").value();
+        std::vector<std::uint32_t> places{static_cast<std::uint32_t>(text.find("delay()"))};
+        for (auto at = text.find("run()"); at != std::string::npos;
+             at = text.find("run()", at + 1)) {
+            places.push_back(static_cast<std::uint32_t>(at));
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls) + 1);
+        std::vector<std::uint32_t> another;
+        const auto taken = steps_of([&] {
+            indexer::SharedWords shared(*snap_);
+            for (const auto place : places) {
+                if (mcp::detail::spells_another(*snap_, shared, file, place, "run")) {
+                    another.push_back(place);
+                }
+            }
+        });
+        EXPECT_EQ(another, std::vector{places.front()});
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
 }
 
 // `api.shut()` may read what the file hands out, if `api` is that. The statements that would say

@@ -62,7 +62,7 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         }
         const auto& t = store.term(solver.subject(solver.zonk(c.a)));
         if (t.kind == TermKind::nominal || t.kind == TermKind::statics) {
-            written.insert(method_key(t.name, t.kind == TermKind::statics, c.member));
+            written.insert(method_key(solver.real(t.name), t.kind == TermKind::statics, c.member));
         }
     }
     const std::vector<std::uint32_t> no_reads;
@@ -74,13 +74,14 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
             continue;
         }
         const bool is_static = t.kind == TermKind::statics;
-        const auto owner = solver.member_owner(t.name, call.member, is_static);
+        const auto klass = solver.real(t.name);
+        const auto owner = solver.member_owner(klass, call.member, is_static);
         if (owner == kNoId) {
             continue;
         }
         const auto it = checks.methods.find(method_key(owner, is_static, call.member));
         if (it == checks.methods.end() || !it->second.known ||
-            written.contains(method_key(t.name, is_static, call.member)) ||
+            written.contains(method_key(klass, is_static, call.member)) ||
             written.contains(it->first) ||
             (call.argc >= it->second.min && call.argc <= it->second.max)) {
             continue;
@@ -97,13 +98,14 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         const auto receiver = solver.subject(solver.zonk(c.a));
         const auto& t = store.term(receiver);
         const auto member = store.name(c.member);
-        if (t.kind != TermKind::nominal || !closed(solver, checks, t.name, 0, memo) ||
+        const auto klass = solver.real(t.name);
+        if (t.kind != TermKind::nominal || !closed(solver, checks, klass, 0, memo) ||
             std::ranges::find(rules.object_members, member) != rules.object_members.end()) {
             continue;
         }
         out.push_back({.span = c.why.span,
                        .code = "type.member",
-                       .message = "`" + std::string(store.name(t.name)) + "` has no member `" +
+                       .message = "`" + std::string(store.name(klass)) + "` has no member `" +
                                   std::string(member) + "`"});
     }
     std::ranges::sort(out, {}, [](const TypeDiagnostic& d) {

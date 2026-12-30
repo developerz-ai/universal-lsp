@@ -22,6 +22,9 @@ import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
 setDefaultTimeout(60_000);
 
+/** What takeTurn() says of the machine that these run on, whatever the command is. */
+const BUSY = /^! {2}this machine is busy: .*\n(?: {3}Not here, and now: .*\n)?/m;
+
 /**
  * bin/dev and bin/check themselves, in a copy of this checkout that has never been
  * built, with a cmake and a ctest that record how they were called. The stub cmake
@@ -93,7 +96,13 @@ describe('a fresh checkout', () => {
     const calls = existsSync(join(root, 'calls'))
       ? readFileSync(join(root, 'calls'), 'utf8').trim().split('\n')
       : [];
-    return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
+    const stderr = result.stderr.replace(BUSY, '');
+    return {
+      ...result,
+      stderr,
+      calls: calls.map((call) => call.replace(/ \[.*/, '')),
+      levels: calls,
+    };
   }
 
   it('lists its commands when it is given none, and builds nothing', async () => {

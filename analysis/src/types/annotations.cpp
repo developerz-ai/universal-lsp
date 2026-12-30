@@ -35,8 +35,11 @@ TermId Generator::annotation(TSNode n, int depth) {
         ++annotation_cutoffs_;
         return store_.unknown();
     }
-    if (r == nullptr || cancelled()) {
+    if (cancelled()) {
         return store_.unknown();
+    }
+    if (r == nullptr) {
+        return script() ? unnamed_.read(n, depth) : store_.unknown();
     }
     const auto inner = named(n);
     auto by_text = [&](std::string_view name) {
@@ -111,6 +114,10 @@ TermId Generator::annotation(TSNode n, int depth) {
             r->name.empty() ? (inner.empty() ? TSNode{} : inner.front()) : field(n, r->name);
         const auto list = r->arguments.empty() ? (inner.empty() ? TSNode{} : inner.back())
                                                : field(n, r->arguments);
+        if (const auto type = script() ? unnamed_.worked_out(text(name), list, depth) : kNoId;
+            type != kNoId) {
+            return type;
+        }
         std::vector<TermId> args;
         for (const auto a : named(list)) {
             if (!no_type(a)) { // Rust's lifetimes: `Guard<'a, Store>`

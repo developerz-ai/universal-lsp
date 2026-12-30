@@ -1,9 +1,11 @@
 // Which type a name written in a file is.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "global_types.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -66,6 +68,9 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 }
 
 std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) {
+    if (in.type.starts_with(extract::kInPlace) || in.type == GlobalTypes::kOfWindow) {
+        return std::nullopt; // no definition: member_of_type() knows its members
+    }
     const auto here = std::exchange(at_, in.at);
     const auto found = type_named(in.type, in.enclosing, provenance);
     if (found && !in.also.empty() && InheritedTypes(*this).differs(in, *found)) {
@@ -133,7 +138,8 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             self_.language == "cpp" && name.starts_with("::") && name.rfind("::") == 0;
         const auto parent = global ? name.substr(0, 2) : cpp_parent(name);
         if (parent.empty()) {
-            return by_name(name, RefContext::type, enclosing);
+            return self_.language == "python" ? PythonUses(*this).type_called(name, enclosing)
+                                              : by_name(name, RefContext::type, enclosing);
         }
         if (self_.language == "cpp") {
             return cpp().outcome(cpp().qualified(parent, cpp_last(name), RefContext::type,

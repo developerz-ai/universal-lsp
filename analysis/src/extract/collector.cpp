@@ -63,13 +63,13 @@ std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* sc
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
-      imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
-      implicit_(scratch), tests_(scratch), providers_(scratch), not_provided_(scratch),
-      literals_(scratch), routes_(source), skips_(scratch), patterns_(scratch),
-      bound_types_(scratch), other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch),
-      hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch), reassigned_(scratch),
-      doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
-      global_scopes_(scratch) {}
+      imports_(scratch), import_parts_(scratch), part_names_(scratch), listed_imports_(scratch),
+      no_defs_(scratch), implicit_(scratch), tests_(scratch), providers_(scratch),
+      not_provided_(scratch), literals_(scratch), routes_(source), skips_(scratch),
+      patterns_(scratch), bound_types_(scratch), other_self_(scratch), receiver_scopes_(scratch),
+      maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch),
+      reassigned_(scratch), doc_attributes_(scratch), csharp_records_(scratch),
+      file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -91,6 +91,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     TSNode maybe_local{};
     TSNode statement{};
     TSNode part{};
+    TSNode names{};
     bool reexport = false;
     bool project = false;
     bool wildcard = false;
@@ -291,6 +292,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                 {role.label, c.node,
                  query.strip(match.pattern, c.id, parse::node_text(c.node, source_))});
             break;
+        case RoleKind::import_names:
+            names = c.node;
+            break;
         case RoleKind::import_wildcard:
             wildcard = true;
             break;
@@ -434,13 +438,14 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         }
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back(
-            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, {}, project, spec});
+        (ts_node_is_null(names) ? imports_ : listed_imports_)
+            .push_back(
+                {statement, spec, names, spec_prefix, reexport, wildcard, {}, project, spec, part});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
                 const auto cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));
-                imports_.push_back(
-                    {statement, TSNode{}, c.node, TSNode{}, reexport, false, cut, false, spec});
+                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, cut,
+                                    false, spec, part, parse::node_text(name, source_, name_cut)});
                 if (!exports_own(statement)) { // there it is a read, or a name for others
                     refs_.push_back({RefContext::import, c.node, {}, {}});
                 }

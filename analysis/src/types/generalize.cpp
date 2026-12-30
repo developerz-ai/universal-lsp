@@ -64,23 +64,7 @@ TermId Solver::instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth
         for (auto& a : args) {
             a = instantiate_at(a, fresh, depth + 1);
         }
-        if (term.kind == TermKind::nominal) {
-            return store_.nominal(term.name, args);
-        }
-        if (term.kind == TermKind::foreign) {
-            return store_.foreign(term.name, args.front());
-        }
-        if (term.kind == TermKind::function) {
-            const auto result = args.back();
-            args.pop_back();
-            return store_.function(args, result, term.name);
-        }
-        if (term.kind == TermKind::record) {
-            const auto labels = store_.labels(t);
-            const std::vector<Sym> ls(labels.begin(), labels.end());
-            return store_.record(ls, args);
-        }
-        return store_.union_of(args);
+        return store_.with_args(t, args);
     }
     case TermKind::unknown:
     case TermKind::prim:
@@ -204,12 +188,27 @@ std::vector<std::uint32_t> Solver::explain(TermId t, std::size_t limit) const {
         if (node.reason != kNoId && (out.empty() || out.back() != node.reason)) {
             out.push_back(node.reason);
         }
-        if (node.parent == v) {
+        if (node.parent != v) {
+            v = node.origin;
+            continue;
+        }
+        const auto from = copy_of(node.reason);
+        if (from == kNoId || store_.find_const(from) == v) {
             break;
         }
-        v = node.origin;
+        v = from;
     }
     return out;
+}
+
+VarId Solver::copy_of(std::uint32_t reason) const {
+    if (!builtins_.copies || reason == kNoId) {
+        return kNoId;
+    }
+    const auto& c = log_[reason];
+    const auto from = c.kind == ConstraintKind::flows ? c.a : doubts_.told[reason];
+    return from != kNoId && store_.term(from).kind == TermKind::var ? store_.term(from).name
+                                                                    : kNoId;
 }
 
 } // namespace ulsp::analysis::types

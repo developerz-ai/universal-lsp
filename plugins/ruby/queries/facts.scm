@@ -478,8 +478,9 @@
   method: (identifier) @name (#eq? @name "subject")
   block: (_)) @definition.method
 
-; Titled parts, which no name in code leads to: shared examples, FactoryBot's factories, tasks
-; of Rake (`task :sweep, [:days] => :environment do`).
+; Titled parts, which no name in code leads to: shared examples, tasks of Rake (`task :sweep,
+; [:days] => :environment do`); and factories of FactoryBot and Fabrication. What one makes, and who
+; asks for it, is read of the calls that are references already (extract/ruby_factories.cpp).
 ((call
   method: (identifier) @_m
     (#any-of? @_m "shared_examples" "shared_examples_for" "shared_context")
@@ -488,7 +489,7 @@
   (#strip! @name "^:"))
 ((call
   !receiver
-  method: (identifier) @_m (#eq? @_m "factory")
+  method: (_) @_m (#any-of? @_m "factory" "Fabricator")
   arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)]))
   @definition.section.title
   (#strip! @name "^:"))

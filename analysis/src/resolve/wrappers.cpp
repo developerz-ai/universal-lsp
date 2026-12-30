@@ -1,6 +1,7 @@
 #include "wrappers.hpp"
 
 #include "analysis/extract/type_hints.hpp"
+#include "global_types.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -69,7 +70,8 @@ std::optional<Wrappers::Opened> Wrappers::open(TypeIn in) {
     auto& ws = lookup_.ws_;
     for (int hops = 0; hops < kDeepest; ++hops) {
         const auto* rules = lookup_.rec(in.file).type_rules;
-        if (rules == nullptr || rules->wrappers.empty() || in.itself) {
+        if (rules == nullptr || rules->wrappers.empty() || in.itself ||
+            in.type.starts_with(extract::kInPlace) || in.type == GlobalTypes::kOfWindow) {
             return std::nullopt;
         }
         const auto* rule = rules->wrapper(in.type);

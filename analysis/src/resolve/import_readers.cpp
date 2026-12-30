@@ -7,6 +7,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "definition_readers.hpp"
 #include "invalidation.hpp"
+#include "paths.hpp"
 #include "records.hpp"
 #include "workspace.hpp"
 
@@ -94,14 +95,17 @@ bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::st
 
 void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                             const extract::FileFacts& after,
-                            const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty) {
+                            const std::vector<ImportBinding>& bindings, bool handed_on,
+                            FlatSet<FileId>& dirty) {
     const auto readers = [&](std::string_view name, FlatSet<FileId>& out) {
         if (const auto sid = ws.strings.find(name)) {
             ws.reverse.dependents_of_name(*sid, out);
         }
     };
-    if (!DefinitionReaders::of(ws, after.language) ||
-        (before != nullptr && !DefinitionReaders::of(ws, before->language))) {
+    const auto told = [&](const extract::FileFacts& facts) {
+        return facts.language == "python" || DefinitionReaders::of(ws, facts.language);
+    };
+    if (handed_on || !told(after) || (before != nullptr && !told(*before))) {
         // Others show an import to more than that: C++ to whoever includes the file.
         for (const auto& binding : bindings) {
             readers(std::get<0>(binding), dirty);
@@ -123,6 +127,20 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
                 at->second.push_back(facts->str(facts->defs.name[def]));
             }
         });
+        // Which classes are built on `Till`, wherever they are, is asked by that name
+        // (PythonSuper::selves). Of a new file that is told by the names of its bases.
+        const auto& refs = facts->refs;
+        const bool built = facts->language == "python" && before != nullptr;
+        for (std::uint32_t r = 0; built && r < refs.size(); ++r) {
+            const auto on = facts->str(refs.receiver[r]);
+            if (refs.context[r] == extract::RefContext::inherit) {
+                each_word(on.empty() ? facts->str(refs.name[r]) : on, [&](std::string_view word) {
+                    if (mentions.contains(word)) {
+                        readers(word, dirty);
+                    }
+                });
+            }
+        }
     }
     for (const auto& [name, by] : mentions) {
         if (by.empty()) {

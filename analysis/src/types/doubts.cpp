@@ -13,6 +13,7 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -50,6 +51,9 @@ public:
     void run() {
         doubts_.found.assign(store_.var_count(), 0);
         doubts_.rests.assign(doubts_.open_members ? store_.var_count() : 0, 0);
+        for (const auto v : solver_.widened_) {
+            doubts_.widened.insert(store_.find(v));
+        }
         doubt_parameters();
         doubt_lists();
         if (doubts_.open_members) {
@@ -62,6 +66,11 @@ public:
         late_ = true;
         for (int pass = 0; late_; ++pass) {
             late_ = false;
+            for (const auto& [element, own] : doubts_.parts) {
+                auto worth = of(element); // and what the function put there since
+                worth.doubtful = worth.doubtful || store_.shallow(element) == store_.unknown();
+                give(own, worth);
+            }
             for (std::uint32_t i = 0; i < solver_.log_.size(); ++i) {
                 if (pass >= kFree && !solver_.step()) {
                     return; // exhausted: every type is unknown
@@ -115,6 +124,8 @@ private:
     }
 
     void doubt_parameters() {
+        std::ranges::copy_if(doubts_.bare, std::back_inserter(doubts_.open),
+                             [&](VarId member) { return !doubts_.written.contains(member); });
         if (doubts_.wanted.empty()) {
             for (const auto parameter : doubts_.open) {
                 doubts_.found[parameter] = Doubts::kDoubtful;
@@ -199,30 +210,55 @@ private:
     auto slots(Sym name) {
         if (by_name_.empty()) {
             for (const auto& list : {std::span(doubts_.members), std::span(closed_)}) {
-                for (const auto& m : list) {
-                    if (m.slot != kNoId) {
-                        by_name_.emplace_back(m.name, m.slot);
-                    }
-                }
+                std::ranges::copy_if(list, std::back_inserter(by_name_),
+                                     [](const OpenMember& m) { return m.slot != kNoId; });
             }
-            std::ranges::sort(by_name_);
+            std::ranges::sort(by_name_, {},
+                              [](const OpenMember& m) { return std::pair(m.name, m.slot); });
         }
-        return std::ranges::equal_range(by_name_, name, {}, &std::pair<Sym, TermId>::first);
+        return std::ranges::equal_range(by_name_, name, {}, &OpenMember::name);
     }
 
     /// `value`, written to a member that holds `slot`, says nothing else of it.
     bool agrees(TermId value, bool doubtful, TermId slot) {
-        const auto v = store_.shallow(value);
+        const auto held = [&](TermId t) { // Python: a Repo of `Repo() if on else None`
+            const auto s = style_ == Style::python ? solver_.subject(t) : store_.unknown();
+            return s == store_.unknown() ? store_.shallow(t) : s;
+        };
+        const auto v = held(value);
         if (solver_.null_like(v)) {
             return true; // `self.repo = None` when it is closed
         }
-        if (doubtful) {
-            return false;
+        return !doubtful && alike(v, held(slot));
+    }
+
+    /// Both are of one class, or one type.
+    bool alike(TermId x, TermId y) const {
+        const Term& a = store_.term(x);
+        const Term& b = store_.term(y);
+        return x == y || solver_.same_class(x, y) ||
+               (a.kind == TermKind::nominal && b.kind == a.kind &&
+                solver_.real(a.name) == solver_.real(b.name));
+    }
+
+    /// Python: what `value` was when the constraint `c` read it is not all that it came to be:
+    /// None, and then a function further down gives it a Repo (Solver::beside_none).
+    bool outgrown(const Constraint& c, TermId value) {
+        const auto told = store_.shallow(c.b);
+        const auto now = store_.shallow(value);
+        const auto covers = [&](TermId t, TermId m) {
+            return t == store_.unknown() || alike(m, t) || solver_.same_shape(m, t);
+        };
+        const auto alone = [&](TermId t) { return store_.term(t).kind != TermKind::union_; };
+        if (alone(told) && alone(now)) { // nearly each: no lists for it
+            return !solver_.null_like(now) && !solver_.never(now) &&
+                   (solver_.null_like(told) || !covers(told, now));
         }
-        const auto s = store_.shallow(slot);
-        const Term& a = store_.term(v);
-        const Term& b = store_.term(s);
-        return v == s || (a.kind == TermKind::nominal && b.kind == a.kind && a.name == b.name);
+        const auto before = solver_.parts(told).rest;
+        return std::ranges::any_of(solver_.parts(now).rest, [&](TermId m) {
+            return !solver_.never(m) &&
+                   std::ranges::none_of(before, [&](TermId t) { return covers(t, m); });
+        });
     }
 
     void write(const Constraint& c, TermId told) {
@@ -241,8 +277,13 @@ private:
         // `def put(box): box.api = First()`: an object of any class here that has an `api`.
         if (const auto on = store_.term(solver_.subject(c.a)).kind;
             doubts_.dynamic && on != TermKind::nominal && on != TermKind::statics) {
-            for (const auto& [name, slot] : slots(c.member)) {
-                wrote(slot, 0);
+            // Nor is it the module, if nothing says so (resolve/member_writes.cpp, Modules).
+            const bool object =
+                style_ == Style::python && (on == TermKind::var || on == TermKind::unknown);
+            for (const auto& m : slots(c.member)) {
+                if (!object || m.klass != kNoId) {
+                    wrote(m.slot, 0);
+                }
             }
         }
     }
@@ -269,6 +310,27 @@ private:
         return worth;
     }
 
+    /// What the call or read `index` was told is not what that came to be: another `return` of
+    /// the function says otherwise; or it gives `self` or an object of its class, and is asked of
+    /// one of a class below.
+    bool outdated(std::uint32_t index, TermId told) {
+        const Term held = store_.term(told);
+        const Term got = store_.term(solver_.log_[index].b);
+        if (held.kind != TermKind::var ||
+            (got.kind == TermKind::var && store_.find(got.name) == store_.find(held.name))) {
+            return false; // no copy
+        }
+        const Term now = store_.term(store_.shallow(told));
+        const auto on = solver_.receivers_.find(index);
+        if (now.kind != TermKind::nominal || on == solver_.receivers_.end() ||
+            !doubts_.widened.contains(store_.find(held.name))) {
+            return now.kind == TermKind::unknown;
+        }
+        const Term& object = store_.term(solver_.subject(on->second));
+        return object.kind != TermKind::nominal ||
+               solver_.real(object.name) != solver_.real(now.name);
+    }
+
     void spread(std::uint32_t index) {
         const Constraint& c = solver_.log_[index];
         switch (c.kind) {
@@ -291,7 +353,7 @@ private:
             break;
         }
         const auto told = doubts_.told[index];
-        auto worth = told == kNoId ? Worth{.doubtful = true} : of(told);
+        auto worth = told == kNoId || outdated(index, told) ? Worth{.doubtful = true} : of(told);
         if (c.kind != ConstraintKind::agree) {
             worth.add(of(c.a));
         }
@@ -299,7 +361,17 @@ private:
         if (c.kind == ConstraintKind::agree || c.kind == ConstraintKind::narrow) {
             for (const auto value :
                  std::span<const TermId>(solver_.call_args_).subspan(c.first, c.count)) {
-                worth.add(of(value));
+                const auto left = left_.find(value);
+                const auto read = left == left_.end() ? value : left->second;
+                worth.add(of(read));
+                worth.doubtful =
+                    worth.doubtful || (style_ == Style::python && c.kind == ConstraintKind::agree &&
+                                       outgrown(c, read));
+            }
+            if (style_ == Style::python && c.kind == ConstraintKind::narrow && !worth.doubtful &&
+                static_cast<Narrow>(c.member) == Narrow::present && outgrown(c, c.a)) {
+                left_.insert_or_assign(c.b, c.a);
+                worth.doubtful = true;
             }
         } else if (c.kind == ConstraintKind::call) {
             worth.add(given(c));
@@ -313,7 +385,10 @@ private:
     Style style_;
     /// Members that no other file can write (in_reach).
     std::vector<OpenMember> closed_;
-    std::vector<std::pair<Sym, TermId>> by_name_;
+    std::vector<OpenMember> by_name_;
+    /// Python: the left of an `or`, less than what it was read of came to be -> that. The two agree
+    /// all the same where the right is of its class: `self.api or Api()`.
+    FlatMap<TermId, TermId> left_;
     /// A variable was marked after it had been read.
     bool late_ = false;
 };

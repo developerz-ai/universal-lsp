@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -169,8 +170,7 @@ static Span c_item_block(TSNode item, TSNode owner, ItemBlocks& known) {
     return block;
 }
 
-/// C++: a function its class declares is a method, body or none; a friend is not the
-/// class's.
+/// C++: a function its class declares is a method, body or none; a friend is not the class's.
 static bool cpp_member_function(TSNode function) {
     for (auto up = parse::parent_of(function); !ts_node_is_null(up); up = parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
@@ -181,10 +181,9 @@ static bool cpp_member_function(TSNode function) {
     return false;
 }
 
-/// `load = function load() {}`, `const Row = memo(function Row() {})`: the name of a
-/// function or class expression is seen in it alone, and one named as what holds it
-/// is that definition. `outer`'s node ends where a plain value does. So is YAML's
-/// `defaults: &defaults`.
+/// `load = function load() {}`, `const Row = memo(function Row() {})`: the name of a function or
+/// class expression is seen in it alone, and one named as what holds it is that definition.
+/// `outer`'s node ends where a plain value does. So is YAML's `defaults: &defaults`.
 static bool names_its_holder(TSNode node, DefKind outer_kind, TSNode outer) {
     const std::string_view type = ts_node_type(node);
     if (type == "anchor") {
@@ -229,11 +228,12 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     RubyMethods ruby_methods(source_, other_self_, scratch_);
     CppAccess access(source_);
-    const bool counted = counts_arguments(f.language);
+    const bool counted = counts_arguments(f.language) || f.language == "swift";
     ItemBlocks item_blocks;
-    ScriptBlocks script_blocks(f.language);
+    ScriptBlocks script_blocks(f.language, source_);
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     DescribedClasses classes(groups);
+    const auto factories = f.language == "ruby" ? factory_names() : FactoryNames{};
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
     const DocContext context = doc_context(rows);
@@ -286,6 +286,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         name_text = special.value_or(std::move(name_text));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
+            if (!given_alone(f, around).empty()) { // `kit.open = function open() {}`
+                defs.block[around] = script_blocks.around(d.node, {});
+            }
             rows.own.push_back(kNone);
             rows.emitted_count.push_back(1);
             rows.emitted.push_back(around);
@@ -393,9 +396,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.modifiers.push_back(head.modifiers);
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
-            const auto told = f.language == "ruby"
-                                  ? std::string(made_by_block(d.node, source_, classes))
-                                  : std::string(rust_aliased(d.node, source_));
+            const auto told = f.language != "ruby" ? std::string(rust_aliased(d.node, source_))
+                              : d.heading          ? factory_makes(d.node, source_)
+                                          : made_by_block(d.node, source_, classes, factories);
             defs.type.push_back(told.empty() ? StrRef{} : intern(told)); // else Tier 3's
             if (f.language == "rust" && rust_conditional(d.node, source_)) {
                 defs.modifiers.back() |= modifier::conditional;
@@ -444,9 +447,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 narrowed(d.node, d.receiver, source_)) {
                 defs.modifiers.back() |= modifier::narrowed;
             }
-            defs.receiver.push_back(
-                moved ? intern(*moved)
-                      : intern(receiver_of(f.language, d.node, d.receiver, source_)));
+            defs.receiver.push_back(intern(
+                moved ? *moved : receiver_of(f.language, kind, d.node, d.receiver, source_)));
             const auto outer = parent == kNone ? TSNode{} : rows.def_nodes[parent];
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone
@@ -454,9 +456,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                      : script_blocks.around(d.node, outer));
             const bool kotlin =
                 f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
-            auto called = kind == DefKind::method || script || kotlin
-                              ? parameters_of(f.language, d.node, source_)
-                              : std::string{};
+            auto called =
+                kind == DefKind::method || script || kotlin
+                    ? parameters_of(f.language, d.node, source_, defs.name_range.back().bytes.begin)
+                    : std::string{};
             if (called.empty()) {
                 called = f.language == "rust" && kind == DefKind::macro
                              ? std::string(rust_hands_on(d.node, source_))
@@ -465,7 +468,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                              : arguments_told(f.language, d.node, source_);
             }
             defs.parameters.push_back(intern(called));
-            if (counted && callable(kind)) {
+            if (counted && (callable(kind) || record_component(d.node))) {
                 add_function(f.arity.edit(), static_cast<std::uint32_t>(defs.size() - 1), d.node,
                              f.language == "csharp" && d.extension);
             }

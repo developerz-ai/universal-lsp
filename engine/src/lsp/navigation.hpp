@@ -5,7 +5,8 @@
 // index for that file. An indexed definition in an open file is re-found in
 // the buffer's facts by its identity (qualified name, kind, ordinal — ADR
 // 0009) and placed there; the graph says which definitions reference a
-// symbol, and each open file's references are re-read from its buffer.
+// symbol, and each open file's references are re-read from its buffer, where
+// an edge proves only what still stands as it was indexed (unsaved.hpp).
 //
 // Resolution degrades, never guesses silently (spec §6.1): a local of the
 // document first (locals.hpp), then the index's
@@ -120,6 +121,12 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
 std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
                                         const std::stop_token& stop);
 
+/// The same for a name that an import says more of than the index does: in its statement, whatever
+/// is called so here, and where an alias alone has the name. A module is no definition: there it is
+/// nothing (imported.cpp).
+std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
+                                     const std::stop_token& stop);
+
 /// Same-name guesses answer at most this many definitions.
 inline constexpr std::size_t kMaxGuesses = 50;
 
@@ -196,7 +203,7 @@ struct Site {
 std::optional<Local> own_local(Service& service, const Symbol& symbol, const std::stop_token& stop);
 
 /// Where `symbol` is used: the index's reference sites, with each open
-/// file's re-read from its buffer; for a symbol only in an open document,
+/// file's re-read from its buffer (live_uses); for a symbol only in an open document,
 /// its same-name references in that document (uncertain: lexical). The
 /// declaration first when asked for.
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,

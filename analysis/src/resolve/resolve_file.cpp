@@ -8,6 +8,7 @@
 #include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "overrides.hpp"
+#include "proven_refs.hpp"
 #include "providers.hpp"
 #include "python_uses.hpp"
 #include "records.hpp"
@@ -15,6 +16,7 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,7 +42,9 @@ std::uint16_t candidate_count(std::uint32_t count) {
 }
 
 /// What a reference of kind `edge` to `to` is. Where a type is no value, a read of one
-/// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table.
+/// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table. What C++
+/// writes behind a constructor's `:` is a field, or a type (Lookup::cpp_initialized), which is
+/// called there as `Shape(1)` calls it.
 EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
                  SymRef to) {
     const std::string_view language = from.language;
@@ -52,14 +56,16 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
     const bool read_of_a_type =
         edge == EdgeKind::reads &&
         (language == "csharp" || language == "java" || language == "kotlin" || language == "swift");
-    if (to.def == kNone || !(rust || read_of_a_type)) {
+    const bool initialized = edge == EdgeKind::writes && language == "cpp";
+    if (to.def == kNone || !(rust || read_of_a_type || initialized)) {
         return edge;
     }
     const auto kind = ws.records[to.file].surface().defs.kind[to.def];
     if (rust) {
         return rust_edge(edge, kind);
     }
-    return extract::names_type(kind) ? EdgeKind::references : edge;
+    const auto of_a_type = initialized ? EdgeKind::calls : EdgeKind::references;
+    return extract::names_type(kind) ? of_a_type : edge;
 }
 
 /// The call that has a framework run what a reference of extract::kRun calls: at the same word, or
@@ -183,7 +189,12 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
+    ws.written_here.clear();
+    if (constexpr std::size_t most = 1U << 16U; ws.python_names.size() > most) {
+        ws.python_names.clear(); // most were the names of files that are done
+    }
     ws.asking = ws.speaker = file;
+    ++ws.turn;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
@@ -213,6 +224,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             break;
         }
     };
+    ProvenRefs proven(ws, facts);
     std::uint32_t r = 0;
     try {
         const parse::TimeLimit time(limit);
@@ -236,7 +248,10 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                                                    : graph::edge_kind(facts.refs.context[r]);
             if (kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone) {
                 if (rec.language != "ruby") {
-                    continue; // an inherit outside any type is Rust's bare `impl Foo`: no base
+                    // Outside any type it is Rust's bare `impl Foo`: no base, but as proven a use
+                    // of the name as the `impl Default for Foo` beside it.
+                    proven.add(r, lookup.resolve(r));
+                    continue;
                 }
                 kind = EdgeKind::references; // the includer has no name: the file names the module
             }
@@ -251,6 +266,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                     kind = kind == EdgeKind::extends ? EdgeKind::reads : kind;
                 }
             }
+            if (rec.language == "python") {
+                o = PythonUses(lookup).annotated(std::move(o), r);
+            }
             if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
                 if (const auto by = run_by.of(r)) {
                     leave_to_its_own(ws, lookup.resolve(*by), o);
@@ -262,14 +280,17 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 leave_out({file, from}, o);
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
+            proven.add(r, o);
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
                 take(from, EdgeKind::calls, runs);
+                proven.add_unsaid(from, runs);
             }
         }
         for (const auto& [from, given] : Providers(lookup).to_all()) {
             take(from, EdgeKind::calls, given);
+            proven.add_unsaid(from, given);
         }
         synthesize_tests(ws, file, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
@@ -279,6 +300,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         cut_short_.push_back(file);
         ws.clear_answers(); // the lookup may have left one half made
     }
+    rec.proven_refs = proven.apart();
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);

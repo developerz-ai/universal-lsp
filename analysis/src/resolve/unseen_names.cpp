@@ -2,11 +2,16 @@
 // definition of that name somewhere in the workspace can be what it means is
 // a rule of the language (plugins' `receivers.unseen_names`). `Event` in a
 // TypeScript module is the DOM's, however unique another module's `Event` is.
+#include "analysis/extract/block_scopes.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
+
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -32,6 +37,13 @@ bool value(DefKind kind) {
     return kind == DefKind::function || kind == DefKind::variable || kind == DefKind::constant;
 }
 
+/// `window.open = () => 1`: what the bare name means where nothing else has it.
+bool of_the_global_object(const extract::FileFacts& facts, std::uint32_t def) {
+    constexpr std::array names{std::string_view{"globalThis"}, std::string_view{"window"},
+                               std::string_view{"self"}, std::string_view{"global"}};
+    return std::ranges::find(names, extract::given_to(facts, def)) != names.end();
+}
+
 } // namespace
 
 Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const {
@@ -48,7 +60,13 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
         facts.ambient_module(e.ref.def) != extract::kNone) {
         return Reach::no; // of a module that is no file: by an import, or inside it
     }
-    if (e.ref.file == file_) {
+    const bool here = e.ref.file == file_;
+    if (self_.unseen_names == UnseenNames::es_module &&
+        !nearness(facts, e.ref.def, here ? place(enclosing) : extract::kNone) &&
+        !of_the_global_object(facts, e.ref.def)) {
+        return Reach::no; // `kit.open = () => 1`, `later(function open() {})`: no `open`
+    }
+    if (here) {
         return Reach::yes; // declared here after all: an OCaml or Elm variant, a YAML anchor
     }
     if (visibility == Visibility::private_ && self_.language != "cpp") {

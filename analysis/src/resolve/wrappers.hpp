@@ -30,6 +30,9 @@ public:
     /// `in`. nullopt: the library's own, or not told.
     std::optional<TypeIn> holder(TypeIn in, std::string_view name, bool called);
 
+    /// What `in` hands on (TypeIn::argument).
+    std::optional<TypeIn> argument(const TypeIn& in);
+
 private:
     struct Opened {
         const types::WrapperRule* rule = nullptr;
@@ -38,7 +41,6 @@ private:
 
     /// `in` as the library type it names, through aliases; nullopt: none.
     std::optional<Opened> open(TypeIn in);
-    std::optional<TypeIn> argument(const TypeIn& in);
     std::optional<std::optional<TypeIn>> gives(const types::WrapperRule& rule, const TypeIn& type,
                                                std::string_view step);
     /// The workspace writes a `name` for the type itself (`impl Port for Arc<Repo>`).

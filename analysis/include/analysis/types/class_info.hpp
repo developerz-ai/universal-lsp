@@ -46,6 +46,11 @@ struct ClassInfo {
     /// Type parameters, in order: a member read through `C<A, B>` sees them
     /// replaced by A and B. Unknown for a bounded one.
     std::vector<TermId> params;
+    /// TypeScript: the methods with a parameter that is no one place of a call (`...rest`, `this`).
+    FlatSet<Sym> uncounted;
+    /// Python: the members that its objects alone are given, `self.api = Api()`: read of the class
+    /// itself, `api` is what a base has.
+    FlatSet<Sym> of_objects;
 };
 
 inline constexpr int kMaxBaseDepth = 8;
@@ -61,6 +66,11 @@ struct Builtins {
     /// JavaScript recursively unwraps promises and accepts plain values.
     bool javascript_await = false;
     bool python_mro = false;
+    /// What gives `self` gives the object that it is called on or read of, which may be of a class
+    /// below: Python, TypeScript, JavaScript.
+    bool own_self = false;
+    /// What a call gives is a copy (Solver::give): Python, TypeScript, JavaScript, Lua.
+    bool copies = false;
     /// `a?.b` is null too whatever `a` is (C#, Kotlin): the language types
     /// it so. Elsewhere only where `a` may be null (TypeScript, PHP).
     bool safe_calls_nullable = false;
@@ -68,6 +78,8 @@ struct Builtins {
     /// A member the file does not show is looked for in other files: always, or (TypeScript)
     /// where a class has a base that is not here.
     bool open_classes = false, open_bases = false;
+    /// A class lists its members (TypeScript): a write adds none (Solver::adds_member).
+    bool closed_classes = false;
     /// The arguments pick between a member and the standard scope function
     /// of that name (Kotlin `a.apply { }`), and a read does not compare them.
     bool overloads = false;

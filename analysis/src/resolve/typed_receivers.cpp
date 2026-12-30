@@ -2,13 +2,19 @@
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "function_types.hpp"
+#include "global_types.hpp"
+#include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 #include "wrappers.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -27,6 +33,16 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
                                bool or_module) {
     const auto type = in.type;
     const auto enclosing = in.enclosing;
+    if (type.starts_with(extract::kInPlace)) {
+        if (const auto holder = holder_in_place(self_, in);
+            holder != extract::kNone && file_ != ws_.asking) {
+            consult(facts_.str(facts_.defs.name[holder]));
+        }
+        return member_in_place(self_, in, consult(name), context);
+    }
+    if (type == GlobalTypes::kOfWindow) {
+        return GlobalTypes(*this).member(in, name, context);
+    }
     if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
         const auto& from = self_.imports[*row];
         auto o = in_exports(from.targets, name, context);
@@ -45,10 +61,18 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         if (!cls) {
             return {};
         }
+        const OfSide of(side_, in.itself ? MemberSide::statics : MemberSide::instances);
         auto o = Outcome::of(member_of(*cls, name, context, 0), p);
         if (p == Provenance::resolved) {
             ClosedSets(*this).of_members(o, *cls);
         }
+        if (p == Provenance::resolved && o.found()) {
+            return o;
+        }
+        auto of_all = GlobalTypes(*this).member(in, name, context);
+        return of_all.found() ? of_all : o;
+    }
+    if (auto o = GlobalTypes(*this).member(in, name, context); o.found()) {
         return o;
     }
     // Rust shows a type a file can spell: one not found comes from a crate. So does the first name
@@ -78,8 +102,11 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         return o;
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing);
-        o.certain() && !unimported(o.targets.front())) {
+    auto o = qualified(type, name, context, enclosing);
+    if (self_.language == "python") {
+        o = PythonUses(*this).held(std::move(o), type, context, enclosing, true);
+    }
+    if (o.certain() && !unimported(o.targets.front())) {
         const auto to = o.targets.front();
         const bool extension =
             self_.language == "kotlin" && to.def != extract::kNone &&
@@ -104,7 +131,7 @@ std::vector<std::uint32_t> Lookup::bindings_around(Sid name, std::uint32_t enclo
     return out;
 }
 
-std::optional<TypeIn> Lookup::type_of(SymRef target) {
+std::optional<TypeIn> Lookup::type_of(SymRef target, const TypeIn* object) {
     if (target.def == extract::kNone) {
         return std::nullopt;
     }
@@ -112,11 +139,12 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
     if (called.language == "python" &&
         extract::names_type(called.surface().defs.kind[target.def])) {
         consult("__new__");
+        // One of a base that is not here (`class Out(lib.Writer)`) makes an instance as well.
         const auto constructors = find_member(target, "__new__", RefContext::call, 0);
-        if (!constructors || constructors->size() > 1) {
+        if (constructors && constructors->size() > 1) {
             return std::nullopt;
         }
-        if (!constructors->empty()) {
+        if (constructors && !constructors->empty()) {
             target = constructors->front();
             if (rec(target.file).surface().defs.kind[target.def] != DefKind::method) {
                 return std::nullopt;
@@ -138,10 +166,18 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         return std::nullopt;
     }
     // A C unit is one file scope: what a header calls `struct S` is what this file does.
-    const auto in = Wrappers::read(
+    auto in = Wrappers::read(
         type, self_.language == "c"
                   ? TypeIn{.type = {}, .file = file_, .at = c_place(target)}
                   : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
+    if (object != nullptr && in.type == extract::kSelfType) {
+        in = *object;
+        in.itself = false;
+    } else if (object != nullptr && in.argument == extract::kSelfType) { // `Promise<this>`
+        in.argument = object->type;
+        in.argument_in =
+            TypeIn::Place{.file = object->file, .enclosing = object->enclosing, .at = object->at};
+    }
     const auto first = extract::first_step(type);
     if (first == type.size()) {
         if (!type.ends_with("()")) {
@@ -173,14 +209,29 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         itself.itself = true;
         return itself;
     }
+    if (extract::calls_with(member)) {
+        return FunctionTypes(*this).called_with(in, extract::taken(member).parameter);
+    }
+    if (in.type == extract::kFunctionType || in.type == extract::kOneOf) {
+        return std::nullopt; // no class says what those have
+    }
     if (auto given = Wrappers(*this).step(in, member)) {
         return *given;
     }
     if (member.starts_with(extract::kSyntaxStep)) {
+        if (ws_.languages.family(rec(in.file).language) != "javascript") {
+            return std::nullopt;
+        }
+        const auto syntax = member.substr(1);
+        if (syntax.starts_with(extract::kPassedTo)) { // `shelf.map((row) => ..)`: a `map` of ours
+            const auto [method, place] = extract::passed_to(syntax.substr(1));
+            const auto function =
+                step(in, std::string(method) + "(" + std::to_string(place - 1) + ")");
+            return function ? FunctionTypes(*this).called_with(*function, 0) : std::nullopt;
+        }
         // Of a type of the workspace what it does by it is not read, but that JavaScript's
         // `await` of what has no `then`, in any base of it, gives the very thing.
-        if (member != extract::kAwaitStep ||
-            ws_.languages.family(rec(in.file).language) != "javascript") {
+        if (member != extract::kAwaitStep) {
             return std::nullopt;
         }
         Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
@@ -236,6 +287,15 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
             o = Outcome::of({*read}, p);
         }
     }
+    if (o.kind == Outcome::Kind::none && in.itself && !called && taker.empty()) {
+        // `z . iso day()`: the module that z's hands on as `iso`.
+        const auto whole = std::string(in.type) + "." + std::string(name);
+        if (!there.modules_at(whole, in.enclosing).empty()) {
+            auto module = in;
+            module.type = ws_.strings.str(ws_.strings.intern(whole));
+            return module;
+        }
+    }
     if (!o.found() && called && !in.itself && self_.language == "ruby" && in.file == file_) {
         if (auto held = ruby().associated_type(in, name)) {
             return held; // `belongs_to :cart` makes the method
@@ -254,6 +314,13 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                              ? there.type_in(in, p)
                              : std::nullopt;
         return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
+    }
+    if (!taker.empty() && o.closed) { // each overload has a say
+        const bool meant = std::ranges::all_of(o.targets, [&](SymRef t) {
+            return rec(t.file).is_static(t.def) == in.itself ||
+                   !extract::is_member(rec(t.file).surface(), t.def);
+        });
+        return meant ? FunctionTypes(there).taken(o.targets, parameter, &in) : std::nullopt;
     }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).
@@ -274,8 +341,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
     }
+    if (in.itself && PythonUses(there).of_instances(target)) {
+        return std::nullopt; // what `self.api = Api()` gives; the class may have its base's
+    }
     if (!taker.empty()) {
-        return taken(target, parameter);
+        return FunctionTypes(there).taken({&target, 1}, parameter, &in);
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
@@ -283,20 +353,20 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const bool callable = (extract::callable(kind) &&
                            !getter_of(ws_, {&target, 1}, rec(target.file).is_static(target.def))) ||
                           (called && extract::names_type(kind) &&
-                           (language == "python" || language == "kotlin" || language == "swift"));
+                           (language == "python" || language == "kotlin" || language == "swift")) ||
+                          (called && makes_accessor(rec(target.file), target.def));
     const auto& found = rec(target.file);
     const bool accessor = shares_packages(rec(ws_.speaker), found) &&
                           found.surface().str(found.surface().defs.name[target.def]) != name;
     if (callable != called && !accessor) {
         return std::nullopt; // a method's value, or a field called: not a type read here
     }
-    if (const auto& facts = rec(target.file).surface();
-        facts.str(facts.defs.type[target.def]) == extract::kSelfType) {
-        auto same = in;
-        same.itself = false;
-        return same;
+    auto of = type_of(target, &in);
+    if (of && !called && kind == DefKind::class_ &&
+        found.unseen_names == extract::UnseenNames::es_module) {
+        of->itself = true; // `shop.Api`, of which nothing makes one here
     }
-    return type_of(target);
+    return of;
 }
 
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,
@@ -352,6 +422,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         Lookup there(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
         there.at_ = held->at;
         there.rust_value_ = rust_value_;
+        there.reading_ = reading_;
         there.call_ = call_;
         return or_extensions(there, *held);
     }
@@ -372,6 +443,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;
     there.rust_value_ = rust_value_;
+    there.reading_ = reading_;
     there.call_ = call_;
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(at->itself);

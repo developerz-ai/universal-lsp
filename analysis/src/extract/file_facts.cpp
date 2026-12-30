@@ -15,6 +15,7 @@
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
 #include "framework_runs.hpp"
+#include "python_values.hpp"
 #include "refs_rows.hpp"
 #include "rust_attributes.hpp"
 #include "rust_given_items.hpp"
@@ -165,6 +166,11 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     if (given) {
         std::ranges::for_each(given->names(), [&](TSNode name) { collector.add_macro_call(name); });
     }
+    if (language.id() == "python" && !status.cancelled) {
+        for (const auto& value : detail::python_values(root, bytes)) {
+            collector.add_value(value.label, value.name);
+        }
+    }
 
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
@@ -261,6 +267,9 @@ static core::Result<FileFacts> facts_of(const parse::Language& language, const T
     }
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
+        if (context.stop.stop_requested()) { // infer() asks every few thousand nodes
+            return core::fail(cancelled());
+        }
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget,
                                             .stop = context.stop,

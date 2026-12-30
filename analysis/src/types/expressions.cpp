@@ -194,7 +194,7 @@ TermId Generator::identifier(TSNode n, const NodeRule& r, bool handed) {
         hand_on(*b);
     }
     site(n, SiteKind::name, b->type);
-    return b->scheme ? solver_.instantiate(*b->scheme) : b->type;
+    return b->scheme ? solver_.instantiate(*b->scheme) : b->read();
 }
 
 TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,
@@ -421,8 +421,17 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
         // resolver's to find (Defs.type of the target, across files).
+        const bool runs_on_given =
+            rules_.style == Style::kotlin && lambda && arg_nodes.size() == 1 &&
+            std::ranges::find(rules_.rebinds_self, called) != rules_.rebinds_self.end();
         for (const auto a : arg_nodes) {
-            (void)expr(a, depth + 1);
+            if (!runs_on_given) {
+                (void)expr(a, depth + 1);
+                continue;
+            }
+            // `with(till) { open() }`: no row reads Kotlin's value_argument, which holds the till.
+            const auto held = rule(a) == nullptr ? named(a) : std::vector<TSNode>{};
+            site(callee, SiteKind::receiver, expr(held.size() == 1 ? held.front() : a, depth + 1));
         }
         return own_members() ? store_.external(store_.intern(text(callee))) : store_.unknown();
     }
@@ -455,8 +464,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
-    if (on != kNoId) {
-        solver_.called_on(made, on);
+    if (const auto whose = rules_.style == Style::python || script() ? object : on;
+        whose != kNoId) {
+        solver_.called_on(made, whose);
     }
     return through == kNoId ? out : read_through(n, r, through, out);
 }

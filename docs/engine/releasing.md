@@ -339,6 +339,7 @@ done.
 | `mcp-registry`        | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                              | `id-token`                 |
 | `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                    | read                       |
 | `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                         | `packages: write`          |
+| `published`           | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)         | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tree's version, which `tag` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
@@ -478,6 +479,10 @@ linked in statically.
 | `darwin-arm64`, `darwin-x64` | system libraries only (macOS has no static libc), ad-hoc signed | `ulsp.dSYM`   |
 | `windows-x64`                | clang, static CRT                                               | `ulsp.pdb`    |
 
+On Linux the linker asks for 1 MiB of stack a thread: musl by itself gives 128 KiB, and a walk over
+nested code may take 256 KiB (`walk_limits.hpp`). No test on glibc sees that, so `package.ts` reads it
+from the file that ships.
+
 The oldest system each runs on is a promise ([stability.md](stability.md#platforms)). macOS's is
 `CMAKE_OSX_DEPLOYMENT_TARGET` in the preset, so a newer runner cannot raise it unseen;
 `scripts/release/platforms.test.ts` holds the page, the preset and `install.sh` together.
@@ -516,6 +521,11 @@ tree that produced the binary (`--licenses <build>/licenses`, one notice per
 archives): the packager refuses a tarball missing any row's notice.
 
 ## Install and verify
+
+What users get is checked on all five systems at the end of each stable release of ulsp, and by hand with
+`gh workflow run published.yml -f version=X.Y.Z`, or here with `bun run scripts/release/published.ts X.Y.Z`:
+the install script, `ulsp update` out of 0.6.0, `npx` and `bunx`, and the image. All of them give the latest
+release, so of an older one it says that and checks nothing. What it does by hand:
 
 ```bash
 version=vX.Y.Z target=linux-x64        # or linux-arm64, darwin-arm64, darwin-x64
@@ -664,8 +674,10 @@ so none expires or leaks, and provenance is automatic. Trusted publishing cannot
 create a package, so each of the six is bootstrapped by hand, once. Until all six
 exist the `npm` job **fails** with an error naming this section; it never skips.
 
-It publishes the five platform packages, waits until npm serves each (minutes after it took them),
-and then the main one, so nobody installs a `ulsp` without its program.
+It publishes the five platform packages, waits until the file of each can be had (minutes after npm
+took it) and five minutes more, for the servers of npm in other parts of the world, and then the main
+one, so nobody installs a `ulsp` without its program. Who still does by npx is not left with it: the
+launcher takes such a copy out of the npx cache, and the next start gets a whole one.
 
 1. `npm login` as a member of npm's `developerz.ai` organisation (a dot; GitHub's has a hyphen)
    with publish rights.

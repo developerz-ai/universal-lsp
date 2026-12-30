@@ -112,8 +112,9 @@ such a class, and says so: a line on stderr, and `by_association` in `--json`, n
 
 In a Rails application `--sure` is the short list, and the only one: the whole list is every test
 file for most changes, with `outside` too
-([why](../analysis/known-limits.md#affected)). Tests that make their records by a factory,
-`create(:line)`, name no class, and are not among the proven ones.
+([why](../analysis/known-limits.md#affected)). A test that makes its records by a factory,
+`create(:line)`, is tied to the class that `factory :line` makes, and to those that the factory makes
+with it.
 
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
@@ -148,6 +149,7 @@ Two things that are started without an edge are followed too:
 `mod tests`, `it "adds" do`), or its path is one that a runner is given (`*_test.go`, `test_x.py`,
 `x.test.ts`). A helper, a fixture and a `run.sh` beside them are not; a line on stderr, and `unlisted` of
 `--json`, name a program beside the tests that is left out, for it may be how some of them are run.
+What a framework loads for the tests (`conftest.py`, `spec/support/`, factories) is no such program.
 In a language whose plugin does not say which files are tests (C, Objective-C), every file of code
 with the path of a test is (`tests/`, `spec/`). `no_test_rule` of `--json` names the languages that
 have files here and no rule for what a test in one looks like.
@@ -1290,9 +1292,9 @@ replace this binary with a newer release, verified
 
 Downloads from GitHub, checks the signature and the sha256, and keeps the old
 binary for --rollback. A ulsp that no package manager owns does this by itself:
-at most once a day, when a session starts, to the newest release of its major
-version that is a day old. --version holds it at that one. Only `update`,
-`plugin install` and `plugin update` use the network.
+once a day, when a session starts, to the newest release of its major version
+that is a day old, and again within hours after it failed. --version holds it
+at that one. Only `update`, `plugin install` and `plugin update` use the network.
 
   --check              say whether there is a newer release, no more
   --dry-run            download and verify, replace nothing

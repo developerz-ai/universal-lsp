@@ -57,30 +57,55 @@ bool is_word(char c) {
            c == '-';
 }
 
+bool is_letter(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+/// Whether `[aA]`, a letter in either case, is at `at`.
+bool either_case(std::string_view re, std::size_t at) {
+    const auto part = re.substr(at, 4);
+    return part.size() == 4 && part[0] == '[' && part[1] >= 'a' && part[1] <= 'z' &&
+           part[2] == part[1] - 'a' + 'A' && part[3] == ']';
+}
+
+struct Alternatives {
+    TextSet texts;
+    bool any_case = false; // Predicate::any_case
+};
+
 // `^(a|b|c)$` and `^abc$` are literal sets; matching them through std::regex on
-// every call reference costs more than the rest of the extraction.
-std::optional<TextSet> literal_alternatives(std::string_view re) {
+// every call reference costs more than the rest of the extraction. So is `^[sS][eE][tT]$`, and
+// a regex tries each of the 256 characters on each of its classes as it is compiled.
+std::optional<Alternatives> literal_alternatives(std::string_view re) {
     if (re.size() < 2 || re.front() != '^' || re.back() != '$') {
         return std::nullopt;
     }
     re = re.substr(1, re.size() - 2);
-    if (re.size() >= 2 && re.front() == '(' && re.back() == ')') {
+    const bool grouped = re.size() >= 2 && re.front() == '(' && re.back() == ')';
+    if (grouped) {
         re = re.substr(1, re.size() - 2);
     }
-    TextSet out;
-    std::size_t start = 0;
+    Alternatives out;
+    std::string text;
+    bool one_case = false; // a letter is written in the one it has to be in
     for (std::size_t i = 0; i <= re.size(); ++i) {
         if (i == re.size() || re[i] == '|') {
-            if (i == start) {
+            if (text.empty() || (i != re.size() && !grouped)) { // `^a|b$` begins so, or ends so
                 return std::nullopt;
             }
-            out.emplace(re.substr(start, i - start));
-            start = i + 1;
-        } else if (!is_word(re[i])) {
+            out.texts.insert(std::exchange(text, {}));
+        } else if (either_case(re, i)) {
+            text += re[i + 1];
+            out.any_case = true;
+            i += 3;
+        } else if (is_word(re[i])) {
+            text += re[i];
+            one_case = one_case || is_letter(re[i]);
+        } else {
             return std::nullopt;
         }
     }
-    return out;
+    return out.any_case && one_case ? std::nullopt : std::optional(std::move(out));
 }
 
 // libstdc++'s ctype<char>::narrow caches each character's result on first use,
@@ -253,7 +278,8 @@ void CompiledQuery::read_predicates(std::uint32_t pattern, const TSLanguage* lan
                                 ? string_arg(1)
                                 : lua_pattern_to_regex(string_arg(1));
             if (auto literals = literal_alternatives(re)) {
-                p.literals = std::move(*literals);
+                p.literals = std::move(literals->texts);
+                p.any_case = literals->any_case;
             } else {
                 p.regex = compile_regex(re, what_);
             }

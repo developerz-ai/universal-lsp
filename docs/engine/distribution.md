@@ -289,9 +289,9 @@ however that ends.
 ### Automatic updates
 
 A ulsp that owns its binary runs `ulsp update` by itself. When an agent or an editor connects
-through the shared daemon and the last look is a day old, the session starts `ulsp update --auto=run`
-as a process of its own and goes on. That one asks GitHub for the list of releases and takes the
-newest that is
+through the shared daemon and the last look is a day old ([less](#when-an-update-fails) after one that
+failed), the session starts `ulsp update --auto=run` as a process of its own and goes on. That one asks
+GitHub for the list of releases and takes the newest that is
 
 - stable, of the same major version and newer than this one (a new major version is only
   reported: `ulsp doctor`);
@@ -318,9 +318,14 @@ What you choose stands:
 | `ulsp update --version X.Y.Z` | stay off until `ulsp update` without `--version`, or `ulsp update --auto on`                                                           |
 
 `ulsp doctor` and `ulsp daemon status` say whether it is on and why not, when it last looked and what
-came of it, and what it last installed. The daemon's log has a line for each look. An agent or
-an editor is told nothing: an update that fails (no network, a full disk) costs no session
-anything, and is tried again a day later.
+came of it, and what it last installed. The daemon's log has a line for each look.
+
+#### When an update fails
+
+No network, a full disk, a binary that something else has open: it costs no session anything, and an
+agent or an editor is told nothing. A session tries again an hour later, then 4 and 16 hours after the
+time before, and once a day from then on. So a release that can never be installed is not fetched at
+every session, and one that met a bad moment is there the same day.
 
 What you chose and when it last looked is in `<state>/ulsp/update.json`. 1.0.0 reads the file too, and
 forgets what it does not know when it writes it: after `ulsp update --notice` there, `--auto off` has to be

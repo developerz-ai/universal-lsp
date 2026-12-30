@@ -21,7 +21,7 @@ ref read width @6:16-6:21 in=Resize.run
 ref decorate shared_task @9:2-9:13
 ref read limit @11:12-11:17 in=sweep
 ref call Resize @15:5-15:11 in=send
-ref call delay @15:14-15:19 in=send recv=Resize
+ref call delay @15:14-15:19 in=send recv=Resize rpath=Resize . __new__()~.
 ref call run @15:14-15:19 in=send recv=?run:Resize rtype=Resize
 ref read sweep @16:5-16:10 in=send
 ref call delay @16:11-16:16 in=send recv=sweep

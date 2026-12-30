@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { dirname, extname, join } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
+import { trackAll } from './checkout.ts';
 import { QaError } from './stats.ts';
 
 /** Directories a non-git walk never descends into: build output and dependency caches. */
@@ -68,12 +69,19 @@ export function languageOf(path: string): string | null {
   return LANGUAGES[extname(path).toLowerCase()] ?? null;
 }
 
-/** Files to copy: git's view when the tree is a checkout, a filtered walk otherwise. */
+/**
+ * Files to copy: git's view when the tree is a checkout, a filtered walk otherwise. git lists a
+ * deleted file until that is staged, and a submodule or a link to a directory: those are left out.
+ */
 export async function listFiles(root: string): Promise<string[]> {
   if (existsSync(join(root, '.git'))) {
     const res = await run(['git', '-C', root, 'ls-files', '-z', '-co', '--exclude-standard']);
     if (res.code !== 0) throw new QaError(`git ls-files in ${root} failed: ${res.stderr.trim()}`);
-    return res.stdout.split('\0').filter(Boolean);
+    const listed = res.stdout.split('\0').filter(Boolean);
+    return listed.filter((rel) => {
+      const path = join(root, rel);
+      return existsSync(path) && statSync(path).isFile(); // stat throws where `a` of `a/b` is a file
+    });
   }
   const out: string[] = [];
   const walk = (rel: string) => {
@@ -144,8 +152,8 @@ export function countLines(text: string): number {
 }
 
 /**
- * Copy a repo (or one subdirectory of it) into `dest`. Returns the root to index
- * and its files, relative to that root.
+ * Copy a repo (or one subdirectory of it) into `dest`, a checkout if it was one. Returns the root
+ * to index and its files, relative to that root.
  */
 export async function snapshotTree(
   src: string,
@@ -156,6 +164,7 @@ export async function snapshotTree(
   const files = (await listFiles(src)).filter((f) => f.startsWith(prefix));
   if (files.length === 0) throw new QaError(`nothing to copy from ${src}/${prefix}`);
   copyFiles(src, files, dest);
+  if (existsSync(join(src, '.git'))) await trackAll(dest);
   return { root: join(dest, prefix), files: files.map((f) => f.slice(prefix.length)) };
 }
 

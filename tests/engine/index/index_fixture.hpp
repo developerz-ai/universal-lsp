@@ -35,11 +35,6 @@ inline std::string slurp(const fs::path& file) {
     return out.str();
 }
 
-inline void spit(const fs::path& file, const std::string& text) {
-    fs::create_directories(file.parent_path());
-    std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
-}
-
 /// The system's, and `pass` lets time go by at once. A file changed in the seconds before it
 /// is indexed is one whose stat proves nothing (FileTable), and no program can make its change
 /// time older: `clock_.pass(1h)` makes the files of a test as old as those of a checkout.

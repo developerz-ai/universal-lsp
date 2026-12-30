@@ -5,6 +5,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "paths.hpp"
 #include "python_uses.hpp"
 #include "ruby_lookup.hpp"
@@ -80,6 +81,12 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     }
     // C has no methods: `s->get(s)` calls what the field `get` points to.
     const bool pointer = member && context == RefContext::call && self_.language == "c";
+    // A PHP object runs a method that is read, where nothing declares such a property.
+    const auto reading = self_.language == "php" ? Reading::either : reading_;
+    const auto takes = [&](const NameEntry& e) {
+        return accepts(context, e.kind, reading) ||
+               (reading == Reading::method && makes_accessor(rec(e.ref.file), e.ref.def));
+    };
     bool certain = true;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
@@ -87,7 +94,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         const bool here = !e.global && member && e.ref.file == file_ &&
                           visible_from(facts_.defs.parent[e.ref.def], enclosing);
         if (e.family != self_.family || !(e.global || here) || !reachable(e) ||
-            !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
+            !(pointer ? e.kind == DefKind::field : takes(e)) || !same_language(e)) {
             continue;
         }
         if (self_.language == "csharp" &&

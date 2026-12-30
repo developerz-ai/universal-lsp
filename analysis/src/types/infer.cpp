@@ -12,6 +12,8 @@ namespace {
 Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     Builtins b;
     b.python_mro = rules.style == Style::python;
+    b.own_self = b.python_mro || rules.style == Style::typescript;
+    b.copies = b.own_self || rules.style == Style::lua;
     b.safe_calls_nullable = rules.style == Style::csharp || rules.style == Style::kotlin;
     b.overloads = rules.style == Style::kotlin;
     if (!rules.array_type.empty()) {
@@ -26,6 +28,7 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     }
     b.open_classes = rules.open_classes;
     b.open_bases = rules.style == Style::typescript;
+    b.closed_classes = rules.closed_classes;
     b.wrappers = !rules.wrappers.empty();
     if (!rules.constructor.empty()) {
         b.constructor = store.intern(rules.constructor);
@@ -127,8 +130,11 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
 std::vector<Reason> FileTypes::explain(TermId origin) const {
     std::vector<Reason> out;
     for (const auto i : solver_.explain(origin)) {
-        const auto& c = solver_.log()[i];
-        out.push_back({.where = c.why, .detail = std::string(c.why.rule)});
+        const auto& why = solver_.log()[i].why;
+        if (out.empty() || out.back().detail != why.rule ||
+            out.back().where.span.begin != why.span.begin) { // a call, and what it is handed
+            out.push_back({.where = why, .detail = std::string(why.rule)});
+        }
     }
     return out;
 }

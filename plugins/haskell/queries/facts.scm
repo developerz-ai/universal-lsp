@@ -3,10 +3,21 @@
 
 (import
   module: (module) @import.source) @import
+; `import A (f)` takes `f`, and `import A hiding (f)` all but that: still a name of A. The word is
+; asked for as the token it is: a comment before the names may say it too.
+((import
+  module: (module) @import.source
+  "hiding"? @_hiding
+  names: (import_list) @import.part) @import
+  (#not-eq? @_hiding "hiding"))
+(import_list
+  name: (import_name
+    variable: (variable) @import.name)) @import.part
 (import
+  "hiding"
   names: (import_list
     name: (import_name
-      variable: (variable) @import.name))) @import
+      variable: (variable) @name @reference.import)))
 
 ; Hspec: describe "..." $ do / it "..." $ ...
 (apply

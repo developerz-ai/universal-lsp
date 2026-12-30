@@ -200,7 +200,7 @@ NameUses unexplained_uses(const IndexSnapshot& snap, std::uint32_t node, const N
 /// beside `io.load(f)`, `json.load(f)` in one function is listed for `load` as well.
 /// This is what the text says a listed reference means.
 enum class SiteMeaning : std::uint8_t {
-    listed,  // its scope writes the name one way: what the edge says
+    listed,  // what the index says of it
     other,   // it cannot be the symbol
     open,    // it may be
     subject, // it can be nothing else
@@ -230,8 +230,8 @@ std::vector<std::vector<SiteMeaning>>
 site_meanings(const IndexSnapshot& snap, std::span<const SymbolPlaces> asked, const NameScan& scan);
 
 /// reference_sites with each meaning applied: what cannot be the symbol left out,
-/// `certain` where the text proves it or the edge stands alone. Only files with a site
-/// in doubt are read, and one changed since it was indexed keeps what the index says.
+/// `certain` where the resolver or the text proves it. Only files with a site in doubt
+/// are read, and one changed since it was indexed keeps what the index says.
 /// `guesses` false leaves the sites of uncertain edges as they are, for an answer that lists them
 /// as such: a method called `filter` has thousands, each a file to parse.
 std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
@@ -249,6 +249,12 @@ settled_sites(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, c
 std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
                                            std::span<const SitePlace> places,
                                            const std::string& new_name, const NameScan& scan);
+
+/// Which of `sites`, places of the symbol, write another name of it that is spelled like its own:
+/// `open()` behind a module that says `export { inner as open }`. Each is a use, and stays as it is
+/// when the symbol is renamed, for the module goes on calling it so.
+std::vector<bool> by_another_name(const IndexSnapshot& snap, std::uint32_t node,
+                                  std::span<const ReferenceSite> sites, const NameScan& scan);
 
 /// From here on a symbol is the dense nodes of its definitions: one, or each place of a
 /// container that several files open (places_of, queries.hpp).

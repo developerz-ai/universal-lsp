@@ -12,6 +12,8 @@
 // handlers on the corpus's warm index. --search-bench: symbol search over 1M
 // synthetic symbols (corpus-independent: one matrix cell runs it).
 //
+// Linux only: the peak memory is GNU time's and the sizes are GNU du's, which macOS has not.
+//
 // The corpus is never written: its tracked files (or the whole tree, when it
 // is not a git checkout) are copied into a scratch directory, the cache lives
 // in a scratch XDG_CACHE_HOME, and every verb runs with --no-marker. Times are
@@ -82,9 +84,13 @@ function parse(argv: string[]): Args {
 
 type Run = { seconds: number; rssKb: number; stdout: string };
 
-const hasTime = existsSync('/usr/bin/time');
+const hasTime = process.platform === 'linux' && existsSync('/usr/bin/time');
 
-function run(cmd: string[], env: Record<string, string>): Run {
+/**
+ * What `cmd` printed and took. Any failure ends the bench: `ulsp` exits with 1 where nothing has
+ * the name it was asked for, and the time of no answer would pass the gate, as an improvement.
+ */
+export function run(cmd: string[], env: Record<string, string>): Run {
   const argv = hasTime ? ['/usr/bin/time', '-f', '__BENCH__ %e %M', ...cmd] : cmd;
   const start = performance.now();
   const r = spawnSync(argv[0], argv.slice(1), {
@@ -96,9 +102,8 @@ function run(cmd: string[], env: Record<string, string>): Run {
   if (r.error) throw r.error;
   const line = (r.stderr ?? '').split('\n').find((l) => l.startsWith('__BENCH__'));
   // Wall clock from here: /usr/bin/time's %e has a 10 ms resolution.
-  const rss = line ? line.split(' ')[2] : '0';
-  // Exit 1 is a verdict (no match), not a failure; anything above is.
-  if ((r.status ?? 4) > 1) throw new Error(`${cmd.join(' ')} exited ${r.status}: ${r.stderr}`);
+  const rss = line ? line.split(' ')[2] : undefined; // not known: the gate says `missing`
+  if (r.status !== 0) throw new Error(`${cmd.join(' ')} exited ${r.status}: ${r.stderr}`);
   return { seconds: wall, rssKb: Number(rss), stdout: r.stdout ?? '' };
 }
 
@@ -142,6 +147,12 @@ export function commentFor(file: string): string {
   const ext = file.slice(file.lastIndexOf('.'));
   if (['.py', '.rb', '.sh', '.yaml', '.yml', '.toml', '.pl', '.r', '.ex'].includes(ext)) return '#';
   return ['.lua', '.sql', '.hs'].includes(ext) ? '--' : '//';
+}
+
+/** Throws unless `ulsp sync` printed that it took in the one file that was edited. */
+export function checkTakenIn(stdout: string) {
+  if (!/^changed 1 files$/m.test(stdout))
+    throw new Error(`no sync took in the edit, so its time says nothing: ${stdout || '(empty)'}`);
 }
 
 /** The metric names bench/baselines/*.json pin (scripts/perf/gate.ts). */
@@ -220,7 +231,9 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
     const syncs: Run[] = [];
     for (let i = 0; i < Math.max(3, Math.min(args.runs, 5)); i++) {
       writeFileSync(file, `${original}\n${commentFor(file)} bench edit ${i}\n`);
-      syncs.push(run(ulsp('sync', corpus, '--no-marker'), env));
+      const sync = run(ulsp('sync', corpus, '--no-marker'), env);
+      checkTakenIn(sync.stdout);
+      syncs.push(sync);
     }
     writeFileSync(file, original);
     run(ulsp('sync', corpus, '--no-marker'), env);
@@ -246,6 +259,8 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
 }
 
 function main() {
+  if (process.platform !== 'linux')
+    throw new Error('index_bench.ts is for Linux only: it reads GNU time and GNU du');
   const args = parse(process.argv.slice(2));
   using scratch = scratchDir('ulsp-bench-');
   const corpus = join(scratch.dir, 'corpus');

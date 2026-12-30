@@ -22,18 +22,13 @@ using ulsp::install::Environment;
 using ulsp::install::LaunchCommand;
 using ulsp::install::plan_client;
 using ulsp::install::Platform;
+using ulsp::test::spit;
 
 inline std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::stringstream text;
     text << in.rdbuf();
     return text.str();
-}
-
-inline void spit(const fs::path& path, std::string_view bytes) {
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
 }
 
 /// Every file (with its bytes) and directory under `root`.

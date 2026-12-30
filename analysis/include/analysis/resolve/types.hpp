@@ -38,6 +38,16 @@ struct KeywordTarget {
     std::uint32_t parameter;
 };
 
+/// What one reference is proven to mean, of a name whose references in its scope do not all mean
+/// the same: no edge of the scope says which of them it is for. A row for each of a closed set
+/// (graph::means_one_of).
+struct ProvenRef {
+    std::uint32_t reference = 0;
+    SymRef to; // SymRef{}: nothing is proven
+
+    friend constexpr bool operator==(const ProvenRef&, const ProvenRef&) noexcept = default;
+};
+
 /// A file's definitions took other rows: an edit above them added or removed some.
 struct MovedRows {
     /// Old row -> new row; kNone for a definition that is gone.

@@ -1,12 +1,13 @@
 // The uses that name a renamed symbol by a rule of its framework and not by its name: Rails'
 // `belongs_to :customer` of `Customer`, whose file an autoloader finds by the name as well, and
-// `SyncJob.perform_later(1)` of its `perform`; or that name another method by the same word. An
+// `SyncJob.perform_later(1)` of its `perform`; or that name something else by the same word. An
 // edge proves them, and a rename cannot write them: it stops until `keep` says that they are edited
 // in the same change.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/text_frame.hpp"
 
@@ -18,10 +19,10 @@
 
 namespace ulsp::mcp::detail {
 
-/// Whether the word at `begin` of `file` is another one that runs `name` (indexer::run_for), or the
-/// name of two methods (indexer::names_two): no edit of it does what the rename means.
-bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
-                    std::string_view name);
+/// Whether the word at `begin` of `file` is another one that runs `name`, or the name of two things
+/// (`shared`): no edit of it does what the rename means.
+bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
+                    std::uint32_t file, std::uint32_t begin, std::string_view name);
 
 /// Refuses in `f` where code runs `row` and never writes its name (indexer::runs_unnamed); false
 /// where it does.

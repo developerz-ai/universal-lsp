@@ -25,12 +25,15 @@
 #include "engine/watch/null_watcher.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <iostream>
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -119,7 +122,15 @@ int main(int argc, char** argv) {
         std::cerr << "usage: engine_mcp_bench <root> [samples]\n";
         return 2;
     }
-    const std::size_t samples = args.size() > 2 ? std::stoul(args[2]) : 200;
+    std::size_t samples = 200;
+    if (args.size() > 2) {
+        const std::string_view text(args[2]);
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), samples);
+        if (ec != std::errc{} || end != text.data() + text.size() || samples == 0) {
+            std::cerr << "samples is '" << text << "', not a whole number above 0\n";
+            return 2;
+        }
+    }
     const ulsp::core::SystemClock clock;
     ulsp::session::RegistryOptions options;
     options.host.registry = &ulsp::analysis::parse::LanguageRegistry::builtin();
@@ -131,9 +142,11 @@ int main(int argc, char** argv) {
     ulsp::session::WorkspaceRegistry workspaces(std::move(options));
     const ulsp::session::ProcessInfo process{"runner", 0, clock.now(), &clock};
     ulsp::session::Session session(workspaces, args[1], process);
-    const auto snap = session.workspace("").settle({}, std::chrono::minutes{2}).snapshot;
-    if (!snap) {
-        std::cerr << "the index for " << args[1] << " did not load within 2 minutes\n";
+    const auto settled = session.workspace("").settle({}, std::chrono::minutes{2});
+    const auto snap = settled.snapshot;
+    if (!snap || settled.timed_out) { // cut short it has a snapshot too, of what was done by then
+        std::cerr << "the index for " << args[1] << " was not whole within 2 minutes. Fix: `ulsp "
+                  << "init` first, of the same build and with the same XDG_CACHE_HOME\n";
         return 1;
     }
     const auto registry = mcp::code_tools(session, clock);
@@ -153,7 +166,8 @@ int main(int argc, char** argv) {
         }
     }
     if (rows.empty()) {
-        std::cerr << "no symbols with callers in " << args[1] << "\n";
+        std::cerr << "no symbols with callers in " << args[1] << ": " << snap->files().size()
+                  << " files, " << uncalled.size() << " symbols\n";
         return 1;
     }
 

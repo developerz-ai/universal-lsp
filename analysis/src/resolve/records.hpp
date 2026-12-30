@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -82,12 +83,16 @@ bool exports_import(const extract::FileFacts& facts, std::uint32_t i);
 /// Such an import exports every name of its module (`export * from`, `from a import *`).
 bool exports_all(const extract::FileFacts& facts, std::uint32_t i);
 
-/// Of `targets`, the files of module `spec`, those `item` may be taken from. Python's
-/// `from pkg import mod`: not pkg/mod.py, which is `mod` itself (`submodule`, when given).
-std::vector<FileId> module_exporters(const FileSet& files, std::string_view language,
-                                     std::string_view spec, const std::vector<FileId>& targets,
-                                     std::string_view item,
-                                     std::optional<FileId>* submodule = nullptr);
+/// ECMAScript: takes from `exports`, by name, those that an import of the name does not mean. Where
+/// the module has `exports.open = ..` it is that one; beside an exported `open` it is none of
+/// `kit.open = ..`, which it may be beside one that nothing exports (`module.exports = kit`).
+void drop_given_elsewhere(const extract::FileFacts& facts,
+                          std::vector<std::pair<Sid, std::uint32_t>>& exports);
+
+/// ECMAScript: the names of definitions that no word and no clause exports, while the module hands
+/// on what others have by that name, or may: `export * from './a'` beside `function open()`. An
+/// import takes that one. Sorted; `r` has all else that build_record() gives it.
+std::vector<Sid> kept_inside(StringPool& strings, const FileRecord& r);
 
 inline constexpr std::string_view kDefaultExport = "default";
 
@@ -99,6 +104,10 @@ std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 /// Whether import `i` takes, under the name that its module calls `exported`, the default of it:
 /// `import d from`, `import { default as d } from`.
 bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported);
+
+/// ES modules: the constant that has the name of interface `def`, where both are declared
+/// (`interface Kit {}`, `const Kit = { run() {} }`). It is what the name means as a value.
+std::optional<std::uint32_t> constant_beside(const FileRecord& r, std::uint32_t def);
 
 /// The import that place `at` of Imports::bound_names is of.
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);

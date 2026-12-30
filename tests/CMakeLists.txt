@@ -172,27 +172,58 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND ULSP_SANITIZE STREQUAL "OFF")
     set(ULSP_COUNT_STEPS ON)
 endif()
 
-# Counts what `sources` of `library` (as its CMakeLists.txt names them) do in the suite `name`: it
-# gets them compiled a second time, with a call at the start of each basic block. The suite's own
-# copy is the one it calls, whether the library is shared or static; a source left out calls the
-# library's, so name every one between the call and the loop that counts. But for one that keeps
-# something for sources that are not named, as parse/parent_cache.cpp does for the thread: what the
-# suite's copy was told, the library's does not know.
+# Counts what `library` does in the suite `name`, which gets every source of it compiled a second
+# time, with a call at the start of each basic block, and calls that copy, whether the library is
+# shared or static. Every source, and not those a suite names: one that was missing ran from the
+# library, uncounted, and the test of a fault in it could be green with the fault, as that of a
+# loop over all definitions in resolve/receiver_members.cpp was. Compiled once for all suites that
+# count. Another library's work is not counted.
+#
+# UNCOUNTED <folder>...: folders of the library (src/parse) whose work would hide what the suite
+# measures. The library's own copy does it, and keeps to itself what it is told meanwhile, as
+# parse/parent_cache.cpp is for the thread.
 function(ulsp_count_steps name library)
+    cmake_parse_arguments(T "" "" "UNCOUNTED" ${ARGN})
+    if(T_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "ulsp_count_steps(${name} ${library}): '${T_UNPARSED_ARGUMENTS}' is not "
+            "UNCOUNTED. Every source of a library is counted. Fix: name none")
+    endif()
     get_target_property(dir ${library} SOURCE_DIR)
-    set(sources ${ARGN})
-    list(TRANSFORM sources PREPEND "${dir}/" REGEX "^[^/]")
-    set(counted ${name}_${library})
-    add_library(${counted} OBJECT ${sources})
-    target_include_directories(${counted} PRIVATE
-        $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
-    target_compile_definitions(${counted} PRIVATE
-        $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
-    # -w: the library is where their warnings are errors.
-    target_compile_options(${counted} PRIVATE -fsanitize-coverage=trace-pc -w)
-    # clang-tidy runs once for each entry a file has.
-    set_target_properties(${counted} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
-    target_link_libraries(${name} PRIVATE ${counted})
+    set(counted ulsp_counted_${library})
+    if(NOT TARGET ${counted})
+        get_target_property(sources ${library} SOURCES)
+        list(FILTER sources INCLUDE REGEX "\\.(c|cpp)$")
+        list(FILTER sources EXCLUDE REGEX "/generated/[^/]+\\.cpp$") # a table, which does nothing
+        list(TRANSFORM sources PREPEND "${dir}/" REGEX "^[^/]")
+        add_library(${counted} OBJECT ${sources})
+        target_include_directories(${counted} PRIVATE
+            $<TARGET_PROPERTY:${library},INCLUDE_DIRECTORIES>)
+        target_compile_definitions(${counted} PRIVATE
+            $<TARGET_PROPERTY:${library},COMPILE_DEFINITIONS>)
+        # -w: the library is where their warnings are errors.
+        target_compile_options(${counted} PRIVATE -fsanitize-coverage=trace-pc -w)
+        get_target_property(headers ${library} ULSP_PRECOMPILED)
+        if(headers)
+            ulsp_precompile(${counted} ${headers})
+        endif()
+        # clang-tidy runs once for each entry a file has.
+        set_target_properties(${counted} PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
+        add_dependencies(${counted} ulsp_generated) # the headers some sources include
+    endif()
+    set(objects "$<TARGET_OBJECTS:${counted}>")
+    foreach(folder IN LISTS T_UNCOUNTED)
+        if(NOT IS_DIRECTORY "${dir}/${folder}")
+            message(FATAL_ERROR "ulsp_count_steps(${name} ${library}): UNCOUNTED '${folder}' is no "
+                "folder of ${dir}. Fix: name one, as src/parse")
+        endif()
+        set(objects "$<FILTER:${objects},EXCLUDE,/${folder}/>")
+    endforeach()
+    target_sources(${name} PRIVATE "${objects}")
+    # What the library alone links: its objects are the suite's own here.
+    get_target_property(links ${library} LINK_LIBRARIES)
+    if(links)
+        target_link_libraries(${name} PRIVATE ${links})
+    endif()
 endfunction()
 
 add_subdirectory(graph-lite)

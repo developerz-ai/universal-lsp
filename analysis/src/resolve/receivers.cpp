@@ -2,10 +2,12 @@
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "global_types.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
@@ -29,7 +31,16 @@ bool is_final(const FileRecord& in, std::uint32_t def) {
 } // namespace
 
 Outcome Lookup::members(Outcome o) const {
-    if (!self_.members_only || !o.found()) {
+    if (!o.found()) {
+        return o;
+    }
+    // `Door.open()` is of the class, or of one that it extends.
+    const auto side = side_ == MemberSide::either ? MemberSide::statics : side_;
+    if (std::erase_if(o.targets, [&](SymRef r) { return passed_over(ws_, r, side, r.file); }) !=
+        0) {
+        return Outcome::of(std::move(o.targets), o.alone);
+    }
+    if (!self_.members_only) {
         return o;
     }
     // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
@@ -65,12 +76,41 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     rust_value_ = rust && !path;
     // `{ save }` may fill a method, which no write means.
     context = receiver == extract::kObjectOfKey ? RefContext::read : context;
+    // `@shelf.mark` calls what it names; an annotation of Java is a type.
+    if (context == RefContext::decorate && self_.language == "python") {
+        context = RefContext::call;
+    }
+    if (hint.text == extract::kMade) {
+        const OfSide of(side_, MemberSide::instances);
+        return member(receiver, path, name, context, enclosing, {});
+    }
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
+        if (self_.language == "python") {
+            return PythonUses(*this).or_assigned(std::move(o), receiver, name, context, enclosing);
+        }
         o.demote();
         return o;
     }
+    if (const auto object = extract::name_itself(hint.text);
+        !object.empty() && self_.unseen_names == extract::UnseenNames::es_module) {
+        if (GlobalTypes(*this).window(object, enclosing)) {
+            if (auto o = typed(hint, name, context, enclosing); o.found()) {
+                ws_.typed_receivers += o.certain() ? 1U : 0U;
+                return o;
+            }
+        }
+        // `const { load } = api` is what `api.load` is, and no guess where that is one.
+        auto o = member(object, path, name, context, enclosing, {});
+        return o.certain() || receiver != extract::kObjectOfKey ? o : Outcome::park();
+    }
     const bool run = receiver.starts_with(extract::kRun);
+    if (self_.language == "python" && hint.via != extract::TypeVia::none &&
+        !PythonUses(*this).typed_here(receiver, context, enclosing)) {
+        auto o = typed(hint, name, context, enclosing);
+        return PythonUses::or_typed(std::move(o),
+                                    member(receiver, path, name, context, enclosing, {}));
+    }
     if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
         if (auto o = cpp_typed(hint.text, name, context, enclosing);
             o.kind != Outcome::Kind::none) {
@@ -100,6 +140,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return o; // one of the type's overloads, or an extension the value may take
         }
     }
+    // `new Till().open()` is spelled as `Till.open()` is, and a type that is told is an instance's.
+    const bool value = hint.via == extract::TypeVia::type || hint.text.ends_with("~.");
+    const OfSide of_value(side_, value ? MemberSide::instances : side_);
     if (self_.language == "kotlin") {
         KotlinLookup kotlin(*this);
         const bool told = hint.via != extract::TypeVia::none;
@@ -163,6 +206,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (elixir_module_name(receiver)) {
         return elixir_named(elixir_module(receiver, enclosing) + "." + std::string(name), context);
     }
+    if (self_.language == "csharp" && receiver == "base") {
+        receiver = "super"; // a word of the language: nothing else is called so
+    }
     const bool late = self_.language == "php" && receiver == "static";
     if (self_.language == "php") {
         // `static::make()` starts at the class called, which may be one below.
@@ -176,32 +222,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     };
     if (is_self(receiver)) {
         if (const auto owner = owner_of(enclosing)) {
-            std::vector<SymRef> found;
-            if (receiver != "super") {
-                found = called_on(*owner, name, context);
-            } else {
-                const auto& o = rec(owner->file);
-                Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
-                const auto parents = o.bases.find(owner->def);
-                for (const auto r : parents) {
-                    const auto base = there.proven_base(r);
-                    if (!base) {
-                        break;
-                    }
-                    auto inherited = find_member(*base, name, context, 1);
-                    if (!inherited) {
-                        break;
-                    }
-                    if (!inherited->empty()) {
-                        if (ordered_python_member(o.language, parents.size(), *base, *inherited)) {
-                            found = std::move(*inherited);
-                        }
-                        break;
-                    }
-                }
-            }
-            if (!found.empty()) {
-                auto o = with(std::move(found), Provenance::resolved);
+            if (auto o = of_this(*owner, receiver == "super", name, context, enclosing);
+                o.found()) {
                 ClosedSets(*this).of_members(o, *owner);
                 const bool is_enum =
                     rec(owner->file).surface().defs.kind[owner->def] == DefKind::enum_;
@@ -212,6 +234,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
             if (receiver == "super") {
                 return global_past(*owner, name_sid, context, enclosing);
+            }
+            if (self_.language == "cpp" && context == RefContext::write) {
+                if (auto o = cpp_initialized(*owner, name)) {
+                    return *std::move(o);
+                }
             }
         }
         return global(name_sid, context, true, false, enclosing);
@@ -279,8 +306,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                           });
     const bool own = inner && !no_value;
     if (self_.language != "csharp" && !rust && !own) { // a Rust value is no module of its name
-        if (auto imported = imported_member(receiver_sid, name, context, enclosing);
-            imported.kind != Outcome::Kind::none) {
+        auto imported = imported_member(receiver_sid, name, context, enclosing);
+        if (self_.language == "python") {
+            imported = PythonUses(*this).member(std::move(imported), receiver, name, context,
+                                                enclosing, hint.text == extract::kOthersLack);
+        }
+        if (imported.kind != Outcome::Kind::none) {
             return imported;
         }
     }
@@ -314,6 +345,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         const auto cls = type_named(type, enclosing, p);
         at_ = here;
         if (cls) {
+            const OfSide of(side_, MemberSide::instances);
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 // Kotlin: on a `C?` an extension of `C?` is meant, which the binding does not say.
                 if (self_.language == "kotlin") {
@@ -378,13 +410,30 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (own && types.certain()) {
         return Outcome::park(); // no other class of the name has it for this one
     }
-    if (!rust) {
+    // Kotlin's `import shop.Till as Desk`: a `Desk` that shop has too is not what is meant.
+    const bool renamed =
+        self_.unseen_names == extract::UnseenNames::package &&
+        std::ranges::any_of(self_.imports_by_name.find(receiver_sid), [&](std::uint32_t row) {
+            const auto& imp = self_.imports[row];
+            return imp.declaring_only && imp.original != receiver;
+        });
+    if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
             o = members(std::move(o));
         }
+        // `import a.Shape;`: no other package's `Shape` is meant, whatever the one of `a` lacks.
+        if (imported_too && self_.unseen_names == extract::UnseenNames::package &&
+            std::erase_if(o.targets, [&](SymRef member) {
+                return of_another_package(ws_, file_, member, receiver_sid);
+            }) != 0) {
+            o = o.targets.empty() ? Outcome{}
+                                  : Outcome::of(std::move(o.targets), Provenance::resolved);
+        }
         ClosedSets(*this).of_path(o);
-        if (own || !imported_too) {
+        if (self_.language == "python") { // which knows what a star brings, too
+            o = PythonUses(*this).held(std::move(o), receiver, context, enclosing, true);
+        } else if (own || !imported_too) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {

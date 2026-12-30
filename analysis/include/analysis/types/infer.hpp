@@ -98,6 +98,13 @@ struct TypeHint {
     std::string label;
 };
 
+/// Whether what a Python name may be beside what an import binds it to has a member.
+enum class Beside : std::uint8_t {
+    nothing, // it is nothing else, or nobody saw all that it is
+    lacks,   // none of it has one
+    may_have,
+};
+
 class FileTypes {
 public:
     FileTypes(const TypeRules& rules, std::uint64_t budget);
@@ -123,8 +130,18 @@ public:
     std::string render(TermId type) const;
     /// What `site`'s type is called means the same type where `site` is.
     bool readable(const Site& site) const;
-    /// `type` is `self`: an instance of whatever the method is called on.
-    bool is_self(TermId type) const;
+    /// The class whose `self` `type` is, an instance of whatever the method is called on; empty
+    /// for any other type.
+    std::string_view self_of(TermId type) const;
+
+    /// What was solved as `origin` is an object of a class, or `self`: which, of one of a class
+    /// below, nobody can say.
+    bool self_or_other(TermId origin) const { return solver_.either(origin); }
+
+    /// Python: `path` begins with `api` of `try: from lib import api`, `except ImportError:
+    /// api = make()`. Has what `make` gives what is read of it, `name` if nothing before? `given`:
+    /// how many statements of the module give that name a value (extract::gives_a_value).
+    Beside beside_import(std::string_view path, std::string_view name, std::size_t given) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
@@ -134,8 +151,9 @@ public:
     /// extensions of one (Kotlin: `String` of `"a"`); empty for any other.
     std::string_view built_in(TermId type) const;
     /// nominal_name() with what a library type hands on (extract::wrapped): `Option<Row>`, and
-    /// `[]<Row>` for an array, which has no name of its own.
-    std::string hint(TermId type, int depth = 0) const;
+    /// `[]<Row>` for an array, which has no name of its own. TypeScript's `Promise<this>` as a
+    /// member of the class `within` says it: `Promise<self>`.
+    std::string hint(TermId type, std::string_view within = {}, int depth = 0) const;
     /// Where the name of a type stands that nominal_name() has no answer for, being
     /// declared in a function or a block; kNoId for any other type.
     std::uint32_t declared_at(TermId type) const;
@@ -148,8 +166,11 @@ public:
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
     /// when called, space-separated: `Repo find()`. Empty for any other type, and
-    /// for a class itself (`Repo .`) unless `itself`.
-    std::string foreign_path(TermId type, bool itself = false) const;
+    /// for a class itself (`Repo .`) unless `itself`. `base_name` spells that type
+    /// where nominal_name() has no answer: a class in a function (declared_at).
+    std::string foreign_path(TermId type, bool itself = false, std::string base_name = {}) const;
+    /// What the path of a foreign type starts at; any other type itself.
+    TermId foreign_base(TermId type) const;
     /// The members with no declared type that `type` rests on, which code of another file
     /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
     std::string rests_on(TermId type) const;

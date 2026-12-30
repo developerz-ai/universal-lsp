@@ -1,5 +1,7 @@
 #include "outcome.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
+
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -63,7 +65,8 @@ std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t 
                                  std::uint32_t at) {
     const bool elsewhere = facts.language == "rust" || c_family(facts.language);
     const auto block = elsewhere ? extract::Span{} : facts.block_of(def);
-    if (!block.empty() && (at < block.begin || at >= block.end)) {
+    if (block.empty() ? !extract::given_alone(facts, def).empty()
+                      : at < block.begin || at >= block.end) {
         return std::nullopt;
     }
     int depth = 0;
@@ -73,7 +76,7 @@ std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t 
     return Nearness{depth, block.begin};
 }
 
-bool accepts(RefContext context, DefKind kind) noexcept {
+bool accepts(RefContext context, DefKind kind, Reading reading) noexcept {
     switch (context) {
     case RefContext::call:
         // An interface has nothing to call.
@@ -93,13 +96,21 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     case RefContext::write:
         return extract::holds_value(kind) && kind != DefKind::enum_member;
     case RefContext::read:
-        return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route;
+        return kind != DefKind::section && kind != DefKind::macro && kind != DefKind::route &&
+               (reading == Reading::either ||
+                extract::callable(kind) == (reading == Reading::method));
     case RefContext::macro:
         return kind == DefKind::macro;
     case RefContext::import:
         break;
     }
     return false;
+}
+
+bool of_value(RefContext context) noexcept {
+    return context == RefContext::call || context == RefContext::instantiate ||
+           context == RefContext::read || context == RefContext::write ||
+           context == RefContext::decorate;
 }
 
 std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class) {

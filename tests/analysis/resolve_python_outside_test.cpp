@@ -58,6 +58,26 @@ TEST(PythonOutside, AModuleThatIsHereIsAsked) {
     EXPECT_NE(edges_from(files, "Point.go").find("app/shape.py:Point.empty"), std::string::npos);
 }
 
+// `try: from lib import Till`, `except ImportError: class Till: ..`: a member of the one that is
+// here is a guess, and that however many classes have one of the name, which nobody lists.
+TEST(PythonOutside, AMemberOfAClassThatMayBeTheLibrarysIsAGuess) {
+    Files files{{"compat.py", "try:\n    from lib import Till\nexcept ImportError:\n"
+                              "    class Till:\n        name = ''\n"
+                              "        def shut(self): ...\n"
+                              "        def go(self):\n            return self.name\n"},
+                {"use.py", "from compat import Till\n\ndef read(t: Till):\n    return t.name\n\n"
+                           "def call(t: Till):\n    t.shut()\n\ndef lacks(t: Till):\n"
+                           "    t.lock()\n"}};
+    for (int i = 0; i < 40; ++i) {
+        files["other" + std::to_string(i) + ".py"] = "class Other" + std::to_string(i) +
+                                                     ":\n    name = ''\n    def shut(self): ...\n" +
+                                                     "    def lock(self): ...\n";
+    }
+    EXPECT_EQ(edges_from(files, "read", "reads"), "compat.py:Till.name?");
+    EXPECT_EQ(edges_from(files, "call"), "compat.py:Till.shut?");
+    EXPECT_EQ(edges_from(files, "lacks"), "") << "no class it may be has that";
+}
+
 // `def pick(row): ...`, and `if fast: pick = first` below it: either may run.
 TEST(PythonReassigned, AFunctionThatABranchAssignsAnewIsAGuess) {
     const std::string head = "from operator import itemgetter\ndef load(rows, fast):\n"

@@ -51,6 +51,10 @@ struct TypeIn {
     /// The other places of the file it is written in (extract::Written), in each of which it has to
     /// mean the same.
     std::string_view also{};
+    /// What extract::kGivenArgument stands for in it, and where that is read: `Row` in what
+    /// `Listen<Row>` calls its listener with. Empty: not told.
+    std::string_view given{};
+    std::optional<Place> given_in{};
 };
 
 struct Outcome {
@@ -112,13 +116,58 @@ std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
 /// begins that alone sees it (Defs::block).
 using Nearness = std::pair<int, std::uint32_t>;
 
-/// Of `def`, for a name at `at`. Nothing where it is of a TypeScript or JavaScript block that is
-/// not around `at`; the blocks of Rust and C are their own lookups'.
+/// Of `def`, for a bare name at `at`. Nothing where it is of a TypeScript or JavaScript block that
+/// is not around `at`, or an object's (extract::given_alone); the blocks of Rust and C are their
+/// own lookups'.
 std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
                                  std::uint32_t at);
 
+/// What a read means where the way it is written says so: `this.size` a value in Java, Kotlin and
+/// PHP, Java's `this::size` a method, Kotlin's either.
+enum class Reading : std::uint8_t { either, value, method };
+
+/// ECMAScript: which members of a class are asked for, an instance's or those of the class itself.
+/// `static open()` hides no `open()` that an instance inherits.
+enum class MemberSide : std::uint8_t { either, instances, statics };
+
+/// `member`, found for a class of file `of`, is of the side that is not asked for.
+/// Workspace::other_side has it from then on.
+bool passed_over(Workspace& ws, SymRef member, MemberSide side, FileId of);
+
+/// `o`, or where that has found nothing the member `name` of the other side: a guess. Nobody says
+/// in JavaScript that `Till.open()` is not of an instance.
+Outcome or_other_side(Workspace& ws, Outcome o, std::string_view name);
+
+/// What `this` and `super` have in definition `enclosing` of `r`, inside of type `owner`: `either`
+/// in what has no name there.
+MemberSide side_of_this(const FileRecord& r, std::uint32_t owner, std::uint32_t enclosing);
+
+/// `member` is in a type `called` of another file, and no import of that name in `file` is of its
+/// package.
+bool of_another_package(Workspace& ws, FileId file, SymRef member, Sid called);
+
+/// Asks for one side as long as it lives.
+class OfSide {
+public:
+    OfSide(MemberSide& at, MemberSide side) : at_(at), was_(std::exchange(at, side)) {}
+
+    ~OfSide() { at_ = was_; }
+
+    OfSide(const OfSide&) = delete;
+    OfSide& operator=(const OfSide&) = delete;
+
+private:
+    MemberSide& at_;
+    MemberSide was_;
+};
+
 /// Which definition kinds a reference context can land on.
-bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
+bool accepts(extract::RefContext context, extract::DefKind kind,
+             Reading reading = Reading::either) noexcept;
+
+/// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
+/// (extract::names_value). Not told of a base, which is a type behind `implements`.
+bool of_value(extract::RefContext context) noexcept;
 
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of

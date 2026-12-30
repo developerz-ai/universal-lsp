@@ -110,7 +110,8 @@
       (identifier) @name
       (scoped_identifier name: (identifier) @name)
       (field_expression field: (field_identifier) @name)])) @reference.call
-; `Vec::<u8>::new()`, `<Shape>::new()`, `<Shape as Area>::area(&s)`: whose it is.
+; `Vec::<u8>::new()`, `<Shape>::new()`: whose it is. `<Shape as Area>::area(&s)` is the one that
+; the trait declares, as `Area::area(&s)` is, whatever `area` the type has of its own.
 (call_expression
   function: (scoped_identifier
     path: [
@@ -119,7 +120,10 @@
         (type_identifier) @qualifier
         (scoped_type_identifier) @qualifier
         (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)
-        (qualified_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)])]
+        (qualified_type alias: [
+          (type_identifier) @qualifier
+          (scoped_type_identifier) @qualifier
+          (generic_type type: [(type_identifier) (scoped_type_identifier)] @qualifier)])])]
     name: (identifier) @name)) @reference.call
 ; A macro's name is never a function's: `debug!()` beside `fn debug()`.
 (macro_invocation macro: [

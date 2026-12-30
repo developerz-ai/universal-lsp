@@ -2,13 +2,17 @@
 // search), callHierarchy/* and typeHierarchy/*. A hierarchy item carries
 // `data` naming its folder, file and qualified name, so the follow-up
 // request finds it again in whatever snapshot is current by then.
+#include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/unsaved.hpp"
 
 #include <algorithm>
+#include <functional>
+#include <map>
 #include <set>
 #include <string_view>
 
@@ -103,30 +107,76 @@ std::optional<Node> find_item(Service& service, const rpc::JsonValue& item,
     return std::nullopt;
 }
 
-/// Where `source` (a definition or file top level) uses `name`: the open
-/// buffer's references when its file is open, else the indexed ones.
-std::pair<std::optional<Places::Text>, std::vector<analysis::extract::Span>>
-uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
-        std::string_view name, const std::stop_token& stop) {
+/// What a call of a node runs, and the names it is written by: its own, and for a constructor
+/// those of the types it makes.
+struct Called {
+    std::vector<std::uint32_t> nodes;
+    std::set<std::string_view> names;
+};
+
+Called called(const indexer::IndexSnapshot& snap, std::uint32_t node) {
+    Called out;
+    auto all = indexer::types_made_by(snap, node);
+    all.push_back(node);
+    for (const auto each : all) {
+        if (const auto row = snap.graph().ref(each).row; row != indexer::kNoIndex) {
+            out.names.insert(snap.symbols().name(row));
+            const auto twins = snap.graph().entity(each);
+            out.nodes.insert(out.nodes.end(), twins.begin(), twins.end());
+        }
+    }
+    return out;
+}
+
+struct Uses {
+    std::optional<Places::Text> text; // none: the file is gone from the disk
+    std::vector<analysis::extract::Span> spans;
+    bool gone = false; // there were some, and a buffer that is not saved has none of them
+};
+
+/// Where `source` (a definition or file top level) uses what `used` is, by `name`, one of its:
+/// where that is proven, or for want of any such place where it may be. In a buffer that is not
+/// what was indexed both (live_uses).
+Uses uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
+             const Called& used, std::string_view name, indexer::EdgeProof edge,
+             const std::stop_token& stop) {
     const indexer::IndexSnapshot& snap = *n.snap;
     const indexer::NodeRef& ref = snap.graph().ref(source);
     const std::string& path = snap.files()[ref.file]->path;
     std::vector<analysis::extract::Span> spans;
-    if (ViewPtr open = open_view(service, *n.folder, path); open && open->language() != nullptr) {
+    const ViewPtr open = open_view(service, *n.folder, path);
+    const bool shown = open && open->language() != nullptr;
+    auto sites = indexer::sites_between(snap, source, used.nodes, name, edge);
+    // An import brings the name in, and calls nothing.
+    std::erase_if(sites, [&](const auto& s) { return s.import && ref.row != indexer::kNoIndex; });
+    // Beside a call by its name what only reads that is none. Without one something else says it
+    // is: Kotlin's `till.level` calls Java's `getLevel()`.
+    const bool called =
+        std::ranges::any_of(sites, std::logical_not{}, &indexer::ReferenceSite::reads);
+    if (called) {
+        std::erase_if(sites, [](const auto& site) { return site.reads; });
+    }
+    if (shown && core::hash128(open->text()) != snap.files()[ref.file]->content) {
         const FileFacts& live = open->facts(stop);
         const std::uint32_t scope =
             ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
-        for (std::uint32_t i = 0; i < live.refs.size(); ++i) {
-            if (live.refs.keyword_owner(i) == nullptr && live.refs.enclosing[i] == scope &&
-                live.str(live.refs.name[i]) == name) {
-                spans.push_back(identifier_in(open->text(), live.refs.range[i].bytes, name));
+        const auto written = std::ranges::find_if(used.nodes, [&](std::uint32_t each) {
+            return snap.symbols().name(snap.graph().ref(each).row) == name;
+        });
+        const Symbol symbol =
+            symbol_for_row(service, n.folder, n.snap, snap.graph().ref(*written).row, true, stop);
+        for (const auto& use : live_uses(service, symbol, ref.file, *open, sites, stop)) {
+            if (live.refs.enclosing[use.ref] == scope &&
+                !(called && indexer::only_reads(live, use.ref))) {
+                spans.push_back(identifier_in(open->text(), live.refs.range[use.ref].bytes, name));
             }
         }
-        return {places.doc(open), spans};
+        return {places.doc(open), spans, !sites.empty() && spans.empty()};
     }
-    std::vector<indexer::ReferenceSite> sites;
-    indexer::sites_in_source(snap, source, name, true, sites);
-    const auto text = places.file(*n.folder, path);
+    if (std::ranges::any_of(sites, &indexer::ReferenceSite::certain)) {
+        std::erase_if(sites, [](const auto& site) { return !site.certain; });
+    }
+    const auto text = shown ? std::optional(places.doc(open)) : places.file(*n.folder, path);
     for (const auto& site : sites) {
         if (text) {
             spans.push_back(identifier_in(text->locator->text(), {site.begin, site.end}, name));
@@ -143,28 +193,17 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
     }
     const indexer::IndexSnapshot& snap = *n->snap;
     Places places(service);
-    std::set<std::uint32_t> others; // dense nodes, ordered
+    std::map<std::uint32_t, indexer::EdgeProof> others; // by dense node, the surest edge
     for (const indexer::QueryEdge& e :
          incoming ? indexer::uses_of(snap, n->node) : snap.graph().entity_out(n->node)) {
         if (analysis::graph::is_call(e.kind)) {
-            others.insert(e.node);
+            auto& proof = others.try_emplace(e.node, indexer::EdgeProof::guess).first->second;
+            proof = std::max(proof, indexer::proof_of(e));
         }
     }
-    // What a call of a node spells: its name, and for a constructor the types it makes.
-    const auto spellings = [&](std::uint32_t callee) {
-        std::set<std::string_view> names;
-        auto nodes = indexer::types_made_by(snap, callee);
-        nodes.push_back(callee);
-        for (const auto each : nodes) {
-            if (const auto row = snap.graph().ref(each).row; row != indexer::kNoIndex) {
-                names.insert(snap.symbols().name(row));
-            }
-        }
-        return names;
-    };
-    const auto ours = incoming ? spellings(n->node) : std::set<std::string_view>{};
+    const auto ours = incoming ? called(snap, n->node) : Called{};
     rpc::MutVal list = out.array();
-    for (const std::uint32_t other : others) {
+    for (const auto& [other, proof] : others) {
         context.throw_if_cancelled();
         const Node node{n->folder, n->snap, other};
         rpc::MutVal entry = out.object();
@@ -174,20 +213,29 @@ rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming)
         }
         // Incoming: where the caller calls us. Outgoing: where we call it.
         const std::uint32_t source = incoming ? other : n->node;
-        const auto names = incoming ? ours : spellings(other);
-        if (names.empty()) {
+        const auto used = incoming ? ours : called(snap, other);
+        if (used.names.empty()) {
             continue;
         }
         rpc::MutVal ranges = out.array();
-        for (const std::string_view name : names) {
-            const auto [text, spans] = uses_in(service, places, *n, source, name, context.stop());
-            if (!text) {
-                continue; // gone from the disk
+        std::size_t written = 0;
+        bool gone = false;
+        for (const std::string_view name : used.names) {
+            const auto found =
+                uses_in(service, places, *n, source, used, name, proof, context.stop());
+            gone = gone || found.gone;
+            written += found.spans.size();
+            if (!found.text) {
+                continue;
             }
-            for (const auto& span : spans) {
+            const Locator& locator = *found.text->locator;
+            for (const auto& span : found.spans) {
                 out.push(ranges,
-                         range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+                         range_json(out, locator, span.begin, span.end, service.encoding()));
             }
+        }
+        if (gone && written == 0) {
+            continue; // an edge of the text that was indexed, and no call by now
         }
         out.set(entry, incoming ? "from" : "to", it);
         out.set(entry, "fromRanges", ranges);

@@ -13,6 +13,8 @@ add_library(ulsp_analysis
     src/extract/code_spans.cpp
     src/extract/code_words.cpp
     src/extract/prose.cpp
+    src/extract/python_names.cpp
+    src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
     src/extract/collector_defs.cpp
@@ -53,6 +55,7 @@ add_library(ulsp_analysis
     src/extract/collector_snippets.cpp
     src/extract/ruby_delegates.cpp
     src/extract/ruby_examples.cpp
+    src/extract/ruby_factories.cpp
     src/extract/ruby_rebinds.cpp
     src/extract/ruby_visibility.cpp
     src/extract/constructors.cpp
@@ -89,6 +92,8 @@ add_library(ulsp_analysis
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
+    src/extract/typescript_signatures.cpp
+    src/extract/parameter_list.cpp
     src/extract/vocabulary.cpp
     src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
@@ -160,6 +165,7 @@ add_library(ulsp_analysis
     src/resolve/facts_source.cpp
     src/resolve/definition_readers.cpp
     src/resolve/file_set.cpp
+    src/resolve/function_types.cpp
     src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/go_modules.cpp
@@ -168,6 +174,8 @@ add_library(ulsp_analysis
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
     src/resolve/imports.cpp
+    src/resolve/global_types.cpp
+    src/resolve/in_place.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/variable_receivers.cpp
@@ -183,6 +191,7 @@ add_library(ulsp_analysis
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
     src/resolve/jvm_source_roots.cpp
+    src/resolve/kept_inside.cpp
     src/resolve/kotlin_extensions.cpp
     src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
@@ -193,6 +202,7 @@ add_library(ulsp_analysis
     src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
+    src/resolve/overloads_beside.cpp
     src/resolve/package_paths.cpp
     src/resolve/package_targets.cpp
     src/resolve/paths.cpp
@@ -218,11 +228,19 @@ add_library(ulsp_analysis
     src/resolve/overrides_across.cpp
     src/resolve/overrides_expected.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/proven_refs.cpp
     src/resolve/providers.cpp
+    src/resolve/python_bound.cpp
+    src/resolve/python_exports.cpp
+    src/resolve/python_name.cpp
+    src/resolve/python_reach.cpp
+    src/resolve/python_readers.cpp
+    src/resolve/python_receivers.cpp
     src/resolve/python_super.cpp
     src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
+    src/resolve/members_apart.cpp
     src/resolve/records.cpp
     src/resolve/record_entries.cpp
     src/resolve/reexports.cpp
@@ -251,6 +269,9 @@ add_library(ulsp_analysis
     src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
+    src/resolve/rust_crates.cpp
+    src/resolve/rust_taken.cpp
+    src/resolve/rust_tree.cpp
     src/resolve/rust_uses.cpp
     src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp
@@ -259,6 +280,7 @@ add_library(ulsp_analysis
     src/resolve/typed_receivers.cpp
     src/resolve/type_names.cpp
     src/resolve/unseen_names.cpp
+    src/resolve/whole_names.cpp
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp
@@ -288,6 +310,7 @@ add_library(ulsp_analysis
     src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
+    src/types/hints.cpp
     src/types/hoist.cpp
     src/types/infer.cpp
     src/types/intersections.cpp
@@ -311,6 +334,8 @@ add_library(ulsp_analysis
     src/types/solver.cpp
     src/types/switches.cpp
     src/types/term.cpp
+    src/types/unnamed_types.cpp
+    src/types/value_writes.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)

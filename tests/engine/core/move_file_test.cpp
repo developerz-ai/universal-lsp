@@ -53,7 +53,30 @@ TEST_F(EngineMoveFile, SaysAtOnceWhatNoWaitWouldMend) {
     EXPECT_EQ(waits_, 0);
 }
 
+// A test that damages a file was green or red by what it did not get to write.
+TEST_F(EngineMoveFile, ATestIsToldWhatItCouldNotWrite) {
+    spit(to_, "newer");
+    EXPECT_EQ(text(), "newer");
+    fs::create_directory(dir_.path() / "taken");
+    EXPECT_THROW(spit(dir_.path() / "taken", "a file"), core::IoError);
+}
+
 #if defined(_WIN32)
+TEST_F(EngineMoveFile, ATestWaitsForWhoHasTheFileOpen) {
+    auto open = core::own_handle(::CreateFileW(to_.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    ASSERT_NE(open, nullptr);
+    EXPECT_TRUE(written(to_, "newer"));
+    EXPECT_EQ(text(), "old");
+    EXPECT_FALSE(written(to_, "newer", [&] {
+        if (++waits_ == 2) {
+            open.reset();
+        }
+    }));
+    EXPECT_EQ(waits_, 2);
+    EXPECT_EQ(text(), "newer");
+}
+
 TEST_F(EngineMoveFile, WaitsForWhoHasEitherOpenAndNotForEver) {
     for (const auto& busy : {to_, from_}) {
         std::ofstream(from_) << "new";

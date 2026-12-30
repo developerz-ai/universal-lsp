@@ -109,9 +109,9 @@ RustOpaqueBlocks Lookup::rust_opaque_blocks() {
     for (const auto& block : self_.macro_blocks) {
         blocks.push_back(block.span);
         opaque.push_back(block.opaque || std::ranges::any_of(block.calls, [&](Sid name) {
-                             return extract::rust_known_macro(ws_.strings.str(name))
-                                        ? is_renamed(name)
-                                        : !rust_macro_inert(name, block.span.end - 1);
+                             const bool known = extract::rust_known_macro(ws_.strings.str(name));
+                             return (!known || is_renamed(name)) &&
+                                    !rust_macro_inert(name, block.span.end - 1);
                          }));
     }
     std::vector<extract::Span> modules;
@@ -144,7 +144,12 @@ bool Lookup::rust_macro_inert(Sid name, std::uint32_t at) {
     const auto here = std::exchange(at_, at);
     const auto found = rust_macro(text, rust_def_at(at));
     at_ = here;
-    return !found.refs.empty() && !found.external;
+    // One written below is not in scope, unless a path finds it: a crate's is meant.
+    const auto in_scope = [&](SymRef macro) {
+        return macro.file != file_ || self_.rust_exported(macro.def) ||
+               facts_.defs.range[macro.def].bytes.begin < at;
+    };
+    return !found.refs.empty() && !found.external && std::ranges::all_of(found.refs, in_scope);
 }
 
 bool Lookup::rust_macro_renamed(Sid name) {

@@ -250,8 +250,7 @@ constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]
 constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Square::area
 constructs.php:Example\Shop\Describes::describe -reads[resolved]-> constructs.php:Example\Shop\Describes::prefix
 constructs.php:Example\Shop\Describes::describe -writes[resolved]-> constructs.php:Example\Shop\Describes::described
-constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop\Describes::described
-constructs.php:Example\Shop\Describes::described -reads_candidate[heuristic of 2]-> constructs.php:Example\Shop\Describes::described
+constructs.php:Example\Shop\Describes::described -reads[resolved]-> constructs.php:Example\Shop\Describes::described
 constructs.php:Example\Shop\Square -extends[resolved]-> constructs.php:Example\Shop\Base
 constructs.php:Example\Shop\Square::__construct -calls[resolved]-> constructs.php:Example\Shop\Base::__construct
 constructs.php:Example\Shop\Square::area -overrides[resolved]-> constructs.php:Example\Shop\Describes::area

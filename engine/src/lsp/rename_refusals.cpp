@@ -64,10 +64,14 @@ void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
 }
 
 void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places) {
+    if (places.empty()) {
+        return; // a symbol that is not indexed has no snapshot to ask
+    }
     std::string list;
     std::size_t count = 0;
+    indexer::SharedWords shared(*symbol.snap);
     for (const auto& place : places) {
-        if (!indexer::names_two(*symbol.snap, place.file, place.begin)) {
+        if (!shared.has(place.file, place.begin)) {
             continue;
         }
         if (++count <= uses_named) {
@@ -78,7 +82,7 @@ void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePl
         refuse(
             "rename of `" + symbol.name + "` refused: " + std::to_string(count) +
                 " place(s) name another method by the same word, as `delegate :total, to: "
-                ":cart` does (" +
+                ":cart` does, or a class, as `factory :till` does (" +
                 list + "); nothing was changed",
             "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
     }
@@ -138,6 +142,19 @@ void refuse_accessors(const Symbol& symbol, const indexer::NameFamily& family,
                " place(s) name it by an accessor of another language (" + list +
                (sites.size() > uses_named ? ", ..." : "") + "); nothing was changed",
            "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
+}
+
+void refuse_another(const Cursor& cursor, const Symbol& symbol, std::string_view uri,
+                    const std::vector<Site>& sites) {
+    const bool written = std::ranges::any_of(sites, [&](const Site& site) {
+        return site.text.uri == uri && site.span.begin == cursor.begin;
+    });
+    if (cursor.kind == Cursor::Kind::reference && cursor.name == symbol.name && !written) {
+        refuse("rename of `" + cursor.name +
+                   "` refused: the one at the cursor is not the one of that name that is known "
+                   "here; nothing was changed",
+               "rename from the definition itself");
+    }
 }
 
 } // namespace ulsp::lsp::detail

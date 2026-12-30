@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -46,6 +47,10 @@ bool holds_module(std::string_view text, std::string_view name);
 /// Swift's and Ruby's labels are nodes of their own, and Python's are references.
 std::optional<std::string_view> labelled_call(std::string_view text, TSNode name);
 
+/// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
+/// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
+std::string_view last_token(std::string_view code, bool hash);
+
 /// The calls whose labels are the fields of an object they are given, or ask for:
 /// `replace(till, run=3)`, `till.copy(run = 3)`, `rows.filter(run=3)`.
 bool sets_fields(std::string_view called);
@@ -65,6 +70,13 @@ struct HandOut {
     /// The variable that holds the object, or that it is reached through: `api` of
     /// `const api = { open }` and of `api.open()`. "" for none.
     std::string_view holder{};
+};
+
+/// What Swift's call gives in parentheses, `with: "x"`.
+struct SwiftArgument {
+    std::string label; // "" for none
+    /// What the grammar calls it, as `line_string_literal`; "" for what is no literal.
+    std::string_view literal;
 };
 
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
@@ -115,6 +127,10 @@ public:
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
+
+    /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
+    /// is not called so. Read from the tree each time.
+    std::optional<std::vector<SwiftArgument>> given(std::uint32_t begin, std::uint32_t end);
 
 private:
     using Tree = SyntaxText::Tree;

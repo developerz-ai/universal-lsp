@@ -12,6 +12,7 @@ namespace ulsp::analysis::types::detail {
 TermId slot(Solver& solver, Sym klass, Sym member, bool is_static) {
     auto& info = solver.klass(klass);
     auto& slots = is_static ? info.statics : info.members;
+    info.of_objects.erase(member); // its body declares it
     if (const auto it = slots.find(member); it != slots.end()) {
         return it->second;
     }
@@ -126,6 +127,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
         solver_.doubts().open_member(s, klass, member);
+        solver_.doubts().below.erase(store_.term(s).name);
         // TypeScript `title?: string`: an object may have none, read as undefined.
         member_value(s, field(m, r->annotation), field(m, r->value), depth, optional(m, *r),
                      documented(m, "type", depth));
@@ -138,7 +140,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->method && !is_static) {
         receiver_first_ = self; // Python: `def find(self, ...)`
     }
-    auto f = function(m, *r, kNoId, depth, &result, true);
+    auto f = function(m, *r, kNoId, depth, &result);
     if (r->method && !is_static) {
         // `c.pick(1, 's')`: the call passes `c` itself; arguments bind from
         // the second parameter.
@@ -161,6 +163,9 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         const auto [it, fresh] = checks_.methods.emplace(key, last_arity_);
         if (!fresh) {
             it->second.known = false; // an overload: the count is not one
+        }
+        if (!last_arity_.known && script()) {
+            solver_.klass(klass).uncounted.insert(member);
         }
     }
     for (const auto c :
@@ -221,6 +226,8 @@ void Generator::member_value(TermId slot, TSNode note, TSNode value, int depth, 
     // `store = new Store()` declares a `Store` where a class lists its members.
     if (annotated || (rules_.closed_classes && !ts_node_is_null(value))) {
         solver_.declare_member(slot);
+    } else if (rules_.closed_classes) {
+        solver_.doubts().bare.insert(store_.term(slot).name);
     }
     if (!ts_node_is_null(value)) {
         const auto v = expr(value, depth + 1);
@@ -240,6 +247,22 @@ bool Generator::takes_instance(TSNode m, const NodeRule& r) {
 }
 
 void Generator::declare_fields(std::span<const TSNode> members, Sym klass) {
+    if (rules_.closed_classes) { // `private row;` behind the constructor that writes it
+        for (const auto m : members) {
+            const auto* r = rule(m);
+            if (r == nullptr || r->role != Role::field) {
+                continue;
+            }
+            const auto name = member_name(text(field(m, r->name)));
+            if (name.empty()) {
+                continue;
+            }
+            const auto s = slot(solver_, klass, store_.intern(name), modified(m, r->modifier));
+            if (!ts_node_is_null(field(m, r->annotation))) {
+                solver_.doubts().below.insert(store_.term(s).name);
+            }
+        }
+    }
     if (!index_.declarator_rows() && !rules_.bare_members) {
         return;
     }

@@ -35,8 +35,11 @@ std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, Term
                 .why = why});
 }
 
-std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why) {
-    return add_call(result, values, result, why, ConstraintKind::agree);
+std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why,
+                            bool returned) {
+    const auto index = add_call(result, values, result, why, ConstraintKind::agree);
+    log_[index].member = returned ? kReturned : 0;
+    return index;
 }
 
 std::uint32_t Solver::narrow(TermId from, Narrow part, TermId result, const Provenance& why,
@@ -102,6 +105,9 @@ void Solver::link(VarId a, VarId b, std::uint32_t reason) {
     c.parent = root;
     c.origin = root;
     c.reason = reason;
+    if (doubts_.type_parameters.contains(child)) {
+        doubts_.type_parameters.insert(root);
+    }
     changed(a);
     changed(b);
 }
@@ -202,6 +208,9 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
                 absorb(r, other, reason); // poisoned: still met, still decomposed
             } else if (bound != kNoId) {
                 pairs_.push_back({.a = flat_binding(r), .b = other, .owner = r});
+            } else if (other != store_.unknown() && doubts_.type_parameters.contains(r)) {
+                poison(r, reason); // `T` and a `Row`: two shapes, as in any conflict
+                absorb(r, other, reason);
             } else if (other == store_.unknown() || !occurs_and_adjust(r, other)) {
                 bind(r, other, reason); // unknown needs no occurs check
             } else {
@@ -215,6 +224,9 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             continue;
         }
         if (!same_shape(x, y)) {
+            if (beside_none(x, y, owner, reason) || beside_self(x, y, owner, reason)) {
+                continue;
+            }
             errors_.push_back({.kind = ErrorKind::mismatch, .constraint = reason});
             if (owner != kNoId) {
                 poison(owner, reason);
@@ -236,12 +248,64 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
     }
 }
 
-void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
+bool Solver::type_parameter(TermId t) {
+    const Term& term = store_.term(store_.shallow(t));
+    return term.kind == TermKind::var && doubts_.type_parameters.contains(term.name);
+}
+
+void Solver::flows(TermId a, TermId b, std::uint32_t reason, bool typed) {
+    if (type_parameter(b)) {
+        return; // declared, as any other is that a value flows into
+    }
     if (store_.term(store_.shallow(b)).kind == TermKind::var || shares_shape(a, b)) {
-        unify(a, b, reason);
+        typed ? meet(a, b, reason) : unify(a, b, reason);
     }
     // Otherwise a check only: a value never rewrites the declared type it
     // flows into, and a slot's type is never guessed from a value's.
+}
+
+void Solver::meet(TermId a, TermId b, std::uint32_t reason) {
+    // `const all: Low[] = rows()`, `log(this.rows)` with `log(x: any[])`: neither has anything to
+    // learn, and a conflict would take what the list holds from everybody who has it.
+    const bool value = settled(a);
+    const bool slot = settled(b);
+    if (value && slot) {
+        return;
+    }
+    // Nor does the one that has nothing to learn lose anything to the other: that meets a copy.
+    FlatMap<VarId, TermId> none;
+    unify(value ? instantiate_at(a, none, 0) : a, slot ? instantiate_at(b, none, 0) : b, reason);
+}
+
+bool Solver::settled(TermId t) {
+    stack_.clear();
+    seen_.clear();
+    stack_.push_back(t);
+    while (!stack_.empty()) {
+        const auto cur = stack_.back();
+        stack_.pop_back();
+        if (!step()) {
+            return false;
+        }
+        if (!seen_.insert(cur).second) {
+            continue;
+        }
+        const Term& term = store_.term(cur);
+        if (term.kind == TermKind::var) {
+            const auto& v = store_.var(store_.find(term.name));
+            // Of a poisoned one the shapes it met are still to be learned.
+            if (v.binding == kNoId || v.binding == store_.unknown() ||
+                (v.reason != kNoId && log_[v.reason].kind == ConstraintKind::flows)) {
+                return false;
+            }
+            stack_.push_back(v.binding);
+            continue;
+        }
+        for (const auto a : store_.args(cur)) {
+            stack_.push_back(a);
+        }
+    }
+    return true;
 }
 
 void Solver::solve_equalities() {
@@ -275,7 +339,10 @@ void Solver::solve() {
         // Stuck: a value flowing into a still-unknown slot gives it its type.
         const auto forced = forced_flows();
         for (const auto i : forced) {
-            unify(log_[i].a, log_[i].b, i);
+            // A copy, as Solver::give() has it: a variable handed to a parameter keeps its type,
+            // whatever else is handed there.
+            const auto value = log_[i].a;
+            unify(builtins_.copies ? store_.shallow(value) : value, log_[i].b, i);
         }
         if (forced.empty()) {
             break;
@@ -286,6 +353,48 @@ void Solver::solve() {
 void Solver::finish() {
     final_ = true;
     wake_parked();
+    solve();
+    if (late_.empty() || exhausted_) {
+        return;
+    }
+    told_ = true;
+    // What a constraint that waits would give: `this.b()`, whose `b` gives `this.a()`. Of any
+    // other variable nothing is ever said: a type parameter, a name that is given no value.
+    FlatSet<VarId> awaited;
+    for (std::uint32_t i = 0; i < log_.size(); ++i) {
+        const auto kind = log_[i].kind;
+        const Term& out = store_.term(store_.shallow(log_[i].b));
+        if (waiting(i) && out.kind == TermKind::var && kind != ConstraintKind::flows &&
+            kind != ConstraintKind::member_write) {
+            awaited.insert(out.name);
+        }
+    }
+    const auto in_turn = [&](const Constraint& c) {
+        const auto result = store_.shallow(c.b);
+        for (std::uint32_t k = 0; k < c.count; ++k) {
+            const auto p = parts(call_args_[c.first + k]);
+            if (std::ranges::any_of(p.rest, [&](TermId m) {
+                    const Term& t = store_.term(m);
+                    return t.kind == TermKind::var && m != result && !awaited.contains(t.name);
+                })) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const auto i : late_) {
+        if (wakeup_.state[i] != Wakeup::State::parked) {
+            continue;
+        }
+        if (log_[i].kind == ConstraintKind::agree) {
+            if (!in_turn(log_[i])) {
+                continue; // `return x;`, a `T`: what else it returns says nothing of that one
+            }
+            log_[i].member = kReturnedInTurn;
+        }
+        wakeup_.state[i] = Wakeup::State::ready;
+        wakeup_.ready.push(i);
+    }
     solve();
 }
 
@@ -301,6 +410,9 @@ bool Solver::try_waiting(std::uint32_t index) {
     case ConstraintKind::flows: {
         const auto sb = store_.shallow(c.b);
         const auto sa = store_.shallow(c.a);
+        if (type_parameter(c.b)) {
+            return true; // `held: T`: what is written there does not say what `T` is
+        }
         // A variable side waits: an unknown slot takes the value's type when
         // the solver is stuck (solve()); an unknown value is never typed from
         // its slot, but is checked once something else gives it a shape.
@@ -308,7 +420,7 @@ bool Solver::try_waiting(std::uint32_t index) {
             return false;
         }
         if (shares_shape(c.a, c.b)) {
-            unify(c.a, c.b, index);
+            meet(c.a, c.b, index);
         } else {
             make_check(index);
         }

@@ -19,7 +19,7 @@ Found 14 symbols across 7 files.
 
 **Uses of `open_store`** (1)
 
-- pkg/service.py:5 in `serve`: `store = open_store() or None`
+- pkg/service.py:5 in `serve`: `store = store or open_store()`
 - that is the only one; unexplained: none found in the indexed files of python
 
 `parseConfig` calls `defaults` src/config.ts:6

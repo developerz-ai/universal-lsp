@@ -39,7 +39,7 @@ export const MAX_PER_FILE = 40_000;
  * racy_window_ns): a younger one is read again by each command. That cost was half of what this
  * measured, or none, by how fast the machine was.
  */
-const SETTLED_MS = 2_200;
+export const SETTLED_MS = 2_200;
 
 export interface Query {
   args: string[];
@@ -119,6 +119,75 @@ export function checkAnswer({ args, answer }: Query, stdout: string): void {
     );
 }
 
+/**
+ * A thread that has used no processor time. An answer gives the names of a file two seconds of it
+ * (kNamesTime), which an ordinary file needs a hundredth of, and under callgrind on a slow machine
+ * all of: `relations GlobSet` left two lines unproven there, and counted 51 million for them.
+ */
+const STILL_CLOCK = `
+#define _GNU_SOURCE
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+int clock_gettime(clockid_t clock, struct timespec *now) {
+    if (clock == CLOCK_THREAD_CPUTIME_ID) {
+        now->tv_sec = 0;
+        now->tv_nsec = 0;
+        return 0;
+    }
+    return (int)syscall(SYS_clock_gettime, clock, now);
+}
+`;
+
+/** The library for LD_PRELOAD that stops that clock, made in `dir`. */
+export async function stillClock(dir: string): Promise<string> {
+  const library = `${dir}/still-clock.so`;
+  writeFileSync(`${dir}/still-clock.c`, STILL_CLOCK);
+  const made = await run(['cc', '-shared', '-fPIC', '-o', library, `${dir}/still-clock.c`]);
+  if (made.code !== 0) throw new QueryGrowthError(`cc exited ${made.code}: ${made.stderr}`);
+  return library;
+}
+
+/** An answer without what the index says of itself, which has times in it. */
+function told(stdout: string): string {
+  const { data, ...rest } = JSON.parse(stdout) as { data: Record<string, unknown> };
+  return JSON.stringify({ ...rest, data: { ...data, index: undefined } });
+}
+
+/**
+ * The instructions of `ulsp` with `query` in `root`, once its answer is the right one, and the same
+ * as at full speed: one that a limit cut short counts how fast the machine is.
+ */
+export async function countAnswer(
+  ulsp: string,
+  query: Query,
+  root: string,
+  env: Record<string, string | undefined>,
+  still: string,
+): Promise<number> {
+  const { args } = query;
+  const asked = [ulsp, ...args, '--json'];
+  const answer = async (command: string[], more = {}) => {
+    const result = await run(command, root, { ...env, ...more });
+    if (result.code !== 0)
+      throw new QueryGrowthError(`ulsp ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
+    checkAnswer(query, result.stdout);
+    return result;
+  };
+  const whole = await answer(asked);
+  const counted = await answer(
+    ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null', ...asked],
+    { LD_PRELOAD: still },
+  );
+  if (told(counted.stdout) !== told(whole.stdout))
+    throw new QueryGrowthError(
+      `ulsp ${args.join(' ')} answers otherwise under callgrind than at full speed, so a time ` +
+        'limit cut it short and the count is of the machine. Ask something smaller, or see which ' +
+        `limit it is.\ncounted: ${counted.stdout.slice(0, 2000)}\nwhole: ${whole.stdout.slice(0, 2000)}`,
+    );
+  return collected(counted.stderr);
+}
+
 export interface Growth {
   query: string;
   few: number;
@@ -149,6 +218,7 @@ async function measure(ulsp: string): Promise<Growth[]> {
     for (let i = 0; i < files; i++) writeFileSync(`${root}/src/store_${i}.py`, sourceFile(i));
     return root;
   });
+  const still = await stillClock(scratch.dir);
   await Bun.sleep(SETTLED_MS);
   for (const root of roots) {
     const init = await run([ulsp, 'init', '--no-marker'], root, env);
@@ -156,15 +226,9 @@ async function measure(ulsp: string): Promise<Growth[]> {
       throw new QueryGrowthError(`ulsp init exited ${init.code}: ${init.stderr}`);
   }
   const jobs = QUERIES.flatMap((query) => roots.map((root) => ({ query, root })));
-  const counts = await runPool(jobs, planWorkers().aux, async ({ query, root }) => {
-    const { args } = query;
-    const callgrind = ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null'];
-    const result = await run([...callgrind, ulsp, ...args, '--json'], root, env);
-    if (result.code !== 0)
-      throw new QueryGrowthError(`ulsp ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
-    checkAnswer(query, result.stdout);
-    return collected(result.stderr);
-  });
+  const counts = await runPool(jobs, planWorkers().aux, ({ query, root }) =>
+    countAnswer(ulsp, query, root, env, still),
+  );
   return QUERIES.map(({ args }, i) =>
     growth(args.join(' '), counts[2 * i] ?? 0, counts[2 * i + 1] ?? 0),
   );

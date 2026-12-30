@@ -1,5 +1,6 @@
 // The rules that read a place: what `x.run`, `run` and `{ run: 1 }` can mean
 // in this file, from its imports, its types and what it declares.
+#include "analysis/extract/python_names.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
@@ -8,7 +9,6 @@
 #include <array>
 #include <deque>
 #include <set>
-#include <span>
 
 namespace ulsp::indexer {
 
@@ -17,7 +17,6 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::extract::UnseenNames;
-using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -53,31 +52,14 @@ std::string_view first_part(std::string_view chain) {
 
 } // namespace
 
-bool spec_names(std::string_view spec, std::string_view path) {
-    const auto ends_in = [&](std::string_view stem) {
-        const auto name = stem.substr(stem.rfind('/') + 1);
-        auto said = spec;
-        if (const auto dot = said.rfind('.');
-            dot != std::string_view::npos && dot != 0 && said.substr(0, dot).ends_with(name)) {
-            said = said.substr(0, dot); // `./load.js`
-        }
-        return !name.empty() && said.ends_with(name) &&
-               (said.size() == name.size() || !name_byte(said[said.size() - name.size() - 1]));
-    };
-    const auto stem = path.substr(0, path.rfind('.'));
-    for (const std::string_view index : {"/index", "/__init__", "/mod", "/init"}) {
-        if (stem.ends_with(index)) { // `./load`, and `./load/index`
-            return ends_in(stem.substr(0, stem.size() - index.size())) || ends_in(stem);
-        }
-    }
-    return ends_in(stem);
-}
-
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
                                               std::optional<std::uint32_t> at) const {
     std::vector<std::uint32_t> out;
     const auto reaches = [&](std::uint32_t import) {
-        const auto scope = at ? enclosing(facts_->imports.range[import].bytes.begin) : kNone;
+        if (!at) {
+            return true;
+        }
+        const auto scope = enclosing(facts_->imports.range[import].bytes.begin);
         if (scope == kNone) {
             return true;
         }
@@ -90,9 +72,12 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         const auto count = imports.bound_count[i];
         bool binds = imports.reexport[i] == 0 && count == 0 && language_->id() == "go" &&
                      spec_names(facts_->str(imports.spec[i]), std::string(name) + ".go");
+        // `Till` of `import Till as Base` is a name in the statement, and none of the file.
+        const auto range = imports.range[i].bytes;
+        const bool stated = !at || (range.begin <= *at && *at < range.end);
         for (std::uint32_t k = first; k < first + count; ++k) {
             const auto bound = facts_->str(imports.bound_names[k]);
-            const auto exported = k < imports.exported_names.size()
+            const auto exported = stated && k < imports.exported_names.size()
                                       ? facts_->str(imports.exported_names[k])
                                       : std::string_view{};
             binds = binds || bound == name || exported == name || first_part(bound) == name;
@@ -108,46 +93,47 @@ bool FileNames::outside(std::string_view spec) {
     return words_.outside(spec, language_->id());
 }
 
-std::vector<std::uint32_t> FileNames::targets(std::uint32_t import, bool sure) const {
-    std::vector<std::uint32_t> all;
-    std::vector<std::uint32_t> named;
-    const auto& imports = facts_->imports;
-    const auto spec = facts_->str(imports.spec[import]);
-    // `from app import io` names the file by what it binds.
-    const auto names = [&](std::string_view path) {
-        const auto bound = std::span(imports.bound_names)
-                               .subspan(imports.first_bound[import], imports.bound_count[import]);
-        return spec_names(spec, path) || std::ranges::any_of(bound, [&](auto name) {
-                   return spec_names(std::string(spec) + "." + std::string(facts_->str(name)),
-                                     path);
-               });
-    };
-    for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file_))) {
-        const NodeRef& to = snap_.graph().ref(e.node);
-        if (e.kind == EdgeKind::imports && to.row == kNoIndex) {
-            all.push_back(to.file);
-            if (names(snap_.files()[to.file]->path)) {
-                named.push_back(to.file);
+const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool sure) {
+    const auto [known, fresh] = named_files_.try_emplace(import);
+    auto& named = known->second;
+    if (fresh) {
+        const auto& imports = facts_->imports;
+        std::vector<std::string_view> members; // `from app import io` may name a file by one
+        for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
+            const auto at = imports.first_bound[import] + k;
+            const auto exported = at < imports.exported_names.size()
+                                      ? facts_->str(imports.exported_names[at])
+                                      : std::string_view{};
+            // `import app.io as x` takes none of `app.io`.
+            if (!exported.empty() || language_->id() != "python") {
+                members.push_back(exported.empty() ? facts_->str(imports.bound_names[at])
+                                                   : exported);
             }
         }
+        named = files_.of(facts_->str(imports.spec[import]), members);
     }
-    return named.empty() && !sure ? all : named;
+    return named.empty() && !sure ? files_.all() : named;
 }
 
 bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
     if (outside(facts_->str(facts_->imports.spec[import]))) {
         return false;
     }
-    const auto files = targets(import);
+    const auto& files = targets(import);
     if (files.empty() ||
         std::ranges::any_of(files, [&](std::uint32_t f) { return subject.in_file(f); })) {
         return true;
     }
-    // Every file it can mean has a name of its own like that.
+    // Every file it can mean has a name of its own like that, and no import of it binds the same.
     return !std::ranges::all_of(files, [&](std::uint32_t f) {
-        return std::ranges::any_of(subject.namesakes(), [&](const auto& other) {
-            return snap_.row_file(other.first) == f && other.second.empty();
-        });
+        const auto& record = *snap_.files()[f];
+        return std::ranges::any_of(subject.namesakes(),
+                                   [&](const auto& other) {
+                                       return snap_.row_file(other.first) == f &&
+                                              other.second.empty();
+                                   }) &&
+               !analysis::extract::bound_by_others_too(record.extracted->surface(), subject.name) &&
+               !kept_inside(record.extracted->surface(), subject.name);
     });
 }
 
@@ -223,7 +209,15 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         return NameVerdict::explained; // `Color.RED`: that type has its own
     }
     if (const auto rows = binding(root, begin); !rows.empty()) {
-        return std::ranges::any_of(rows, [&](std::uint32_t row) { return brings(subject, row); })
+        // `kit.box.size()`: that `kit` has a `size` of its own says nothing of what a box has.
+        const bool of_a_value =
+            any && is_script(language_->id()) && root.size() != place.receiver.size();
+        return std::ranges::any_of(rows,
+                                   [&](std::uint32_t row) {
+                                       return of_a_value
+                                                  ? !outside(facts_->str(facts_->imports.spec[row]))
+                                                  : brings(subject, row);
+                                   })
                    ? NameVerdict::open
                    : NameVerdict::explained;
     }
@@ -236,7 +230,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     const auto end = at + static_cast<std::uint32_t>(root.size());
     const bool value =
         self_word(root) || syntax().at(at, end).kind == Place::Kind::local || declares(root);
-    if (!value && brought_unseen(root, subject)) {
+    if (!value && (brought_unseen(root, subject) || companion(root))) {
         return NameVerdict::open;
     }
     if (!value) {
@@ -294,6 +288,29 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
                                                                            : NameVerdict::explained;
 }
 
+/// C++'s `Low() : Till(1)`, where a field stands, a base or the class itself: whether it may be the
+/// type `subject`, by an alias of the base (`: Base(1)`). Of one that the class's head calls so the
+/// resolver knows, in the text it read.
+bool FileNames::may_initialize(const NameSubject& subject, std::uint32_t begin) {
+    const auto& refs = facts_->refs;
+    const auto ref =
+        subject.type && language_->id() == "cpp" ? reference(subject.name, begin) : std::nullopt;
+    if (!ref || facts_->str(refs.receiver[*ref]) != "this") {
+        return false;
+    }
+    auto cls = enclosing(begin);
+    while (cls != kNone && !names_type(facts_->defs.kind[cls])) {
+        cls = facts_->defs.parent[cls];
+    }
+    for (std::uint32_t r = 0; cls != kNone && as_indexed() && r < refs.size(); ++r) {
+        if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == cls &&
+            facts_->str(refs.name[r]) == subject.name) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `run` with nothing before it.
 NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std::uint32_t begin) {
     const auto& spoken = place.language == nullptr ? *language_ : *place.language;
@@ -327,7 +344,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
                        : NameVerdict::explained;
         }
         const bool own_name = std::ranges::any_of(subject.namesakes(), [&](const auto& n) {
-            return !n.second.empty() && std::ranges::find(types, n.second) != types.end();
+            return !n.second.empty() && std::ranges::find(types, n.second) != types.end() &&
+                   !beside_its_own(n.second, subject);
         });
         return own_name ? NameVerdict::explained : NameVerdict::open;
     }
@@ -413,6 +431,12 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
         if (language_->id() == "go" && !any) {
             return plain(subject, place, begin); // `map[int]string{key: "a"}` reads `key`
         }
+        if (const auto import = import_of_key(begin, end)) {
+            return by_import(subject, *import);
+        }
+        if (may_initialize(subject, begin)) {
+            return NameVerdict::open;
+        }
         return !subject.lexical && (place.loaded || any) ? NameVerdict::open
                                                          : NameVerdict::explained;
     case Place::Kind::label:
@@ -439,14 +463,6 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
 /// Whether the place can be nothing but the symbol: the name is brought in from its
 /// file, or its type or module is what stands before it.
 bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint32_t begin) {
-    const auto from_its_file = [&](std::string_view name) {
-        const auto rows = binding(name, begin);
-        if (rows.size() != 1) {
-            return false;
-        }
-        const auto files = targets(rows.front(), true);
-        return files.size() == 1 && subject.in_file(files.front());
-    };
     if (place.kind == Place::Kind::plain) {
         const auto another = [&](const Namesake& other) {
             return snap_.row_file(other.first) == file_ &&
@@ -456,7 +472,8 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
             return !part.proven && snap_.row_file(part.row) == file_;
         };
         return !subject.member && !subject.nested &&
-               (from_its_file(subject.name) ||
+               !hidden_by_another(*facts_, subject.name, begin, own_defs(subject)) &&
+               (from_its_file(subject, subject.name, subject.name, begin) ||
                 (binding(subject.name, begin).empty() && subject.in_file(file_) &&
                  std::ranges::none_of(subject.namesakes(), another) &&
                  std::ranges::none_of(subject.parts(), doubtful)));
@@ -465,16 +482,16 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
         return false;
     }
     if (self_word(place.receiver)) {
-        const auto types = types_around(begin);
-        return subject.member && !types.empty() && types.front() == subject.owner &&
-               subject.in_file(file_);
+        return in_its_type(subject, begin);
     }
     if (subject.member || subject.nested) {
         return place.receiver == subject.owner &&
-               (from_its_file(subject.owner) || subject.in_file(file_));
+               (subject.in_file(file_) ||
+                from_its_file(subject, subject.owner, subject.owner, begin)) &&
+               of_its_owner(subject, place.receiver, begin);
     }
     // The module itself, not something of its own that has such a member.
-    return from_its_file(place.receiver) &&
+    return from_its_file(subject, place.receiver, {}, begin) &&
            std::ranges::none_of(snap_.exact(place.receiver),
                                 [&](Row row) { return subject.in_file(snap_.row_file(row)); });
 }

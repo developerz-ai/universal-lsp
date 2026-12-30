@@ -9,8 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <deque>
-#include <set>
 
 namespace ulsp::indexer {
 
@@ -18,7 +16,6 @@ using analysis::extract::kNone;
 using analysis::extract::names_type;
 using analysis::extract::RefContext;
 using analysis::extract::TypeVia;
-using analysis::graph::EdgeKind;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
@@ -246,8 +243,10 @@ std::string_view FileNames::receiver_type(std::uint32_t ref) const {
     const auto type = analysis::extract::held(facts_->str(refs.receiver_type[ref])).type;
     // A callee's name or a path through other files' types says no type's name.
     // Nor does a function's own type say one another place could mean.
+    // And Kotlin's `with(till) { }` says the till's, on which nothing is called.
+    const bool given = language_->id() == "kotlin" && refs.receiver[ref].length == 0;
     return refs.receiver_via[ref] == TypeVia::type && type != analysis::extract::kUndecided &&
-                   !type.starts_with(analysis::extract::kLocalType)
+                   !given && !type.starts_with(analysis::extract::kLocalType)
                ? analysis::extract::untagged(type)
                : std::string_view{};
 }
@@ -257,7 +256,7 @@ std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_
     const auto written = analysis::extract::held(facts_->str(refs.receiver_type[ref]));
     // Whether other code may write what the type rests on, the resolver knows: no edge of this
     // scope is certain then, but one that another way to write the name has.
-    const auto& scope = reach(subject, refs.enclosing[ref]);
+    const Reach scope = reach_of(subject, ref);
     const bool guessed = !written.members.empty() &&
                          (scope.unsure || scope.proven < std::max<std::size_t>(scope.ways, 1));
     return guessed ? std::string_view{} : receiver_type(ref);
@@ -265,39 +264,27 @@ std::string_view FileNames::proven_type(const NameSubject& subject, std::uint32_
 
 /// Whether one of the types is a base of the other, or they are one.
 bool FileNames::related(std::string_view type, const NameSubject& subject) const {
-    if (type == subject.owner) {
-        return true;
-    }
-    const auto& t = snap_.symbols();
-    const auto& g = snap_.graph();
-    const auto reaches = [&](std::string_view from, std::string_view to) {
-        std::deque<std::uint32_t> queue;
-        std::set<std::uint32_t> seen;
-        for (const Row row : snap_.exact(from)) {
-            if (t.name(row) == from && names_type(t.kind[row])) {
-                queue.push_back(snap_.row_node(row));
-            }
-        }
-        constexpr std::size_t furthest = 256;
-        while (!queue.empty() && seen.size() < furthest) {
-            const auto node = queue.front();
-            queue.pop_front();
-            if (!seen.insert(node).second) {
-                continue;
-            }
-            if (const auto row = g.ref(node).row; row != kNoIndex && t.name(row) == to) {
-                return true;
-            }
-            for (const QueryEdge& e : g.out(node)) {
-                if (e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate ||
-                    e.kind == EdgeKind::implements) {
-                    queue.push_back(e.node);
-                }
-            }
-        }
-        return seen.size() >= furthest;
-    };
-    return reaches(type, subject.owner) || reaches(subject.owner, type);
+    return related_types(snap_, type, subject.owner);
+}
+
+bool FileNames::overloads(const NameSubject& subject) const {
+    constexpr std::array<std::string_view, 5> overloading{"java", "kotlin", "csharp", "swift",
+                                                          "cpp"};
+    return subject.member &&
+           std::ranges::find(overloading, subject.language) != overloading.end() &&
+           analysis::graph::callable(
+               snap_.symbols().kind[snap_.graph().ref(subject.nodes.front()).row]);
+}
+
+bool FileNames::beside_its_own(std::string_view type, const NameSubject& subject) const {
+    return overloads(subject) && is_built_on(snap_, type, subject.owner);
+}
+
+bool FileNames::companion(std::string_view name) const {
+    return language_->id() == "kotlin" &&
+           (name == "Companion" || any_place(text_, name, [&](std::string_view, std::size_t at) {
+                return text_.substr(0, at).ends_with("companion object ");
+            }));
 }
 
 /// Whether `base`, no type of this workspace, may be what the subject's owner is made
@@ -388,6 +375,9 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         }
         workspace = workspace || names_type(kind);
     }
+    if (companion(type)) {
+        return false;
+    }
     const auto rows = binding(type);
     const bool brought = std::ranges::any_of(
         rows, [&](std::uint32_t row) { return !outside(facts_->str(facts_->imports.spec[row])); });
@@ -413,7 +403,7 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (type == subject.owner) {
         return NameVerdict::open;
     }
-    if (subject.namesake_in(type)) {
+    if (subject.namesake_in(type) && !beside_its_own(type, subject)) {
         return NameVerdict::explained;
     }
     if (subject.owner.empty() || related(type, subject)) {

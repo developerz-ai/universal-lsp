@@ -89,10 +89,9 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     const auto receiver = field(n, r.object);
     const auto arguments = field(n, r.arguments);
     const auto object = ts_node_is_null(receiver) ? kNoId : expr(receiver, depth + 1);
-    std::vector<TermId> args;
-    for (const auto a : named(arguments)) {
-        args.push_back(expr(a, depth + 1));
-    }
+    const auto passed = named(arguments);
+    std::vector<TermId> args(passed.size());
+    std::ranges::transform(passed, args.begin(), [&](TSNode a) { return expr(a, depth + 1); });
     const bool rebound =
         !ts_node_is_null(callee) && listed(rules_.rebinds_self, text(callee)) && !self_.empty();
     if (rebound) {
@@ -105,6 +104,9 @@ TermId Generator::message(TSNode n, const NodeRule& r, int depth) {
     }
     if (rebound) {
         self_.pop_back();
+    }
+    if (const auto made = provided_.asked_for(passed); made != kNoId) {
+        return made;
     }
     const auto* cr = rule(callee);
     if (object == kNoId) {
@@ -248,7 +250,7 @@ void Generator::open_method(TSNode m, const NodeRule& r, bool is_static, int dep
     const auto name = field(m, r.name);
     self_.push_back(is_static ? store_.statics(solver_.self_type(body.klass)) : body.self);
     TermId result = kNoId;
-    const auto f = function(m, r, kNoId, depth, &result, true);
+    const auto f = function(m, r, kNoId, depth, &result);
     self_.pop_back();
     write(member_slot(body.klass, text(name), is_static), f, name, "class.method");
     site(name, SiteKind::name, f);
@@ -270,7 +272,7 @@ void Generator::unowned_method(TSNode n, const NodeRule& r, int depth) {
         self_.push_back(store_.unknown());
     }
     TermId result = kNoId;
-    const auto f = function(n, r, kNoId, depth, &result, true);
+    const auto f = function(n, r, kNoId, depth, &result);
     if (!script) {
         self_.pop_back();
     }

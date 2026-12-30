@@ -1,6 +1,6 @@
 // What a member read gives when the type has no such member: an extension seen
 // where it is read (Kotlin), what a scope function returns (`apply`), or a
-// parameter of the class header (C#).
+// parameter of the class header (C#). And what a class has itself (Python).
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -218,6 +218,32 @@ bool Solver::searched_whole() const {
     });
 }
 
+std::optional<bool> Solver::adds_member(Sym klass, Sym member, bool is_static) {
+    const auto* info = find_class(klass);
+    if (!builtins_.closed_classes || info == nullptr) {
+        return true;
+    }
+    const auto& own = is_static ? info->statics : info->members;
+    if (const auto s = own.find(member); s != own.end()) {
+        if (final_ || !doubts_.below.contains(store_.term(s->second).name)) {
+            return true;
+        }
+        wakeup_.touched_terms.push_back(s->second); // told when its type is read
+        return std::nullopt;
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    const bool inherited = find_member(klass, member, 0, local, owner) != kNoId;
+    if (inherited && !is_static) {
+        return false;
+    }
+    if (!final_) {
+        return std::nullopt;
+    }
+    // One that nothing here declares, of a class that is here with all its bases, is kept.
+    return is_static ? info->bases.empty() : searched_whole();
+}
+
 void Solver::read_missing(TermId object, const Constraint& c, std::uint32_t index) {
     if (const auto it = otherwise_.find(index);
         it != otherwise_.end() && !(it->second.called && builtins_.overloads)) {
@@ -226,6 +252,25 @@ void Solver::read_missing(TermId object, const Constraint& c, std::uint32_t inde
         return;
     }
     read_elsewhere(object, c, index); // Kotlin: another file's extension may be the one
+}
+
+bool Solver::read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index) {
+    if (!final_) {
+        return false; // a method further down may assign it
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    const auto found = find_member(klass, c.member, 0, local, owner);
+    if (found == kNoId) {
+        return true;
+    }
+    // A base of another file may have it; and what an object is given, one here: the resolver says.
+    if (owner == kNoId || classes_[owner].of_objects.contains(c.member)) {
+        unify(c.b, foreign(foreign_class(klass), c.member), index);
+    } else if (store_.term(store_.shallow(found)).kind != TermKind::function) {
+        unify(c.b, found, index);
+    }
+    return true;
 }
 
 void Solver::read_elsewhere(TermId object, const Constraint& c, std::uint32_t index) {

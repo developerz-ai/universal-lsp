@@ -41,9 +41,11 @@ struct ImportRequest {
     std::span<const std::string_view> bound;
     /// C/C++: `#include <...>`.
     bool angled = false;
+    /// Python: the importer's facts, of which another import may say what this one is not.
+    const extract::FileFacts* facts = nullptr;
     /// Gets the stem of every path a plugin callback named, whether a file is
     /// there or not: one appearing or leaving there changes the answer, and no
-    /// stem of the spec says so. Null: nobody watches.
+    /// stem of the spec says so. Of Python `__init__`, where one decides. Null: nobody watches.
     std::vector<std::string>* named_stems = nullptr;
 };
 

@@ -12,6 +12,7 @@
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 
+#include <span>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -26,6 +27,11 @@ struct SymbolPart {
 /// Reads its file, and theirs where only the text tells.
 std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, analysis::index::Row row,
                                     const NameScan& scan);
+
+/// The same of each of `rows`, in their order: what has their name is listed once.
+std::vector<std::vector<SymbolPart>> other_parts(const IndexSnapshot& snap,
+                                                 std::span<const analysis::index::Row> rows,
+                                                 const NameScan& scan);
 
 } // namespace ulsp::indexer
 

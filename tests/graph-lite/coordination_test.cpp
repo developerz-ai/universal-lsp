@@ -9,6 +9,7 @@
 #include "model_test_support.h"
 #include "op_sequence.hpp"
 #include "persistence_temp_file.h"
+#include "sanitizers.h"
 
 #include <gtest/gtest.h>
 
@@ -22,12 +23,7 @@
 // One lock the system refuses, which std::mutex reports by throwing. Linux only,
 // where this definition comes before the C library's; ThreadSanitizer needs
 // that place for its own.
-#if defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define GRAPH_LITE_TEST_TSAN 1
-#endif
-#endif
-#if defined(__linux__) && !defined(__SANITIZE_THREAD__) && !defined(GRAPH_LITE_TEST_TSAN)
+#if defined(__linux__) && !defined(GRAPH_LITE_TEST_TSAN)
 #define GRAPH_LITE_TEST_REFUSES_LOCKS 1
 #include <dlfcn.h>
 #include <pthread.h>

@@ -50,6 +50,7 @@ struct PackageValue {
         null,
         conditions, // `{"@acme/source": "./src/index.ts", "import": "./dist/index.js"}`
         list,       // the first entry that leads to a file
+        unread,     // nested too deep: a file, a `null` or neither
     };
 
     Kind kind = Kind::null;

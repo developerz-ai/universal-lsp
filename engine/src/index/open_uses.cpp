@@ -119,8 +119,8 @@ void drop_guessed(const IndexSnapshot& snap, SymbolNodes symbol, NameUses& uses)
     }
     const auto name = snap.symbols().name(g.ref(symbol.front()).row);
     const ProvenUses proven = proven_uses(snap, symbol);
-    std::set<std::uint32_t> told; // who uses it, proven or a guess
-    std::vector<ReferenceSite> sites;
+    std::set<std::uint32_t> told;       // who uses it, proven or a guess
+    std::vector<std::uint32_t> guesses; // of those, in a file with an open place
     for (const QueryEdge& e : uses_of(snap, symbol)) {
         const bool guess = told_as_guess(proven, e);
         if (itself(symbol, e.node) || !is_dependency(e.kind) || (!guess && !certain(e))) {
@@ -129,9 +129,11 @@ void drop_guessed(const IndexSnapshot& snap, SymbolNodes symbol, NameUses& uses)
         told.insert(e.node);
         uses.guessed = uses.guessed || guess;
         if (guess && open.contains(g.ref(e.node).file)) {
-            sites_in_source(snap, e.node, name, false, sites);
+            guesses.push_back(e.node);
         }
     }
+    std::vector<ReferenceSite> sites;
+    sites_in_sources(snap, guesses, name, false, sites);
     std::erase_if(uses.unexplained, [&](const NameUse& use) {
         return std::ranges::any_of(sites, [&](const ReferenceSite& site) {
             return site.file == use.file && site.begin <= use.begin && use.begin < site.end;

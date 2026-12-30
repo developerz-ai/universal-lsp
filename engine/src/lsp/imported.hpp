@@ -30,6 +30,9 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
 std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
                                             const Cursor& cursor, const std::stop_token& stop);
 
+/// Whether the cursor stands in a statement that imports.
+bool in_import(const FileFacts& facts, const Cursor& cursor);
+
 } // namespace ulsp::lsp::detail
 
 #endif // ULSP_ENGINE_SRC_LSP_IMPORTED_HPP

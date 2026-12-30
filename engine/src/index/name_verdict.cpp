@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/added_definitions.hpp"
 
 #include <algorithm>
 #include <set>
@@ -22,7 +23,7 @@ using analysis::graph::NodeKind;
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
                      WorkspaceWords& words, std::stop_token stop)
     : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
-      stop_(std::move(stop)) {
+      stop_(std::move(stop)), files_(snap, file, words.root()) {
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -45,6 +46,7 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
         extract();
     }
     if (facts_) { // else the time was up
+        around_.emplace(facts_->defs);
         titles_ = analysis::extract::titled_tests(*facts_);
     }
 }
@@ -102,23 +104,31 @@ std::uint32_t FileNames::node_of(std::uint32_t def) const {
 }
 
 std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
-    std::uint32_t innermost = kNone;
-    for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
-        const auto span = facts_->defs.range[d].bytes;
-        if (span.begin <= offset && offset < span.end) {
-            innermost = d; // document order: the last container is the innermost
+    return around_ ? around_->at(offset) : kNone; // none: the file was not read
+}
+
+void FileNames::chain_references() {
+    const auto& refs = facts_->refs;
+    next_.assign(refs.size(), kNone);
+    for (auto i = static_cast<std::uint32_t>(refs.size()); i-- > 0;) {
+        const auto [at, fresh] = first_.try_emplace(facts_->written(i), i);
+        if (!fresh) {
+            next_[i] = std::exchange(at->second, i);
         }
     }
-    return innermost;
 }
 
 const FileNames::Spelled& FileNames::references(const std::string& name) {
     const auto [it, fresh] = references_.try_emplace(name);
+    if (!fresh) {
+        return it->second;
+    }
     const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; fresh && i < refs.size(); ++i) {
-        if (facts_->str(refs.name[i]) != name) {
-            continue;
-        }
+    if (next_.size() != refs.size()) {
+        chain_references();
+    }
+    const auto first = first_.find(name);
+    for (auto i = first == first_.end() ? kNone : first->second; i != kNone; i = next_[i]) {
         const auto span = refs.range[i].bytes;
         const auto begin = identifier_in(text_, span, name).begin;
         if (span.begin <= begin && begin < span.end) {
@@ -133,46 +143,6 @@ std::optional<std::uint32_t> FileNames::reference(const std::string& name, std::
     const auto& at = references(name).at;
     const auto it = at.find(begin);
     return it == at.end() ? std::nullopt : std::optional(it->second);
-}
-
-const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
-    const auto [it, fresh] = reach_.try_emplace({&subject, scope});
-    Reach& out = it->second;
-    if (!fresh) {
-        return out;
-    }
-    const auto& t = snap_.symbols();
-    std::set<std::string_view> others;
-    bool mine = false;
-    if (const auto node = node_of(scope); node != kNoIndex) {
-        for (const QueryEdge& e : snap_.graph().out(node)) {
-            const NodeRef& to = snap_.graph().ref(e.node);
-            if (to.row == kNoIndex || !is_dependency(e.kind) || t.name(to.row) != subject.name) {
-                continue;
-            }
-            const auto part = subject.part(to.row);
-            out.unsure = out.unsure || !certain(e);
-            mine = mine || (certain(e) && (part || subject.has_node(e.node)));
-            if (subject.has_node(e.node)) {
-                out.subject = true;
-            } else if (part) {
-                (*part ? out.along : out.again) |= certain(e);
-            } else if (subject.type && certain(e) &&
-                       subject.has_node(snap_.row_node(name_owner(snap_, to.row)))) {
-                out.along = true;
-            } else if (same_template(t.qualified_name(to.row), subject)) {
-                continue; // `Ref<T&>` and `Ref`: the edge does not tell a template's cases apart
-            } else if (certain(e)) {
-                others.insert(t.qualified_name(to.row));
-            } else {
-                out.guessed = true;
-            }
-        }
-    }
-    out.others = others.size();
-    out.proven = out.others + (mine ? 1 : 0);
-    out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
-    return out;
 }
 
 /// `export const { run } = till;` defines `run` and reads the member, or what a module that is
@@ -228,6 +198,17 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         if (same_template(facts_->str(facts_->defs.qualified_name[d]), subject)) {
             return NameVerdict::open;
         }
+        const DefinitionOf here{file_, facts_.get(), d};
+        if (is_script(language_->id()) &&
+            std::ranges::any_of(subject.parts(), [&](const SymbolPart& part) {
+                const auto file = snap_.row_file(part.row);
+                const DefinitionOf its{file, &snap_.files()[file]->extracted->surface(),
+                                       snap_.row_def(part.row)};
+                return adds_to(snap_, words_.root(), here, its) ||
+                       adds_to(snap_, words_.root(), its, here);
+            })) {
+            return NameVerdict::open;
+        }
         // Ruby's `def total=(v)`: who writes `till.total = 1` calls it beside `total`.
         if (const auto types = types_around(begin);
             language_->id() == "ruby" && subject.member && !types.empty() &&
@@ -254,8 +235,13 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             return NameVerdict::explained;
         }
         const auto* other = subject.namesake(rows_[d]);
+        const auto& t = snap_.symbols();
+        const auto calls = [&](Row row) { return analysis::graph::callable(t.kind[row]); };
+        const bool apart = fields_are_apart(language_->id()) &&
+                           calls(rows_[d]) != calls(snap_.graph().ref(subject.nodes.front()).row);
         const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
-                              other->second != subject.owner && related(other->second, subject);
+                              !apart && other->second != subject.owner &&
+                              related(other->second, subject);
         const bool linked = inherits || guessed;
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
@@ -309,9 +295,18 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
         });
         return listed ? std::optional(NameVerdict::known) : std::nullopt;
     }
-    const Reach& scope = reach(subject, refs.enclosing[ref]);
-    if (scope.subject) {
+    const Reach scope = reach_of(subject, ref);
+    if (scope.listed) {
         return NameVerdict::known;
+    }
+    // An annotation that one Python reads as this and another as something else.
+    const auto early = subject.member || subject.nested ? std::nullopt : read_early(ref);
+    if (early && std::ranges::any_of(early->defs,
+                                     [&](const auto& def) { return subject.in_file(def.file); })) {
+        return NameVerdict::open;
+    }
+    if (scope.single && scope.others != 0) {
+        return NameVerdict::explained; // proven of this very place
     }
     if (const auto told = elixir_meaning(subject, ref)) {
         return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
@@ -431,8 +426,11 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (const auto verdict = in_markup(subject, place, begin, end)) {
         return *verdict;
     }
-    if (out_of_reach(subject, place, begin)) {
+    if (out_of_reach(subject, place, begin) || other_labels(subject, begin)) {
         return NameVerdict::explained;
+    }
+    if (const auto ours = by_use(subject, place, begin, end)) {
+        return *ours ? NameVerdict::taken : NameVerdict::explained;
     }
     // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
     const bool pattern = place.kind == Place::Kind::key || place.shorthand;
@@ -440,9 +438,15 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
         proves(subject, {.kind = Place::Kind::member, .receiver = place.receiver}, begin)) {
         return NameVerdict::taken;
     }
-    const auto verdict = by_place(subject, place, begin, end);
-    if (verdict == NameVerdict::open && takes(subject, place, begin, end)) {
-        return NameVerdict::taken;
+    auto verdict = by_place(subject, place, begin, end);
+    if (verdict == NameVerdict::open) {
+        const auto has = takes(subject, place, begin, end);
+        // A path may name a module that is no file: `use shop::till::Open`.
+        verdict = has == Has::subject ? NameVerdict::taken
+                  : has == Has::another &&
+                          (files_are_modules(language_->id()) || links_exactly(language_->id()))
+                      ? NameVerdict::explained
+                      : NameVerdict::open;
     }
     return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
                    in_own_body(subject, begin)

@@ -28,6 +28,9 @@ inline std::string passed_step(std::string_view method, std::size_t place) {
     return place == 1 ? named : named + ":" + std::to_string(place);
 }
 
+/// The variable that is the type of `member` of `klass`.
+TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
+
 struct Binding {
     TermId type = 0;
     bool annotated = false;
@@ -41,7 +44,24 @@ struct Binding {
     bool overloaded = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
+    /// A function that is declared further down (TypeScript): its arity is not read yet.
+    bool hoisted = false;
+    /// What a read gives where that is not this variable: of Python's `self`, and of a name with a
+    /// written type in TypeScript (as_written). Whatever else a name or a list is given that held
+    /// it says nothing of it.
+    TermId copied = kNoId;
+
+    TermId read() const noexcept { return copied != kNoId ? copied : type; }
+
+    /// A function by declaration, and no variable that may hold one.
+    bool function() const noexcept { return arity != kNoId || overloaded || hoisted; }
 };
+
+/// Binding::copied of a name whose type is written: a class or an interface, one that may be null.
+inline TermId as_written(const TypeStore& store, TermId annotated) {
+    const auto kind = annotated == kNoId ? TermKind::unknown : store.term(annotated).kind;
+    return kind == TermKind::nominal || kind == TermKind::union_ ? annotated : kNoId;
+}
 
 struct Scope {
     StringMap<Binding> names;
@@ -62,6 +82,11 @@ struct Scope {
     FlatSet<std::string_view> elsewhere;
     /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
     FlatSet<std::string_view> outer;
+    /// Python: the names that an import binds here.
+    FlatSet<std::string_view> imported;
+    /// Python: what anything else gives a name, before an import does. None is no value: nothing
+    /// is read of it.
+    FlatMap<std::string_view, std::vector<TermId>> given;
     /// Where its own begin in Generator::variables_.
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.
@@ -82,6 +107,11 @@ struct Fn {
     bool annotated = false;
     bool adopt_promise = false;
     bool ignore_returns = false;
+    /// Something in it returns a value.
+    bool gives = false;
+    /// What a script's returns, whose type nobody wrote, and where the first is.
+    std::vector<TermId> returned{};
+    TSNode returned_at{};
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
     /// A generator whose value a framework hands on (Generator::hands_on): the type of what it

@@ -170,8 +170,8 @@ describe("the suites a pull request's cells leave out", () => {
       }
     }
     expect(left.length).toBeGreaterThan(20);
-    // How deep a walk may go is the stack's; its tests are all in one suite (walk_limits.hpp).
-    expect([...asks, 'analysis_types_limits_test'].sort()).toEqual([...PLATFORM_SUITES].sort());
+    // How deep a walk may go is the stack's; its tests are all in one suite (small_stack.hpp).
+    expect(asks.sort()).toEqual([...PLATFORM_SUITES].sort());
     expect(left.filter((name) => !platformNeutral(name)).sort()).toEqual(
       [...PLATFORM_SUITES].sort(),
     );

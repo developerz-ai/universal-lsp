@@ -381,7 +381,11 @@ Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
 | At rest after the polyglot repo, queries dropped | 1       | 5.7 MiB   | —          | 0               | 0   |
 
 Warm wake-ups are the host thread's 100 ms watcher pump plus the 1 s maintenance tick:
-the cost of being loaded, not of being idle.
+the cost of being loaded, not of being idle. A pump that finds nothing is seven system calls
+on Linux (its poll and its wait, and whether the root, `ulsp.lock`, `writer.lock` and `index.ulix`
+are the ones it knows; a reader of a cache that another process writes tries its lock too, six
+more). It opens nothing in the repository and publishes nothing, also when the directory is gone:
+`status` looks at that when it is asked (`engine_daemon_quiet_host_test`).
 
 **Compiled queries are dropped at rest.** A cold index compiles every parsed language's
 tree-sitter queries into the process-wide `LanguageRegistry::builtin()` (analysis/),

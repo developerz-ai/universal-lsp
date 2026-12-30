@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -104,8 +105,11 @@ struct Work {
 
 class Edited {
 public:
-    explicit Edited(int packages) : pool_(2) {
-        write_workspace(root(), packages);
+    explicit Edited(int packages)
+        : Edited([packages](const fs::path& root) { write_workspace(root, packages); }) {}
+
+    explicit Edited(const std::function<void(const fs::path&)>& write) : pool_(2) {
+        write(root());
         clock_.pass(std::chrono::hours{1}); // or a slow run reads them all once more in between
         indexer::IndexOptions o;
         o.registry = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
@@ -119,6 +123,10 @@ public:
     }
 
     Work after(const std::string& path, const std::string& text) {
+        const auto folder = fs::path(path).parent_path();
+        if (fs::create_directories(root() / folder)) {
+            kernel_.subtree(folder.generic_string() + "/"); // nobody watches in there yet
+        }
         std::ofstream(root() / path, std::ios::binary) << text;
         return integrate(path);
     }
@@ -202,6 +210,102 @@ TEST(SaveGrowth, AnEditDoesTheSameWorkInAWorkspaceTenTimesTheSize) {
     // Every test spells the `src` it is in, and none imports it.
     EXPECT_LE(large.at("file added").resolved, 1U);
     EXPECT_EQ(large.at("file removed").resolved, 0U);
+}
+
+constexpr int modules = 800;
+
+/// A Python project of a package `shop` that all of it is built on, as Django's `db.models` is: it
+/// has its names by stars, its modules import each other, and `shop/util.py` is in none of these
+/// circles. Each of the 800 modules uses all of that at its top, where Python may be half way
+/// through a module, and imports the one before it.
+void write_modules(const fs::path& root) {
+    const auto spit = [&root](const std::string& path, const std::string& text) {
+        fs::create_directories((root / path).parent_path());
+        std::ofstream(root / path, std::ios::binary) << text;
+    };
+    spit("shop/__init__.py", "from .fields import *\nfrom .query import *\n"
+                             "from .util import join\n");
+    spit("app/__init__.py", "");
+    for (int i = 0; i < modules; ++i) {
+        const std::string n = std::to_string(i);
+        const std::string before = std::to_string(i == 0 ? 1 : i - 1);
+        const std::string imports = "import os\n\nimport shop\nfrom shop import join, util\n"
+                                    "from . import m" +
+                                    before + " as before\n\n";
+        const std::string uses = "PATH = os.path.join(\"a\", join(\"b\"), util.join(\"c\"))\n\n\n";
+        const std::string row = "class Row" + n +
+                                "(shop.Field):\n    name = shop.CharField()\n"
+                                "    rows = shop.Query()\n\n\n";
+        const std::string run = "def run" + n + "():\n    return before.run" + before + "()\n";
+        spit("app/m" + n + ".py", imports + uses + row + run);
+    }
+}
+
+const std::string kFields = "from . import query\n\n\nclass Field:\n    pass\n\n\n"
+                            "class CharField(Field):\n    def rows(self):\n"
+                            "        from .query import Query\n\n        return Query()\n";
+const std::string kQuery = "import os\n\nfrom .fields import Field\n\n\nclass Query:\n"
+                           "    pass\n\n\ndef last():\n    from .fields import CharField\n\n"
+                           "    return CharField()\n";
+const std::string kUtil = "import os\n\n\ndef join(path):\n    return os.fspath(path)\n";
+
+// An agent saves all day, and what it saves is in the middle of everything. Which files hear of an
+// import, of one more function or of a new file is told by what they asked, not by its name.
+TEST(SaveGrowth, AnEditOfAPythonModuleThatAllUseIsNewsToNone) {
+    Edited repo([](const fs::path& root) {
+        write_modules(root);
+        std::ofstream(root / "shop/fields.py", std::ios::binary) << kFields;
+        std::ofstream(root / "shop/query.py", std::ios::binary) << kQuery;
+        std::ofstream(root / "shop/util.py", std::ios::binary) << kUtil;
+    });
+
+    struct Edit {
+        std::string what;
+        std::string path;
+        std::string text;
+        std::string back; // "": it goes again
+    };
+
+    const auto within = [](std::string text, const std::string& at, const std::string& more) {
+        return text.insert(text.find(at), more);
+    };
+    const std::vector<Edit> edits{
+        {"an import of a library", "shop/util.py", "import zlib\n" + kUtil, kUtil},
+        {"one that all have", "shop/fields.py", "import os\n" + kFields, kFields},
+        {"a constant", "shop/fields.py", within(kFields, "class CharField", "LIMIT = 3\n\n\n"),
+         kFields},
+        {"a function in the middle", "shop/query.py",
+         within(kQuery, "def last", "def first():\n    return 1\n\n\n"), kQuery},
+        {"a function at the end", "shop/query.py", kQuery + "\n\ndef end():\n    return 1\n",
+         kQuery},
+        {"a new file with a star of a library", "new_star.py", "from os.path import *\n", ""},
+        {"a new file with an import", "app/new.py", "import os\n", ""},
+        {"a new file that uses the hub", "app/new_use.py",
+         "import shop\nfrom shop import join\n\n\nPATH = join(\"d\")\nROW = shop.CharField()\n",
+         ""},
+        {"a new package", "far/__init__.py", "import os\n", ""},
+        {"a new list of names", "far/names.py", "__all__ = [\"join\"]\n", ""},
+    };
+    for (const auto& edit : edits) {
+        SCOPED_TRACE(edit.what);
+        const auto there = repo.after(edit.path, edit.text).resolved;
+        const auto back =
+            (edit.back.empty() ? repo.after_removing(edit.path) : repo.after(edit.path, edit.back))
+                .resolved;
+        std::printf("measured: %-36s %llu of %d resolved, %llu back\n", edit.what.c_str(),
+                    static_cast<unsigned long long>(there), modules + 6,
+                    static_cast<unsigned long long>(back));
+        EXPECT_LE(there, 4U);
+        EXPECT_LE(back, 4U);
+    }
+    // `from . import late` is written before the file is, and every module has such an import.
+    repo.after("app/waits.py", "from . import late\n");
+    EXPECT_LE(repo.after("app/late.py", "LIMIT = 3\n").resolved, 4U);
+    EXPECT_LE(repo.after_removing("app/late.py").resolved, 4U);
+    // And what they do ask for reaches them.
+    EXPECT_GE(repo.after("shop/fields.py", within(kFields, "class CharField", "Field = None\n\n\n"))
+                  .resolved,
+              static_cast<std::uint64_t>(modules));
 }
 
 /// What a command allocates that starts from a saved index: to answer, and to take in one

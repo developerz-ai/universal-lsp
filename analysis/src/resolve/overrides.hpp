@@ -64,6 +64,9 @@ public:
 
     void add();
 
+    /// Whether method `own` of the file takes the same as `base`, and so overrides or hides it.
+    Tri same(SymRef own, SymRef base);
+
 private:
     using Key = std::pair<FileId, std::uint32_t>;
 
@@ -115,10 +118,14 @@ private:
     void object(std::uint32_t def);
     void edge(std::uint32_t own, SymRef overridden, bool sure);
 
+    /// Component `def` of a Java record, whose accessor nobody writes: it is that method.
+    bool is_accessor(std::uint32_t def) const;
+    /// `int x() {}` that record `Point(int x)` writes itself, where it does.
+    std::optional<std::uint32_t> written_accessor(std::uint32_t component) const;
+
     // override_rules.cpp
     bool may_override(std::uint32_t def) const;
     bool may_be_overridden(SymRef own, SymRef base) const;
-    Tri same(SymRef own, SymRef base);
     Tri same_parameters(SymRef own, SymRef base);
     Tri same_type(SymRef own, std::string_view a, SymRef base, std::string_view b);
     Tri same_name(SymRef own, SymRef base, std::string_view type);

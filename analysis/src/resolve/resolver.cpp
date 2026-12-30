@@ -3,6 +3,7 @@
 #include "invalidation.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_exports.hpp"
 #include "records.hpp"
 #include "shifted_facts.hpp"
 #include "synthesize.hpp"
@@ -74,7 +75,9 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         return id;
     }
     FlatSet<FileId> dirty;
-    dependents_of_change(ws, id, before, dirty);
+    if (anybody_asked()) {
+        dependents_of_change(ws, id, before, dirty);
+    }
     ws.edited.add(id);
     if (is_swift_manifest(path)) { // targets move
         const bool moved = ws.files.declare(paths::dirname(path),
@@ -158,6 +161,11 @@ void Resolver::remove(std::string_view path) {
             ws.reverse.dependents_of_name(name, dirty);
         }
     }
+    if (rec.language == "python") {
+        if (const auto name = ws.strings.find(runs_of(path))) {
+            ws.reverse.dependents_of_name(*name, dirty);
+        }
+    }
     dependents_of_includes(ws, *id, dirty);
     dependents_of_project_usings(ws, rec.surface(), dirty);
     ws.names.remove(*id, rec);
@@ -212,6 +220,9 @@ void Resolver::follow_moves(std::span<const FileId> dirty) {
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
+        for (ProvenRef& row : rec.proven_refs) {
+            row.to = follow(row.to) ? row.to : SymRef{};
+        }
         std::ranges::sort(edges, {}, edge_order);
         rec.edges = PackedEdges(edges);
         rec.anew = true;
@@ -229,6 +240,10 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     ws_->clear_answers();
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
+    if (anybody_asked()) {
+        dependents_of_circles(*ws_, dirty);
+    }
+    ws_->python_ran.clear();
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
     if (std::exchange(autoload_moved_, false)) {
         mark_autoloading_dirty();
@@ -301,6 +316,10 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
     return stems;
 }
 
+bool Resolver::anybody_asked() const noexcept {
+    return files_resolved_ != 0 || ws_->saved != nullptr;
+}
+
 ResolveStats Resolver::stats() const {
     ResolveStats s;
     s.files_resolved = files_resolved_;
@@ -356,6 +375,13 @@ std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {
         throw not_live("resolve::Resolver::keyword_targets", file);
     }
     return ws_->records[file].keyword_targets;
+}
+
+std::span<const ProvenRef> Resolver::proven_refs(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::proven_refs", file);
+    }
+    return ws_->records[file].proven_refs;
 }
 
 } // namespace ulsp::analysis::resolve

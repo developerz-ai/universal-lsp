@@ -132,6 +132,7 @@ add_library(ulsp_analysis
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
+    src/parse/text_regex.cpp
     src/parse/time_limit.cpp
     src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
@@ -176,6 +177,7 @@ add_library(ulsp_analysis
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
     src/resolve/signatures.cpp
+    src/resolve/import_files.cpp
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
     src/resolve/in_place.cpp
@@ -185,6 +187,7 @@ add_library(ulsp_analysis
     src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp
     src/resolve/included_text.cpp
     src/resolve/inherited_types.cpp
@@ -272,6 +275,7 @@ add_library(ulsp_analysis
     src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
+    src/resolve/rust_shown.cpp
     src/resolve/rust_crates.cpp
     src/resolve/rust_taken.cpp
     src/resolve/rust_tree.cpp
@@ -279,6 +283,7 @@ add_library(ulsp_analysis
     src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
+    src/resolve/table_reads.cpp
     src/resolve/translation_unit.cpp
     src/resolve/tsconfig_files.cpp
     src/resolve/typed_receivers.cpp

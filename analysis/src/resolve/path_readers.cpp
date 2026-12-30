@@ -24,6 +24,8 @@ namespace {
 bool leads_through(const extract::FileFacts& facts, std::uint32_t row,
                    const FlatSet<std::string_view>& modules);
 void readers_of_imports(Workspace& ws, FileId file, FlatSet<FileId>& dirty);
+bool waits_for_more(const FileRecord& record, const std::vector<std::string>& stems,
+                    const FlatSet<Sid>& names);
 
 /// The files that came or went.
 struct Moved {
@@ -79,6 +81,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
     bool leads = false;
     FlatSet<std::string_view> moved_specs;
     FlatSet<Sid> consulted;
+    std::vector<std::string> named_stems;
     for (std::uint32_t i = 0; i < facts.imports.size() && (record.reexports || told || !moved);
          ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
@@ -95,7 +98,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
                 at->second = true;
             }
         }
-        auto now = resolve_statement(ws, record, path, i, nullptr);
+        auto now = resolve_statement(ws, record, path, i, &named_stems);
         detail::watch_import(ws, record.language, spec, now, consulted);
         leads = leads || (python && leads_through(facts, i, those.modules));
         if (now == record.imports[i]) {
@@ -139,7 +142,23 @@ bool resolves_again(Workspace& ws, FileId waiting, const Moved& those,
         readers_of_imports(ws, waiting, dirty);
     }
     // A stem no import of its own spells is one a lookup asked for: ask again.
-    return moved || leads || !std::ranges::all_of(awaited, &Awaited::second);
+    return moved || leads || !std::ranges::all_of(awaited, &Awaited::second) ||
+           waits_for_more(record, named_stems, consulted);
+}
+
+/// Whether the imports of `record`, asked again, came to what they were by another way: by a file
+/// or a name that nobody would tell it of from then on.
+bool waits_for_more(const FileRecord& record, const std::vector<std::string>& stems,
+                    const FlatSet<Sid>& names) {
+    FlatSet<std::string_view> waits_for;
+    if (!stems.empty()) {
+        waits_for.insert(record.import_stems.begin(), record.import_stems.end());
+    }
+    return std::ranges::any_of(
+               stems, [&](const std::string& stem) { return !waits_for.contains(stem); }) ||
+           std::ranges::any_of(names, [&](Sid name) {
+               return !std::ranges::binary_search(record.consulted, name);
+           });
 }
 
 /// Python: whether import `row` leads otherwise by one of `modules` though it names what it did:

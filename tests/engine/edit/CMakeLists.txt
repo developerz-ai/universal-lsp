@@ -5,6 +5,11 @@ ulsp_add_test(engine_atomic_write_test
     ISOLATED "its tests set the umask, two limits and the signal of one")
 target_include_directories(engine_atomic_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# Files that move, with the edits of who names them.
+ulsp_add_test(engine_move_files_test
+    SOURCES move_files_test.cpp
+    LINK    ulsp::index)
+
 # What an edit does to the definitions it is not about (edit::harm): texts alone.
 ulsp_add_test(engine_definition_guard_test
     SOURCES definition_guard_test.cpp

@@ -1,0 +1,108 @@
+// How an import that has to lead to another place is written: the spellings that keep the style
+// it has, best first. None is taken for what it says: move_plan.cpp resolves each.
+#ifndef ULSP_ENGINE_SRC_EDIT_MOVE_SPELLING_HPP
+#define ULSP_ENGINE_SRC_EDIT_MOVE_SPELLING_HPP
+
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/import_files.hpp"
+#include "analysis/resolve/project_config.hpp"
+#include "engine/edit/move_plan.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::edit::detail {
+
+/// How a language's imports say a file.
+enum class ImportStyle : std::uint8_t {
+    none,   // by what files declare, or in no way known here
+    script, // ECMAScript modules, in components and pages too
+    python,
+    include, // C and C++
+    path,    // what the plugin's `imports.resolvers` read as a path
+};
+
+ImportStyle import_style(std::string_view language) noexcept;
+
+/// The language whose rules read the imports of a file of `language`.
+std::string_view import_language(std::string_view language) noexcept;
+
+/// `src/a` for `src/a/b.ts`; "" for what stands in the root.
+std::string_view directory_of(std::string_view path) noexcept;
+/// `b.ts` for `src/a/b.ts`.
+std::string_view name_of(std::string_view path) noexcept;
+
+/// `dir` and then `path`, with `.` and `..` folded; nullopt when it leaves the workspace.
+std::optional<std::string> joined(std::string_view dir, std::string_view path);
+/// How `path` is said from the directory `dir`: `../b/c.ts`, `c.ts`, and `` for `dir` itself.
+std::string relative_to(std::string_view dir, std::string_view path);
+
+/// The two layouts of the workspace.
+struct Layouts {
+    const analysis::parse::LanguageRegistry& languages;
+    const analysis::resolve::ProjectConfig& project;
+    const analysis::resolve::ProjectConfig& project_after;
+    const analysis::resolve::ImportFiles& before;
+    const analysis::resolve::ImportFiles& after;
+    const std::vector<PathMove>& moves;
+    /// The facts of the file that is at `path` now; null: none that is indexed.
+    std::function<const analysis::extract::FileFacts*(std::string_view path)> facts;
+};
+
+/// One import that has to be written anew.
+struct StaleImport {
+    analysis::resolve::ImportText was;
+    std::string importer; // where the file it is in stands after the move
+    std::string target;   // what it led to
+    std::string now;      // where that is after the move
+};
+
+/// What stands in place of its spec. A query (`./worker?url`) is not part of either.
+std::vector<std::string> script_spellings(const StaleImport& import, const Layouts& layouts);
+std::vector<std::string> include_spellings(const StaleImport& import, const Layouts& layouts);
+std::vector<std::string> path_spellings(const StaleImport& import, const Layouts& layouts);
+
+/// Whether a compiler reads `spec` as `target` too. The resolver is more forgiving of an
+/// extension: to it `./till.js` is `till/index.ts`.
+bool script_names(std::string_view spec, std::string_view target);
+
+/// How an include finds its file: the first that does decides, so a later one is a weaker claim.
+enum class IncludeWay : std::uint8_t { beside, directory, only_one, none };
+
+IncludeWay include_way(std::string_view spec, std::string_view importer, std::string_view target,
+                       const analysis::resolve::ProjectConfig& project);
+
+/// Why the file at `from`, whose facts those are, cannot go to `to` whatever is done to imports:
+/// its place says what it declares, or nothing here knows how its language names files.
+std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& facts,
+                                         std::string_view from, std::string_view to,
+                                         const Layouts& layouts);
+
+/// Fills in MovePlan::mentions.
+void find_mentions(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
+                   const Layouts& layouts, const MoveRequest& request,
+                   const std::function<bool()>& expired, MovePlan& plan);
+
+/// Python's: a statement may name several files, and what it binds is what the code below it
+/// says, so an edit is of the statement.
+struct PythonEdit {
+    std::vector<TextEdit> edits;
+    /// The files of the statement, and of one written below it, after the move.
+    std::vector<std::vector<std::string>> named;
+    /// Set: it cannot be written, for this reason.
+    std::string why;
+};
+
+/// `row` of `facts`, whose file has `text` and stands at `importer`, then at `after`.
+PythonEdit python_edit(const analysis::extract::FileFacts& facts, std::uint32_t row,
+                       std::string_view text, std::string_view importer, std::string_view after,
+                       const Layouts& layouts);
+
+} // namespace ulsp::edit::detail
+
+#endif // ULSP_ENGINE_SRC_EDIT_MOVE_SPELLING_HPP

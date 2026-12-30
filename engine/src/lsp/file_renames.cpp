@@ -1,0 +1,224 @@
+// workspace/willRenameFiles: before an editor moves files, the edits that keep the imports on them
+// (engine/edit/move_plan.hpp, which the MCP tool `rename` of a path makes too). The editor moves
+// the files itself, whatever is answered: what is not certain is left, and said in a message.
+#include "engine/core/count.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/edit/move_plan.hpp"
+#include "engine/lsp/uri.hpp"
+#include "lsp/features.hpp"
+#include "lsp/navigation.hpp"
+#include "lsp/workspace_edit.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <set>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+/// The moves of one request inside one folder.
+struct Moves {
+    FolderPtr folder;
+    edit::MoveRequest request;
+};
+
+std::optional<Folders::Hit> located(Service& service, std::string_view uri) {
+    const auto path = uri_to_path(uri);
+    if (!path) {
+        return std::nullopt;
+    }
+    std::error_code ec; // the new place is not there yet, nor may its directory be
+    const auto canonical = std::filesystem::weakly_canonical(*path, ec);
+    return ec ? std::nullopt : service.folders().locate(canonical);
+}
+
+constexpr std::size_t most_named = 5;
+
+/// `names(i)` of the first of `count`, for a person.
+template <class Name>
+std::string some_of(std::size_t count, const Name& name) {
+    std::string out;
+    for (std::size_t i = 0; i < std::min(count, most_named); ++i) {
+        out += (i == 0 ? "" : ", ") + name(i);
+    }
+    return out + (count > most_named ? " and " + std::to_string(count - most_named) + " more" : "");
+}
+
+/// MessageType of the protocol.
+enum class Tone : std::uint8_t { warning = 2, info = 3 };
+
+void show(Service& service, Tone tone, const std::string& message) {
+    rpc::MutDoc out;
+    rpc::MutVal params = out.object();
+    out.set(params, "type", out.integer(static_cast<std::int64_t>(tone)));
+    out.set(params, "message", out.string("ulsp: " + message));
+    service.server().notify("window/showMessage", out, params);
+}
+
+/// By folder. What goes from one to another, or in or out of all of them, is a move in no index:
+/// it is said.
+std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context) {
+    std::vector<Moves> out;
+    std::vector<std::string> across;
+    for (const auto& file : context.params().require("files").elements()) {
+        const auto old_uri = file.require("oldUri").as_string();
+        const auto from = located(service, old_uri);
+        const auto to = located(service, file.require("newUri").as_string());
+        if (!from && !to) {
+            continue; // of no folder here
+        }
+        if (!from || !to || from->folder != to->folder) {
+            across.emplace_back(from ? from->relative : old_uri);
+            continue;
+        }
+        if (from->relative == to->relative || from->relative.empty() || to->relative.empty()) {
+            continue;
+        }
+        auto at = std::ranges::find(out, from->folder, &Moves::folder);
+        if (at == out.end()) {
+            at = out.insert(out.end(), {from->folder, {}});
+        }
+        at->request.moves.push_back({from->relative, to->relative});
+    }
+    if (!across.empty()) {
+        show(service, Tone::warning,
+             some_of(across.size(), [&](std::size_t i) { return across[i]; }) +
+                 (across.size() == 1 ? " leaves or enters" : " leave or enter") +
+                 " a folder of the workspace: imports are not followed across, and left as they "
+                 "are");
+    }
+    return out;
+}
+
+/// `3 imports ...: src/a.ts:1, src/b.ts:4`.
+std::string places_of(const indexer::IndexSnapshot& snap,
+                      const std::vector<edit::OpenImport>& imports, const std::string& what) {
+    return core::counted(imports.size(), "import") + " " + what + ": " +
+           some_of(imports.size(), [&](std::size_t i) {
+               return snap.files()[imports[i].file]->path + ":" + std::to_string(imports[i].line);
+           });
+}
+
+/// The edits of one folder, added to `edits`.
+void plan_folder(Service& service, Places& places, const Moves& moves, std::vector<Edit>& edits,
+                 const std::stop_token& stop) {
+    const auto snap = moves.folder->snapshot(stop);
+    if (!snap) {
+        return;
+    }
+    const auto view = [&](std::uint32_t file) {
+        auto open = service.documents().find_path(moves.folder->root /
+                                                  core::path_from_utf8(snap->files()[file]->path));
+        return open && open->language() != nullptr ? open : ViewPtr{};
+    };
+    const auto text = [&](std::uint32_t file) -> std::optional<Places::Text> {
+        const auto& record = *snap->files()[file];
+        auto found = places.file(*moves.folder, record.path);
+        const bool same =
+            found && (found->version || core::hash128(found->locator->text()) == record.content);
+        return same ? found : std::nullopt;
+    };
+    std::vector<ViewPtr> read; // the plan borrows their facts
+    const edit::MoveSources sources{
+        .facts = [&](std::uint32_t file) -> const FileFacts& {
+            if (auto open = view(file)) {
+                read.push_back(std::move(open));
+                return read.back()->facts(stop);
+            }
+            return snap->files()[file]->extracted->surface();
+        },
+        .text = [&](std::uint32_t file) -> std::optional<std::string> {
+            const auto found = text(file);
+            return found ? std::optional(std::string(found->locator->text())) : std::nullopt;
+        },
+        .expired = [&] { return stop.stop_requested(); },
+        .enough_told = {}};
+    const auto plan = edit::plan_move(*snap, moves.folder->root, moves.request, sources);
+    if (stop.stop_requested()) {
+        throw core::Cancelled("lsp willRenameFiles", "stopped while the imports were read",
+                              "none: the request was cancelled");
+    }
+    if (plan.refusal) {
+        show(service, Tone::warning,
+             plan.refusal->problem + ". Imports are left as they are: " + plan.refusal->fix);
+        return;
+    }
+    if (plan.drifted) {
+        throw rpc::RpcError(rpc::ErrorCode::content_modified, "lsp willRenameFiles",
+                            snap->files()[*plan.drifted]->path +
+                                " was written while the imports were read",
+                            "ask again");
+    }
+    for (const auto& file : plan.files) {
+        if (const auto at = text(file.file)) {
+            for (const auto& edit : file.edits) {
+                edits.push_back({*at, {edit.begin, edit.end}, edit.text});
+            }
+        }
+    }
+    if (!plan.open.empty()) {
+        show(service, Tone::warning,
+             places_of(*snap, plan.open, "cannot be followed to where the file goes"));
+    }
+    if (!plan.ahead.empty()) {
+        show(service, Tone::info,
+             places_of(*snap, plan.ahead, "that led nowhere will lead to the moved file"));
+    }
+}
+
+rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
+    Places places(service);
+    std::vector<Edit> edits;
+    for (const auto& moves : moves_of(service, context)) {
+        plan_folder(service, places, moves, edits, context.stop());
+    }
+    return edits.empty() ? context.out().null() : workspace_edit(service, context.out(), edits);
+}
+
+/// `**/*.{js,ts,...}`: the files whose imports are followed, and what those import by a path.
+std::string moved_files_glob(const analysis::parse::LanguageRegistry& languages) {
+    std::set<std::string> endings{"json"};
+    for (const auto& language : languages.languages()) {
+        if (edit::imports_files(language->id())) {
+            for (const auto& ending : language->spec().extensions) {
+                endings.insert(ending.substr(1));
+            }
+        }
+    }
+    std::string out;
+    for (const auto& ending : endings) {
+        out += (out.empty() ? "**/*.{" : ",") + ending;
+    }
+    return out + "}";
+}
+
+} // namespace
+
+void advertise_file_renames(const Service& service, rpc::MutDoc& out, rpc::MutVal capabilities) {
+    const auto filter = [&](const std::string& glob, std::string_view matches) {
+        rpc::MutVal pattern = out.object();
+        out.set(pattern, "glob", out.string(glob));
+        out.set(pattern, "matches", out.string(matches));
+        rpc::MutVal one = out.object();
+        out.set(one, "scheme", out.string("file"));
+        out.set(one, "pattern", pattern);
+        return one;
+    };
+    rpc::MutVal filters = out.array();
+    out.push(filters, filter(moved_files_glob(*service.languages_of(std::nullopt)), "file"));
+    out.push(filters, filter("**", "folder"));
+    rpc::MutVal registered = out.object();
+    out.set(registered, "filters", filters);
+    rpc::MutVal operations = out.object();
+    out.set(operations, "willRename", registered);
+    out.set(rpc::MutDoc::field(capabilities, "workspace"), "fileOperations", operations);
+}
+
+void register_file_renames(Service& service, rpc::Dispatcher& dispatcher) {
+    service.add_workspace_request(
+        dispatcher, "workspace/willRenameFiles",
+        [&service](rpc::RequestContext& c) { return will_rename(service, c); });
+}
+
+} // namespace ulsp::lsp::detail

@@ -9,6 +9,26 @@
     "workspaceFolders": {
       "supported": true,
       "changeNotifications": true
+    },
+    "fileOperations": {
+      "willRename": {
+        "filters": [
+          {
+            "scheme": "file",
+            "pattern": {
+              "glob": "**/*.{astro,c,c++,cc,cjs,cpp,css,cts,cxx,gemspec,h,h++,hh,hpp,htm,html,hxx,inl,ipp,js,json,jsx,lua,mjs,mts,php,phtml,py,pyi,pyw,rake,rb,ru,scss,svelte,ts,tsx,vue,xhtml}",
+              "matches": "file"
+            }
+          },
+          {
+            "scheme": "file",
+            "pattern": {
+              "glob": "**",
+              "matches": "folder"
+            }
+          }
+        ]
+      }
     }
   },
   "experimental": {

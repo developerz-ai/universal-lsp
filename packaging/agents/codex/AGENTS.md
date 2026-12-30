@@ -17,5 +17,7 @@ ask ulsp.
   this shape?** `structural_search` (`ulsp sg '<pattern>' --lang <id>`), with `$X` and `$$$`.
 - Symbol lines carry a `#handle` that every tool accepts instead of a name.
 - `edit_symbol` and `rename` preview unless `apply` is true, and refuse edits that add parse
-  errors. `settle` waits until files just written are indexed.
+  errors. `rename` also moves a file or directory, its path given for the handle and the new
+  path for the name, with every import of it: not `git mv` and a search. `settle` waits until
+  files just written are indexed.
 - `rg` stays the right tool for strings, comments, config values and files that are not code.

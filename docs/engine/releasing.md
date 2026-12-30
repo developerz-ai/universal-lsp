@@ -12,6 +12,7 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes; then the image |
 | [`release-build.yml`](../../.github/workflows/release-build.yml)   | called by `release.yml`; a PR that changes its recipe; by hand | every file of an engine release, unsigned; alone, [the rehearsal](#the-rehearsal) |
 | [`images.yml`](../../.github/workflows/images.yml)                 | `docker/ci.Dockerfile` changes on `main`; by hand              | `ghcr.io/developerz-ai/ulsp-ci`, the toolchain                                    |
+| [`deep.yml`](../../.github/workflows/deep.yml)                     | by hand on `main`; dispatched at a `v*` tag                    | [the deep checks](#the-deep-checks); `release.yml` waits                          |
 | [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                       | the Rust ground truth, on a throwaway machine; `release.yml` waits                |
 | [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                                | refuses a title that is not a conventional commit                                 |
 
@@ -54,21 +55,20 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    ```
 
    The title then goes without a `!`, which would be one breaking change more.
+   No line of the changelog names a user of GitHub: release-please makes a link of every `@name` in one, in
+   backticks too, so `pr-title.yml` refuses it. Write the `property` decorator, without its `@`.
 2. **Read the release PR.** After every push to `main`, `release-please.yml`
    opens or refreshes `chore(main): release X.Y.Z` (the engine) and
    `chore(main): release graph-lite X.Y.Z`. Each bumps its version files and
    the manifest and adds the new section to its changelog. Edit nothing in it:
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
-3. **Run the deep checks on `main`**: `heavy bin/check --deep`. Fuzzing, the soak, TSan, a build
-   with the oldest GCC that is promised, SCIP ground truth in six languages and the corpus smoke:
-   no workflow runs them, and this is the only time they run. It names any missing toolchain (Go, a JDK) in its
-   first step, and goes on after a fix with `--from <step>`. Rust's ground truth is left out,
-   as its last lines say: it runs a stranger's build scripts, so `rust-truth.yml` does it at the
-   tag. To know before you merge the release PR: `gh workflow run rust-truth.yml --ref main`, and
-   after a change to what is compiled `gh workflow run release-build.yml --ref main`
-   ([the rehearsal](#the-rehearsal)). The release PR runs only the
-   guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
+3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
+   release PR once they are green ([the deep checks](#the-deep-checks): what they are, and what the
+   release does when nobody ran them). Rust's ground truth runs at the tag by itself; to know before:
+   `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
+   `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). The release PR
+   runs only the guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
    After a change to extraction or resolving also `bin/qa big --against <the last release>`, about
@@ -100,7 +100,7 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    (`always-update` in `release-please-config.json` is what makes that happen).
 6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `rust-truth.yml`, which `release.yml` waits for, `micro.yml` and `perf.yml`) at the tag. `release.yml`
+   `release.yml` (and, for the engine, `rust-truth.yml` and `deep.yml`, which `release.yml` waits for, `micro.yml` and `perf.yml`) at the tag. `release.yml`
    builds, signs, attaches every asset to the draft, writes its body and
    publishes it as the last step.
 
@@ -125,7 +125,7 @@ next patch version. A tag is immutable and a published release is never
 overwritten: `publish` refuses a release that is no longer a draft, and refuses a
 tag pushed by hand, because no draft exists for it. One public release it accepts: its own,
 with the same `SHA256SUMS`. GitHub can publish and lose the answer; re-run the failed job, and
-npm, Homebrew and `latest` go on.
+npm and the image go on.
 
 Check what a tag would be verified against, from any commit:
 
@@ -133,6 +133,42 @@ Check what a tag would be verified against, from any commit:
 bun run scripts/release/version-check.ts --tag vX.Y.Z
 bun run scripts/release/version-check.ts --tag graph-lite-vX.Y.Z
 ```
+
+### The deep checks
+
+What is too slow for a pull request: half-typed code of every language, what Python itself says a name
+means, an index after a pull, SCIP ground truth in six languages, a build with the oldest GCC that is
+promised, a soak, the thread check, every suite in other orders, the random saves from many more
+seeds, and half an hour for each fuzz target. `scripts/lib/deep.ts` says what each job of
+[`deep.yml`](../../.github/workflows/deep.yml) runs. One of them here:
+`bin/check --deep --group <job>`; all of them, for hours: `heavy bin/check --deep`.
+
+`release.yml` signs nothing until the check "Deep checks" is green on the tagged commit. 1.6 was one
+command from going out without: it did not build with GCC 13, and the thread check had not linked for
+weeks.
+
+| Case                                                | What happens                                                                                      | Costs the release |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------- |
+| green on `main`, then the release PR is merged      | the run at the tag finds that verdict and starts no job                                           | nothing           |
+| nobody ran them, or they are not over               | the run at the tag does all of them, beside the builds                                            | about 40 minutes  |
+| red or cancelled on `main`, and merged all the same | the same: no verdict but a green one counts                                                       | about 40 minutes  |
+| red at the tag                                      | nothing is signed, the draft stays: re-run a flake, or fix `main` and take the next patch version | the version       |
+
+- **The tag is never the commit that was checked**: it is the release PR's, one on top. So a green run
+  counts for every commit above it that adds nothing but versions and prose (`sameToDeepChecks` in
+  `scripts/release/ci-passed.ts`, which reads the changes and not the titles). Two releases in a row are
+  such commits. A script or a baseline is not: the deep checks are made of them, though CI builds
+  nothing for one.
+- **Before the merge, not after**: a defect that is found at the tag costs a version, because a tag never
+  moves. On `main` it costs a pull request.
+- **A cancelled run is a red one.** Its last job says so, and the release stops at once instead of waiting
+  for a verdict that never comes.
+- A second run on one commit waits for the first and then has nothing to do. `gh run rerun <id> --failed`
+  asks the red jobs again.
+- **A release of graph-lite asks what of them is graph-lite's**, and no more: its three fuzzers, half an hour
+  each, and its suites that start threads, under ThreadSanitizer (`graph-lite-deep` in `release.yml`). Such a
+  release took 2 minutes and now takes about 40. To know before the merge: a green `deep.yml` on `main`, or
+  `bin/dev remote 'bin/dev fuzz graph-lite 1800'`.
 
 ### Pinning a version
 
@@ -190,7 +226,7 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    gh pr view --json body --jq .body | grep -c '^BREAKING CHANGE: '
    ```
 
-2. **The deep checks and the rehearsal pass on `main`**: `heavy bin/check --deep`,
+2. **The deep checks and the rehearsal pass on `main`**: `gh workflow run deep.yml --ref main`,
    `gh workflow run rust-truth.yml --ref main`, and
    `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)).
 3. **The dry run passes** ([below](#dry-run)). The release PR runs only the guards in CI, and the
@@ -209,14 +245,14 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
 
 6. **It publishes itself.** From the tag `v1.0.0`:
 
-   | Where            | What                                                                                      | By                                        |
-   | ---------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |
-   | GitHub release   | five binaries, their symbols, deb, rpm, zip, install scripts, manifests, SBOM, signatures | `release.yml`, after `rust-truth.yml`     |
-   | npm              | `@developerz.ai/ulsp` and its five platform packages                                      | `release.yml`, by trusted publishing      |
-   | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `release.yml`                             |
-   | Scoop, winget    | the manifests, as release assets                                                          | `release.yml`                             |
-   | Homebrew         | the formula, once the tap exists                                                          | `release.yml`, else skipped with a notice |
-   | the MCP registry | the release's `server.json`, once npm has the version                                     | `mcp-registry.yml`, from `release.yml`    |
+   | Where            | What                                                                                      | By                                                   |
+   | ---------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+   | GitHub release   | five binaries, their symbols, deb, rpm, zip, install scripts, manifests, SBOM, signatures | `release.yml`, after `rust-truth.yml` and `deep.yml` |
+   | npm              | `@developerz.ai/ulsp` and its five platform packages                                      | `release.yml`, by trusted publishing                 |
+   | GHCR             | `ulsp:v1.0.0` and `latest`, once the release is published                                 | `release.yml`                                        |
+   | Scoop, winget    | the manifests, as release assets                                                          | `release.yml`                                        |
+   | Homebrew         | the formula, once the tap exists                                                          | the tap itself, within two hours                     |
+   | the MCP registry | the release's `server.json`, once npm has the version                                     | `mcp-registry.yml`, from `release.yml`               |
 
 7. **Check what users get**, on a machine that never had it:
 
@@ -294,15 +330,26 @@ changed: a different entry for it fails.
 Accounts, tokens and settings. None of it blocks a release; each says what is missing until it is
 done.
 
-1. **Homebrew.** Until then macOS users have the install script and npm.
-   - `gh repo create developerz-ai/homebrew-tap --public --add-readme --description "Homebrew formulae"`
-   - A fine-grained token at <https://github.com/settings/personal-access-tokens/new>: resource owner
-     `developerz-ai`, only the repository `homebrew-tap`, permission Contents: read and write.
-   - `gh secret set HOMEBREW_TAP_TOKEN --repo developerz-ai/universal-lsp`, and paste it.
-   - `gh run rerun <the release's run> --job <its homebrew job>` for a release already out. Check
-     with `brew install developerz-ai/tap/ulsp`, then add the row to the tables in `README.md`,
+1. **Homebrew.** Until then macOS users have the install script and npm. The tap is a repository of its own
+   that fetches the formula from our latest release every hour, with the token GitHub gives each of its
+   runs: no key is stored here or there, and none expires. All of it is
+   [`packaging/homebrew/tap/`](../../packaging/homebrew/tap/README.md), tested here
+   (`scripts/release/homebrew-tap.test.ts`):
+
+   ```bash
+   tap="$(mktemp -d)" && cp -r packaging/homebrew/tap/. "$tap" && cd "$tap"
+   git init -b main && git add -A && git commit -m "Follow the releases of ulsp"
+   gh repo create developerz-ai/homebrew-tap --public --source . --push --description "Homebrew formulae"
+   gh workflow run follow.yml
+   ```
+
+   - Check it with `brew install developerz-ai/tap/ulsp`, then add the row to the tables in `README.md`,
      [distribution.md](distribution.md#channels) and `.github/release-notes/ulsp.md`.
-   - Note the token's expiry: it is the one credential here that has one.
+   - **GitHub turns the schedule off after 60 days without a commit there**, so after two months without a
+     release: `gh workflow enable follow.yml --repo developerz-ai/homebrew-tap`, and run it once.
+   - Why not a formula in this repository, which `brew tap <name> <our URL>` reads as well: it has the sums
+     of a release, so it changes after each one, and `main` takes no push. Somebody would have to merge a
+     pull request for every version, and every user would clone all our history, 40 MB, to get one file.
 2. **Immutable releases.** Until then an asset of a published release can be replaced by anyone
    with write access. Settings → General → Releases → "Enable release immutability", or
    `gh api -X PUT repos/developerz-ai/universal-lsp/immutable-releases`. It holds for releases
@@ -317,29 +364,29 @@ done.
 
 ## What a release run does
 
-| Job                   | Does                                                                                                                                       | Token                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `tag`                 | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                          | read                       |
-| `verify`              | waits for CI's required `Aggregate CI` on the tagged commit and those under it, and the Rust ground truth (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
-| `build`               | `release-build.yml`, the eight jobs indented here                                                                                          | read                       |
-| · `linux`             | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                               | read                       |
-| · `native`            | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                 | read                       |
-| · `sbom`              | CycloneDX from `third_party/manifest.json`                                                                                                 | read                       |
-| · `windows-zip`       | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                           | read                       |
-| · `linux-packages`    | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                    | read                       |
-| · `installers`        | `install.sh`, `install.ps1` as release assets                                                                                              | read                       |
-| · `image`             | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                            | read                       |
-| · `install`           | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                        | read                       |
-| `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                     | read                       |
-| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                  | `id-token`, `attestations` |
-| `manifests`           | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                           | read                       |
-| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                        | read                       |
-| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))            | `id-token` (`npm` only)    |
-| `mcp-registry`        | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                              | `id-token`                 |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                    | read                       |
-| `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                         | `packages: write`          |
-| `published`           | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)         | read                       |
+| Job                             | Does                                                                                                                                                                           | Token                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                              | read                       |
+| `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it, the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
+| `build`                         | `release-build.yml`, the eight jobs indented here                                                                                                                              | read                       |
+| · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                   | read                       |
+| · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                     | read                       |
+| · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                     | read                       |
+| · `windows-zip`                 | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                               | read                       |
+| · `linux-packages`              | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                        | read                       |
+| · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                  | read                       |
+| · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                | read                       |
+| · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                            | read                       |
+| `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                         | read                       |
+| `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                | read                       |
+| `sign`                          | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                      | `id-token`, `attestations` |
+| `manifests`                     | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                                                               | read                       |
+| `notes`                         | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                            | read                       |
+| `publish`                       | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                                    | `contents: write`          |
+| `npm-packages`, `npm`           | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                                | `id-token` (`npm` only)    |
+| `mcp-registry`                  | publishes `server.json` to [the MCP registry](#the-mcp-registry), once `npm` is done (stable engine releases)                                                                  | `id-token`                 |
+| `image`                         | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                             | `packages: write`          |
+| `published`                     | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)                                             | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tree's version, which `tag` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
@@ -656,9 +703,6 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
   `bun run scripts/repo-settings.ts --create-npm-environment`. npm's Trusted
   Publisher names it, and the `npm` job is the only job that deploys to it.
 - **The npm bootstrap, once** — [below](#npm-bootstrap).
-- **`HOMEBREW_TAP_TOKEN` (optional)** and the organisation's `homebrew-tap`
-  repository: [the owner's first step](#what-only-the-owner-can-do). Without it the `homebrew`
-  job prints a notice and succeeds.
 - The first push of each GHCR package is private. Make `ulsp` (and `ulsp-ci`, if
   CI is to pull it anonymously) public in the package settings, and confirm the
   repository has write access to both.

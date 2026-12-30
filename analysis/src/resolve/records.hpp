@@ -139,8 +139,8 @@ using KeywordParameter = std::tuple<std::string, std::string, std::uint32_t>;
 std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts);
 
 /// Bound name, spec, what else decides what it means: the name there, whether the
-/// whole file sees it.
-using ImportBinding = std::tuple<std::string, std::string, std::string, bool>;
+/// whole file sees it, and how many imports above bind the name too, of which one is meant.
+using ImportBinding = std::tuple<std::string, std::string, std::string, bool, std::uint32_t>;
 
 /// One for each name a file's imports bind, sorted.
 std::vector<ImportBinding> import_bindings(const extract::FileFacts& facts);

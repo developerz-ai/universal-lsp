@@ -156,5 +156,27 @@ TEST_F(CliDiffLines, ABlankLineAtItsEndKeepsAChangeFromTheNextDefinition) {
               "app.py two");
 }
 
+// An import above the first line is code of the file: no definition has it, and who imports the
+// file runs it. It was a change of the definition on line 1, and of nothing else.
+TEST_F(CliDiffLines, WhatComesAboveTheFirstLineIsOfTheFile) {
+    const std::string imports = "@@ -1,2 +1,5 @@\n+import os\n+\n+\n def one():\n     return 1\n";
+    EXPECT_EQ(changed(kFile + imports), "app.py");
+    EXPECT_EQ(changed(kFile + "@@ -1,2 +1,3 @@\n+@cached\n def one():\n     return 1\n"),
+              "app.py one")
+        << "no blank line keeps it from the definition";
+    spit(repo() / "app.py", "import os\n\n\n" + kApp);
+    EXPECT_EQ(changed(kFile + imports), "app.py") << "applied, not indexed";
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(changed(kFile + imports), "app.py") << "indexed";
+    EXPECT_EQ(changed(kFile + "@@ -1,5 +1,2 @@\n-import os\n-\n-\n def one():\n     return 1\n"),
+              "app.py")
+        << "to be taken out";
+    spit(repo() / "app.py", kApp);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(changed(kFile + "@@ -1,5 +1,2 @@\n-import os\n-\n-\n def one():\n     return 1\n"),
+              "app.py")
+        << "taken out";
+}
+
 } // namespace
 } // namespace ulsp::test

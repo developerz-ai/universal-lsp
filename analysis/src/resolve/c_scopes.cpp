@@ -120,8 +120,21 @@ Outcome CppLookup::c_name(std::string_view name, RefContext context, Site site, 
                : out;
 }
 
+bool CppLookup::read_at(std::string_view name, std::uint32_t offset) const {
+    const auto& facts = rec(root_).surface();
+    const auto& refs = facts.refs;
+    const auto begin = [](const extract::Range& range) { return range.bytes.begin; };
+    const auto rows = std::ranges::equal_range(refs.range, offset, {}, begin);
+    return std::ranges::any_of(rows, [&](const extract::Range& range) {
+        const auto row = static_cast<std::size_t>(&range - refs.range.data());
+        return refs.receiver[row].length == 0 && facts.str(refs.name[row]) == name;
+    });
+}
+
 Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, RefContext context,
                             Site site) {
+    // `receiver` is as the file has it, in front of `.` or `->`.
+    const auto dot = site.offset - static_cast<std::uint32_t>(receiver.size()) - 1;
     const auto next = [&receiver] {
         const auto end = std::min(receiver.find_first_of(".-"), receiver.size());
         const auto out = receiver.substr(0, end);
@@ -129,6 +142,11 @@ Outcome CppLookup::c_member(std::string_view receiver, std::string_view name, Re
         return out;
     };
     const auto first = next();
+    // Of a parameter or a variable of the function, whoever knows its type or not, the facts have
+    // no read (extract/cpp_locals.cpp): `it` of `it->port` is that one, whatever a header calls so.
+    if (!read_at(first, dot) && !read_at(first, dot - 1)) {
+        return {};
+    }
     if (macros(lookup_.consult(first), RefContext::read, site).expands) {
         return {}; // `#define server (*srv)`: another expression stands there
     }

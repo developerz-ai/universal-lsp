@@ -1,0 +1,85 @@
+// A rename whose diff has no room in one answer (render::max_budget_chars): what is not written,
+// and why nothing was, stands below the diff and is told whole.
+#include "engine/render/budget.hpp"
+#include "mcp_fixture.hpp"
+
+#include <cstddef>
+#include <string>
+
+namespace ulsp::test {
+namespace {
+
+class EngineMcpWideRename : public McpFixture {
+protected:
+    std::string renamed(const std::string& handle, const std::string& now,
+                        const std::string& more = "") {
+        auto text = call("rename",
+                         R"({"handle":")" + handle + R"(","new_name":")" + now + "\"" + more + "}")
+                        .text;
+        EXPECT_LE(text.size(), render::max_budget_chars);
+        EXPECT_EQ(text.find("[truncated: "), std::string::npos) << text;
+        return text;
+    }
+
+    static std::string calls(const std::string& line) {
+        std::string out;
+        for (int i = 0; i < 5000; ++i) {
+            out += line;
+        }
+        return out;
+    }
+};
+
+TEST_F(EngineMcpWideRename, OfManyFilesTellsWhatItLeaves) {
+    constexpr std::size_t users = 300;
+    spit(repo() / "till.py", "class Till:\n    def shut(self):\n        return 1\n");
+    spit(repo() / "gate.py", "def go(t):\n    t.shut()\n");
+    for (std::size_t i = 0; i < users; ++i) {
+        spit(repo() / ("use/user" + std::to_string(i) + ".py"),
+             "from till import Till\n\n\ndef go(t: Till):\n    t.shut()\n");
+    }
+    start();
+    const auto shown = renamed("Till.shut", "lock");
+    EXPECT_NE(shown.find("is not proven (1):\n- gate.py:2  t.shut()\nfix: "), std::string::npos)
+        << shown;
+    std::size_t diffs = 0;
+    for (auto at = shown.find("\n--- a/"); at != std::string::npos;
+         at = shown.find("\n--- a/", at + 1)) {
+        ++diffs;
+    }
+    EXPECT_GT(diffs, 100U);
+    const auto rest = std::to_string(users + 1 - diffs);
+    EXPECT_NE(shown.find("\nnot shown, for want of room: " + rest + " edits in " + rest +
+                         " files\n- use/user"),
+              std::string::npos)
+        << shown;
+
+    const auto done = renamed("Till.shut", "lock", R"(,"keep":["gate.py"],"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_NE(done.find("\nkept as they are: 1\n"), std::string::npos) << done;
+    EXPECT_NE(slurp(repo() / "use/user299.py").find("t.lock()"), std::string::npos);
+    EXPECT_NE(slurp(repo() / "gate.py").find("t.shut()"), std::string::npos);
+}
+
+TEST_F(EngineMcpWideRename, OfOneLongFileShowsHowItsDiffBegins) {
+    spit(repo() / "a.py", "def shut():\n    return 1\n\n\ndef go():\n" + calls("    shut()\n"));
+    spit(repo() / "gate.py", "def go(t):\n    x = \"shut\"\n");
+    start();
+    const auto shown = renamed("a.py:shut", "lock");
+    EXPECT_NE(shown.find("\n-def shut():\n+def lock():\n"), std::string::npos) << shown;
+    EXPECT_NE(shown.find("\n[not shown, for want of room: "), std::string::npos) << shown;
+    EXPECT_NE(shown.find(R"("new_name":"lock","apply":true})"), std::string::npos) << shown;
+}
+
+TEST_F(EngineMcpWideRename, ThatIsRefusedSaysHowToGoOn) {
+    spit(repo() / "a.py", "def shut():\n    return 1\n\n\ndef go():\n" + calls("    shut()\n"));
+    start();
+    const auto done = renamed("a.py:shut", "class", R"(,"apply":true)");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("\nfix: write a text that parses, then make the call again\n"),
+              std::string::npos)
+        << done;
+}
+
+} // namespace
+} // namespace ulsp::test

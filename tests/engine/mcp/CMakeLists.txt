@@ -62,6 +62,7 @@ set(_suites
     unsaid_owner
     verdicts
     whole_answers
+    wide_rename
     write
     write_guard
     zero

@@ -96,7 +96,8 @@ ulsp_add_test(graph_lite_traversal_test
 # test-side writer (persistence_image.h) seals crafted files itself.
 ulsp_add_test(graph_lite_persistence_test
     SOURCES persistence_test.cpp
-    LINK    graph-lite::graph-lite graph_lite_xxhash)
+    LINK    graph-lite::graph-lite graph_lite_xxhash
+    LABELS  concurrency)
 target_compile_definitions(graph_lite_persistence_test PRIVATE
     GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
 if(WIN32)
@@ -283,7 +284,8 @@ ulsp_add_test(graph_lite_subgraph_alloc_test
 
 ulsp_add_test(graph_lite_walk_kernels_test
     SOURCES walk_kernels_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph-lite::graph-lite
+    LABELS  concurrency)
 
 # graph-lite.hpp RAII over snapshots, batches, filters, cursors, algorithms.
 ulsp_add_test(graph_lite_hpp_handles_test

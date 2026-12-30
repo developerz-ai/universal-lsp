@@ -208,17 +208,17 @@ export function settleVerdict(msg: unknown, id: Json): 'ok' | 'partial' {
   const result = resultOf(msg);
   const problems = [...responseProblems(msg, id), ...toolResultProblems(result)];
   if (problems.length || result === null) {
-    throw new QaError(`warm-up settle: ${problems.join(', ')}`);
+    throw new QaError(`settle: ${problems.join(', ')}`);
   }
   const text = textOf(result);
-  if (result.isError === true) throw new QaError(`warm-up settle failed: ${text}`);
+  if (result.isError === true) throw new QaError(`settle failed: ${text}`);
   if (/^status: ok$/m.test(text)) return 'ok';
   if (/^status: partial$/m.test(text)) return 'partial';
-  throw new QaError(`warm-up settle: neither ok nor partial: ${text.slice(0, 200)}`);
+  throw new QaError(`settle: neither ok nor partial: ${text.slice(0, 200)}`);
 }
 
 /** `settle` until nothing is pending; a QaError when it never gets there. */
-async function settleAll(c: McpClient): Promise<void> {
+export async function settleAll(c: McpClient): Promise<void> {
   const attempts = 60; // × 8 s: a cold re-integration of a large repository fits
   for (let i = 0; i < attempts; i++) {
     const r = await c.request(
@@ -226,10 +226,10 @@ async function settleAll(c: McpClient): Promise<void> {
       { name: 'settle', arguments: { timeout_ms: 8000 } },
       30_000,
     );
-    if (r.msg === null) throw new QaError('warm-up settle: no response in 30 s');
+    if (r.msg === null) throw new QaError('settle: no response in 30 s');
     if (settleVerdict(r.msg, r.id) === 'ok') return;
   }
-  throw new QaError(`warm-up: still integrating after ${attempts} settles`);
+  throw new QaError(`settle: still integrating after ${attempts} settles`);
 }
 
 /** `items` in a random order. */

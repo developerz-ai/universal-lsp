@@ -157,7 +157,7 @@ bool Lookup::rust_handed_on(const Outcome& o) {
     // In one whose macro is not known the name may be spelled where another is meant by it: the
     // one it has is not certain, and several are not all there are.
     return (!o.certain() && !o.closed) ||
-           (!unknown(file_, facts_, at_) && std::ranges::none_of(o.targets, [&](SymRef target) {
+           (!unknown(file_, facts_, at_) && !any_in_own_order(ws_, o.targets, [&](SymRef target) {
                const auto& facts = rec(target.file).surface();
                return target.def != kNone &&
                       unknown(target.file, facts, facts.defs.name_range[target.def].bytes.begin);

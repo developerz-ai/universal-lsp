@@ -5,6 +5,9 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -24,6 +27,13 @@ bool holds(Span span, std::uint32_t at) {
 
 bool local_scope(CppScope kind) {
     return kind == CppScope::block || kind == CppScope::anonymous;
+}
+
+/// Names of one kind in an order that is theirs, as in_own_order.
+std::vector<CppName> by_place(const Workspace& ws, std::vector<CppName> names) {
+    std::ranges::sort(names, {},
+                      [&](const CppName& e) { return std::pair{ws.files.path(e.file), e.row}; });
+    return names;
 }
 
 } // namespace
@@ -199,10 +209,12 @@ CppFound CppLookup::enumerators(Sid name, RefContext context, const From& at,
         }
         CppFound found;
         bool conditional = true;
-        for (const auto& entry : ws_.cpp_names.by_name(record.def_name[parent])) {
-            if (entry.kind != CppName::Kind::using_enum || !in(entry)) {
-                continue;
-            }
+        std::vector<CppName> entries;
+        std::ranges::copy_if(ws_.cpp_names.by_name(record.def_name[parent]),
+                             std::back_inserter(entries), [&](const CppName& entry) {
+                                 return entry.kind == CppName::Kind::using_enum && in(entry);
+                             });
+        for (const auto& entry : by_place(ws_, std::move(entries))) {
             if (const auto sure = names_enum(entry, {e.ref.file, parent}, at)) {
                 const auto& usings = rec(entry.file).surface().cpp->usings;
                 conditional = conditional &&
@@ -319,21 +331,24 @@ CppLookup::Scopes CppLookup::scope_in(const std::string& space, std::string_view
         }
     }
     const auto owner = ws_.strings.find(space);
+    std::vector<CppName> aliases;
+    std::ranges::copy_if(ws_.cpp_names.by_name(ws_.strings.intern(name)),
+                         std::back_inserter(aliases), [&](const CppName& e) {
+                             return e.kind == CppName::Kind::alias && owner && e.owner == *owner &&
+                                    !local_scope(scope_kind(e));
+                         });
     std::vector<std::string_view> followed; // `namespace fs = lib;` again is the same `lib`
-    for (const auto& e : ws_.cpp_names.by_name(ws_.strings.intern(name))) {
-        if (e.kind == CppName::Kind::alias && owner && e.owner == *owner &&
-            !local_scope(scope_kind(e))) {
-            const auto& facts = rec(e.file).surface();
-            const auto target = facts.str(facts.namespace_aliases->target[e.row]);
-            if (std::ranges::find(followed, target) != followed.end()) {
-                continue;
-            }
-            auto found = alias_target(e, at);
-            if (!found.found.empty() && !found.uncertain) {
-                followed.push_back(target);
-            }
-            out.add(std::move(found));
+    for (const auto& e : by_place(ws_, std::move(aliases))) {
+        const auto& facts = rec(e.file).surface();
+        const auto target = facts.str(facts.namespace_aliases->target[e.row]);
+        if (std::ranges::find(followed, target) != followed.end()) {
+            continue;
         }
+        auto found = alias_target(e, at);
+        if (!found.found.empty() && !found.uncertain) {
+            followed.push_back(target);
+        }
+        out.add(std::move(found));
     }
     if (out.found.empty()) {
         const auto cls = class_named(space, at);

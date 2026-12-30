@@ -1156,6 +1156,9 @@ count as changed.
   relation, has no such check: `FileSurface` has to have it, and `dependents_of_change` to tell.
   Nor has it one for what an answer notes by an order that is told to nobody: a rule that stops at
   the first of several that answers asks them in an order of its own (`RustPaths::item_calls`).
+  Definitions of several files it asks in theirs, by path, whole name, kind and place
+  (`in_own_order`), or it asks all: file ids, the entries of a name and rows come in the order of
+  the saves. `load_order_test.cpp` builds a project from its first file on and from its last.
   `crowded_names_test.cpp` and, for Python, `crowded_members_test.cpp` do the same where 130
   classes have each name, with a row for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.

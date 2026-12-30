@@ -174,11 +174,16 @@ bool PythonUses::plainly_taken(Sid name, std::uint32_t row) {
         return from.size() == 1 && !watched(from.front(), sid).again;
     }
     const auto list = in_.ws_.strings.intern("__all__");
-    return !from.empty() && !item.starts_with('_') && std::ranges::all_of(from, [&](FileId file) {
+    if (from.empty() || item.starts_with('_')) {
+        return false;
+    }
+    bool every = true;
+    for (const auto file : from) { // each is asked, or the files decide which are waited for
         in_.consulted_.insert(python_binding(in_.ws_, file, list));
-        return in_.rec(file).language == "python" && defines(file, sid) &&
-               in_.rec(file).exports.find(list).empty();
-    });
+        every = in_.rec(file).language == "python" && defines(file, sid) &&
+                in_.rec(file).exports.find(list).empty() && every;
+    }
+    return every;
 }
 
 std::optional<FileId> PythonUses::module_called(Sid name, std::uint32_t enclosing) {

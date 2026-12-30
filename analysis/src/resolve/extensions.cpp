@@ -10,6 +10,7 @@
 #include "package_paths.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -150,25 +151,9 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
     }
     // Each bucket is scanned once and holds an extension once: no two lists share
     // one. One budget bounds the entries examined, those written on another class of
-    // the name included: stopped early, one in scope may be among the rest, no answer.
-    std::vector<SymRef> proven; // written on a class of the hierarchy
-    std::vector<SymRef> maybe;  // written on one no lookup proves: generic, unresolved
+    // the name included: of more no answer, for one in scope may be among the rest. All
+    // are asked or none, for who comes first among them the files decide.
     constexpr std::size_t kBudget = std::size_t{4} * (kCandidateCap + 1);
-    std::size_t examined = 0;
-    const auto full = [&] {
-        return proven.size() + maybe.size() > kCandidateCap || examined >= kBudget;
-    };
-    const auto takes = [&](SymRef e) {
-        ++ws_.candidates_examined;
-        ++examined;
-        const auto& r = rec(e.file);
-        const auto& defs = r.surface().defs;
-        const bool of_another_file = // `file static class Ext`
-            e.file != file_ && defs.visibility[e.def] == extract::Visibility::file;
-        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file &&
-               Overloads(*this).takes(e) != Tri::no;
-    };
-    // Every entry the scan could reach: one left unexamined means it stopped early.
     std::size_t reachable = extensions->any.size();
     for (const auto& [receiver, open] : buckets) {
         if (const auto it = extensions->by_receiver.find(receiver);
@@ -176,10 +161,23 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             reachable += it->second.size();
         }
     }
+    if (reachable > kBudget) {
+        return too_many();
+    }
+    std::vector<SymRef> proven; // written on a class of the hierarchy
+    std::vector<SymRef> maybe;  // written on one no lookup proves: generic, unresolved
+    const auto takes = [&](SymRef e) {
+        ++ws_.candidates_examined;
+        const auto& r = rec(e.file);
+        const auto& defs = r.surface().defs;
+        const bool of_another_file = // `file static class Ext`
+            e.file != file_ && defs.visibility[e.def] == extract::Visibility::file;
+        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file &&
+               Overloads(*this).takes(e) != Tri::no;
+    };
     for (const auto& [receiver, open] : buckets) {
         const auto it = extensions->by_receiver.find(receiver);
-        for (std::size_t k = 0;
-             it != extensions->by_receiver.end() && k < it->second.size() && !full(); ++k) {
+        for (std::size_t k = 0; it != extensions->by_receiver.end() && k < it->second.size(); ++k) {
             const auto e = it->second[k];
             if (!takes(e)) {
                 continue;
@@ -193,12 +191,8 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             } // else written on another class of that name: never this value's
         }
     }
-    for (std::size_t k = 0; k < extensions->any.size() && !full(); ++k) {
-        if (takes(extensions->any[k])) {
-            maybe.push_back(extensions->any[k]);
-        }
-    }
-    if (proven.size() + maybe.size() > kCandidateCap || examined < reachable) {
+    std::ranges::copy_if(extensions->any, std::back_inserter(maybe), takes);
+    if (proven.size() + maybe.size() > kCandidateCap) {
         auto o = too_many();
         o.count = static_cast<std::uint32_t>(proven.size() + maybe.size());
         return o;

@@ -91,6 +91,23 @@ inline void load(graph::CodeGraph& g, const std::map<std::string, std::string>& 
     g.settle();
 }
 
+/// The same with the sources from the last path to the first: their ids, and the entries of each
+/// name, are the other way round.
+inline void load_backwards(graph::CodeGraph& g, const std::map<std::string, std::string>& files,
+                           ExtractedFiles& extracted) {
+    for (const auto& [path, text] : files) {
+        if (resolve::Resolver::is_config(path)) {
+            feed(g, path, text, extracted);
+        }
+    }
+    for (auto file = files.rbegin(); file != files.rend(); ++file) {
+        if (!resolve::Resolver::is_config(file->first)) {
+            feed(g, file->first, file->second, extracted);
+        }
+    }
+    g.settle();
+}
+
 inline void load(graph::CodeGraph& g, const std::map<std::string, std::string>& files) {
     ExtractedFiles once;
     load(g, files, once);

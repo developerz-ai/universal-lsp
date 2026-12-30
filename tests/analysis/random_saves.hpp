@@ -58,7 +58,9 @@ public:
                 kept_.erase(std::string(graph_->resolver().path(file)));
             }
             resolved_ = resolved.size();
-            wrong = differs(*graph_, files_, kept_, extracted_);
+            const bool backwards = steps_ % 2 != 0;
+            wrong = differs(*graph_, files_, kept_, extracted_, backwards);
+            what += !wrong.empty() && backwards ? " (the fresh graph from its last file on)" : "";
         } catch (const core::InvariantError& e) {
             return what + "\n  " + e.what() + "\n" + texts(before); // and the graph is half made
         }

@@ -66,17 +66,6 @@ EdgeCase kotlin(const char* what, const std::string& body, const std::string& to
                     to, expected);
 }
 
-/// The labels of the arguments tell Swift's apart, and no edge asks for them: the nearest is meant,
-/// and a rename of the other asks (EngineMcpPassedOver).
-EdgeCase swift(const char* what, const std::string& body, const std::string& to,
-               const std::string& expected) {
-    return one_file(what, "a.swift",
-                    "class Till { func open(_ s: String) {} }\n"
-                    "class Big: Till {\n  func open(_ n: Int) {}\n  func run(b: Big) { " +
-                        body + " }\n}\n",
-                    to, expected);
-}
-
 /// `shown` in a class whose `run()` calls `open` with `given`.
 EdgeCase cpp(const char* what, const std::string& shown, const std::string& given,
              const std::string& to, const std::string& expected) {
@@ -107,9 +96,6 @@ INSTANTIATE_TEST_SUITE_P(
                       kotlin("Kotlin, the file's, bare", "open(\"x\")", "open", "candidate"),
                       kotlin("Kotlin, the file's, on this", "this.open(\"x\")", "open", "none"),
                       kotlin("Kotlin, the number decides", "over(1)", "Big.over", "certain"),
-                      swift("Swift, on self", "self.open(\"x\")", kInherited, "none"),
-                      swift("Swift, on self, the own one", "self.open(\"x\")", kOwn, "certain"),
-                      swift("Swift, on a value", "b.open(\"x\")", kInherited, "none"),
                       cpp("C++, shown by a using", "using Till::open;", "\"x\"", "Till::open",
                           "candidate"),
                       cpp("C++, shown by a using, the own one", "using Till::open;", "\"x\"",
@@ -120,6 +106,136 @@ INSTANTIATE_TEST_SUITE_P(
                       csharp("C#, on base, not its own", "base.Shut(\"x\");", "Big.Shut", "none"),
                       csharp("C#, on this", "this.Shut(\"x\");", "Till.Shut", "candidate"),
                       csharp("C#, the number decides", "b.Open();", "Till.Open", "certain")));
+
+/// `body` in a class with the method `own`, which is built on one with `base`.
+EdgeCase swift(const char* what, const std::string& base, const std::string& own,
+               const std::string& body, const std::string& to, const std::string& expected) {
+    return one_file(what, "a.swift",
+                    "class Till { " + base + " }\nclass Big: Till {\n  " + own +
+                        "\n  func run(b: Big, s: String) { " + body + " }\n}\n",
+                    to, expected);
+}
+
+const std::string kOfString = "func open(_ s: String) {}";
+const std::string kOfInt = "func open(_ n: Int) {}";
+
+// Swift's labels are part of a name, and no call has them here. Two methods that one call may write
+// the same are both meant by it; of two that differ the nearest is, and a rename of the other asks
+// (EngineMcpPassedOver).
+INSTANTIATE_TEST_SUITE_P(
+    Swift, PassedOver,
+    ::testing::Values(
+        swift("on self", kOfString, kOfInt, "self.open(s)", kInherited, "candidate"),
+        swift("on self, the own one", kOfString, kOfInt, "self.open(s)", kOwn, "candidate"),
+        swift("on a value", kOfString, kOfInt, "b.open(s)", kInherited, "candidate"),
+        swift("no call", kOfString, kOfInt, "let f = b.open", kInherited, "candidate"),
+        swift("on super", kOfString, kOfInt, "super.open(s)", kInherited, "certain"),
+        swift("another label", "func open(with s: String) {}", kOfInt, "self.open(with: s)", kOwn,
+              "certain"),
+        swift("one that is needed as well", "func open(_ s: String, twice: Bool) {}", kOfInt,
+              "self.open(1)", kOwn, "certain"),
+        swift("one that has a default", "func open(_ s: String, twice: Bool = false) {}", kOfInt,
+              "self.open(s)", kOwn, "candidate"),
+        swift("as many as there are", "func open(_ s: String...) {}",
+              "func open(_ n: Int, _ m: Int) {}", "self.open(s, s)", kOwn, "candidate"),
+        swift("a block behind the call", "func open(_ s: String, then: () -> Void) {}",
+              "func open(_ n: Int, done: () -> Void) {}", "self.open(s) {}", kOwn, "candidate"),
+        swift("a list of the same", "func open(_ ns: [Int]) {}", kOfInt, "self.open([1])", kOwn,
+              "candidate"),
+        swift("an override", kOfInt, "override " + kOfInt, "self.open(1)", kOwn, "certain"),
+        swift("an override of one of two", kOfInt + "; func open(_ ns: [Int]) {}",
+              "override " + kOfInt, "self.open([1])", kOwn, "candidate"),
+        swift("one of the class, on a value", "static " + kOfString, kOfInt, "b.open(1)", kOwn,
+              "certain"),
+        swift("one that a subclass may override, on the class", "class " + kOfString,
+              "static " + kOfInt, "Big.open(1)", kOwn, "candidate"),
+        one_file("the override of what takes the parameter of a type", "a.swift",
+                 "class Till<T> { func open(_ x: T) {} }\nclass Big: Till<Int> {\n"
+                 "  override func open(_ x: Int) {}\n  func run() { self.open(1) }\n}\n",
+                 kOwn, "certain"),
+        one_file("what a protocol asks for", "a.swift",
+                 "protocol Till { associatedtype T; func open(_ x: T) }\nstruct Big: Till {\n"
+                 "  func open(_ x: Int) {}\n  func run() { self.open(1) }\n}\n",
+                 kOwn, "certain")));
+
+/// `body` in a class whose other methods stand in an `extension` of another file.
+EdgeCase extended(const char* what, const std::string& there, const std::string& to,
+                  const std::string& expected) {
+    return {what,
+            {{"Big.swift",
+              "class Big {\n  " + kOfInt + "\n  func run(s: String) { self.open(s) }\n}\n"},
+             {"More.swift", "extension Big { " + there + " }\n"}},
+            "Big.swift:Big.run",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    AnExtensionOfAnotherFile, PassedOver,
+    ::testing::Values(
+        extended("has one", kOfString, "More.swift:Big.open", "candidate"),
+        extended("the own one", kOfString, "Big.swift:Big.open", "candidate"),
+        extended("with a label", "func open(with s: String) {}", "Big.swift:Big.open", "certain"),
+        extended("for itself alone", "private " + kOfString, "Big.swift:Big.open", "certain")));
+
+// `Runnable` and `String`, `Int` and `List<Int>`: nobody says here that they are one type or two,
+// and a method that overrides nothing by its own word is another than the one it inherits.
+INSTANTIATE_TEST_SUITE_P(
+    OfTypesNobodyKnows, PassedOver,
+    ::testing::Values(
+        one_file("Java", "a.java",
+                 "class Till { void open(Runnable r) {} }\nclass Big extends Till {\n"
+                 "  void open(String s) {}\n  void run(Runnable r) { open(r); }\n}\n",
+                 kOwn, "candidate"),
+        one_file("Java, one type of a library", "a.java",
+                 "class Till { void open(Runnable r) {} }\nclass Big extends Till {\n"
+                 "  void open(Runnable r) {}\n  void run(Runnable r) { open(r); }\n}\n",
+                 kOwn, "certain"),
+        one_file("Java, an override by its word", "a.java",
+                 "class Till<T> { void open(T x) {} }\nclass Big extends Till<Integer> {\n"
+                 "  @Override void open(Integer x) {}\n  void run() { open(1); }\n}\n",
+                 kOwn, "certain"),
+        one_file("Java, what an interface asks for", "a.java",
+                 "interface Till<T> { void open(T x); }\nclass Big implements Till<Integer> {\n"
+                 "  public void open(Integer x) {}\n  void run() { open(1); }\n}\n",
+                 kOwn, "certain"),
+        one_file("Kotlin", "a.kt",
+                 "open class Till { fun open(ns: List<Int>) {} }\nclass Big : Till() {\n"
+                 "  fun open(n: Int) {}\n  fun run() { open(listOf(1)) }\n}\n",
+                 kOwn, "candidate"),
+        one_file("Kotlin, an override of one of two", "a.kt",
+                 "open class Till {\n  open fun open(n: Int) {}\n  fun open(ns: List<Int>) {}\n}\n"
+                 "class Big : Till() {\n  override fun open(n: Int) {}\n"
+                 "  fun run() { open(listOf(1)) }\n}\n",
+                 kOwn, "candidate"),
+        one_file("C#", "a.cs",
+                 "class Till { public void open(List<int> ns) {} }\nclass Big : Till {\n"
+                 "  public void open(int n) {}\n  void run(List<int> l) { open(l); }\n}\n",
+                 kOwn, "candidate")));
+
+/// `body` in `run()`, `static` or not, of a class with a static `open(int)` that is built on one
+/// whose `open(String)` is of an instance.
+EdgeCase java_instance(const char* what, const std::string& word, const std::string& body,
+                       const std::string& expected) {
+    return one_file(what, "a.java",
+                    "class Till { void open(String s) {} }\nclass Big extends Till {\n"
+                    "  static void open(int n) {}\n  " +
+                        word + "void run(Big b) { " + body + " }\n}\n",
+                    kOwn, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OneOfAnInstance, PassedOver,
+    ::testing::Values(
+        java_instance("on the class", "", "Big.open(1);", "certain"),
+        java_instance("on a value", "", "b.open(1);", "candidate"),
+        java_instance("bare", "", "open(1);", "candidate"),
+        java_instance("bare, in a static method", "static ", "open(1);", "certain"),
+        java_instance("named, not called", "", "IntConsumer c = Big::open;", "candidate"),
+        one_file("C#, on the class", "a.cs",
+                 "class Till { public void open(string s) {} }\nclass Big : Till {\n"
+                 "  public static void open(int n) {}\n  void run() { Big.open(1); }\n}\n",
+                 kOwn, "certain")));
 
 /// `body` in a method of the second part, which writes an interface's `Open()` for itself alone.
 EdgeCase part(const char* what, const std::string& body, const std::string& expected) {

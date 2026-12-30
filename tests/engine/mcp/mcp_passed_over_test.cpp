@@ -46,6 +46,7 @@ class Big: Till {
   func <~open~>(_ n: Int) {}
   func go() { self.<~open~>("x") }
   func ho() { <~open~>("x") }
+  func no() { self.open(1) }
 }
 func f(b: Big) { b.<~open~>("k") }
 )"}}},
@@ -113,15 +114,34 @@ struct Big : Till {
   void run() { this-><~open~>("x"); }
 };
 )"}}},
-        // Pinned: with the same labels the nearest is meant, whatever type it takes.
+        // With the same labels a literal says which is meant, and nothing else does.
         {"OwnOverloadOfTheSameLabelsSwift", {{"Till.swift", R"(class Till {
   func <~open~>(_ s: String) {}
 }
 class Big: Till {
   func <!open!>(_ n: Int) {}
-  func go() { self.<<open>>("x") }
+  func go() { self.open("x") }
+  func ho(s: String) { self.<~open~>(s) }
+  func no() { self.<~open~>(1) }
 }
 )"}}},
+        {"OwnOverloadBesideADefaultSwift", {{"Till.swift", R"(class Till {
+  func <~open~>(_ s: String, twice: Bool = false) {}
+}
+class Big: Till {
+  func <!open!>(_ n: Int) {}
+  func go(s: String) { self.<~open~>(s) }
+  func ho() { self.open("x", twice: true) }
+}
+)"}}},
+        {"OverloadInAnExtensionOfAnotherFileSwift",
+         {{"Big.swift", R"(class Big {
+  func <!open!>(_ n: Int) {}
+  func go(s: String) { self.<~open~>(s) }
+  func ho() { self.open("x") }
+}
+)"},
+          {"More.swift", "extension Big {\n  func open(_ s: String) {}\n}\n"}}},
         {"LabelsSwift", {{"Buffer.swift", R"(class Allocator {
   func <!buffer!>(string: String, limit: Int = 1) {}
   func fill() { self.<~buffer~>(string: "x") }

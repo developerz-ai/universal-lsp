@@ -435,8 +435,9 @@ TEST_F(LspFamilyRename, ADelegateStopsBoth) {
     }
 }
 
-// `Int` where its base says `T`: neither's places are open for the other.
-TEST_F(LspFamilyRename, ASwiftOverrideOfAGenericBasesMethodStopsNothing) {
+// `Int` where its base says `T`: the override goes along, and neither's places are open for the
+// other.
+TEST_F(LspFamilyRename, ASwiftOverrideOfAGenericBasesMethodGoesAlong) {
     const std::string base = "class Base<T> { func put(_ x: T) {} }\n"
                              "class Own: Base<Int> { override func put(_ x: Int) {} }\n"
                              "func f(o: Own) { o.put(1) }\n";
@@ -444,7 +445,10 @@ TEST_F(LspFamilyRename, ASwiftOverrideOfAGenericBasesMethodStopsNothing) {
     settle_index();
     const auto reply = rename("gate/Base.swift", base, "swift", "put");
     ASSERT_EQ(reply.error(), 0) << reply.message();
-    EXPECT_EQ(edited(reply, uri("gate/Base.swift"), base), with(base, "put", "Fresh"));
+    EXPECT_EQ(edited(reply, uri("gate/Base.swift"), base),
+              "class Base<T> { func Fresh(_ x: T) {} }\n"
+              "class Own: Base<Int> { override func Fresh(_ x: Int) {} }\n"
+              "func f(o: Own) { o.Fresh(1) }\n");
 }
 
 // A base that only may declare the method stops the MCP tool, which can be told to go on.

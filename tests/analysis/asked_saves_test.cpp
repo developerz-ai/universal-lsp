@@ -158,6 +158,12 @@ const std::vector<test::Save> kSaves{
     {"SwiftAnotherClassThatTheExtensionMayBeOfGoes",
      {{"A.swift", kSwiftClass}, {"B.swift", kSwiftExtends}, {"C.swift", "class Circle {}\n"}},
      {{"C.swift", "let c = 1\n"}}},
+    // Of two modules that have the class, the imports of the extension's file say which.
+    {"SwiftTheFileOfTheExtensionImportsTheOtherModule",
+     {{"Sources/Shapes/A.swift", "public " + kSwiftClass},
+      {"Sources/Geometry/B.swift", "public class Circle {}\n"},
+      {"Sources/App/C.swift", "import Shapes\n" + kSwiftExtends}},
+     {{"Sources/App/C.swift", "import Geometry\n" + kSwiftExtends}}},
     {"PythonWhatAClassMakesIsSaidByItsBase",
      {{"store.py", kPython + "\n    def __new__(cls) -> Other: ...\n"}, {"use.py", kPythonLow}},
      {{"store.py", kPython + "\n    def __new__(cls) -> Store: ...\n"}}},

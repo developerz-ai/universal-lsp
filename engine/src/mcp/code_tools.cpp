@@ -154,9 +154,10 @@ ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestCo
     return run_tool(
         ctx, args, request,
         [&](session::WorkspaceHost& host) {
-            const Deadline all(*ctx.clock, ctx.deadline, request.stop());
             const auto demand = demand_of(args);
+            auto left = ctx.deadline;
             if (demand.everywhere) {
+                const Deadline all(*ctx.clock, ctx.deadline, request.stop());
                 turn = host.writers().take(request.stop(),
                                            std::chrono::steady_clock::now() + ctx.deadline);
                 if (!turn) {
@@ -165,8 +166,9 @@ ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestCo
                                                ", and this one has written nothing",
                                            "retry the call shortly", loading_retry);
                 }
+                left = all.left();
             }
-            return host.prepare(demand, request.stop(), all.left());
+            return host.prepare(demand, request.stop(), left);
         },
         answer);
 }

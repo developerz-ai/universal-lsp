@@ -209,6 +209,26 @@ bool holds(const fs::path& path, std::string_view text) {
     }
 }
 
+ReplaceOutcome::Problem drifted(const fs::path& path, std::size_t file) {
+    return {file, path.string() + " changed on disk since it was read", "run the same edit again",
+            true};
+}
+
+/// Replaces them in order. What stopped it, if one cannot be: those before it are done.
+std::optional<ReplaceOutcome::Problem> publish(std::span<const Replacement> files,
+                                               const Staged& staged, const ReplaceFault& fault) {
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        try {
+            if (!staged[i]->publish_over(files[i].before, files[i].after, fault)) {
+                return drifted(files[i].path, i);
+            }
+        } catch (const core::Error& e) {
+            return ReplaceOutcome::Problem{i, e.problem(), e.fix()};
+        }
+    }
+    return std::nullopt;
+}
+
 /// Undoes every replacement before `stopped`, the last one first. What cannot go back is
 /// returned, by file.
 std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> files,
@@ -237,10 +257,6 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
 
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault) {
     ReplaceOutcome out;
-    const auto drift = [&](std::size_t i) -> ReplaceOutcome::Problem {
-        return {i, files[i].path.string() + " changed on disk since it was read",
-                "run the same edit again", true};
-    };
     Staged staged(files.size()); // null: blocked
     // core::Error below, not IoError: a read that fails throws its base (Result).
     for (std::size_t i = 0; i < files.size(); ++i) {
@@ -258,7 +274,7 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
         }
         try {
             if (workspace::read_text_if_exists(files[i].path) != files[i].before) {
-                out.blocked.push_back(drift(i));
+                out.blocked.push_back(drifted(files[i].path, i));
             }
         } catch (const core::Error& e) {
             out.blocked.push_back({i, e.problem(), e.fix()});
@@ -267,19 +283,9 @@ ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFa
     if (!out.blocked.empty()) {
         return out;
     }
-    std::optional<ReplaceOutcome::Problem> stopped;
-    for (std::size_t i = 0; i < files.size() && !stopped; ++i) {
-        try {
-            if (staged[i]->publish_over(files[i].before, files[i].after, fault)) {
-                ++out.written;
-            } else {
-                stopped = drift(i);
-            }
-        } catch (const core::Error& e) {
-            stopped = {i, e.problem(), e.fix()};
-        }
-    }
+    auto stopped = publish(files, staged, fault);
     if (!stopped) {
+        out.written = files.size();
         return out;
     }
     out.left = take_back(files, staged, *stopped, fault);

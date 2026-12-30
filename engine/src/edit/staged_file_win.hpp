@@ -47,7 +47,8 @@ inline std::optional<FileId> file_id(const fs::path& path) {
                   std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow};
 }
 
-/// Refuses a file that is marked read-only, which ReplaceFile and a move over it do not ask of.
+/// Refuses a file that is marked read-only, and says so: a system call would name no more than the
+/// access it was denied.
 inline void require_writable(const fs::path& path) {
     const DWORD attributes = ::GetFileAttributesW(path.c_str());
     if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0) {

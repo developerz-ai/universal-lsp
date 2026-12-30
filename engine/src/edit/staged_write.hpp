@@ -86,8 +86,8 @@ public:
     /// is in place, and what it was made from was the new text. Throws IoError when the old file
     /// cannot go back; the new text is in place then.
     bool take_back(std::string_view before, std::string_view after, const ReplaceFault& fault) {
-        if (workspace::read_text_if_exists(path_) != after) {
-            return false;
+        if (const auto now = workspace::read_text_if_exists(path_); now != after) {
+            return now == before; // somebody took it back already
         }
         if (!staged_) { // no swap on this filesystem: the old text, for the old file is gone
             if (linked_) {

@@ -257,9 +257,7 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         const std::vector<ulsp::edit::Replacement> edit{{file, std::move(before), "edit"}};
         const auto out = ulsp::edit::replace_files(edit);
         // Not written, or written and never put back: either way the copy is named.
-        const auto* stopped = out.failed            ? &*out.failed
-                              : out.blocked.empty() ? nullptr
-                                                    : &out.blocked.front();
+        const auto* stopped = ulsp::test::stopped_by(out);
         if (stopped != nullptr && !stopped->drifted) {
             const std::string named = "a copy is kept in ";
             const auto& problem = stopped->problem;

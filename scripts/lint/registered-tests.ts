@@ -6,7 +6,7 @@
  * CMakeLists.txt there build a target from (scripts/lib/cmake-rules.ts). A path is of the directory
  * of the file that writes it, and `mcp_${suite}_test.cpp` is one path for each value of the loop that
  * it stands in, or of a `set` above it. What it cannot follow, a generator expression or a variable
- * of another file, names nothing.
+ * of another file, names nothing; nor does the body of a function, which only a call of it runs.
  * Fix: add the file to the SOURCES of a suite, or its word to the loop's list.
  */
 import { posix } from 'node:path';
@@ -51,7 +51,11 @@ function builtFrom(text: string, dir: string): string[] {
   const values: Values = new Map([['CMAKE_CURRENT_SOURCE_DIR', ['.']]]);
   const loops: Array<{ variable: string; outside: string[] | undefined }> = [];
   const built: string[] = [];
+  let defining = 0;
   for (const { name, args } of callsOf(text)) {
+    if (/^(?:function|macro)$/i.test(name)) defining++;
+    else if (/^end(?:function|macro)$/i.test(name)) defining--;
+    if (defining > 0) continue;
     const words = args
       .filter((word) => word !== '(' && word !== ')')
       .flatMap((word) => word.replace(/^"|"$/g, '').split(';'))

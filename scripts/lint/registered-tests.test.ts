@@ -69,6 +69,19 @@ describe('registered-tests', () => {
     expect(found).toEqual(['tests/a_test.cpp', 'tests/c_test.cpp', 'tests/other/a_test.cpp']);
   });
 
+  it('takes nothing from the body of a function or a macro, which may never be called', async () => {
+    const found = await files({
+      'tests/CMakeLists.txt':
+        'function(helper)\n  add_executable(helper a_test.cpp)\nendfunction()\n' +
+        'macro(other)\n  add_executable(other b_test.cpp)\nendmacro()\n' +
+        'add_executable(real c_test.cpp)\n',
+      'tests/a_test.cpp': '',
+      'tests/b_test.cpp': '',
+      'tests/c_test.cpp': '',
+    });
+    expect(found).toEqual(['tests/a_test.cpp', 'tests/b_test.cpp']);
+  });
+
   it('takes the list of a directory above, and none of one beside it', async () => {
     const found = await files({
       'tests/CMakeLists.txt': 'ulsp_add_test(one SOURCES types/a_test.cpp)\n',

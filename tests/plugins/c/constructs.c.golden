@@ -103,7 +103,7 @@ def function shape_area#1 @70:1-72:2 name@70:8-70:18 sig="double shape_area(cons
 def function compare#1 @74:1-77:2 name@74:12-74:19 vis=file mods=static sig="static int compare(const void* a, const void* b)"
 def function shape_new @79:1-92:2 name@79:10-79:19 type=struct:shape sig="shape_t* shape_new(id_t id, double side)"
 def function total @94:1-102:2 name@94:8-94:13 sig="double total(shape_t** shapes, size_t count)"
-def function main @104:1-110:2 name@104:5-104:9 sig="int main(int argc, char** argv)"
+def function main @104:1-110:2 name@104:5-104:9 mods=implicit sig="int main(int argc, char** argv)"
 def variable debug_level @113:1-113:21 name@113:5-113:16 sig="int debug_level = 1;"
 def function traced @116:1-122:2 name@116:5-116:11 sig="int traced(int value)"
 def variable nested_level @126:1-126:18 name@126:5-126:17 sig="int nested_level;"

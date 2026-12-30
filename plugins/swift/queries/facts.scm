@@ -192,3 +192,11 @@
 ; `till[0]`, and the end of a till.
 (subscript_declaration "subscript" @definition.implicit)
 (deinit_declaration "deinit" @definition.implicit)
+
+; What `@main` starts a program with.
+((class_declaration
+  (modifiers (attribute (user_type (type_identifier) @_main)))
+  body: (class_body
+    (function_declaration name: (simple_identifier) @definition.implicit)))
+  (#eq? @_main "main")
+  (#eq? @definition.implicit "main"))

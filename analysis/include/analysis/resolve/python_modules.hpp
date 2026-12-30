@@ -5,6 +5,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/resolve/js_modules.hpp"
 
+#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -33,6 +34,15 @@ struct PythonLead {
 PythonLead python_lead(std::string_view importer, const extract::FileFacts& facts,
                        std::string_view spec, std::span<const std::string_view> members,
                        const ModuleFileLookup& lookup);
+
+/// Whether `name`, which an import of the file `importer` starts with, is a package or a module
+/// that it finds here. One in it that is not here, `name.till`, is no library's then: it was moved,
+/// or a build makes it. `folder`: whether one has a file of Python, by which it is a package
+/// without an
+/// `__init__.py` as well (PEP 420).
+bool python_package(const extract::FileFacts& facts, std::string_view importer,
+                    std::string_view name, const ModuleFileLookup& lookup,
+                    const std::function<bool(std::string_view)>& folder);
 
 /// Whether an import of `importer` calls the module `first` of its own folder by the folder too:
 /// `from app import store` or `from .store import Till` in app/main.py. The file is not run as a

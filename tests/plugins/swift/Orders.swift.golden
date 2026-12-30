@@ -62,7 +62,7 @@ ref type String @31:29-31:35 in=Order.region
 ref read ProcessInfo @32:16-32:27 in=Order.region
 ref read processInfo @32:28-32:39 in=Order.region recv=ProcessInfo
 ref read environment @32:40-32:51 in=Order.region recv=ProcessInfo.processInfo rpath=ProcessInfo . processInfo
-ref type Order @36:11-36:16
+ref type Order @36:11-36:16 own_block
 ref type Bool @37:18-37:22 in=Order.isEmpty
 ref read lines @37:25-37:30 in=Order.isEmpty
 ref read isEmpty @37:31-37:38 in=Order.isEmpty recv=lines

@@ -47,34 +47,35 @@ bool RubyLookup::extended(SymRef cls, int depth) {
     }
     // A module of the workspace called `name` has a `new`, or may: one of a
     // gem (none here has its name) is assumed to have none, as its constants are.
-    const auto may_make = [&](std::string_view name) {
-        const auto sid = ws_.strings.find(name);
-        lookup_.consult(name);
-        return sid && std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
-                   ++ws_.candidates_examined;
-                   if (e.family != self_.family ||
-                       (e.kind != DefKind::class_ && e.kind != DefKind::module)) {
-                       return false;
-                   }
-                   const auto made = lookup_.find_member(e.ref, "new", RefContext::call, 0, false);
-                   return !made || !made->empty();
-               });
-    };
-    for (const auto& e : ws_.names.by_qname(rec(cls.file).def_qname[cls.def])) {
-        ++ws_.candidates_examined;
-        if (e.family != self_.family || e.kind != DefKind::class_) {
-            continue;
-        }
-        const auto& facts = rec(e.ref.file).surface();
-        for (const auto r : rec(e.ref.file).extends.find(e.ref.def)) {
+    const auto those = [&](std::span<const NameEntry> entries, bool modules) {
+        std::vector<SymRef> out;
+        for (const auto& e : entries) {
             ++ws_.candidates_examined;
-            if (may_make(rec(e.ref.file).base(r).name)) {
+            if (e.family == self_.family &&
+                (e.kind == DefKind::class_ || (modules && e.kind == DefKind::module))) {
+                out.push_back(e.ref);
+            }
+        }
+        return in_own_order(ws_, std::move(out));
+    };
+    const auto may_make = [&](std::string_view name) {
+        return std::ranges::any_of(
+            those(ws_.names.by_name(lookup_.consult(name)), true), [&](SymRef module) {
+                const auto made = lookup_.find_member(module, "new", RefContext::call, 0, false);
+                return !made || !made->empty();
+            });
+    };
+    for (const auto body : those(ws_.names.by_qname(rec(cls.file).def_qname[cls.def]), false)) {
+        const auto& facts = rec(body.file).surface();
+        for (const auto r : rec(body.file).extends.find(body.def)) {
+            ++ws_.candidates_examined;
+            if (may_make(rec(body.file).base(r).name)) {
                 return true;
             }
         }
         // A superclass's singleton class is an ancestor of this one's.
-        Lookup there(ws_, e.ref.file, facts, lookup_.consulted_, lookup_.stems_);
-        for (const auto r : rec(e.ref.file).bases.find(e.ref.def)) {
+        Lookup there(ws_, body.file, facts, lookup_.consulted_, lookup_.stems_);
+        for (const auto r : rec(body.file).bases.find(body.def)) {
             const auto base = there.proven_base(r);
             if (base && rec(base->file).surface().defs.kind[base->def] == DefKind::class_ &&
                 extended(*base, depth + 1)) {
@@ -254,6 +255,7 @@ bool RubyLookup::includers_of(SymRef module, std::vector<SymRef>& includers) {
             includers.push_back({use.file, around});
         }
     }
+    includers = in_own_order(ws_, std::move(includers));
     return every;
 }
 

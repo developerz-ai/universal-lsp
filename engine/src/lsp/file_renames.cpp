@@ -174,6 +174,15 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
         show(service, Tone::info,
              places_of(*snap, plan.may_be, "nothing here can place, and may be of what moves"));
     }
+    if (!plan.not_read.empty()) {
+        show(service, Tone::info,
+             core::counted(plan.not_read.size(), "file") +
+                 (plan.not_read.size() == 1 ? " was" : " were") +
+                 " not read, and may import what moves: " +
+                 some_of(plan.not_read.size(), [&](std::size_t i) {
+                     return plan.not_read[i].path + " (" + plan.not_read[i].code + ")";
+                 }));
+    }
     if (!plan.own.empty()) {
         show(service, Tone::warning,
              core::counted(plan.own.size(), "path") + " in what moves " +

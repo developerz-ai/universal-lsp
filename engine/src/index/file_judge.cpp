@@ -88,7 +88,7 @@ private:
         const auto end = begin + static_cast<std::uint32_t>(name.size());
         const auto told = names.in_time(std::optional(NameVerdict::open), [&] {
             if (run) {
-                return std::optional(names.by_run(subject, begin));
+                return names.by_run(subject, begin, j_.budget_);
             }
             auto by_facts = names.by_facts(subject, begin);
             if (!by_facts && j_.scan_.imports_told && names.told_by_a_use(subject, begin, end)) {

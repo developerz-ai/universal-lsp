@@ -1,6 +1,7 @@
 #include "engine/edit/move_files.hpp"
 
 #include "edit/move_entries.hpp"
+#include "edit/stagings.hpp"
 #include "engine/core/beneath.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "staged_file_posix.hpp"
@@ -8,6 +9,7 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,7 +21,18 @@ namespace ulsp::edit {
 namespace {
 
 namespace fs = std::filesystem;
+using detail::Link;
 using detail::Target;
+
+/// How the new file comes to its place.
+enum class How : std::uint8_t {
+    not_yet,
+    was_there, // from an earlier call, or somebody's
+    respelled, // it is the old one, whose name is written anew at the end
+    renamed,   // the same, for it can have no second name
+    linked,
+    copied, // from the old file, or with another text
+};
 
 class Moving {
 public:
@@ -28,11 +41,12 @@ public:
            const ReplaceFault& fault)
         : root_(root), moves_(moves), edits_(edits.begin(), edits.end()), fault_(fault),
           directories_(root, directories), old_directories_(directories), staged_(moves.size()),
-          cased_(moves.size()), placed_(moves.size()) {}
+          how_(moves.size(), How::not_yet) {}
 
     MoveOutcome run() {
         clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
+            old_paths_.insert(moves_[i].from);
             if (const auto id = detail::file_id(moves_[i].from)) {
                 old_files_.insert(*id);
             }
@@ -48,6 +62,7 @@ public:
             take_back();
             return std::move(out_);
         }
+        settle();
         auto written = replace_files(edits_, fault_);
         for (auto& problem : written.blocked) {
             out_.blocked.push_back(of_ours(std::move(problem)));
@@ -67,12 +82,7 @@ public:
             return std::move(out_);
         }
         for (std::size_t i = 0; i < moves_.size(); ++i) {
-            const auto& move = moves_[i];
-            if (cased_[i]) {
-                continue;
-            }
-            if (auto left = detail::take_away(root_, {move.from, move.before},
-                                              {move.to, move.text()}, fault_)) {
+            if (auto left = finish(i)) {
                 out_.left.push_back(std::move(*left));
             }
         }
@@ -108,7 +118,10 @@ private:
         }
         for (const auto& move : moves_) {
             known[move.from.parent_path()];
-            known[move.to.parent_path()].push_back(move.text());
+            known[move.to.parent_path()];
+            if (move.changes()) {
+                known[move.to.parent_path()].push_back(*move.after);
+            }
         }
         for (const auto& edit : edits_) {
             known[edit.path.parent_path()].push_back(edit.after);
@@ -126,10 +139,8 @@ private:
                                     " is no regular file, or is reached through a link",
                                 "move the file itself, by the path it has");
         }
-        if (workspace::read_text_if_exists(move.from) != move.before) {
-            out_.blocked.push_back(
-                {i, core::path_text(move.from) + " changed on disk since it was read",
-                 "make the same call again", true});
+        if (move.before && workspace::read_text_if_exists(move.from) != move.before) {
+            out_.blocked.push_back(drifted(i));
             return;
         }
         auto target = detail::target_of(root_, move);
@@ -139,48 +150,96 @@ private:
                 {i, std::move(target.problem.problem), std::move(target.problem.fix)});
             return;
         case Target::Is::respelled:
-            cased_[i] = true; // one entry, which is renamed at the end
-            if (move.before != move.text()) {
-                edits_.push_back({move.from, move.before, move.text()});
+            how_[i] = How::respelled;
+            if (move.changes()) {
+                edits_.push_back({move.from, move.before.value_or(""), *move.after});
                 own_.push_back(i);
             }
             return;
         case Target::Is::done:
             // Of two that go one after the other's place, each would take the other for its new
             // one.
-            if (const auto id = detail::file_id(move.to); id && old_files_.contains(*id)) {
+            if (const auto id = detail::file_id(move.to);
+                id && (old_paths_.contains(move.to) ||
+                       (old_files_.contains(*id) && id != detail::file_id(move.from)))) {
                 out_.blocked.push_back(
                     {i,
                      core::path_text(move.to.lexically_relative(root_)) + " is to be moved itself",
                      "move them one after the other"});
             }
+            how_[i] = How::was_there;
             return;
         case Target::Is::nothing:
             break;
         }
-        if (move.before != move.text()) {
-            detail::require_writable(move.from);
-        }
         directories_.make_for(move.to);
-        staged_[i] =
-            std::make_unique<detail::StagedFile>(move.to, move.text(), fs::canonical(move.from));
+        if (move.changes()) {
+            detail::require_writable(move.from);
+            staged_[i] = copy_of(move);
+        }
+    }
+
+    /// The new file as one of its own, staged beside its place.
+    static std::unique_ptr<detail::StagedFile> copy_of(const FileMove& move) {
+        const auto original = fs::canonical(move.from);
+        const auto text =
+            move.text() ? *move.text() : workspace::read_text_if_exists(original).value_or("");
+        return std::make_unique<detail::StagedFile>(move.to, text, original,
+                                                    detail::written_tag(text, text));
+    }
+
+    ReplaceOutcome::Problem drifted(std::size_t i) const {
+        return {i, core::path_text(moves_[i].from) + " changed on disk since it was read",
+                "make the same call again", true};
     }
 
     void place(std::size_t i) {
-        if (!staged_[i]) {
+        const auto& move = moves_[i];
+        if (how_[i] != How::not_yet) {
             return;
         }
         if (fault_) {
-            fault_(moves_[i].to);
+            fault_(move.to);
         }
-        if (!staged_[i]->place()) {
+        if (!staged_[i]) {
+            switch (detail::link_new(move.from, move.to)) {
+            case Link::made:
+                how_[i] = How::linked;
+                // The old name may lead to another file than when it was read.
+                if (move.before && workspace::read_text_if_exists(move.to) != move.before) {
+                    out_.blocked.push_back(drifted(i));
+                }
+                return;
+            case Link::none:
+                how_[i] = How::renamed;
+                return;
+            case Link::across:
+                staged_[i] = copy_of(move);
+                out_.copied.push_back(i);
+                break;
+            case Link::taken:
+                break;
+            }
+        }
+        if (!staged_[i] || !staged_[i]->place()) {
             out_.blocked.push_back(
-                {i, core::path_text(moves_[i].to) + " is there already, and nothing is overwritten",
+                {i, core::path_text(move.to) + " is there already, and nothing is overwritten",
                  "name another path, or move what is there away first"});
             return;
         }
-        placed_[i] = true;
+        how_[i] = How::copied;
         staged_[i].reset();
+    }
+
+    /// The new names are on the disk before an old one goes.
+    void settle() const {
+        std::set<fs::path> directories;
+        for (std::size_t i = 0; i < moves_.size(); ++i) {
+            if (how_[i] == How::linked) {
+                directories.insert(moves_[i].to.parent_path());
+            }
+        }
+        std::ranges::for_each(directories, detail::settle_names);
     }
 
     /// The new files go, but for one that somebody wrote to since, or whose old one is not there.
@@ -188,10 +247,53 @@ private:
         staged_.clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
-            if (placed_[i]) {
+            if (how_[i] == How::linked || how_[i] == How::copied) {
                 static_cast<void>(
                     detail::take_away(root_, {move.to, move.text()}, {move.from, move.before}));
             }
+        }
+    }
+
+    /// The old file goes. Why not; nullopt: it is gone.
+    std::optional<MoveOutcome::Left> finish(std::size_t i) {
+        const auto& move = moves_[i];
+        if (how_[i] == How::respelled) {
+            return std::nullopt;
+        }
+        if (how_[i] == How::renamed) {
+            const auto refused = detail::move_new(move.from, move.to);
+            return refused
+                       ? std::optional(MoveOutcome::Left{
+                             move.from, "it cannot be renamed to " + core::path_text(move.to) +
+                                            ", which its imports name now: " + refused.message()})
+                       : std::nullopt;
+        }
+        if (how_[i] == How::was_there) {
+            out_.there.push_back(i);
+        }
+        // Another process may make the same move, find who imports the file written, and take back
+        // the new one, which is ours as well. Then it is put there again.
+        constexpr int rounds = 3;
+        for (int round = 1;; ++round) {
+            auto left =
+                detail::take_away(root_, {move.from, move.before}, {move.to, move.text()}, fault_);
+            if (!left || round == rounds || left->path != move.from || detail::is_there(move.to) ||
+                !place_again(i)) {
+                return left;
+            }
+        }
+    }
+
+    bool place_again(std::size_t i) {
+        const auto& move = moves_[i];
+        try {
+            directories_.make();
+            directories_.make_for(move.to);
+            directories_.keep(out_.left);
+            const auto link = move.changes() ? Link::across : detail::link_new(move.from, move.to);
+            return link == Link::made || link == Link::taken || copy_of(move)->place();
+        } catch (const core::Error&) { // then it stays, and is told
+            return false;
         }
     }
 
@@ -199,7 +301,7 @@ private:
     void respell() {
         std::map<fs::path, fs::path> names;
         for (std::size_t i = 0; i < moves_.size(); ++i) {
-            if (cased_[i]) {
+            if (how_[i] == How::respelled) {
                 for (auto& name : detail::respellings(root_, moves_[i].from, moves_[i].to)) {
                     names.emplace(std::move(name.from), std::move(name.to));
                 }
@@ -220,10 +322,10 @@ private:
     MoveOutcome out_;
     detail::MovedDirectories directories_; // gone after what was staged in them
     std::span<const DirectoryMove> old_directories_;
+    std::set<fs::path> old_paths_;
     std::set<detail::FileId> old_files_;
     std::vector<std::unique_ptr<detail::StagedFile>> staged_;
-    std::vector<bool> cased_;
-    std::vector<bool> placed_;
+    std::vector<How> how_;
 };
 
 } // namespace

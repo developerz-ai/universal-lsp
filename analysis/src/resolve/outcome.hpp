@@ -57,6 +57,21 @@ struct TypeIn {
     std::optional<Place> given_in{};
 };
 
+/// `targets` by what they are: the path of the file, the whole name, the kind, the place in the
+/// text. A loop that asks for names on its way and can leave before the last goes so, or asks for
+/// all: whom it came to is whom its file waits for, and an answer may be the first there is. No
+/// other order is the same in a graph built afresh. An id is as late as its file, the entries of
+/// a name begin with the file that was not saved for longest, and a row moves with what is written
+/// above it. Guard: load_order_test.cpp.
+std::vector<SymRef> in_own_order(Workspace& ws, std::vector<SymRef> targets);
+
+/// Whether `asks(target)` holds for any: asked in that order, and no further than the first.
+template <class Asks>
+bool any_in_own_order(Workspace& ws, const std::vector<SymRef>& targets, Asks&& asks) {
+    return targets.size() < 2 ? std::ranges::any_of(targets, asks) // most, and nothing to copy
+                              : std::ranges::any_of(in_own_order(ws, targets), asks);
+}
+
 struct Outcome {
     enum class Kind : std::uint8_t { none, resolved, candidates, parked, over_cap, external };
 
@@ -97,10 +112,17 @@ struct Outcome {
     void demote();
 
     /// demote() where `doubted(target)` holds for any target. The rest are not asked, and which
-    /// is first the files decide: what waits for names while it asks goes to all or to none.
+    /// is first the files decide: one that asks for names takes the workspace too.
     template <class Doubted>
     void demote_if(Doubted&& doubted) {
         if (found() && std::ranges::any_of(targets, doubted)) {
+            demote();
+        }
+    }
+
+    template <class Doubted>
+    void demote_if(Workspace& ws, Doubted&& doubted) {
+        if (found() && any_in_own_order(ws, targets, doubted)) {
             demote();
         }
     }

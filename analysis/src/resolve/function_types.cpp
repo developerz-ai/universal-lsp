@@ -257,7 +257,7 @@ std::optional<TypeIn> FunctionTypes::taken(std::span<const SymRef> targets, std:
         return std::nullopt;
     }
     Said out{.told = true};
-    for (const auto target : targets) {
+    for (const auto target : in_own_order(in_.ws_, {targets.begin(), targets.end()})) {
         out = both(out, of_function(target, at, on));
         if (!out.told) {
             return std::nullopt;

@@ -1,10 +1,9 @@
-// Whether one occurrence of a name in one file can mean a given symbol, once
-// everything the index knows is taken into account (index/name_uses.hpp).
+// Whether one occurrence of a name in one file can mean a given symbol, once everything the index
+// knows is taken into account (index/name_uses.hpp).
 //
-// "Explained" is a proof of absence and each rule below is one: another
-// definition, a scope the graph shows reaches only others, a local variable, a
-// name imported from outside the workspace, a place the language cannot mean
-// the symbol by. What no rule covers is open.
+// "Explained" is a proof of absence and each rule below is one: another definition, a scope the
+// graph shows reaches only others, a local variable, a name imported from outside the workspace, a
+// place the language cannot mean the symbol by. What no rule covers is open.
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_VERDICT_HPP
 
@@ -88,8 +87,9 @@ public:
     /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
     bool is_attribute(const NameSubject& subject, std::uint32_t begin);
 
-    /// The same of a place that spells one of run_words(), whatever has to be read.
-    NameVerdict by_run(const NameSubject& subject, std::uint32_t begin); // name_runs.cpp
+    /// The same of a place that spells one of run_words(); nothing where `budget` ran out before.
+    std::optional<NameVerdict> by_run(const NameSubject& subject, std::uint32_t begin,
+                                      ParseBudget& budget); // name_runs.cpp
 
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
@@ -389,6 +389,8 @@ private:
     /// What a reference in an Elixir file means to the key of a struct, and one behind a module's
     /// name to a function; nothing of any other.
     std::optional<SiteMeaning> elixir_meaning(const NameSubject& subject, std::uint32_t ref) const;
+    /// What the path that has the last part of a module's name at `begin` says (name_modules.cpp).
+    NameVerdict by_module_path(const NameSubject& subject, std::uint32_t begin);
     /// What the type `written` here, of a value, says of the member of it that is named so.
     ByType by_type(std::string_view written, const NameSubject& subject);
     /// Whether the module that has the subject is handed on as a value, whose members are then
@@ -463,6 +465,7 @@ private:
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     /// Of the import statements, by row: a file may call what one brings ten thousand times.
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    std::map<std::string, bool> outside_;
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;
     std::shared_ptr<IndexedRust> rust_;         // rust(), where the file is not what was indexed

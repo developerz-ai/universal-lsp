@@ -29,6 +29,19 @@ return {
 
   receivers = {
     constructions = { "literal", "any_case_literal" },
+    -- What the standard library calls on a value whatever it is. Of what it takes as an interface
+    -- (`io.Closer`) the compiler tells.
+    contracts = {
+      { of = "error", members = { "Error()(string)" } },
+      { of = "errors.Unwrap", members = { "Error()(string)", "Unwrap()" } },
+      { of = "fmt.Stringer", members = { "String()(string)" } },
+      { of = "fmt.GoStringer", members = { "GoString()(string)" } },
+      { of = "json.Marshaler", members = { "MarshalJSON()" } },
+      { of = "json.Unmarshaler", members = { "UnmarshalJSON([]byte)" } },
+      { of = "encoding.TextMarshaler", members = { "MarshalText()" } },
+      { of = "encoding.TextUnmarshaler", members = { "UnmarshalText([]byte)" } },
+      { of = "sort.Interface", members = { "Len()(int)", "Less(int,int)(bool)", "Swap(int,int)" } },
+    },
     declarations = "name_type",
     directory_package = true,
     unseen_names = "module",

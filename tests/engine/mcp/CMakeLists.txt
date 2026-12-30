@@ -18,6 +18,7 @@ set(_suites
     agent
     base_names
     before_a_name
+    block_heads
     budget
     call_sites
     conformance
@@ -28,6 +29,7 @@ set(_suites
     explore_order
     extensions
     federation
+    fixed_name
     framework_rename
     fresh
     given_anew
@@ -35,13 +37,16 @@ set(_suites
     handed_out_rename
     hostile
     impact
+    import_rename
     indent
     keep
     known_places
     late
     memory
+    module_rename
     move_disk
     move_doubt
+    move_names
     move_paths
     move_python
     move_refusals
@@ -54,6 +59,7 @@ set(_suites
     passed_over
     presumed
     qualified_rename
+    quoted_rename
     rails_rename
     rank_lower
     reopened

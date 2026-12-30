@@ -390,4 +390,70 @@ TEST(ImplicitDefinitions, HaskellsOperatorEndsWhereItsEquationDoes) {
                           "Same 7-9", "Same><=> 8-8", "Same>same 9-9", "<=> 11-11", "same 12-12"}));
 }
 
+/// What a language starts a program with, or runs when a file is loaded and an object goes: by that
+/// name alone, and only where it means that one.
+TEST(ImplicitDefinitions, WhatTheLanguageStartsByItsName) {
+    EXPECT_EQ(implicit("c", "int main(void) { return 0; }\nint start(void) { return 0; }\n"),
+              Names{"function main"});
+    EXPECT_EQ(implicit("cpp",
+                       "int main() { return 0; }\nnamespace app { int main() { return 1; } }\n"
+                       "struct Till { int main() { return 2; } };\n"),
+              Names{"function main"});
+    EXPECT_EQ(implicit("objc", "int main(int c, char **v) { return 0; }\n@implementation Till\n"
+                               "- (void)dealloc { }\n+ (void)load { }\n- (void)load { }\n@end\n"),
+              (Names{"function main", "method Till.dealloc", "method Till.load"}));
+    EXPECT_EQ(implicit("go", "package main\n\nfunc main() {}\nfunc init() {}\n\ntype Till int\n\n"
+                             "func (t Till) init() {}\n"),
+              (Names{"function main", "function init"}));
+    EXPECT_EQ(implicit("go", "package shop\n\nfunc main() {}\n"), Names{});
+    EXPECT_EQ(implicit("rust", "fn main() {}\nmod till { fn main() {} }\n"),
+              Names{"function main"});
+    EXPECT_EQ(implicit("rust", "async fn main() {}\n"), Names{"function main"});
+    EXPECT_EQ(implicit("rust", "pub fn main() {}\n"), Names{}) << "a module's, which is called";
+    EXPECT_EQ(implicit("java", "class Till {\n  public static void main(String[] args) {}\n"
+                               "  static void main(int n) {}\n}\n"
+                               "class Desk { static void main(String... args) {} }\n"
+                               "class Door { void main() {} }\n"),
+              (Names{"method Till.main", "method Desk.main", "method Door.main"}));
+    EXPECT_EQ(implicit("kotlin", "suspend fun main() {}\nclass Till { fun main() {} }\n"
+                                 "object Desk { @JvmStatic fun main(args: Array<String>) {} }\n"),
+              (Names{"function main", "method Desk.main"}));
+    EXPECT_EQ(implicit("scala", "object Till {\n  def main(args: Array[String]): Unit = {}\n}\n"
+                                "class Desk {\n  def main(n: Int): Int = n\n}\n"),
+              Names{"method Till.main"});
+    EXPECT_EQ(implicit("dart", "void main() {}\nclass Till { void main() {} }\n"),
+              Names{"function main"});
+    EXPECT_EQ(implicit("swift", "@main\nstruct App {\n  static func main() {}\n}\n"
+                                "struct Till { static func main() {} }\nfunc main() {}\n"),
+              Names{"method App.main"});
+    EXPECT_EQ(implicit("csharp", "class Till {\n  static void Main(string[] args) { }\n}\n"
+                                 "class Desk { void Main() { } }\n"),
+              Names{"method Till.Main"});
+    EXPECT_EQ(implicit("zig", "pub fn main() void {}\n"
+                              "const Till = struct {\n    pub fn main() void {}\n};\n"),
+              Names{"function main"});
+    EXPECT_EQ(implicit("elm", "module Main exposing (main)\nmain = 1\nother = 2\n"),
+              Names{"constant main"});
+}
+
+TEST(ImplicitDefinitions, HaskellsMainIsOfTheModuleMain) {
+    EXPECT_EQ(implicit("haskell", "module Main where\nmain = return ()\n"), Names{"constant main"});
+    EXPECT_EQ(implicit("haskell", "import Data.List\nmain = return ()\n"), Names{"constant main"});
+    EXPECT_EQ(implicit("haskell", "module Till (main) where\nimport Data.List\nmain = return ()\n"),
+              Names{});
+}
+
+TEST(ImplicitDefinitions, WhatALanguageRunsOfAModuleAndAScript) {
+    EXPECT_EQ(
+        implicit("perl", "package Till;\nsub import { }\nsub DESTROY { }\nsub open { }\n1;\n"),
+        (Names{"function import", "function DESTROY"}));
+    EXPECT_EQ(implicit("elixir", "defmodule Till do\n  defmacro __using__(opts), do: opts\n"
+                                 "  defmacro open(x), do: x\nend\n"),
+              Names{"macro Till.__using__"});
+    EXPECT_EQ(implicit("julia", "module Till\nfunction __init__()\n  1\nend\nend\n"),
+              Names{"function Till.__init__"});
+    EXPECT_EQ(implicit("gdscript", "func _init():\n\tpass\nfunc open():\n\tpass\n"),
+              Names{"method _init"});
+}
+
 } // namespace

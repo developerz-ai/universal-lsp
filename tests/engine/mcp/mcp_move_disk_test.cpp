@@ -8,9 +8,14 @@
 
 #include <algorithm>
 #include <format>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -83,12 +88,37 @@ TEST_F(EngineMcpMoveDisk, ADirectoryBelowALink) {
     refuses("app/core", "shared/core", "shared is a symbolic link, which leads elsewhere");
 }
 
+// As a call leaves it that was killed: with both names, of which the old one goes.
 TEST_F(EngineMcpMoveDisk, AHardLink) {
     begin(kTill);
     fs::create_directories(repo() / "lib");
     fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
+    const auto r = move("src/till.ts", "lib/till.ts", kApply, 1);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_FALSE(there("src/till.ts")) << r.text;
+    EXPECT_EQ(slurp(repo() / "lib/till.ts"), files_.at("src/till.ts"));
+}
+
+// The two are one file, and the new one has to say something else: neither text is right for both.
+TEST_F(EngineMcpMoveDisk, AHardLinkWhoseTextChanges) {
+    begin({{"src/till.ts", "import './log';\n"}, {"src/log.ts", "export {};\n"}});
+    fs::create_directories(repo() / "lib");
+    fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
     files_["lib/till.ts"] = files_.at("src/till.ts");
     refuses("src/till.ts", "lib/till.ts", "lib/till.ts and src/till.ts are one file");
+}
+
+TEST_F(EngineMcpMoveDisk, AnEmptyDirectoryThatCannotGo) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root removes any";
+    }
+    begin({{"top/desk/till.ts", "export {};\n"}, {"main.ts", "import './top/desk/till';\n"}});
+    fs::permissions(repo() / "top", fs::perms::owner_read | fs::perms::owner_exec);
+    const auto r = move("top/desk", "lib/desk", kApply);
+    fs::permissions(repo() / "top", fs::perms::owner_all);
+    EXPECT_NE(r.text.find("still there (1):\n- top/desk  it is empty, and cannot be removed"),
+              std::string::npos)
+        << r.text;
 }
 
 TEST_F(EngineMcpMoveDisk, WhoMayReadADirectoryStays) {
@@ -194,6 +224,38 @@ TEST_F(EngineMcpMoveDisk, ACallStoppedWithAnOldFileOutOfItsPlace) {
     EXPECT_EQ(slurp(repo() / "src/a.ts"), text);
 }
 
+// Both hold a `same.ts` of one text, and each has one of its own.
+TEST_F(EngineMcpMoveDisk, ADirectoryOntoOneThatIsThere) {
+    begin({{"src/a/x.ts", "export const x = 1\n"},
+           {"src/a/same.ts", "export {}\n"},
+           {"src/b/y.ts", "export const y = 1\n"},
+           {"src/b/same.ts", "export {}\n"}});
+    const std::string merged =
+        "\nsrc/b/ was there before: what is in it stays, beside what comes\n";
+    const auto preview = move("src/a", "src/b");
+    EXPECT_NE(preview.text.find(merged), std::string::npos) << preview.text;
+    const auto r = move("src/a", "src/b", kApply, 1);
+    EXPECT_NE(r.text.find(merged), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("there before, with the text it was to have, and the old one is gone "
+                          "(1):\n- src/b/same.ts\n"),
+              std::string::npos)
+        << r.text;
+    EXPECT_EQ(names("src/b"), (std::vector<std::string>{"same.ts", "x.ts", "y.ts"})) << r.text;
+}
+
+// A log, a database: nothing is planned on what is in it, so a write to it stops nothing.
+TEST_F(EngineMcpMoveDisk, AFileThatAProcessWritesTo) {
+    begin({{"src/a/x.ts", "export const x = 1\n"}, {"src/a/dev.log", "one\n"}});
+    std::ofstream process(repo() / "src/a/dev.log", std::ios::app);
+    const auto r = call("rename", to_move("src/a", "lib/a", kApply));
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+#if !defined(_WIN32) // which lets nobody take the name of a file that is open so
+    EXPECT_FALSE(there("src/a")) << r.text;
+#endif
+    process << "two\n" << std::flush;
+    EXPECT_EQ(slurp(repo() / "lib/a/dev.log"), "one\ntwo\n");
+}
+
 // What a call that was killed had staged is no part of the directory, and does not stay.
 TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadStaged) {
     begin({{"src/a/x.ts", "import { o } from '../o'\n"},
@@ -214,6 +276,37 @@ TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadStaged) {
     EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-4/n.ts"), "somebody's\n");
     EXPECT_EQ(slurp(repo() / "src/.ulsp-tmp-5/m.ts"), files_.at("src/m.ts"));
     EXPECT_EQ(slurp(repo() / "src/m.ts"), "import '../lib/a/x'\n");
+    for (const std::string left : {"src/.ulsp-tmp-4", "src/.ulsp-tmp-5"}) {
+        EXPECT_NE(r.text.find("\n- " + left + "/\n"), std::string::npos) << left << r.text;
+    }
+}
+
+// The old texts of the files that a killed process had written are beside them, in directories
+// that say so. Another process may be at work in the third one.
+TEST_F(EngineMcpMoveDisk, WhatAStoppedCallHadReplaced) {
+    begin({{"src/a.ts", "export const a = 1\n"}, {"src/use.ts", "import '../lib/b'\n"}});
+    const auto name = [](const std::string& before, const std::string& after,
+                         const std::string& process) {
+        return std::format("src/.ulsp-tmp-w{:016x}-{:016x}-p{}-1/use.ts",
+                           ulsp::core::hash64(before), ulsp::core::hash64(after), process);
+    };
+    const std::string nobody = "2147483646"; // no system gives out so high a number
+    const auto replaced = name("import './b'\n", "import '../lib/b'\n", nobody);
+    const auto saved = name("import './c'\n", "import '../lib/b'\n", nobody);
+    const auto at_work = name("import './d'\n", "import '../lib/b'\n", "1");
+    write_all({{replaced, "import './b'\n"}, {saved, "a save\n"}, {at_work, "import './d'\n"}});
+    const auto r = call("rename", to_move("src/a.ts", "lib/a.ts", kApply));
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_FALSE(there(replaced)) << r.text;
+    EXPECT_EQ(slurp(repo() / saved), "a save\n");
+    EXPECT_NE(r.text.find("left by a call that was stopped: look what is in it, then remove it "
+                          "(1):\n- " +
+                          saved.substr(0, saved.rfind('/') + 1) + "\n"),
+              std::string::npos)
+        << r.text;
+#if !defined(_WIN32) // there no process has the number 1
+    EXPECT_TRUE(there(at_work)) << r.text;
+#endif
 }
 
 } // namespace

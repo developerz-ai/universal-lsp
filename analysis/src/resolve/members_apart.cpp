@@ -236,6 +236,7 @@ void Lookup::drop_of_another(std::vector<SymRef>& members, SymRef owner) {
     if (called.size() < 2 || std::ranges::find(called, owner) == called.end()) {
         return; // the only one, or a declaration `class Till;` of whichever
     }
+    called = in_own_order(ws_, std::move(called));
     const auto reads = [&](FileId file, FileId other) {
         Lookup at(ws_, file, rec(file).surface(), consulted_, stems_);
         const auto& unit = at.cpp().unit();

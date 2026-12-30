@@ -140,7 +140,7 @@ def function load @143:1-147:2 name@143:6-143:10 sig="func load(repo: Repo, id: 
 def function total @149:1-174:2 name@149:6-149:11 type=in:0/5/12/24/32/50:Double sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
 def function debugOnly @179:1-179:20 name@179:6-179:15 sig="func debugOnly()"
 def struct App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
-  def method App.main @184:5-186:6 name@184:17-184:21 mods=static sig="static func main()"
+  def method App.main @184:5-186:6 name@184:17-184:21 mods=static,implicit sig="static func main()"
 ref decorate testable @4:2-4:10
 ref import Kinds @4:18-4:23
 ref type Int64 @8:16-8:21 in=Id
@@ -151,7 +151,7 @@ ref type Int @14:23-14:26 in=Shape.sides
 ref type Double @15:20-15:26 in=Shape.area
 ref type Double @16:36-16:42 in=Shape.scale
 ref type Double @17:16-17:22 in=Shape.init
-ref type Shape @20:11-20:16
+ref type Shape @20:11-20:16 own_block
 ref type String @21:16-21:22 in=Shape.label
 ref read name @21:28-21:32 in=Shape.label
 ref read Self @21:36-21:40 in=Shape.label
@@ -227,14 +227,14 @@ ref type Double @123:32-123:38 in=Square.compute
 ref call area @123:41-123:45 in=Square.compute
 ref type String @124:22-124:28 in=Square.description
 ref read name @124:31-124:35 in=Square.description
-ref type Square @127:11-127:17
+ref type Square @127:11-127:17 own_block
 ref inherit Comparable @127:19-127:29 in=Square
 ref type Square @128:25-128:31 in=Square.<
 ref type Square @128:38-128:44 in=Square.<
 ref type Bool @128:49-128:53 in=Square.<
 ref read side @128:60-128:64 in=Square.< recv=lhs rtype=in:0/50/60:Square
 ref read side @128:71-128:75 in=Square.< recv=rhs rtype=in:0/50/60:Square
-ref type Array @131:11-131:16
+ref type Array @131:11-131:16 own_block
 ref type Shape @131:32-131:37
 ref type Element @132:23-132:30 in=Array.largest
 ref call max @132:39-132:42 in=Array.largest recv=self rtype=in:0:Array

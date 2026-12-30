@@ -175,14 +175,14 @@ TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesByItsPlace) {
            {"src/near.test.ts", kTill},
            {"src/till.test.ts",
             "import { dep } from \"./dep\";\nvi.mock(\"./dep\");\n"
-            "jest.mock('./dep', () => ({}));\nconst a = import(`./dep`);\n"
+            "jest.mock('./dep', () => ({}));\nconst a = lazy(`./dep`);\n"
             "const c = require.resolve(\"./dep\");\nconst d = new URL(\"./dep.ts\", x);\n"
             "const e = \"./nowhere\";\nconst f = 'dep';\n"}},
           "src/till.test.ts", "tests/unit/till.test.ts",
           {"paths in what moves that lead elsewhere from the new place (5):\n"
            "- src/till.test.ts:2  vi.mock(\"./dep\");\n",
            "- src/till.test.ts:3  jest.mock('./dep', () => ({}));\n",
-           "- src/till.test.ts:4  const a = import(`./dep`);\n",
+           "- src/till.test.ts:4  const a = lazy(`./dep`);\n",
            "- src/till.test.ts:5  const c = require.resolve(\"./dep\");\n",
            "- src/till.test.ts:6  const d = new URL(\"./dep.ts\", x);\n"},
           {"- src/till.test.ts:7", "- src/till.test.ts:8"});
@@ -197,6 +197,80 @@ TEST_F(EngineMcpMoveTold, WhatAMovedPageNamesByItsPlace) {
           "a/p.html", "b/c/p.html",
           {"- a/p.html:1  <img src=\"i.png\">\n", "- a/p.html:2  <a href=\"q.html#top\">q</a>\n"},
           {"- a/p.html:3", "- a/p.html:4"});
+}
+
+// A path with a slash before it, behind the directory of the file, is of that directory.
+TEST_F(EngineMcpMoveTold, BehindItsDirectoryInAScript) {
+    moves({{"src/data.txt", "D"},
+           {"top.txt", "T"},
+           {"src/till.js", "const a = read(__dirname + \"/data.txt\");\n"
+                           "const b = read(`${__dirname}/data.txt`);\n"
+                           "const c = read(path.dirname(__dirname) + '/top.txt');\n"
+                           "const d = read(import.meta.dirname + '/data.txt');\n"
+                           "const e = read(root + \"/data.txt\");\n"
+                           "const f = read(__dirname + '/none.txt');\n"}},
+          "src/till.js", "src/desk/till.js",
+          {"paths in what moves that lead elsewhere from the new place (4):\n"
+           "- src/till.js:1  const a",
+           "- src/till.js:2  const b", "- src/till.js:3  const c", "- src/till.js:4  const d"});
+}
+
+TEST_F(EngineMcpMoveTold, BehindItsDirectoryInPhp) {
+    moves({{"src/data.txt", "D"},
+           {"conf/app.php", "<?php return ['a' => 1];\n"},
+           {"src/till.php", "<?php\n$a = file_get_contents(__DIR__ . \"/data.txt\");\n"
+                            "$b = require dirname(__DIR__) . '/conf/app.php';\n"
+                            "$c = require dirname(__DIR__, 2) . '/conf/app.php';\n"
+                            "$d = read(dirname(__FILE__) . '/data.txt');\n"}},
+          "src/till.php", "src/desk/till.php",
+          {"from the new place (3):\n- src/till.php:2  $a", "- src/till.php:3  $b",
+           "- src/till.php:5  $d"});
+}
+
+TEST_F(EngineMcpMoveTold, BehindItsDirectoryInPython) {
+    moves({{"app/data.txt", "D"},
+           {"top.txt", "T"},
+           {"app/till.py",
+            "import os\nA = open(os.path.dirname(__file__) + \"/data.txt\")\n"
+            "B = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + '/top.txt'\n"}},
+          "app/till.py", "app/desk/till.py",
+          {"from the new place (2):\n- app/till.py:2  A", "- app/till.py:3  B"});
+}
+
+TEST_F(EngineMcpMoveTold, BehindItsDirectoryInRuby) {
+    moves({{"lib/data.txt", "D"},
+           {"lib/till.rb", "a = File.read(\"#{__dir__}/data.txt\")\n"
+                           "b = File.read(File.dirname(__FILE__) + '/data.txt')\n"}},
+          "lib/till.rb", "lib/desk/till.rb",
+          {"from the new place (2):\n- lib/till.rb:1  a", "- lib/till.rb:2  b"});
+}
+
+// One file of those that a name made at run time may mean.
+TEST_F(EngineMcpMoveTold, APathThatIsMadeWhenItRuns) {
+    moves({{"src/locales/en.js", kTill},
+           {"src/locales/de.js", kTill},
+           {"src/main.js", "const a = (l) => import(`./locales/${l}.js`);\n"
+                           "const b = (l) => import(`./locales/${l}.json`);\n"
+                           "const c = (l) => import(`./other/${l}.js`);\n"}},
+          "src/locales/en.js", "src/locales/english.js",
+          {"- src/main.js:1  const a = (l) => import(`./locales/${l}.js`);\n"},
+          {"- src/main.js:2", "- src/main.js:3"});
+}
+
+TEST_F(EngineMcpMoveTold, APartialThatSassIsToldToLoad) {
+    moves({{"css/s/_till.scss", "$a: 1;\n"},
+           {"css/main.scss", "@use \"sass:meta\";\n@include meta.load-css(\"s/till\");\n"}},
+          "css/s/_till.scss", "css/s/_desk.scss",
+          {"- css/main.scss:2  @include meta.load-css(\"s/till\");\n"});
+}
+
+// A list of the places that nobody looked at would be longer than the answer.
+TEST_F(EngineMcpMoveTold, WhereNobodySearched) {
+    const std::string line = "not searched for it: ignored files, files over 4 MiB, and kinds that "
+                             "ulsp does not read (.txt, .ini, justfile)\n";
+    const auto text = moves({{"src/till.ts", kTill}, {"justfile", "run:\n  node src/till.ts\n"}},
+                            "src/till.ts", "src/desk.ts", {line});
+    EXPECT_EQ(text.find(line), text.rfind(line)) << text;
 }
 
 // What goes along is still beside it.

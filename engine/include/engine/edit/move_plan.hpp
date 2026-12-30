@@ -34,8 +34,8 @@ struct PathMove {
 /// Where `path` is after `moves`.
 std::string path_after(const std::vector<PathMove>& moves, std::string_view path);
 
-/// `src/till.d.ts` for `src/till.js`, which TypeScript reads for it where it is there; empty for
-/// what is no plain script.
+/// What a type checker reads in place of `path` where it is there: `src/till.d.ts` for
+/// `src/till.js`, `app/till.pyi` for `app/till.py`; empty: there is no such file for it.
 std::string declarations_of(std::string_view path);
 
 /// Whether an import of `language` names a file, so that a move of one is planned here.
@@ -103,10 +103,14 @@ struct MovePlan {
     std::vector<PathMention> own;
     std::vector<PathMention> mentions;
     std::size_t more_mentions = 0;
+    /// Files that no index reads and that have its name in them, with the reason as `code`.
+    std::vector<PathMention> not_read;
     /// Files not searched for them when the time was up.
     std::size_t unsearched = 0;
-    /// Not every directory was looked at for symbolic links to what moves.
+    /// Not every directory was looked at for symbolic links to what moves, and for these: the
+    /// directories that a write was staged in, of a call at work or of one that was stopped.
     bool links_unread = false;
+    std::vector<std::string> stagings;
     /// Set: nothing else here means anything.
     std::optional<MoveRefusal> refusal;
     /// A file whose text was not to be had; the same.

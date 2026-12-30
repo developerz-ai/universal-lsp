@@ -36,6 +36,12 @@ public:
     /// `std::fmt`, `App\Models\User`. False when it may be the workspace's. From any thread.
     bool outside(std::string_view spec, std::string_view language);
 
+    /// Python: whether module `spec`, which the file at `path` imports, whose facts those are, is
+    /// one that a package here has not, by which it is none of outside(): it was moved, and who
+    /// imports it not yet. From any thread.
+    bool lacks(std::string_view path, const analysis::extract::FileFacts& facts,
+               std::string_view spec);
+
     /// Whether a file that imports file `file` as a whole hands that module on as a value,
     /// `{ ...till }` or `run(till)`: what it has is then a member of whatever took it. By the text
     /// of those files, comments too (module_values.cpp). From any thread.
@@ -44,6 +50,7 @@ public:
     const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
+    const PathWords& paths();
     /// A package, module or type of the workspace is called `word` (normalized).
     bool scope_named(std::string_view word) const;
     /// Something in the workspace may be called `parts` (normalized).

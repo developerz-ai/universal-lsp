@@ -292,6 +292,16 @@
     (#not-any-of? @_k "alias" "import" "require" "use" "defmodule" "defprotocol" "defimpl")
   (arguments (alias) @name)) @reference.type
 (call target: (dot) (arguments (alias) @name)) @reference.type
+; `defimpl Shop, for: Till`, `for: [Till, Desk]`: the modules that it gives the protocol.
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments
+    (keywords
+      (pair
+        key: (keyword) @_f (#eq? @_f "for: ")
+        value: [(alias) @name (list (alias) @name)])))) @reference.type
+; The module a function is called of: `Till.open(1)`, `Desk.Till.open(1)`, `&Till.open/1`.
+(call target: (dot left: (alias) @name right: (identifier))) @reference.read
 ; `defdelegate f(x), to: Repo`: a read, because the hints take `to: Repo` after a
 ; type reference for an annotation of a variable `to`.
 (call
@@ -417,3 +427,10 @@
   @definition.macro
   (#any-of? @_k "defmacro" "defmacrop")
   (#not-any-of? @name "when" "\\\\"))
+
+; `use Shop.Till` runs it.
+(call
+  target: (identifier) @_k
+  (arguments . (call target: (identifier) @definition.implicit))
+  (#eq? @_k "defmacro")
+  (#eq? @definition.implicit "__using__"))

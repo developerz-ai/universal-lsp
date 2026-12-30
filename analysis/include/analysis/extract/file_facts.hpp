@@ -122,8 +122,8 @@ struct Refs {
     /// to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's. Of a call
     /// in Elixir and Erlang the arguments and one (passed()), in C# and Kotlin the types it writes
-    /// (kTypesWritten). Of a read behind_colons(), in Python and of a type kReadThere, kReadLate.
-    /// Of a base of ECMAScript base_is_value(), of a read there checked_against().
+    /// (kTypesWritten). Of a read behind_colons() and checked_against(), in Python and of a type
+    /// kReadThere, kReadLate, elsewhere of one heads_own_block(). Of a base base_is_value().
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const {
@@ -224,26 +224,26 @@ struct Imports {
     std::vector<std::uint8_t> reexport;
     /// kConditional when an attribute may leave the statement out of the build (Rust
     /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
-    /// macro is given it (FileFacts::given), which may do so too. kCalled of ECMAScript's
-    /// `import("bun")`: a call or a type, and no statement of the file. kDefault of its
-    /// `import d from "bun"`: a name with none in `exported_names` is the module's default.
+    /// macro is given it (FileFacts::given), which may too. kCalled of ECMAScript's
+    /// `import("bun")`: a call or a type, no statement. kDefault of its `import d from "bun"`: a
+    /// name with none in `exported_names` is the module's default. kRelative of a path from no root
+    /// (Ruby's `require_relative`).
     std::vector<std::uint8_t> conditional;
     static constexpr std::uint8_t kConditional = 1;
     static constexpr std::uint8_t kGiven = 2;
     static constexpr std::uint8_t kCalled = 4;
     static constexpr std::uint8_t kDefault = 8;
-    /// The module a restricted re-export shows its names in, as a Rust path:
-    /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
-    /// for any other statement, `pub(self) use` too (a private one).
+    static constexpr std::uint8_t kRelative = 16;
+    /// The module a restricted re-export shows its names in, as a Rust path: `super` for
+    /// `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty for any other statement.
     std::vector<StrRef> restriction;
     /// Where the statement is visible: the block, function body or class it is
     /// in (extract/import_scopes.cpp). Empty: the whole file, or a namespace's
     /// (C#, PHP), which the resolver reads from the definitions. What it binds
     /// is visible where bound_visible says.
     std::vector<Span> visible;
-    /// Per bound name, where it is visible: the statement's `visible`, but for a
-    /// Python name declared `global` (the whole file) or `nonlocal` (the
-    /// function around) in the function the statement is in.
+    /// Per bound name, where it is visible: the statement's `visible`, but for a Python name that
+    /// the function around declares `global` (the whole file) or `nonlocal` (the function outside).
     std::vector<Span> bound_visible;
     /// 1 when the statement holds in every file of the project (C# `global using`).
     std::vector<std::uint8_t> project_wide;

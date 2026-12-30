@@ -49,7 +49,7 @@ ulsp_add_test(analysis_file_facts_golden_test
 ulsp_add_test(analysis_file_facts_test
     SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
             nested_spans_test.cpp signatures_test.cpp half_typed_script_test.cpp test_titles_test.cpp
-            python_names_test.cpp
+            python_names_test.cpp quoted_types_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -214,6 +214,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
             package_targets_test.cpp
             resolve_package_exports_test.cpp resolve_block_items_test.cpp
+            resolve_block_heads_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
             resolve_imported_chains_test.cpp resolve_imported_values_test.cpp
@@ -237,6 +238,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_python_bound_test.cpp resolve_python_values_test.cpp
             resolve_python_lists_test.cpp resolve_python_annotations_test.cpp
             resolve_python_arms_test.cpp resolve_python_cls_test.cpp
+            resolve_python_quoted_test.cpp
             resolve_decorators_test.cpp resolve_python_roots_test.cpp
             resolve_python_given_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
@@ -259,6 +261,13 @@ ulsp_add_test(analysis_declaration_order_test
 target_compile_definitions(analysis_declaration_order_test PRIVATE
     ULSP_ANALYSIS_TESTS="${CMAKE_CURRENT_SOURCE_DIR}"
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
+# The same files in two orders: guards who is asked first of several.
+ulsp_add_test(analysis_load_order_test
+    SOURCES load_order_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_load_order_test PRIVATE
+    ULSP_ANALYSIS_TESTS="${CMAKE_CURRENT_SOURCE_DIR}")
 
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp resolve_go_imports_test.cpp

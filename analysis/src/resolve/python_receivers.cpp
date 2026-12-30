@@ -141,6 +141,7 @@ Outcome PythonUses::or_above(const Outcome& o, SymRef owner, std::string_view na
 Outcome PythonUses::of_guessed_bases(std::vector<SymRef> classes, bool above, std::string_view name,
                                      RefContext context) {
     constexpr std::size_t most = 32; // classes; more are no list of candidates
+    classes = in_own_order(in_.ws_, std::move(classes));
     std::vector<SymRef> found;
     const auto add = [](std::vector<SymRef>& all, std::span<const SymRef> more) {
         std::ranges::copy_if(more, std::back_inserter(all), [&](SymRef each) {
@@ -153,7 +154,7 @@ Outcome PythonUses::of_guessed_bases(std::vector<SymRef> classes, bool above, st
                                             : in_.direct_members(each, name, context, false);
         add(found, own);
         if (own.empty()) { // else it hides those above
-            add(classes, in_.python_super().named_bases(each));
+            add(classes, in_own_order(in_.ws_, in_.python_super().named_bases(each)));
         }
     }
     auto either = Outcome::of(std::move(found), graph::Provenance::heuristic);

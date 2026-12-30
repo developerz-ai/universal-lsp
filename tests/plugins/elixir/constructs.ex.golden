@@ -62,7 +62,7 @@ def module Shop.Macros @33:1-52:4 name@33:11-33:22 sig="defmodule Shop.Macros do
   def macro Shop.Macros.private_macro @40:3-40:36 name@40:13-40:26 vis=private sig="defmacrop private_macro(x), do: x"
   def macro Shop.Macros.is_side @42:3-42:63 name@42:12-42:19 sig="defguard is_side(value) when is_number(value) and value >= 0"
   def macro Shop.Macros.is_small @43:3-43:44 name@43:13-43:21 vis=private sig="defguardp is_small(value) when value < 10"
-  def macro Shop.Macros.__using__ @45:3-51:6 name@45:12-45:21 sig="defmacro __using__(opts) do"
+  def macro Shop.Macros.__using__ @45:3-51:6 name@45:12-45:21 mods=implicit sig="defmacro __using__(opts) do"
     def constant Shop.Macros.__using__.limit @49:7-49:40 name@49:8-49:13 sig="@limit unquote(opts[:limit] || 8)"
 def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
   def constant Shop.Store.limit @65:3-65:11 name@65:4-65:9 sig="@limit 8"
@@ -89,10 +89,12 @@ def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Looku
   def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref read side @7:26-7:30 in=Shop.Shape.t recv=__MODULE__
 ref read name @7:41-7:45 in=Shop.Shape.t recv=__MODULE__
-ref inherit Shop.Area @21:9-21:18
+ref type Shop.Area @21:9-21:18
+ref type Shop.Shape @21:25-21:35 own_block
 ref write side @23:43-23:47 in=Shop.Area.Shop.Shape.scale recv=shape
 ref read side @23:55-23:59 in=Shop.Area.Shop.Shape.scale recv=shape
 ref write message @30:40-30:47 in=Shop.Error.exception recv=__MODULE__
+ref read Keyword @30:49-30:56 in=Shop.Error.exception
 ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword passes=2
 ref call is_number @42:32-42:41 in=Shop.Macros.is_side passes=1
 ref type Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
@@ -105,23 +107,33 @@ ref call sigil_w @66:11-66:12 in=Shop.Store.names passes=2
 ref read id @70:21-70:23 in=Shop.Store.Entry recv=__MODULE__
 ref read Map @74:32-74:35 in=Shop.Store.size
 ref read Map @75:38-75:41 in=Shop.Store.fetch!
+ref read GenServer @77:35-77:44 in=Shop.Store.start_link
 ref call start_link @77:45-77:55 in=Shop.Store.start_link recv=GenServer passes=3
 ref type GenServer @79:9-79:18 in=Shop.Store
+ref read Map @81:11-81:14 in=Shop.Store.init
 ref call new @81:15-81:18 in=Shop.Store.init recv=Map passes=1
 ref call is_integer @85:50-85:60 in=Shop.Store.handle_call passes=1
+ref read Map @86:14-86:17 in=Shop.Store.handle_call
 ref call get @86:18-86:21 in=Shop.Store.handle_call recv=Map passes=2
 ref call is_list @95:32-95:39 in=Shop.Store.total passes=1
+ref read Keyword @96:13-96:20 in=Shop.Store.total
 ref call get @96:21-96:24 in=Shop.Store.total recv=Keyword passes=3
+ref read Enum @101:8-101:12 in=Shop.Store.total
 ref call map @101:13-101:16 in=Shop.Store.total recv=Enum passes=2
+ref read Area @101:18-101:22 in=Shop.Store.total
 ref call area @101:23-101:27 in=Shop.Store.total recv=Area passes=1
+ref read Enum @102:8-102:12 in=Shop.Store.total
 ref call map @102:13-102:16 in=Shop.Store.total recv=Enum passes=2
+ref read Enum @103:8-103:12 in=Shop.Store.total
 ref call reduce @103:13-103:19 in=Shop.Store.total recv=Enum passes=3
 ref call fetch @107:26-107:31 in=Shop.Store.load passes=1
 ref type Entry @108:11-108:16 in=Shop.Store.load
 ref read shape @108:17-108:22 in=Shop.Store.load recv=Entry
 ref call unless_nil @109:7-109:17 in=Shop.Store.load passes=2
+ref read Logger @110:9-110:15 in=Shop.Store.load
 ref call info @110:16-110:20 in=Shop.Store.load recv=Logger passes=1
 ref type Err @113:23-113:26 in=Shop.Store.load
+ref read GenServer @120:10-120:19 in=Shop.Store.fetch
 ref call call @120:20-120:24 in=Shop.Store.fetch recv=GenServer passes=2
 ref type Entry @122:8-122:13 in=Shop.Store.fetch
 ref read names @126:32-126:37 in=Shop.Store.names
@@ -137,6 +149,8 @@ import "__MODULE__.Entry" @61:3-61:25 names=Entry in @1491-3206
 import "Logger" @62:3-62:17 in @1516-3206
 
 ## edges
+constructs.ex -references[resolved]-> constructs.ex:Shop.Area
+constructs.ex -references[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Area.Shop.Shape.area -overrides[resolved]-> constructs.ex:Shop.Area.area
 constructs.ex:Shop.Area.Shop.Shape.scale -overrides[resolved]-> constructs.ex:Shop.Area.scale
 constructs.ex:Shop.Area.Shop.Shape.scale -reads_candidate[heuristic of 1]-> constructs.ex:Shop.Shape.side
@@ -155,3 +169,4 @@ constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Error
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Store.Entry
 constructs.ex:Shop.Store.names -reads[resolved]-> constructs.ex:Shop.Store.names
 constructs.ex:Shop.Store.total -calls[resolved]-> constructs.ex:Shop.Area.area
+constructs.ex:Shop.Store.total -reads[resolved]-> constructs.ex:Shop.Area

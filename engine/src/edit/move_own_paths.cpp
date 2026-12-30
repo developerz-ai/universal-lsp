@@ -8,6 +8,8 @@
 #include "engine/core/utf8.hpp"
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <system_error>
 
 namespace ulsp::edit::detail {
@@ -19,12 +21,94 @@ bool in_a_path(char c) {
            u >= 0x80U || std::string_view("_-./@~+").find(c) != std::string_view::npos;
 }
 
+bool in_a_name(char c) {
+    return in_a_path(c) ? c != '/' && c != '@' && c != '~' && c != '+' : c == ':' || c == '\\';
+}
+
+/// How many directories above that of the file `code` is, which ends with it: 0 for `__dirname`, 1
+/// for `dirname(__DIR__)` and `dirname(dirname(__FILE__))`. nullopt: it is none of the file's.
+std::optional<std::size_t> climbs(std::string_view code) {
+    constexpr std::array<std::string_view, 8> words{
+        "__dirname",  "__DIR__",  "__dir__",  "import.meta.dirname", // directories, then the file
+        "__filename", "__FILE__", "__file__", "import.meta.filename"};
+    constexpr std::size_t window = 160; // a bundle is one line
+    code.remove_prefix(code.size() - std::min(code.size(), window));
+    std::size_t at = std::string_view::npos;
+    std::size_t end = 0;
+    bool file = false;
+    for (std::size_t w = 0; w < words.size(); ++w) {
+        const auto found = code.rfind(words.at(w));
+        if (found != std::string_view::npos && found + words.at(w).size() > end) {
+            at = found;
+            end = found + words.at(w).size();
+            file = w >= words.size() / 2;
+        }
+    }
+    if (at == std::string_view::npos) {
+        return std::nullopt;
+    }
+    std::size_t up = 0;
+    auto before = code.substr(0, at);
+    for (auto rest = code.substr(end); !rest.empty(); rest.remove_prefix(1)) {
+        const char c = rest.front();
+        if (c == ')') { // of a call around it, whose name stands before
+            while (before.ends_with(' ')) {
+                before.remove_suffix(1);
+            }
+            if (!before.ends_with('(')) {
+                return std::nullopt;
+            }
+            before.remove_suffix(1);
+            const auto whole = before;
+            while (!before.empty() && in_a_name(before.back())) {
+                before.remove_suffix(1);
+            }
+            up += whole.ends_with("dirname") ? 1U : 0U;
+        } else if (c >= '2' && c <= '9') { // `dirname(__DIR__, 2)`
+            up += static_cast<std::size_t>(c - '1');
+        } else if (c != ' ' && c != ',') {
+            return std::nullopt;
+        }
+    }
+    return !file ? std::optional(up) : up == 0 ? std::nullopt : std::optional(up - 1);
+}
+
+/// What climbs() says of the code before the string at `quote`, which it is put together with.
+std::optional<std::size_t> joined_to(std::string_view text, std::size_t line, std::size_t quote) {
+    auto code = text.substr(line, quote - line);
+    const auto trim = [&] {
+        while (code.ends_with(' ')) {
+            code.remove_suffix(1);
+        }
+    };
+    trim();
+    if (!code.ends_with('+') && !code.ends_with('.')) {
+        return std::nullopt;
+    }
+    code.remove_suffix(1);
+    trim();
+    return climbs(code);
+}
+
 class OwnPaths {
 public:
     OwnPaths(const Layouts& layouts, const std::filesystem::path& root, std::string_view from,
              const analysis::extract::FileFacts* facts)
         : layouts_(layouts), root_(root), from_(from), to_(path_after(layouts.moves, from)),
           facts_(facts) {}
+
+    /// The same of a path that is put behind the directory `up` above that of the file.
+    bool parts(std::string_view path, std::size_t up) const {
+        std::string from_here;
+        for (; up != 0; --up) {
+            from_here += "../";
+        }
+        path.remove_prefix(std::min(path.find_first_not_of('/'), path.size()));
+        from_here += path;
+        const auto old = joined(directory_of(from_), from_here);
+        return !path.empty() && old && is_there(*old) &&
+               joined(directory_of(to_), from_here) != path_after(layouts_.moves, *old);
+    }
 
     /// Whether `path`, a string of the file, names something else or nothing from its new place.
     bool parts(std::string_view path) const {
@@ -89,11 +173,19 @@ void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
     std::size_t told = std::string_view::npos; // the last line that is listed
     for (auto at = text.find_first_of(open); at != std::string_view::npos;
          at = text.find_first_of(open, at + 1)) {
-        auto end = at + 1;
+        auto begin = at + 1;
+        std::optional<std::size_t> up; // it is behind a directory of the file
+        if (const auto code = text.substr(begin, 160);
+            code.starts_with("${") || code.starts_with("#{")) { // `${__dirname}/data.txt`
+            const auto brace = code.find('}');
+            up = brace == std::string_view::npos ? std::nullopt : climbs(code.substr(2, brace - 2));
+            begin += up ? brace + 1 : 0;
+        }
+        auto end = begin;
         while (end < text.size() && in_a_path(text[end])) {
             ++end;
         }
-        const auto said = text.substr(at + 1, end - at - 1);
+        const auto said = text.substr(begin, end - begin);
         // `q.html#top` and `./work?url`: up to there it is a path.
         const auto rest = text.find_first_of("\"'`()\n", end);
         const char last = end < text.size() ? text[end] : '\0';
@@ -112,7 +204,10 @@ void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
             facts != nullptr && std::ranges::any_of(facts->imports.range, [&](const auto& range) {
                 return range.bytes.begin <= at && at < range.bytes.end;
             });
-        if (line == told || judged || !own.parts(said)) {
+        if (said.starts_with('/') && !up) {
+            up = joined_to(text, line, at);
+        }
+        if (line == told || judged || !(up ? own.parts(said, *up) : own.parts(said))) {
             continue;
         }
         told = line;

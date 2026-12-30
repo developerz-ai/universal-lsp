@@ -3,6 +3,7 @@
 #include "engine/core/path_encoding.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <system_error>
 #include <utility>
 
@@ -27,11 +28,38 @@ std::optional<std::string> python_path(std::string_view importer, std::string_vi
     return joined(directory_of(importer), up + rest);
 }
 
-std::optional<std::string> place_of(std::string_view importer, std::string_view spec,
-                                    ImportStyle style) {
-    return style == ImportStyle::python ? python_path(importer, spec)
-                                        : joined(directory_of(importer), path_in(spec, style));
+std::optional<std::string> place_of(const ImportText& text, ImportStyle style) {
+    const auto spec = text.spec.substr(is_from_here(text) ? kHere.size() : 0);
+    return style == ImportStyle::python ? python_path(text.importer, spec)
+                                        : joined(directory_of(text.importer), path_in(spec, style));
 }
+
+namespace {
+
+/// `require_relative "till"` and `__DIR__ . "/till.php"` are of a place, as `./till` is.
+bool is_a_place(const ImportText& text) {
+    return text.spec.starts_with('.') || text.relative || is_from_here(text);
+}
+
+/// The path that the URL `spec` says: `./a b.js` for `./a%20b.js?v=2#top`.
+std::string url_path(std::string_view spec) {
+    spec = spec.substr(0, spec.find_first_of("#?", 1)); // `#till` is a name
+    std::string out;
+    for (std::size_t i = 0; i < spec.size(); ++i) {
+        unsigned value = 0;
+        const auto* const digits = spec.data() + i + 1;
+        if (spec[i] == '%' && i + 2 < spec.size() &&
+            std::from_chars(digits, digits + 2, value, 16).ptr == digits + 2) {
+            out += static_cast<char>(value);
+            i += 2;
+        } else {
+            out += spec[i];
+        }
+    }
+    return out;
+}
+
+} // namespace
 
 ImportText Leads::text_of(const FileFacts& facts, std::uint32_t row, std::string_view importer,
                           std::span<const std::string_view> taken) {
@@ -40,6 +68,7 @@ ImportText Leads::text_of(const FileFacts& facts, std::uint32_t row, std::string
             .spec = facts.str(facts.imports.spec[row]),
             .taken = taken,
             .angled = analysis::resolve::is_angled(facts, row),
+            .relative = analysis::resolve::is_relative(facts, row),
             .facts = &facts};
 }
 
@@ -55,20 +84,20 @@ Lead Leads::lead(const ImportFiles& files, ImportText text, ImportStyle style, b
     }
     Lead out{files.named(text), {}};
     if (out.files.empty() && by_path) {
-        out.at = place_of(text.importer, text.spec, style).value_or("");
+        out.at = place_of(text, style).value_or("");
     }
     return out;
 }
 
-/// `./till` is of a place. So is `till` where a file that is not indexed is beside the importer.
-bool Leads::by_path(std::string_view importer, std::string_view spec, ImportStyle style) const {
-    if (spec.starts_with('.')) {
+/// So is `till` where a file that is not indexed is beside the importer.
+bool Leads::by_path(const ImportText& text, ImportStyle style) const {
+    if (is_a_place(text)) {
         return true;
     }
     if (style != ImportStyle::include && style != ImportStyle::path) {
         return false;
     }
-    const auto path = joined(directory_of(importer), spec);
+    const auto path = joined(directory_of(text.importer), text.spec);
     std::error_code ignored;
     return path && !path->empty() &&
            std::filesystem::exists(root_ / core::path_from_utf8(*path), ignored);
@@ -95,7 +124,7 @@ bool Leads::same(Lead is, const Lead& due, const ImportText& text, ImportStyle s
                });
     });
     if (is.files.empty() && before != 0 && !due.at.empty()) {
-        is.at = place_of(text.importer, text.spec, style).value_or("");
+        is.at = place_of(text, style).value_or("");
     }
     return is == due;
 }
@@ -114,6 +143,23 @@ bool Leads::reads(std::string_view spec, std::string_view importer, const Lead& 
     return style != ImportStyle::include ||
            include_way(spec, now(importer), is.files[0], layouts_.project_after) <=
                include_way(spec, importer, was.files[0], layouts_.project);
+}
+
+std::string Leads::named_as_url(const ImportText& text, ImportStyle style, const Lead& was) const {
+    const auto path = path_in(text.spec, style);
+    auto meant = text;
+    const auto said = url_path(path);
+    meant.spec = said;
+    if (!was.files.empty() || !is_url(text.facts->language) || said == path) {
+        return {};
+    }
+    const auto files = lead(layouts_.before, meant, style, false).files;
+    if (files.size() != 1 || now(files[0]) == files[0]) {
+        return {};
+    }
+    // With its directory it goes as a place does, whatever stands behind it.
+    const auto then = url_path(was.at.empty() ? "" : now(was.at));
+    return !then.empty() && now(files[0]).starts_with(then) ? std::string{} : files[0];
 }
 
 std::string Leads::parted(const Lead& was) const {
@@ -142,7 +188,7 @@ namespace {
 /// PHP's `use` names a class, and a class is found by what is declared (place_refusal).
 bool of_a_file(const FileFacts& facts, std::span<const std::string_view> taken) {
     return facts.language != "php" || taken.empty() ||
-           std::ranges::find(taken, "__DIR__") != taken.end();
+           std::ranges::find(taken, kHere) != taken.end();
 }
 
 } // namespace
@@ -157,10 +203,19 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
         if (text.spec.empty() || !of_a_file(facts, taken)) {
             continue;
         }
-        const bool place = there != importer && by_path(importer, text.spec, style);
-        auto was = lead(layouts_.before, text, style, place || text.spec.starts_with('.'));
+        const bool place = there != importer && by_path(text, style);
+        auto was = lead(layouts_.before, text, style, place || is_a_place(text));
         if (auto why = style == ImportStyle::script ? parted(was) : std::string{}; !why.empty()) {
             out.push_back({row, std::move(was), {}, std::move(why)});
+            continue;
+        }
+        if (const auto file = named_as_url(text, style, was); !file.empty()) {
+            out.push_back({row,
+                           std::move(was),
+                           {},
+                           "it names " + file +
+                               " by an escape or with a fragment or query, which are not "
+                               "followed"});
             continue;
         }
         auto due = expected(was);

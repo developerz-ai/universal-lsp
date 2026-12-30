@@ -6,6 +6,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/quoted_types.hpp"
 #include "analysis/parse/tree_walk.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "import_scopes.hpp"
@@ -358,8 +359,9 @@ private:
 };
 
 /// Whether a value read stands as one does in an annotation: `Till | None`, `Optional[Till]`,
-/// `[Till, int]`, `Till.Kind`, `x: m.Till`, `-> m.Till`. The text says no of nearly each, and a
-/// parent costs a walk down the tree: 1.3 % of a first index of Django. Not told behind a comment.
+/// `[Till, int]`, `Till.Kind`, `x: m.Till`, `-> m.Till`, `"m.Till"`. The text says no of nearly
+/// each, and a parent costs a walk down the tree: 1.3 % of a first index of Django. Not told behind
+/// a comment.
 bool read_as_a_type(Text source, TSNode name) {
     constexpr int most = 8; // names before the one: a longer path is no annotation
     auto before = skip_back(source, ts_node_start_byte(name), space);
@@ -371,8 +373,8 @@ bool read_as_a_type(Text source, TSNode name) {
     const auto after = skip_fwd(source, ts_node_end_byte(name), space);
     const char last = before == 0 ? '\0' : source[before - 1];
     const char next = after < source.size() ? source[after] : '\0';
-    return last == '|' || next == '|' || (behind && (last == ':' || last == '>')) ||
-           (Text("[,:>").find(last) != Text::npos && Text("],.[").find(next) != Text::npos);
+    return last == '|' || next == '|' || (behind && Text(":>\"'").find(last) != Text::npos) ||
+           (Text("[,:>\"'").find(last) != Text::npos && Text("],.[\"'").find(next) != Text::npos);
 }
 
 } // namespace
@@ -396,7 +398,8 @@ std::uint8_t in_annotation(std::string_view source, TSNode name, RefContext cont
         if (is != "type" && is != "generic_type" && is != "type_parameter" &&
             is != "binary_operator" && is != "subscript" && is != "attribute" && is != "list" &&
             is != "parenthesized_expression") {
-            const bool late = postponed || is == "type_alias_statement";
+            const bool late = postponed || is == "type_alias_statement" ||
+                              (is == "assignment" && parse::QuotedTypes::made(around, source));
             return !typed ? std::uint8_t{0} : late ? kReadLate : kReadThere;
         }
         around = parse::parent_of(around);

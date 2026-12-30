@@ -1,0 +1,160 @@
+#include "index/elixir_files.hpp"
+
+#include "analysis/graph/vocabulary.hpp"
+#include "analysis/parse/time_limit.hpp"
+#include "engine/core/error.hpp"
+#include "engine/core/hash.hpp"
+#include "index/elixir_aliases.hpp"
+#include "index/file_text.hpp"
+#include "index/name_subject.hpp"
+#include "index/parse_budget.hpp"
+
+#include <algorithm>
+#include <memory_resource>
+#include <optional>
+#include <utility>
+
+namespace ulsp::indexer {
+
+using analysis::extract::DefKind;
+using analysis::extract::FileFacts;
+using analysis::extract::kNone;
+using analysis::graph::NodeKind;
+using analysis::index::Row;
+using analysis::index::SymbolTable;
+
+bool elixir_module(const SymbolTable& t, Row row) {
+    return t.language(row) == "elixir" &&
+           (t.kind[row] == NodeKind::module || t.kind[row] == NodeKind::interface);
+}
+
+bool module_name(std::string_view name, bool dots) {
+    bool first = true;
+    for (const char c : name) {
+        const bool upper = c >= 'A' && c <= 'Z';
+        const bool other = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+        if (first ? !upper : !(upper || other || (dots && c == '.'))) {
+            return false;
+        }
+        first = c == '.';
+    }
+    return !first;
+}
+
+RenamedModule::RenamedModule(const IndexSnapshot& snap, std::uint32_t node,
+                             std::string_view new_name)
+    : name(snap.symbols().name(snap.graph().ref(node).row)), renamed(new_name),
+      whole(snap.symbols().qualified_name(snap.graph().ref(node).row)),
+      now(whole.substr(0, whole.size() - std::min(name.size(), whole.size())) + renamed) {
+    const auto& t = snap.symbols();
+    for (const auto twin : snap.graph().entity(node)) {
+        const Row own = snap.graph().ref(twin).row;
+        for (const Row each : snap.rows_of_file(snap.row_file(own))) {
+            auto around = t.parent[each];
+            while (around != SymbolTable::kNoRow && around != own) {
+                around = t.parent[around];
+            }
+            if (around == own && elixir_module(t, each)) {
+                inside.emplace(t.qualified_name(each));
+            }
+        }
+    }
+}
+
+bool RenamedModule::takes_along(std::string_view module) const {
+    for (auto end = module.size(); end != std::string_view::npos && end > whole.size();
+         end = module.rfind('.', end - 1)) {
+        if (inside.contains(module.substr(0, end))) {
+            return true;
+        }
+    }
+    return module == whole;
+}
+
+bool ElixirFiles::holds_code(const FileRecord& record) {
+    return !record.is_config() && (record.language() == "elixir" || record.language() == "heex");
+}
+
+ModulePlaces ElixirFiles::places(const FileRecord& record, std::string_view text) const {
+    analysis::parse::TimeLimit limit(kNamesTime);
+    auto read = module_places(language(record), snap_.languages(), text, scan_.stop);
+    if (!read) {
+        unread(record);
+    }
+    return std::move(*read);
+}
+
+std::shared_ptr<const FileFacts> ElixirFiles::facts(const FileRecord& record,
+                                                    std::string_view text) const {
+    if (core::hash128(text) == record.content) {
+        return record.extracted->full();
+    }
+    analysis::parse::TimeLimit limit(kNamesTime);
+    auto extracted =
+        analysis::extract::extract_file_facts(language(record), text,
+                                              {.registry = &snap_.languages(),
+                                               .stop = scan_.stop,
+                                               .scratch = std::pmr::get_default_resource(),
+                                               .skip = {}});
+    if (!extracted) {
+        unread(record);
+    }
+    return std::make_shared<const FileFacts>(std::move(extracted.value()));
+}
+
+std::vector<HandedAlias> ElixirFiles::handed() const {
+    std::set<HandedAlias> out;
+    for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
+        const auto& record = *snap_.files()[file];
+        if (!holds_code(record) || !binds_a_part(record.extracted->surface())) {
+            continue;
+        }
+        const FileText text(scan_, record.path);
+        const auto now = facts(record, text.view());
+        const ElixirAliases aliases(*now, text.view());
+        std::optional<ModulePlaces> read; // for its quotes, once a statement may be in one
+        for (const auto& each : aliases.all()) {
+            if (each.statement == kNone || !within_module(subject_.whole, each.whole)) {
+                continue;
+            }
+            const auto around = analysis::extract::definition_at(*now, each.statement);
+            const auto kind = around == kNone ? DefKind::module : now->defs.kind[around];
+            if (!read && (kind == DefKind::macro || kind == DefKind::function)) {
+                read = places(record, text.view());
+            }
+            const bool quoted = read && read->quoted(each.statement);
+            out.insert({std::string(each.name), each.whole, each.given, quoted ? file : kNone});
+        }
+    }
+    return {out.begin(), out.end()};
+}
+
+void ElixirFiles::unread(const FileRecord& record) const {
+    throw core::BudgetExceeded("indexer::ElixirFiles",
+                               "'" + record.path +
+                                   "' could not be read in time to tell how it names '" +
+                                   subject_.whole + "'",
+                               "nothing was written; ask again");
+}
+
+const analysis::parse::Language& ElixirFiles::language(const FileRecord& record) const {
+    const auto* found = snap_.languages().find(record.language());
+    if (found == nullptr) {
+        unread(record);
+    }
+    return *found;
+}
+
+bool ElixirFiles::binds_a_part(const FileFacts& facts) const {
+    const auto dotted = "." + subject_.whole + ".";
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        const auto last = last_part(facts.str(facts.imports.spec[i]));
+        if (facts.imports.bound_count[i] != 0 &&
+            dotted.find("." + std::string(last) + ".") != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace ulsp::indexer

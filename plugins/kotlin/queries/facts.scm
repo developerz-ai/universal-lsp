@@ -268,3 +268,13 @@
   (modifiers (function_modifier) @_operator)
   (simple_identifier) @definition.implicit)
   (#eq? @_operator "operator"))
+
+; What starts a program: `fun main()` outside every class, and one that is Java's `static main`.
+(source_file
+  (function_declaration "fun" . (simple_identifier) @definition.implicit)
+  (#eq? @definition.implicit "main"))
+((function_declaration
+  (modifiers (annotation (user_type (type_identifier) @_static)))
+  "fun" . (simple_identifier) @definition.implicit)
+  (#eq? @_static "JvmStatic")
+  (#eq? @definition.implicit "main"))

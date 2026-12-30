@@ -2,6 +2,7 @@
 // (member_writes.hpp).
 #include "analysis/extract/type_hints.hpp"
 #include "member_writes.hpp"
+#include "outcome.hpp"
 #include "paths.hpp"
 #include "records.hpp"
 #include "workspace.hpp"
@@ -62,16 +63,23 @@ public:
         ws_.join_those_with(thing);
         bool here = false; // else it is the library's, which may be a base of the class
         bool type = false;
+        std::vector<SymRef> values;
         for (const auto& e : ws_.names.by_name(thing)) {
-            const auto& there = ws_.records[e.ref.file];
-            const auto& defs = there.surface().defs;
-            if (e.family != family_ || defs.parent[e.ref.def] != kNone) {
+            if (e.family != family_ ||
+                ws_.records[e.ref.file].surface().defs.parent[e.ref.def] != kNone) {
                 continue;
             }
             here = true;
-            type = type || extract::names_type(e.kind);
-            if (!extract::names_type(e.kind) &&
-                shares_type(there, there.surface().str(defs.type[e.ref.def]), depth)) {
+            if (extract::names_type(e.kind)) {
+                type = true;
+            } else {
+                values.push_back(e.ref);
+            }
+        }
+        for (const auto value : in_own_order(ws_, std::move(values))) {
+            const auto& there = ws_.records[value.file];
+            const auto& facts = there.surface();
+            if (shares_type(there, facts.str(facts.defs.type[value.def]), depth)) {
                 return true;
             }
         }
@@ -244,18 +252,24 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
     const auto family = ws.records[home].family;
     const auto klass = ws.strings.intern(member.klass);
     const bool python = spoken == ws.strings.intern("python");
+    const auto compared = [&](FileId file, Sid on) { // by the type engine; or the class is none
+        return member.klass.empty() || (file == home && (on == klass || member.klass == "?"));
+    };
     std::optional<Relations> relations;
-    const auto may_be = [&](FileId file, Sid on, bool thing) {
-        if (member.klass.empty() || (file == home && (on == klass || member.klass == "?"))) {
-            return false; // of no class, or what the type engine compared
+    // Asks in the order of the names, whoever has them: those before the one that may be the class
+    // are waited for too.
+    const auto any_may_be = [&](std::vector<Sid> names, const auto& may_be) {
+        if (names.empty()) {
+            return false;
         }
-        if (member.klass == "?") {
-            return true;
-        }
+        std::ranges::sort(names, {}, [&](Sid each) { return ws.strings.str(each); });
+        const auto again = std::ranges::unique(names);
+        names.erase(again.begin(), again.end());
         if (!relations) {
             relations.emplace(ws, family, reads, klass, asked);
         }
-        return thing ? relations->shares_thing(on) : relations->share(on);
+        auto& with = *relations;
+        return std::ranges::any_of(names, [&](Sid each) { return may_be(with, each); });
     };
     // In Python what is of no class is a variable of the module. What is written on an object that
     // nobody tells the class of is taken for no write of what a method gives its own, as a type
@@ -273,17 +287,26 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
                                     MemberWrite{.member = name, .on = unknown}))) {
         return WrittenBy::another;
     }
+    std::vector<Sid> written_on;
     for (const auto& w : ws.member_writes.writers(name)) { // all of them, now
         if (MemberWrite::of_class(w.on) && ws.records[w.file].speech == spoken &&
-            may_be(w.file, w.on, python)) {
-            return WrittenBy::another;
+            !compared(w.file, w.on)) {
+            written_on.push_back(w.on);
         }
+    }
+    const bool nameless = member.klass == "?"; // then any other may be the one
+    if (nameless ? !written_on.empty()
+                 : any_may_be(std::move(written_on), [&](Relations& with, Sid on) {
+                       return python ? with.shares_thing(on) : with.share(on);
+                   })) {
+        return WrittenBy::another;
     }
     // A class below gives the member a value of its own (`api = Fake()` in its body, a Ruby
     // `@api` its methods set), or a method. In a base it is what the class gives anew; but a
     // Ruby method there writes the one variable both have.
     const bool ruby = spoken == ws.strings.intern("ruby");
     const bool lua = spoken == ws.strings.intern("lua");
+    std::vector<Sid> declared_in;
     for (const auto& e : ws.names.by_name(name)) {
         if (e.family != family) {
             continue;
@@ -300,10 +323,15 @@ WrittenBy written(Workspace& ws, FileId home, const Member& member, Sid reads,
             }
             continue;
         }
-        const auto on = there.def_name[parent];
-        if (may_be(e.ref.file, on, false) && (ruby || !relations || !relations->below(on))) {
-            return WrittenBy::another;
+        if (!compared(e.ref.file, there.def_name[parent])) {
+            declared_in.push_back(there.def_name[parent]);
         }
+    }
+    if (nameless ? !declared_in.empty()
+                 : any_may_be(std::move(declared_in), [&](Relations& with, Sid on) {
+                       return (ruby || !with.below(on)) && with.share(on);
+                   })) {
+        return WrittenBy::another;
     }
     return given && written_on_any(ws, name, MemberWrite::object, spoken, home, 1)
                ? WrittenBy::stranger

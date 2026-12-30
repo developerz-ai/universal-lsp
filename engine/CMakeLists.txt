@@ -332,8 +332,11 @@ add_library(ulsp_index
     src/edit/move_plan.cpp
     src/edit/move_python.cpp
     src/edit/move_refusals.cpp
+    src/edit/move_respell.cpp
     src/edit/move_script.cpp
+    src/edit/python_package.cpp
     src/edit/reindent.cpp
+    src/edit/stagings.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -371,7 +374,12 @@ add_library(ulsp_index
     src/index/file_refs.cpp
     src/index/file_tables.cpp
     src/index/files_ahead.cpp
+    src/index/elixir_aliases.cpp
+    src/index/elixir_files.cpp
     src/index/known_words.cpp
+    src/index/module_places.cpp
+    src/index/module_spellings.cpp
+    src/index/namespace_ends.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
@@ -380,6 +388,8 @@ add_library(ulsp_index
     src/index/asked_arity.cpp
     src/index/base_names.cpp
     src/index/callers.cpp
+    src/index/contracts.cpp
+    src/index/own_blocks.cpp
     src/index/impact.cpp
     src/index/gone_definitions.cpp
     src/index/gone_uses.cpp
@@ -387,6 +397,7 @@ add_library(ulsp_index
     src/index/handles.cpp
     src/index/index_layout.cpp
     src/index/indexed_rust.cpp
+    src/index/fixed_names.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp
@@ -407,6 +418,7 @@ add_library(ulsp_index
     src/index/name_handed_on.cpp
     src/index/python_files.cpp
     src/index/name_attributes.cpp
+    src/index/name_modules.cpp
     src/index/name_runs.cpp
     src/index/name_bindings.cpp
     src/index/name_clauses.cpp
@@ -515,6 +527,7 @@ add_library(ulsp_index
     src/lsp/rename_callers.cpp
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
+    src/lsp/rename_modules.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
     src/lsp/rename_sites.cpp
@@ -552,6 +565,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
+    src/mcp/tools/rename_modules.cpp
     src/mcp/tools/rename_sites.cpp
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/rename_taken.cpp

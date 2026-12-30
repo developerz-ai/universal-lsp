@@ -73,6 +73,7 @@ enum class RoleKind : std::uint8_t {
     import_project,
     import_source,
     import_prefix,
+    import_relative,
     import_name,
     import_names,
     import_wildcard,
@@ -138,8 +139,7 @@ public:
     /// keeps where each of its snippets is, a program where each that it quotes is.
     void enter(const parse::InjectionRegion& region, std::string_view language, bool document);
 
-    /// Some use added since find_locals may mean a local variable, or a
-    /// router's name a variable of its own.
+    /// A use added since find_locals may mean a local variable, or a router's name one of its own.
     bool asks_for_locals() const {
         return !maybe_local_.empty() || !bound_types_.empty() || routes_.names_routers();
     }
@@ -241,8 +241,7 @@ private:
     /// leave, so none resolves to an outer name the local hides.
     static void drop_local_writes(FileFacts& f, const Rows& rows);
     /// Go, Java, Scala: `row.id` of a variable `row` that no binding tells the type of reads no
-    /// field of a type `row`, of this file or another: its receiver becomes `?row`, which names
-    /// nothing.
+    /// field of a type `row`, here or elsewhere: its receiver becomes `?row`, which names nothing.
     void hide_untyped_locals(FileFacts& f, Interner& intern, const Rows& rows) const;
     /// Python: adds to those `self.side` in a class that has no base and assigns it, for it
     /// is the instance's own and no other class's `side`; with a base it is a kOwnAttribute.
@@ -260,8 +259,8 @@ private:
     /// `import m` binds is a module's: a member of it is meant, never `m`.
     std::optional<std::pmr::unordered_set<std::string_view>> nameable(std::string_view language,
                                                                       const Rows& rows) const;
-    // collector_refs.cpp
-    std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more) const;
+    std::uint32_t extended_type(const FileFacts& f, TSNode owner, TSNode more,
+                                std::uint32_t around) const; // own_block_heads.cpp
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
     void add_imports(FileFacts& f, Interner& intern);
@@ -343,6 +342,7 @@ private:
         TSNode of{};           // the source its match, or its part, has; may be null
         TSNode part{};         // what its row is about: @import.part, else as part_imports() says
         std::string_view exported{}; // what the module calls `name`: the @name beside it, if any
+        bool relative = false;       // @import.relative: from the file's own directory alone
     };
 
     /// A name in an `@import.part`.

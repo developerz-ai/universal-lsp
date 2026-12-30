@@ -1,14 +1,16 @@
-// TypeScript's types that no name says: one written in place, `{ scene: Scene }`, a member of
+// The types that no name says. TypeScript's: one written in place, `{ scene: Scene }`, a member of
 // another, `App["scene"]`, what a function returns, `ReturnType<typeof make>`, and several at
-// once, `A & { at: Date }` (intersections.cpp).
+// once, `A & { at: Date }` (intersections.cpp). And Python's `"Till | None"`.
 #ifndef ULSP_ANALYSIS_SRC_TYPES_UNNAMED_TYPES_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_UNNAMED_TYPES_HPP
 
+#include "analysis/parse/quoted_types.hpp"
 #include "analysis/support/strings.hpp"
 #include "analysis/types/term.hpp"
 
 #include <tree_sitter/api.h>
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -29,6 +31,8 @@ public:
     /// `ReturnType<typeof make>`, `InstanceType<typeof App>`: the type that `name` works out of
     /// what `arguments` holds; kNoId for any other name.
     TermId worked_out(std::string_view name, TSNode arguments, int depth);
+    /// Python's `string`, read as it would be without its quotes; unknown for one that is no type.
+    TermId quoted(TSNode string, int depth);
     /// The alias `n` of a type that has a name or a shape of its own: what is written in place in
     /// it has members with types, whoever reads them.
     void of_alias(TSNode n, const NodeRule& r, int depth);
@@ -45,7 +49,8 @@ private:
     TermId member_of(TSNode n, int depth);
 
     Generator* walk_;
-    FlatMap<const void*, TermId> in_place_; // by the id of the node
+    std::optional<parse::QuotedTypes> quoted_; // once there is one
+    FlatMap<const void*, TermId> in_place_;    // by the id of the node
 };
 
 } // namespace detail

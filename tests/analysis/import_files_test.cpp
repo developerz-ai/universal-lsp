@@ -72,6 +72,59 @@ TEST(PhpIncludes, InParenthesesAreImportsToo) {
               std::string::npos);
 }
 
+// Ruby looks for it beside the file and nowhere else: from the load path it is a LoadError.
+TEST(RubyRequires, ARelativeOneIsOfTheFilesOwnDirectory) {
+    const Files files{{"lib/desk/till.rb", "require_relative \"dep\"\n"},
+                      {"lib/dep.rb", "class Dep; end\n"},
+                      {"app/dep.rb", "class Dep; end\n"},
+                      {"dep.rb", "class Dep; end\n"}};
+    EXPECT_EQ(edges(files).find("-imports["), std::string::npos) << edges(files);
+    auto beside = files;
+    beside["lib/desk/dep.rb"] = "class Dep; end\n";
+    EXPECT_NE(edges(beside).find("lib/desk/till.rb -imports[resolved]-> lib/desk/dep.rb\n"),
+              std::string::npos)
+        << edges(beside);
+    auto loaded = files;
+    loaded["lib/desk/till.rb"] = "require \"dep\"\n";
+    EXPECT_NE(edges(loaded).find("lib/desk/till.rb -imports[resolved]-> lib/dep.rb\n"),
+              std::string::npos)
+        << edges(loaded);
+}
+
+// What a module is run for has no name, and is needed all the same.
+TEST(ScriptRequires, OfEveryForm) {
+    for (const std::string code :
+         {"require('./till');", "try { require('./till'); } catch {}", "if (x) require('./till');",
+          "require(`./till`);", "const { open } = require(`./till`);", "import(`./till`);",
+          "module.require('./till');", "const till = module.require('./till');"}) {
+        for (const std::string file : {"src/main.js", "src/main.ts", "src/main.tsx"}) {
+            const auto found =
+                edges({{file, code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
+            EXPECT_NE(found.find(file + " -imports[resolved]-> src/till.js\n"), std::string::npos)
+                << code << "\n"
+                << found;
+        }
+    }
+    for (const std::string code :
+         {"require(`./${name}`);", "require(name);", "shop.require('./till');",
+          "function load(require) { require('./till'); }",
+          "function load(module) { module.require('./till'); }"}) {
+        const auto found = edges(
+            {{"src/main.js", code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
+        EXPECT_EQ(found.find("-imports["), std::string::npos) << code << "\n" << found;
+    }
+}
+
+TEST(ScriptRequires, OfJsonThatComesLater) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin());
+    test::load(g, {{"src/main.js", "const cfg = require('./cfg');\n"}});
+    test::feed(g, "src/cfg.json", "{\"a\": 1}\n");
+    g.settle();
+    const auto found = test::reference_edges(g);
+    EXPECT_NE(found.find("src/main.js -imports[resolved]-> src/cfg.json\n"), std::string::npos)
+        << found;
+}
+
 class ImportFilesTest : public ::testing::Test {
 protected:
     static Paths named(const resolve::ImportFiles& files, std::string_view language,
@@ -100,6 +153,44 @@ TEST_F(ImportFilesTest, AreThoseOfTheLayoutThatIsAsked) {
         EXPECT_EQ(named(after, "typescript", "src/a.ts", spec), Paths{}) << spec;
     }
     EXPECT_EQ(named(after, "typescript", "src/a.ts", "@/shop/till"), Paths{"src/shop/till.ts"});
+}
+
+// A pattern puts its `*` into each of its targets: of `other.ts` it makes other.ts.js, which no
+// build has made of other.ts.
+TEST_F(ImportFilesTest, OfAPackageAreNamedAsItsPatternSays) {
+    ASSERT_TRUE(project_.set(
+        "package.json", R"({"name":"shop","exports":{"./utils/*":{"types":"./dist/utils/*.d.ts",)"
+                        R"("default":"./dist/utils/*.js"},"./main":"./dist/main.d.ts"}})"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    files.add("src/utils/other.ts");
+    files.add("src/main.ts");
+    for (const char* importer : {"app/a.ts", "app/a.js"}) {
+        const auto* language =
+            std::string_view(importer).ends_with(".ts") ? "typescript" : "javascript";
+        EXPECT_EQ(named(files, language, importer, "shop/utils/other"),
+                  Paths{"src/utils/other.ts"});
+        EXPECT_EQ(named(files, language, importer, "shop/utils/other.ts"), Paths{});
+        EXPECT_EQ(named(files, language, importer, "shop/main"), Paths{"src/main.ts"});
+    }
+}
+
+// Node tries `.json` after `.js`, and both before a directory. A compiler asks for the ending, so
+// in its files a directory is meant before.
+TEST_F(ImportFilesTest, OfAScriptMayBeJsonWithoutItsEnding) {
+    const auto with = [&](std::string_view importer, const std::vector<const char*>& paths) {
+        resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+        for (const char* path : paths) {
+            files.add(path);
+        }
+        return named(files, importer.ends_with(".ts") ? "typescript" : "javascript", importer,
+                     "./cfg");
+    };
+    for (const char* importer : {"src/a.js", "src/a.ts"}) {
+        EXPECT_EQ(with(importer, {"src/cfg.json"}), Paths{"src/cfg.json"}) << importer;
+        EXPECT_EQ(with(importer, {"src/cfg.json", "src/cfg.js"}), Paths{"src/cfg.js"}) << importer;
+    }
+    EXPECT_EQ(with("src/a.js", {"src/cfg.json", "src/cfg/index.js"}), Paths{"src/cfg.json"});
+    EXPECT_EQ(with("src/a.ts", {"src/cfg.json", "src/cfg/index.ts"}), Paths{"src/cfg/index.ts"});
 }
 
 TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {

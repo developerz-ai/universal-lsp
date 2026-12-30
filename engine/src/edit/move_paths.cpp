@@ -63,14 +63,29 @@ void add(std::vector<std::string>& out, std::string spec) {
     }
 }
 
-/// With `./` where `like` had it. PHP looks for `till.php` in other places than for `./till.php`,
-/// so there what went up a directory gets it too.
-std::string dotted_like(std::string_view like, const std::string& path, std::string_view language) {
-    const bool dotted = like.starts_with("./") || (language == "php" && like.starts_with('.'));
-    return dotted && !path.starts_with("../") ? "./" + path : path;
+/// With `./` where `like` had it.
+std::string dotted_like(std::string_view like, const std::string& path) {
+    return like.starts_with("./") && !path.starts_with("../") ? "./" + path : path;
 }
 
 } // namespace
+
+bool is_from_here(const analysis::resolve::ImportText& text) {
+    return text.language == "php" && std::ranges::find(text.taken, kHere) != text.taken.end();
+}
+
+std::string php_path(const analysis::resolve::ImportText& was, const std::string& path) {
+    const bool up = path.starts_with("../");
+    if (is_from_here(was) || (up && !was.spec.starts_with('.'))) {
+        return std::string(kHere) + "/" + path;
+    }
+    return was.spec.starts_with('.') && !up ? "./" + path : path;
+}
+
+bool is_url(std::string_view language) noexcept {
+    return import_style(language) == ImportStyle::script || language == "html" ||
+           language == "css" || language == "scss";
+}
 
 std::optional<std::string> joined(std::string_view dir, std::string_view path) {
     std::vector<std::string_view> parts;
@@ -135,8 +150,7 @@ std::vector<std::string> include_spellings(const StaleImport& import, const Layo
     const auto spec = import.was.spec;
     const auto& project = layouts.project;
     const auto old_dir = directory_of(import.was.importer);
-    const auto beside = dotted_like(spec, relative_to(directory_of(import.importer), import.now),
-                                    import.was.language);
+    const auto beside = dotted_like(spec, relative_to(directory_of(import.importer), import.now));
     std::vector<std::string> out;
     const auto from = [&](std::string_view dir) {
         if (const auto rest = below(import.now, dir)) {
@@ -167,14 +181,10 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
         return {};
     }
     std::string spec(import.was.spec);
-    constexpr std::string_view here = "__DIR__";
-    const bool from_here = import.was.language == "php" &&
-                           std::ranges::find(import.was.taken, here) != import.was.taken.end();
     std::vector<std::string> same; // found as it was, by the same rule
     std::vector<std::string> other;
-    if (from_here) { // `__DIR__ . '/till.php'`
-        const auto path = relative_to(directory_of(import.importer), import.now);
-        return {std::string(here) + "/" + path};
+    if (is_from_here(import.was)) {
+        return {php_path(import.was, relative_to(directory_of(import.importer), import.now))};
     }
     for (const auto& resolver : language->spec().imports.resolvers) {
         const auto slashed = [&](std::string text) {
@@ -199,7 +209,7 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
         };
         const bool relative = resolver.kind == plugin::ResolverKind::relative;
         const bool from_top = spec.starts_with('/'); // a page's `/js/till.js`
-        if (relative && from_top) {
+        if ((relative && from_top) || (!relative && import.was.relative)) {
             continue;
         }
         auto roots = relative ? std::vector<std::string>{std::string(directory_of(import.importer))}
@@ -230,7 +240,8 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
                     said.erase(at, 1);
                 }
                 if (relative) {
-                    said = dotted_like(spec, said, import.was.language);
+                    said = import.was.language == "php" ? php_path(import.was, said)
+                                                        : dotted_like(spec, said);
                 }
                 said.insert(0, from_top ? "/" : "");
                 const bool as_before = old_path && *old_path + suffix == import.target;

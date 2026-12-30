@@ -31,5 +31,6 @@ import "legacy/helpers.pl" @8:1-8:28
 literal env_var "SHOP_REGION" @21:17-21:28
 
 ## edges
+Accounts.pm -references[resolved]-> Accounts.pm:Shop::Accounts
 Accounts.pm:find -calls[resolved]-> Accounts.pm:new
 Accounts.pm:greet -calls[resolved]-> Accounts.pm:_display_name

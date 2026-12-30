@@ -226,13 +226,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     // the names they can use bare.
     std::map<Pass, std::vector<std::size_t>> passes;
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
-    ThroughBases through(snap, scan);
+    ScanTime time(scan);
+    ThroughBases through(snap, scan, time);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
     // A budget goes to the files in their order: each has to know what those before it took.
     core::Helpers helpers(budget.endless() ? scan.threads : 1);
-    ScanTime time(scan);
     ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
     const auto files_of = [&](std::string_view group) {

@@ -214,3 +214,23 @@
 ; the name is the more specific reference.
 (field_access field: (identifier) @name) @reference.read
 (assignment_expression left: (field_access field: (identifier) @name)) @reference.write
+
+; What starts a program: `public static void main(String[] args)`, and since Java 25 `void main()`.
+((method_declaration
+  type: (void_type)
+  name: (identifier) @definition.implicit
+  parameters: (formal_parameters
+    .
+    [
+      (formal_parameter type: (array_type element: (type_identifier) @_s))
+      (formal_parameter type: (type_identifier) @_s dimensions: (dimensions))
+      (spread_parameter (type_identifier) @_s)
+    ]
+    .))
+  (#eq? @definition.implicit "main")
+  (#eq? @_s "String"))
+((method_declaration
+  type: (void_type)
+  name: (identifier) @definition.implicit
+  parameters: (formal_parameters "(" . ")"))
+  (#eq? @definition.implicit "main"))

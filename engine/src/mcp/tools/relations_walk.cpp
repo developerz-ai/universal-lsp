@@ -78,7 +78,8 @@ Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
             continue;
         }
         const bool both = direction == "overrides";
-        auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
+        // All the references of what is asked about, and from there on who uses what.
+        auto edges = !in && !both ? g.entity_out(n) : d == 0 ? uses.uses_of(n) : uses.users_of(n);
         if (in && d == 0) {
             indexer::settle_together(snap, group, edges);
         }

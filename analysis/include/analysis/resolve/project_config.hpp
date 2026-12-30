@@ -1,6 +1,6 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
 // (`baseUrl`, `paths`, `customConditions`, `extends`, `files`, `include`, `exclude`), package.json
-// (`name`, `exports`, `imports`, `main`), composer.json (PSR-4 `autoload`) and
+// (`name`, `type`, `exports`, `imports`, `main`), composer.json (PSR-4 `autoload`) and
 // compile_commands.json (include directories).
 // Never a compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
@@ -119,6 +119,8 @@ struct PackageJson {
     std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
+    /// `"type": "module"`: Node reads its `.js` files as modules, whose paths have their ending.
+    bool modules = false;
     /// Names of `exports` and `imports` that stand for no file: `"./internal/*": null`.
     std::vector<std::string> closed;
 

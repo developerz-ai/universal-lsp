@@ -235,7 +235,12 @@ private:
     mutable std::vector<std::uint32_t> used_in_;
 };
 
-/// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
+/// The last part of the name of module `row`, by which code may call it (index/name_modules.cpp):
+/// `Braces` of Elixir's `Shop.Desk.Braces`. "" for one that is no path, or always written whole.
+std::string_view module_part(const IndexSnapshot& snap, analysis::index::Row row);
+
+/// The other words that may mean `subject`: module_part(), and those that a framework runs it for
+/// (plugin.lua `runs`), `perform_later` of `perform`.
 std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
 /// What Ruby's setter `total=` is to the getter `total` of the same class: true where one word

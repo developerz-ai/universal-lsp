@@ -121,17 +121,7 @@
 (case_pattern (dotted_name . (identifier) @name @reference.read @reference.local . (identifier)))
 (case_pattern (dotted_name (identifier) . (identifier) @name .)) @reference.read
 (type (identifier) @name) @reference.type
-; `till: "Till"`, `-> "Till"`, `List["Till"]`: a name in a string, for what is defined further
-; down. What `Literal["asc"]` and `Annotated[int, "text"]` have in one is a value.
-([
-  (typed_parameter type: (type (string (string_content) @name)))
-  (typed_default_parameter type: (type (string (string_content) @name)))
-  (assignment type: (type (string (string_content) @name)))
-  (function_definition return_type: (type (string (string_content) @name)))
-  (generic_type
-    (identifier) @_of (#not-any-of? @_of "Literal" "Annotated")
-    (type_parameter (type (string (string_content) @name))))
-] @reference.type (#match? @name "^[A-Za-z_][A-Za-z0-9_]*$"))
+; What stands in quotes there is read as if it did not (extract/python_quoted.hpp).
 
 ; pytest / unittest naming.
 ((function_definition name: (identifier) @name) @test (#match? @name "^test"))

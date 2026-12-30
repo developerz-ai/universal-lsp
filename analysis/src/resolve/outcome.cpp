@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -12,6 +13,26 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
+
+std::vector<SymRef> in_own_order(Workspace& ws, std::vector<SymRef> targets) {
+    const auto before = [&](SymRef a, SymRef b) {
+        if (a.file != b.file) {
+            return ws.files.path(a.file) < ws.files.path(b.file);
+        }
+        if (a.def == extract::kNone || b.def == extract::kNone) { // the file itself is the first
+            return a.def != b.def && a.def == extract::kNone;
+        }
+        const auto& facts = ws.records[a.file].surface();
+        const auto place = [&](std::uint32_t def) {
+            return std::tuple{facts.str(facts.defs.qualified_name[def]), facts.defs.kind[def], def};
+        };
+        return place(a.def) < place(b.def);
+    };
+    if (targets.size() > 1) {
+        std::ranges::sort(targets, before);
+    }
+    return targets;
+}
 
 void Outcome::demote() {
     closed = false;

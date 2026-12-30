@@ -246,6 +246,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         ClosedSets(*this).of_places(o);
         return o;
     }
+    members = in_own_order(ws_, std::move(members));
     const auto named_members = members.size();
     // What the package itself declares, no import on demand hides (JLS 6.4.1). In Kotlin one may
     // still have the function that takes a call the package's cannot.

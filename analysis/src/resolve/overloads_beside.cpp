@@ -124,6 +124,7 @@ void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& 
     if (!swift && (record.language != "csharp" || !partial(cls) || partial(target))) {
         return;
     }
+    std::vector<SymRef> others;
     for (const auto& e : in_.ws_.names.by_qname(record.def_qname[target.def])) {
         in_.ws_.candidates_examined.step();
         if (e.ref == target || e.family != record.family || !in_.reachable(e)) {
@@ -136,10 +137,13 @@ void Overloads::add_other_parts(SymRef target, SymRef cls, std::vector<SymRef>& 
                             CSharpProjects::Kin::none) {
             continue;
         }
+        others.push_back(e.ref);
+    }
+    for (const auto other : in_own_order(in_.ws_, std::move(others))) {
         // `void IDoor.Open() {}` takes what the `Open()` of another part takes, and is not it.
-        if (stands_beside(e.ref, swift ? found : std::vector<SymRef>{}) &&
-            std::ranges::find(found, e.ref) == found.end()) {
-            found.push_back(e.ref);
+        if (stands_beside(other, swift ? found : std::vector<SymRef>{}) &&
+            std::ranges::find(found, other) == found.end()) {
+            found.push_back(other);
         }
     }
 }
@@ -152,8 +156,9 @@ bool Overloads::constructs(std::string_view language, Sid name) const {
 }
 
 std::vector<SymRef> Overloads::with_inherited(std::span<const SymRef> targets) const {
-    std::vector<SymRef> found(targets.begin(), targets.end());
-    for (const auto target : targets) {
+    auto found = in_own_order(in_.ws_, {targets.begin(), targets.end()});
+    for (std::size_t i = 0; i < targets.size(); ++i) {
+        const auto target = found[i];
         const auto& there = in_.rec(target.file);
         // C++ hides what a base has of the name.
         if (target.def == kNone || !overloads_by_type(there.language) || there.language == "cpp" ||

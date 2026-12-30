@@ -104,7 +104,7 @@ std::optional<std::vector<SymRef>> RubyLookup::called(const std::string& whole,
             classes.push_back(e.ref);
         }
         if (inside.empty()) {
-            return classes;
+            return in_own_order(ws_, std::move(classes));
         }
     }
 }

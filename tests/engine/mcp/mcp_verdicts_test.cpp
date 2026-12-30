@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -253,8 +254,12 @@ TEST_F(EngineMcpVerdicts, ALongListOfUsersNamesEachPathOnce) {
     EXPECT_FALSE(has(r, "function user1 (core/users.py:")) << r.text;
     // Each page has the path of its first line, and is written as the others are.
     const auto first = call("relations", R"({"handle":"hub","limit":13})");
-    ASSERT_FALSE(first.next().empty()) << first.text;
-    const auto rest = call("relations", first.next().back().arguments);
+    const auto calls = first.next();
+    const auto more = std::ranges::find_if(calls, [](const auto& one) {
+        return one.tool == "relations" && one.arguments.find("\"cursor\"") != std::string::npos;
+    });
+    ASSERT_NE(more, calls.end()) << first.text;
+    const auto rest = call("relations", more->arguments);
     EXPECT_TRUE(has(rest, "\ncore/users.py\n  1 calls  function user1 :")) << rest.text;
     // A short list has a place a line that stands alone.
     const auto few = call("relations", R"({"handle":"gate/far.py:load"})");

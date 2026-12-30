@@ -286,10 +286,14 @@ struct InPlace {
 constexpr InPlace in_place(std::string_view type) noexcept {
     type.remove_prefix(kInPlace.size());
     const bool before = type.starts_with('-');
+    // Behind the sign or the colon, and no further: `{}:+9:16 scene2()` has a path behind it.
     const auto number = [](std::string_view digits) {
         std::int64_t out = 0;
-        for (const char c : digits.substr(0, 12)) {
-            out = c < '0' || c > '9' ? out : out * 10 + (c - '0');
+        for (const char c : digits.substr(std::min(digits.size(), std::size_t{1}), 11)) {
+            if (c < '0' || c > '9') {
+                break;
+            }
+            out = out * 10 + (c - '0');
         }
         return out;
     };

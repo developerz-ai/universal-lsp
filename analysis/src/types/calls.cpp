@@ -102,32 +102,48 @@ bool Solver::late_self(TermId object, TermId result, std::uint32_t index) {
     return false;
 }
 
-bool Solver::open(TermId result) const {
-    const auto shape = store_.shallow_const(result);
-    const Term& t = store_.term(shape);
-    return t.kind == TermKind::var || (builtins_.python_mro && null_like(shape)) ||
-           (builtins_.copies && t.kind == TermKind::nominal && t.name == builtins_.promise &&
-            t.count == 1 && open(store_.args(shape).front()));
+bool Solver::open(TermId result) {
+    auto shape = store_.shallow(result);
+    while (builtins_.copies && store_.term(shape).kind == TermKind::nominal &&
+           store_.term(shape).name == builtins_.promise && store_.term(shape).count == 1) {
+        if (!step()) {
+            return true; // nothing more is told
+        }
+        shape = store_.shallow(store_.args(shape).front());
+    }
+    return store_.term(shape).kind == TermKind::var || (builtins_.python_mro && null_like(shape));
 }
 
 TermId Solver::apart(TermId list) {
-    const Term t = store_.term(list);
-    if (t.kind != TermKind::nominal || t.name != builtins_.array || t.count != 1) {
-        return list;
+    // `const b = [a]; const c = [b]; ...`: a list in a list is as deep as the file is long, so
+    // inwards in a loop, a step each, and out again.
+    std::vector<TermId> around;
+    for (;;) {
+        const Term t = store_.term(list);
+        if (t.kind != TermKind::nominal || t.name != builtins_.array || t.count != 1) {
+            break;
+        }
+        const auto element = store_.args(list).front();
+        const Term held = store_.term(element);
+        const auto shape = store_.shallow(element);
+        // Of one that holds anything a read says nothing (Doubts::elements); one with no shape yet
+        // gets it from whoever has one.
+        if (held.kind != TermKind::var || doubts_.elements.contains(held.name) ||
+            shape == store_.unknown() || store_.term(shape).kind == TermKind::var || !step()) {
+            break;
+        }
+        around.push_back(list);
+        list = shape;
     }
-    const auto element = store_.args(list).front();
-    const Term held = store_.term(element);
-    const auto shape = store_.shallow(element);
-    // Of one that holds anything a read says nothing (Doubts::elements); one with no shape yet gets
-    // it from whoever has one.
-    if (held.kind != TermKind::var || doubts_.elements.contains(held.name) ||
-        shape == store_.unknown() || store_.term(shape).kind == TermKind::var) {
-        return list;
+    for (; !around.empty(); around.pop_back()) {
+        const auto element = store_.args(around.back()).front();
+        const auto own = store_.fresh_var(level_);
+        bind(store_.term(own).name, list,
+             store_.var(store_.find(store_.term(element).name)).reason);
+        doubts_.parts.emplace_back(element, own);
+        list = store_.with_args(around.back(), std::array{own});
     }
-    const auto own = store_.fresh_var(level_);
-    bind(store_.term(own).name, apart(shape), store_.var(store_.find(held.name)).reason);
-    doubts_.parts.emplace_back(element, own);
-    return store_.with_args(list, std::array{own});
+    return list;
 }
 
 bool Solver::give(const Constraint& c, std::uint32_t index, TermId result) {

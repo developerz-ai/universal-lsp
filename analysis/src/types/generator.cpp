@@ -206,6 +206,7 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
                 t = canonical[out.size()];
             } else if (!bounded) {
                 t = store_.fresh_var(solver_.level());
+                solver_.doubts().type_parameters.insert(store_.term(t).name);
             }
             scopes_.back().type_params.insert_or_assign(std::string(text(name)), t);
             out.push_back(t);

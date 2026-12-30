@@ -193,6 +193,11 @@ void Solver::join(VarId rx, VarId ry, std::uint32_t reason) {
     if ((bx == kNoId) != (by == kNoId)) {
         const auto unbound = bx == kNoId ? rx : ry;
         const auto bound = bx == kNoId ? by : bx;
+        if (bound != unknown && doubts_.type_parameters.contains(unbound)) {
+            link(rx, ry, reason);
+            poison(store_.find(rx), reason); // `T` and a `Row`
+            return;
+        }
         if (bound != unknown && occurs_and_adjust(unbound, bound)) {
             link(rx, ry, reason);
             infinite(store_.find(rx), bound, reason);

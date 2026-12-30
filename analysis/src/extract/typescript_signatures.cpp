@@ -115,7 +115,6 @@ public:
     /// no such name (`string`), empty for any other: it is not told. `handed`: it is what a
     /// function is called with, where a type parameter is whatever the call makes of it.
     std::string type(TSNode node, bool handed, int depth = 0) const {
-        constexpr int kDeepest = 12;
         if (ts_node_is_null(node) || depth > kDeepest) {
             return {};
         }
@@ -174,15 +173,7 @@ public:
                 out.add(type(written, handed, depth + 1), any);
                 continue;
             }
-            for (const TSNode each : parse::named_children(tuple)) { // `[Auth, ...Handler[]]`
-                if (ts_node_is_extra(each)) {
-                    continue;
-                }
-                const bool rest = type_of(each) == "rest_type";
-                const auto noted = rest ? first_child(each) : field(each, "type");
-                out.add(type(ts_node_is_null(noted) ? each : noted, handed, depth + 1),
-                        rest || type_of(field(each, "name")) == "rest_pattern"); // `...all: A[]`
-            }
+            spread(out, tuple, handed, depth);
         }
         return out;
     }
@@ -210,6 +201,27 @@ public:
     }
 
 private:
+    static constexpr int kDeepest = 12;
+
+    /// `[Auth, ...Handler[]]`, each in its place; and what a tuple in it holds, `...[Auth, Run]`.
+    void spread(ParameterList& out, TSNode tuple, bool handed, int depth) const {
+        for (const TSNode each : parse::named_children(tuple)) {
+            if (ts_node_is_extra(each)) {
+                continue;
+            }
+            const bool rest = type_of(each) == "rest_type";
+            const auto noted = rest ? first_child(each) : field(each, "type");
+            const bool any =
+                rest || type_of(field(each, "name")) == "rest_pattern"; // `...all: A[]`
+            const auto inner = rest ? noted : first_child(noted);
+            if (any && depth < kDeepest && type_of(inner) == "tuple_type") {
+                spread(out, inner, handed, depth + 1);
+                continue;
+            }
+            out.add(type(ts_node_is_null(noted) ? each : noted, handed, depth + 1), any);
+        }
+    }
+
     struct Free {
         std::string_view name;
         TSNode bound;

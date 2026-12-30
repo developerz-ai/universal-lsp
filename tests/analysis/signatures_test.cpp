@@ -129,6 +129,10 @@ TEST(Signatures, TypeScriptTakesATupleForSoManyParameters) {
         {"function f(...args: [Auth, ...string[]]) {}", "(Auth,...);"},
         // Which place the last has, the call says.
         {"function f(...args: [...Handler[], Auth]) {}", "(...Array<|<Handler,Auth>>);"},
+        {"function f(...args: [...[Auth, Handler], Row]) {}", "(Auth,Handler,Row);"},
+        {"function f(...args: [Row, ...all: [b: Auth, ...Handler[]]]) {}",
+         "(Row,Auth,...Array<Handler>);"},
+        {"function f(...args: [...[...Handler[]], Auth]) {}", "(...Array<|<Handler,Auth>>);"},
         {"function f(...args: [Auth, ...Handler[], Handler]) {}", "(Auth,...Array<Handler>);"},
         {"function f(...args: [Auth, ...Handlers, Handler]) {}", "(Auth,...);"},
         {"interface f { (h: A): void; (...h: [B, ...A[]]): void }", "(|<A,B>,...Array<A>);"},

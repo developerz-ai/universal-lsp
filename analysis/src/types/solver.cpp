@@ -38,7 +38,7 @@ std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, Term
 std::uint32_t Solver::agree(std::span<const TermId> values, TermId result, const Provenance& why,
                             bool returned) {
     const auto index = add_call(result, values, result, why, ConstraintKind::agree);
-    log_[index].member = returned ? 1 : 0;
+    log_[index].member = returned ? kReturned : 0;
     return index;
 }
 
@@ -105,6 +105,9 @@ void Solver::link(VarId a, VarId b, std::uint32_t reason) {
     c.parent = root;
     c.origin = root;
     c.reason = reason;
+    if (doubts_.type_parameters.contains(child)) {
+        doubts_.type_parameters.insert(root);
+    }
     changed(a);
     changed(b);
 }
@@ -205,6 +208,9 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
                 absorb(r, other, reason); // poisoned: still met, still decomposed
             } else if (bound != kNoId) {
                 pairs_.push_back({.a = flat_binding(r), .b = other, .owner = r});
+            } else if (other != store_.unknown() && doubts_.type_parameters.contains(r)) {
+                poison(r, reason); // `T` and a `Row`: two shapes, as in any conflict
+                absorb(r, other, reason);
             } else if (other == store_.unknown() || !occurs_and_adjust(r, other)) {
                 bind(r, other, reason); // unknown needs no occurs check
             } else {
@@ -242,7 +248,15 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
     }
 }
 
+bool Solver::type_parameter(TermId t) {
+    const Term& term = store_.term(store_.shallow(t));
+    return term.kind == TermKind::var && doubts_.type_parameters.contains(term.name);
+}
+
 void Solver::flows(TermId a, TermId b, std::uint32_t reason, bool typed) {
+    if (type_parameter(b)) {
+        return; // declared, as any other is that a value flows into
+    }
     if (store_.term(store_.shallow(b)).kind == TermKind::var || shares_shape(a, b)) {
         typed ? meet(a, b, reason) : unify(a, b, reason);
     }
@@ -344,11 +358,42 @@ void Solver::finish() {
         return;
     }
     told_ = true;
-    for (const auto i : late_) {
-        if (wakeup_.state[i] == Wakeup::State::parked) {
-            wakeup_.state[i] = Wakeup::State::ready;
-            wakeup_.ready.push(i);
+    // What a constraint that waits would give: `this.b()`, whose `b` gives `this.a()`. Of any
+    // other variable nothing is ever said: a type parameter, a name that is given no value.
+    FlatSet<VarId> awaited;
+    for (std::uint32_t i = 0; i < log_.size(); ++i) {
+        const auto kind = log_[i].kind;
+        const Term& out = store_.term(store_.shallow(log_[i].b));
+        if (waiting(i) && out.kind == TermKind::var && kind != ConstraintKind::flows &&
+            kind != ConstraintKind::member_write) {
+            awaited.insert(out.name);
         }
+    }
+    const auto in_turn = [&](const Constraint& c) {
+        const auto result = store_.shallow(c.b);
+        for (std::uint32_t k = 0; k < c.count; ++k) {
+            const auto p = parts(call_args_[c.first + k]);
+            if (std::ranges::any_of(p.rest, [&](TermId m) {
+                    const Term& t = store_.term(m);
+                    return t.kind == TermKind::var && m != result && !awaited.contains(t.name);
+                })) {
+                return false;
+            }
+        }
+        return true;
+    };
+    for (const auto i : late_) {
+        if (wakeup_.state[i] != Wakeup::State::parked) {
+            continue;
+        }
+        if (log_[i].kind == ConstraintKind::agree) {
+            if (!in_turn(log_[i])) {
+                continue; // `return x;`, a `T`: what else it returns says nothing of that one
+            }
+            log_[i].member = kReturnedInTurn;
+        }
+        wakeup_.state[i] = Wakeup::State::ready;
+        wakeup_.ready.push(i);
     }
     solve();
 }
@@ -365,6 +410,9 @@ bool Solver::try_waiting(std::uint32_t index) {
     case ConstraintKind::flows: {
         const auto sb = store_.shallow(c.b);
         const auto sa = store_.shallow(c.a);
+        if (type_parameter(c.b)) {
+            return true; // `held: T`: what is written there does not say what `T` is
+        }
         // A variable side waits: an unknown slot takes the value's type when
         // the solver is stuck (solve()); an unknown value is never typed from
         // its slot, but is checked once something else gives it a shape.

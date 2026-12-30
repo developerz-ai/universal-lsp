@@ -103,7 +103,7 @@ void Generator::receiver_method(TSNode n, const NodeRule& r, TSNode receiver, in
         site(instance, SiteKind::name, self);
     }
     TermId result = kNoId;
-    const auto f = function(n, r, kNoId, depth, &result, true);
+    const auto f = function(n, r, kNoId, depth, &result);
     pop_scope();
     if (extension) {
         self_.pop_back();

@@ -136,8 +136,7 @@ private:
     TermId bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
                        int depth);
     void named_function(TSNode n, const NodeRule& r, int depth);
-    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
-                    bool method = false);
+    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result);
     /// Declares the parameters; returns how many arguments they take. With
     /// `own`, they are the children of that node type of `list` (the function
     /// itself, Swift's), the rest of it no parameter.

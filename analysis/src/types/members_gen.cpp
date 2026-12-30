@@ -140,7 +140,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->method && !is_static) {
         receiver_first_ = self; // Python: `def find(self, ...)`
     }
-    auto f = function(m, *r, kNoId, depth, &result, true);
+    auto f = function(m, *r, kNoId, depth, &result);
     if (r->method && !is_static) {
         // `c.pick(1, 's')`: the call passes `c` itself; arguments bind from
         // the second parameter.

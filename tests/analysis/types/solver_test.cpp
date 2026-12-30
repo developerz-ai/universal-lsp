@@ -1,5 +1,7 @@
 // The solver on hand-built constraints: the occurs check, the step budget,
 // conflicts degrading to unknown, let-generalization, and order independence.
+#include "../small_stack.hpp"
+#include "engine/core/arena.hpp"
 #include "engine/core/error.hpp"
 #include "solver_support.hpp"
 
@@ -324,6 +326,119 @@ TEST(TypesSolver, ShuffledConstraintOrderGivesTheSameResult) {
     }
     EXPECT_GT(exact, 60) << "too few conflict-free sets: the generator no longer tests exact order "
                             "independence";
+}
+
+// `if (n === 1) return x; if (n === 2) return y; return new Row();`, where nothing says what `x`
+// and `y` are: no Row, though the function gives one too.
+TEST(TypesSolver, WhatIsReturnedBesideAnotherIsNotOfItsType) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const std::vector<TermId> values{s.fresh_var(0), s.fresh_var(0), s.nominal(s.intern("Row"))};
+    const auto result = s.fresh_var(0);
+    solver.agree(values, result, here(), true);
+    solver.solve();
+    solver.finish();
+    EXPECT_EQ(show(s, solver, values[0]), "?");
+    EXPECT_EQ(show(s, solver, values[1]), "?");
+    EXPECT_EQ(show(s, solver, result), "?");
+}
+
+TEST(TypesSolver, TwoFunctionsThatGiveEachOthersValueGiveOneType) {
+    // `other` is a value of the second that nothing says: it learns nothing of the first's Row.
+    for (const bool other : {false, true}) {
+        TypeStore s;
+        Solver solver(s, kDefaultBudget);
+        const auto row = s.nominal(s.intern("Row"));
+        const auto first = s.fresh_var(0);
+        const auto second = s.fresh_var(0);
+        const auto unknown = s.fresh_var(0);
+        solver.agree(std::vector<TermId>{second, row}, first, here(), true);
+        solver.agree(std::vector<TermId>{first, other ? unknown : row}, second, here(), true);
+        solver.solve();
+        solver.finish();
+        EXPECT_EQ(show(s, solver, first), "Row");
+        EXPECT_EQ(show(s, solver, unknown), "?");
+    }
+}
+
+// `T` is another type for each caller, so no value says which, whatever comes first.
+TEST(TypesSolver, ATypeParameterIsNoneOfTheTypesItMeets) {
+    for (const auto& order : std::vector<std::vector<std::size_t>>{{0, 1}, {1, 0}}) {
+        TypeStore s;
+        Solver solver(s, kDefaultBudget);
+        const auto t = s.fresh_var(0);
+        const auto x = s.fresh_var(0);
+        const auto written = s.fresh_var(0);
+        solver.doubts().type_parameters.insert(s.term(t).name);
+        solver.add(eq(written, t));
+        const std::vector<Constraint> meets{eq(x, t), eq(x, s.nominal(s.intern("Row")))};
+        for (const auto i : order) {
+            solver.add(meets[i]);
+            solver.solve();
+        }
+        EXPECT_EQ(show(s, solver, t), "unknown");
+        EXPECT_EQ(show(s, solver, x), "unknown");
+    }
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto t = s.fresh_var(0);
+    solver.doubts().type_parameters.insert(s.term(t).name);
+    solver.add(flow(s.nominal(s.intern("Row")), t)); // `held: T`, and a Row is written there
+    solver.solve();
+    solver.finish();
+    EXPECT_EQ(show(s, solver, t), "?");
+}
+
+#if defined(ULSP_CORE_ASAN)
+constexpr std::size_t kStack = std::size_t{448} * 1024U; // redzones around every frame
+#else
+constexpr std::size_t kStack = std::size_t{320} * 1024U;
+#endif
+
+// A type is as deep as a file is long, `const b = [a]; const c = [b]; ...`, and a thread's stack is
+// not: what looks into one goes there in a loop.
+TEST(TypesSolver, ATypeIsAsDeepAsItLikes) {
+    constexpr int kDeep = 50'000;
+    const auto row = [](TypeStore& s) { return s.nominal(s.intern("Row")); };
+    ulsp::analysis::test::on_a_stack_of(kStack, [&] {
+        TypeStore s;
+        const auto null = s.prim("null");
+        Solver solver(s, kDefaultBudget, {.nullish = {null}});
+        const auto deepest = s.fresh_var(0);
+        solver.add(eq(deepest, row(s)));
+        auto last = deepest;
+        for (int i = 0; i < kDeep; ++i) { // `Row | null`, or null, or null, ...
+            const auto next = s.fresh_var(0);
+            solver.add(eq(next, s.union_of(std::vector<TermId>{last, null})));
+            last = next;
+        }
+        solver.solve();
+        EXPECT_FALSE(solver.exhausted());
+        EXPECT_EQ(solver.subject(last), row(s));
+    });
+    for (const std::string outer : {"Promise", "Array"}) {
+        ulsp::analysis::test::on_a_stack_of(kStack, [&] {
+            TypeStore s;
+            Solver solver(s, kDefaultBudget,
+                          {.array = s.intern("Array"),
+                           .promise = s.intern("Promise"),
+                           .nullish = {},
+                           .copies = true});
+            auto gives = row(s);
+            for (int i = 0; i < kDeep; ++i) {
+                const auto held = s.fresh_var(0);
+                solver.add(eq(held, gives));
+                gives = s.nominal(s.intern(outer), std::vector<TermId>{held});
+            }
+            const auto result = s.fresh_var(0);
+            solver.add_call(s.function({}, gives), {}, result, here());
+            solver.solve();
+            EXPECT_FALSE(solver.exhausted()) << outer;
+            const auto got = s.shallow(result);
+            EXPECT_EQ(s.term(got).kind, TermKind::nominal) << outer;
+            EXPECT_EQ(s.name(s.term(got).name), outer);
+        });
+    }
 }
 
 } // namespace

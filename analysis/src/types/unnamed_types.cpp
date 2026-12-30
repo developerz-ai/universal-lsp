@@ -87,6 +87,12 @@ TermId UnnamedTypes::in_place(TSNode n, int depth) {
     walk.solver_.enter_class(klass);
     for (const auto m : members) {
         walk.class_member(m, klass, type, depth + 1);
+        if (type_of(m) == "construct_signature") { // no member, and what a hover shows of it
+            const auto takes =
+                walk.named(walk.field(m, "parameters")).empty() ? "new ()" : "new (…)";
+            const auto made = walk.annotation(walk.field(m, "type"), depth + 1);
+            walk.solver_.klass(klass).members.emplace(walk.store_.intern(takes), made);
+        }
     }
     walk.solver_.leave_class();
     walk.pop_scope();

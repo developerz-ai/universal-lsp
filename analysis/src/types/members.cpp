@@ -15,20 +15,29 @@ TermId Solver::subject(TermId t) {
         return t;
     }
     TermId kept = kNoId;
-    for (const auto m : store_.args(t)) {
-        auto s = store_.shallow(m);
-        if (std::ranges::find(builtins_.nullish, s) != builtins_.nullish.end()) {
-            continue;
+    std::vector<TermId> inner; // members bound to a union since it was made
+    for (auto from = t;;) {
+        for (const auto m : store_.args(from)) {
+            const auto s = store_.shallow(m);
+            if (null_like(s)) {
+                continue;
+            }
+            if (store_.term(s).kind == TermKind::union_) {
+                inner.push_back(s);
+                continue;
+            }
+            if (kept != kNoId) {
+                return store_.unknown(); // a real union: no single receiver type
+            }
+            kept = s;
         }
-        if (store_.term(s).kind == TermKind::union_) {
-            s = subject(s); // a member bound to one since it was made
+        if (inner.empty() || !step()) {
+            break;
         }
-        if (kept != kNoId) {
-            return store_.unknown(); // a real union: no single receiver type
-        }
-        kept = s;
+        from = inner.back();
+        inner.pop_back();
     }
-    return kept == kNoId ? store_.unknown() : kept;
+    return kept == kNoId || !inner.empty() ? store_.unknown() : kept;
 }
 
 Sym Solver::member_owner(Sym klass, Sym member, bool statics) {

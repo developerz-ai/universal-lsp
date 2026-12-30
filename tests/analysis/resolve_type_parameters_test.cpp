@@ -1,5 +1,7 @@
 // Type parameters (extract/type_parameters.cpp): `T` inside `Box<T>` is never
-// the workspace's own type `T`.
+// the workspace's own type `T`. Nor is it the type of any value there (types/doubts.hpp): it is
+// what each caller makes of it.
+#include "edge_cases.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -186,6 +188,104 @@ TEST(TypeParameters, ABoundIsStillRead) {
            "a.ts:Box -references[resolved]-> a.ts:Shape");
     expect(edges({{"Box.java", "interface Shape {}\nclass Box<T extends Shape> { T item; }\n"}}),
            "Box.java:Box -references[resolved]-> Box.java:Shape");
+}
+
+class ValuesOfATypeParameter : public ::testing::TestWithParam<test::EdgeCase> {};
+
+TEST_P(ValuesOfATypeParameter, HaveTheTypeThatTheCallerGives) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+/// `go` calls `run` of what `of`, a function of any type below it, gives for an Other; the
+/// function above it has asked for a Store.
+test::EdgeCase below(const char* language, const std::string& file, const std::string& text,
+                     const std::string& to) {
+    return {language, {{file, text}}, file + ":go", file + ":" + to, "certain"};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAFunctionBelow, ValuesOfATypeParameter,
+    ::testing::Values(
+        below("TypeScript", "a.ts",
+              "class Store { run() {} }\nclass Other { run() {} }\n"
+              "function by() { of(new Store()).run(); }\n"
+              "function go() { of(new Other()).run(); }\n"
+              "function of<T>(x: T): T { return x; }\n",
+              "Other.run"),
+        below("Python", "a.py",
+              "class Store:\n    def run(self):\n        return 1\n\n\n"
+              "class Other:\n    def run(self):\n        return 2\n\n\n"
+              "def by():\n    of(Store()).run()\n\n\ndef go():\n    of(Other()).run()\n\n\n"
+              "def of[T](x: T) -> T:\n    return x\n",
+              "Other.run"),
+        below("Rust", "a.rs",
+              "struct Store; impl Store { fn run(&self) {} }\n"
+              "struct Other; impl Other { fn run(&self) {} }\n"
+              "fn by() { of(Store {}).run() }\nfn go() { of(Other {}).run() }\n"
+              "fn of<T>(x: T) -> T { x }\n",
+              "Other::run"),
+        below("Swift", "a.swift",
+              "class Store { func run() {} }\nclass Other { func run() {} }\n"
+              "func by() { of(Store()).run() }\nfunc go() { of(Other()).run() }\n"
+              "func of<T>(_ x: T) -> T { return x }\n",
+              "Other.run")));
+
+const std::string kClasses = "export class Store { run() {} }\nexport class Other { run() {} }\n";
+
+/// `go` calls the `run` of a `T` that is an Other for it, beside `made`, where a Store stands too.
+test::EdgeCase given(const char* what, const std::string& made, const std::string& go,
+                     const std::string& to, const std::string& expected) {
+    return {what,
+            {{"a.ts", kClasses + made + "export function go(b: Box<Other>) { " + go + " }\n"}},
+            "a.ts:go",
+            "a.ts:" + to,
+            expected};
+}
+
+const std::string kOneOrTheOther =
+    "export class Box<T> { constructor(public held: T) {}\n"
+    "  take(n: number) { if (n) return this.held; return new Store(); } }\n";
+const std::string kListOfEither =
+    "export class Box<T> { constructor(public held: T) {}\n"
+    "  take(n: number) { if (n) return [this.held]; return [new Store()]; } }\n";
+const std::string kHandedWithIt = "function same<S>(a: S, b: S): S { return a; }\n"
+                                  "export class Box<T> { constructor(public held: T) {}\n"
+                                  "  take() { same<unknown>(this.held, new Store()); } }\n";
+const std::string kWritten =
+    "export class Box<T> { held: T;\n  constructor(h: T) { this.held = h; }\n"
+    "  empty(): T { const none: T = null!; return none; }\n"
+    "  take() { const made: T = JSON.parse(''); this.held = made; } }\n";
+const std::string kOfEither = "export type Box<T> = T;\n"
+                              "export function take<T>(a: T, n: number) {\n"
+                              "  if (n === 1) return [a];\n  return [new Store()];\n}\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideAStore, ValuesOfATypeParameter,
+    ::testing::Values(
+        given("what the class holds", kOneOrTheOther, "b.held.run();", "Other.run", "certain"),
+        given("one or the other", kOneOrTheOther, "b.take(1).run();", "Store.run", "candidate"),
+        given("in a list of one or the other", kListOfEither, "b.take(1)[0].run();", "Store.run",
+              "candidate"),
+        given("what a class holds that gives such a list", kListOfEither, "b.held.run();",
+              "Store.run", "candidate"),
+        given("handed on beside one", kHandedWithIt, "b.held.run();", "Store.run", "candidate"),
+        given("what is written to it", kWritten, "b.held.run();", "Other.run", "certain"),
+        given("a list that a function gives", kOfEither, "take(new Other(), 1)[0].run();",
+              "Store.run", "candidate")));
+
+// `T z = null;` says no more of `T` than any other value does.
+TEST(ValuesOfATypeParameter, AreWhatTheFieldSaysBesideANull) {
+    const test::EdgeCase c{
+        "Java",
+        {{"Box.java", "class Store { void run() {} }\n"
+                      "class Other { void run() {} }\n"
+                      "class Box<T> { T held;\n"
+                      "  T none() { T z = null; return z; } }\n"
+                      "class Use { void go(Box<Other> b) { b.held.run(); } }\n"}},
+        "Box.java:Use.go",
+        "Box.java:Other.run",
+        "certain"};
+    EXPECT_EQ(test::edge(c), c.expected);
 }
 
 } // namespace

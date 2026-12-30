@@ -61,18 +61,30 @@ INSTANTIATE_TEST_SUITE_P(
         use("called", "export function run() { window.ping(); }\n", "globals.ts:Window.ping"),
         use("a key", "export function run() { const { ping } = window; }\n",
             "globals.ts:Window.ping"),
-        // Wrong, and known: a `declare const` is no definition (docs/analysis/known-limits.md).
-        EdgeCase{"of a window that a script declares otherwise",
-                 {{"store.ts", kStore},
-                  {"globals.ts", kGlobals},
-                  {"global.d.ts", "declare const window: { ping(): void };\n"},
-                  {"use.ts", "export function run() { window.ping(); }\n"}},
-                 "use.ts:run",
-                 "globals.ts:Window.ping",
-                 "certain"},
         use("beside a Window of the file",
             "interface Window { h: { store: Other } }\n"
             "export function run() { window.h.store.find('1'); }\n")));
+
+/// `window.ping()`, where a file without an import declares a `window` of its own.
+EdgeCase declared(const char* what, const std::string& as, const std::string& to,
+                  const std::string& expected) {
+    return {what,
+            {{"store.ts", kStore},
+             {"globals.ts", kGlobals},
+             {"global.d.ts", "declare " + as + " window: { ping(): void };\n"},
+             {"use.ts", "export function run() { window.ping(); }\n"}},
+            "use.ts:run",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAWindowThatAScriptDeclares, GlobalTypes,
+    ::testing::Values(
+        declared("a const, and the global type", "const", "globals.ts:Window.ping", "none"),
+        declared("a const, and its own", "const", "global.d.ts:window.ping", "candidate"),
+        declared("a var, and the global type", "var", "globals.ts:Window.ping", "none"),
+        declared("a var, and its own", "var", "global.d.ts:window.ping", "candidate")));
 
 INSTANTIATE_TEST_SUITE_P(
     NothingIsSaid, GlobalTypes,
@@ -125,16 +137,17 @@ std::string changed(std::string text, std::string_view was, std::string_view now
 
 INSTANTIATE_TEST_SUITE_P(
     OfAnotherFile, GlobalTypeSaves,
-    ::testing::Values(save("AMemberHasAnotherType", "globals.ts",
-                           changed(changed(kGlobals, "{ App, Store }", "{ App, Other, Store }"),
-                                   "h: { store: Store", "h: { store: Other")),
-                      save("ItIsNoLongerGlobal", "globals.ts",
-                           changed(kGlobals, "declare global", "namespace local")),
-                      save("AnotherPartHasTheMember", "global.d.ts",
-                           "interface Window { h: any; ping(): void }\n"),
-                      save("AScriptIsNowAModule", "global.d.ts",
-                           kScript + "export const here = 1;\n"),
-                      save("AFileDeclaresWindow", "shim.ts", "var window = { ping() {} };\n")),
+    ::testing::Values(
+        save("AMemberHasAnotherType", "globals.ts",
+             changed(changed(kGlobals, "{ App, Store }", "{ App, Other, Store }"),
+                     "h: { store: Store", "h: { store: Other")),
+        save("ItIsNoLongerGlobal", "globals.ts",
+             changed(kGlobals, "declare global", "namespace local")),
+        save("AnotherPartHasTheMember", "global.d.ts",
+             "interface Window { h: any; ping(): void }\n"),
+        save("AScriptIsNowAModule", "global.d.ts", kScript + "export const here = 1;\n"),
+        save("AFileDeclaresWindow", "shim.ts", "var window = { ping() {} };\n"),
+        save("AScriptDeclaresWindow", "shim.d.ts", "declare const window: { ping(): void };\n")),
     [](const auto& each) { return each.param.name; });
 
 } // namespace

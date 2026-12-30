@@ -248,6 +248,8 @@ private:
 
     bool step();
     void unify(TermId a, TermId b, std::uint32_t reason);
+    /// `t` is a type parameter (Doubts::type_parameters), or a variable that has come to be one.
+    bool type_parameter(TermId t);
     /// `typed`: `b` has a type of its own, and no other value might have come first.
     void flows(TermId a, TermId b, std::uint32_t reason, bool typed);
     /// The value `a` in `b`, of one shape: what either does not know yet, it learns of the other.
@@ -386,7 +388,7 @@ private:
     /// `from` is the class, or one above it that this file has.
     bool descends(Sym klass, Sym from, int depth);
     /// Not told yet: it, or what a promise is of. None in Python: more may be told.
-    bool open(TermId result) const;
+    bool open(TermId result);
     /// `object` is of a class that has a base, whose `self` it is too.
     bool below(TermId object);
     /// `[this.me()]`, read of an object below: a part of `result` is not known yet, and may be

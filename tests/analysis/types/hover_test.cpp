@@ -65,7 +65,13 @@ INSTANTIATE_TEST_SUITE_P(
         // A language without a declaration form: the type.
         Hover{"typescript",
               "class Store {}\nfunction find(id: string): Store { return new Store(); }\n", "find",
-              "(string) => Store"}),
+              "(string) => Store"},
+        // A type written in place: all that it says, of what makes an object too.
+        Hover{"typescript", "class Row {}\ndeclare const make: { new (): Row; label: string };\n",
+              "make:", "{ label: string; new (): Row }"},
+        Hover{"typescript",
+              "class Row {}\ndeclare const make: { new (id: string): Row; label: string };\n",
+              "make:", "{ label: string; new (…): Row }"}),
     [](const auto& param_info) {
         return param_info.param.language + std::to_string(param_info.index);
     });

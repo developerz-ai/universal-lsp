@@ -229,15 +229,28 @@ private:
         if (solver_.null_like(v)) {
             return true; // `self.repo = None` when it is closed
         }
-        if (doubtful) {
-            return false;
-        }
-        const auto s = held(slot);
-        const Term& a = store_.term(v);
-        const Term& b = store_.term(s);
-        return v == s || solver_.same_class(v, s) ||
+        return !doubtful && alike(v, held(slot));
+    }
+
+    /// Both are of one class, or one type.
+    bool alike(TermId x, TermId y) const {
+        const Term& a = store_.term(x);
+        const Term& b = store_.term(y);
+        return x == y || solver_.same_class(x, y) ||
                (a.kind == TermKind::nominal && b.kind == a.kind &&
                 solver_.real(a.name) == solver_.real(b.name));
+    }
+
+    /// Python: what `value` was when the constraint `c` read it is not all that it came to be:
+    /// None, and then a function further down gives it a Repo (Solver::beside_none).
+    bool outgrown(const Constraint& c, TermId value) {
+        const auto told = solver_.parts(c.b).rest;
+        const auto now = solver_.parts(value).rest;
+        return std::ranges::any_of(now, [&](TermId m) {
+            return !solver_.never(m) && std::ranges::none_of(told, [&](TermId t) {
+                return t == store_.unknown() || alike(m, t) || solver_.same_shape(m, t);
+            });
+        });
     }
 
     void write(const Constraint& c, TermId told) {
@@ -341,6 +354,13 @@ private:
             for (const auto value :
                  std::span<const TermId>(solver_.call_args_).subspan(c.first, c.count)) {
                 worth.add(of(value));
+                worth.doubtful =
+                    worth.doubtful || (style_ == Style::python && c.kind == ConstraintKind::agree &&
+                                       outgrown(c, value));
+            }
+            if (style_ == Style::python && c.kind == ConstraintKind::narrow &&
+                static_cast<Narrow>(c.member) == Narrow::present) { // the left of an `or`
+                worth.doubtful = worth.doubtful || outgrown(c, c.a);
             }
         } else if (c.kind == ConstraintKind::call) {
             worth.add(given(c));

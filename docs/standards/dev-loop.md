@@ -17,7 +17,8 @@ Answering an inner-loop question with an outer-loop command is the largest avoid
 agent pays it on **every edit**. **As a workstream of a large work you run the first two rows and single script
 tests, and [ask for the others](large-work.md#who-builds-the-coordinator-in-a-queue).**
 
-- `bin/check --files` narrows every step to the paths; only the repo guards read the whole tree.
+- `bin/check --files` narrows every step to the paths; only the repo guards, and the few script tests that grep the
+  tree, read all of it. A script brings the tests that name it or hold the list of what it imports.
 - `bin/dev parse [files]` gives the changed C++ files to the dev build's compiler, with its flags and
   `-fsyntax-only`. A worktree that never built takes the flags of one that did, a new source those of its directory. A
   header goes through its own source, or one that includes it, and it says how many others do: those, a missing symbol and what

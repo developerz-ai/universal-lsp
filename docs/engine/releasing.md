@@ -344,10 +344,9 @@ done.
      [distribution.md](distribution.md#channels) and `.github/release-notes/ulsp.md`.
    - **GitHub turns the schedule off after 60 days without a commit there**, so after two months without a
      release: `gh workflow enable follow.yml --repo developerz-ai/homebrew-tap`, and run it once.
-   - Why not a formula in this repository, which `brew tap developerz-ai/ulsp <our URL>` reads as well: it
-     has the sums of a release, so it changes after each one, and `main` takes no push. Somebody would have
-     to merge a pull request for every version, and every user would clone all our history, 40 MB, to get
-     one file.
+   - Why not a formula in this repository, which `brew tap <name> <our URL>` reads as well: it has the sums
+     of a release, so it changes after each one, and `main` takes no push. Somebody would have to merge a
+     pull request for every version, and every user would clone all our history, 40 MB, to get one file.
 2. **Immutable releases.** Until then an asset of a published release can be replaced by anyone
    with write access. Settings → General → Releases → "Enable release immutability", or
    `gh api -X PUT repos/developerz-ai/universal-lsp/immutable-releases`. It holds for releases

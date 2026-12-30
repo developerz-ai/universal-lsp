@@ -219,6 +219,9 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const extract::FileFacts& facts, FlatSet<Sid>& out,
                       const std::vector<std::string>& but = {});
 
+/// Every name that `file` shows to an `export * from` it: its own exports, and what it re-exports.
+void shown_names(Workspace& ws, FileId file, FlatSet<Sid>& out);
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_OUTCOME_HPP

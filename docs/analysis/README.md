@@ -993,7 +993,10 @@ count as changed.
   reads one thing more of a definition elsewhere adds it there**, or its answer
   stays when that thing changes. A file that
   appears or vanishes re-resolves importers whose spec mentions its stem, or
-  that reach it as an entry point (`entry_stems`: `lib.rs`, a package's `main`).
+  that reach it as an entry point (`entry_stems`: `lib.rs`, a package's `main`). Whoever looked
+  through such an importer (`export * from './case'`) waits for none of its files: it is told by the
+  names that the statement handed on before and those that it hands on now (`shown_names`), also
+  when the importer is saved in the same batch.
   A C/C++ header reaches files that name nothing in it: when its includes,
   using statements, aliases, inline namespaces or `#if` regions change
   (`include_signature`), or it appears or vanishes, every transitive includer
@@ -1039,6 +1042,8 @@ count as changed.
   In a debug build a rule that looks a name up in the workspace's tables and does not note it
   throws (`resolve/table_reads.hpp`). What a file shows by no name of a definition, an order or a
   relation, has no such check: `FileSurface` has to have it, and `dependents_of_change` to tell.
+  Nor has it one for what an answer notes by an order that is told to nobody: a rule that stops at
+  the first of several that answers asks them in an order of its own (`RustPaths::item_calls`).
   `crowded_names_test.cpp` and, for Python, `crowded_members_test.cpp` do the same where 130
   classes have each name, with a row for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.

@@ -271,7 +271,11 @@ std::string python_module(std::uint32_t divisor) {
 
 class TypesPythonKernel final : public Kernel {
 public:
-    explicit TypesPythonKernel(std::uint32_t divisor) : text_(python_module(divisor)) {}
+    /// Run once: what a thread remembers of a grammar (parse::field_id) is there for every other
+    /// file.
+    explicit TypesPythonKernel(std::uint32_t divisor) : text_(python_module(divisor)) {
+        (void)TypesPythonKernel::run();
+    }
 
     std::uint64_t run() override {
         const auto types =

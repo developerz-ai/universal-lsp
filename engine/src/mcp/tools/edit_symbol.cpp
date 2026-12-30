@@ -10,6 +10,7 @@
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/fixed_names.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -266,7 +267,11 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
             : "uses that would name nothing (" + std::to_string(left.count) + "):\n" + left.lines +
                   "fix: change those first (settle, then ask again), or list the ones "
                   "that may stay in keep (\"path:line\", or a file or directory)\n";
-    request.notes = plan.notes + left_text + left.strings +
+    const auto fixed = removes ? indexer::fixed_name(snap, *row) : std::nullopt;
+    const std::string runs =
+        fixed ? v.name + " " + fixed->why + ": that no use is listed does not say it is unused\n"
+              : std::string();
+    request.notes = plan.notes + runs + left_text + left.strings +
                     (has < had ? other_definitions(env, *row) : std::string());
     // What stops the edit itself, a parse error or a drifted file, is said first.
     request.apply = p.apply && left.count == 0;

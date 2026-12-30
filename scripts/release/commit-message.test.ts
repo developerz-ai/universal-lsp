@@ -1,6 +1,12 @@
 import { expect, it } from 'bun:test';
 
-import { breakingCommits, lostBreaking, releaseMessages, unparsed } from './commit-message.ts';
+import {
+  breakingCommits,
+  lostBreaking,
+  mentions,
+  releaseMessages,
+  unparsed,
+} from './commit-message.ts';
 
 // The line that made release-please drop #391's squash commit: a `(` left open.
 const DROPPED = [
@@ -68,6 +74,37 @@ it('accepts a breaking change for each commit of the body, and one with a list',
   expect(lostBreaking('feat: a', body)).toEqual([]);
   expect(lostBreaking('feat!: a', 'BREAKING CHANGE: these\n- one\n- two')).toEqual([]);
   expect(lostBreaking('feat!: a', 'No BREAKING CHANGE: one, said in a sentence.')).toEqual([]);
+});
+
+// release-please 17.6.1 writes `[@name](https://github.com/name)` for it, inside the backticks too.
+it('refuses a changelog line that would link to a user of GitHub', () => {
+  for (const [title, body, name] of [
+    ['fix(ruby): renaming `@name` writes its reader', '', '@name'],
+    ['feat: x', 'Body.\n\nfix(python): `@property` has a type', '@property'],
+    ['feat: x', 'BEGIN_COMMIT_OVERRIDE\nperf: @some-one asked\nEND_COMMIT_OVERRIDE', '@some-one'],
+    // Breaking, a hidden type has its line too.
+    ['chore!: the `@v4` of an action', '', '@v4'],
+    ['feat: x', 'BREAKING CHANGE: ask @someone\nof us', '@someone'],
+  ] as const) {
+    const problems = mentions(title, body);
+    expect({ title, body, problems }).toEqual({
+      title,
+      body,
+      problems: [expect.stringContaining(`${name} would be a link to a user of GitHub`)],
+    });
+  }
+});
+
+it('accepts an @ that no line of the changelog links', () => {
+  for (const [title, body] of [
+    // The changelog's own rule leaves out what has a slash, and asks for a lower-case letter.
+    ['fix: `@acme/source` and @Override', ''],
+    ['fix: a renamed variable keeps its @', 'It was `@name`, said by @someone.'],
+    ['chore: pin actions to @v4', ''],
+    ['feat: mail to someone@example.com', 'Co-Authored-By: x <x@example.com>'],
+    ['feat: x', 'BREAKING CHANGE: `@name` is refused\n\nReviewed-by: @someone'],
+  ] as const)
+    expect({ title, problems: mentions(title, body) }).toEqual({ title, problems: [] });
 });
 
 it("writes a branch's breaking commits as the commits of a pull request's body", () => {

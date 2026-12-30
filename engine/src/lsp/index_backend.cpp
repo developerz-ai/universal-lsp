@@ -57,6 +57,7 @@ public:
         detail::register_diagnostics(service_, dispatcher, *publisher_);
         detail::register_navigation(service_, dispatcher);
         detail::register_rename(service_, dispatcher);
+        detail::register_file_renames(service_, dispatcher);
         detail::register_hierarchy(service_, dispatcher);
         detail::register_assist(service_, dispatcher);
         detail::register_completion(service_, dispatcher);
@@ -76,6 +77,7 @@ public:
         if (structure) { // no language past syntax: claim nothing that needs names
             detail::advertise_navigation(out, capabilities);
             detail::advertise_rename(out, capabilities);
+            detail::advertise_file_renames(service_, out, capabilities);
             detail::advertise_hierarchy(out, capabilities);
             detail::advertise_assist(out, capabilities);
             detail::advertise_completion(out, capabilities);

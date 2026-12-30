@@ -3,9 +3,9 @@
 // checkpointed first; the next request reloads it warm from the cache).
 // Idle workspaces — no session attached — go before attached ones.
 //
-// Budget: min(25 % of RAM, 4 GiB) by default; `ULSP_MEMORY_BUDGET` overrides
-// ("512M", "2G", "1073741824"). A malformed value is a ConfigError: a typo
-// must not mean "unlimited".
+// Budget: min(25 % of RAM, half of the cgroup's limit, 4 GiB) by default;
+// `ULSP_MEMORY_BUDGET` overrides ("512M", "2G", "1073741824"). A malformed value is a
+// ConfigError: a typo must not mean "unlimited".
 #ifndef ULSP_ENGINE_SESSION_MEMORY_BUDGET_HPP
 #define ULSP_ENGINE_SESSION_MEMORY_BUDGET_HPP
 
@@ -21,8 +21,10 @@ namespace ulsp::session {
 
 inline constexpr std::uint64_t max_default_budget = std::uint64_t{4} << 30;
 
-/// min(total_ram / 4, 4 GiB).
-std::uint64_t default_memory_budget(std::uint64_t total_ram) noexcept;
+/// min(total_ram / 4, cgroup_limit / 2, 4 GiB): a container's memory is for what runs in it, the
+/// machine's for everybody.
+std::uint64_t default_memory_budget(std::uint64_t total_ram,
+                                    std::optional<std::uint64_t> cgroup_limit) noexcept;
 
 /// `ULSP_MEMORY_BUDGET` when set (`env_value`, a core::parse_size), else the default
 /// for this machine.

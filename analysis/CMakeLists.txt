@@ -131,6 +131,7 @@ add_library(ulsp_analysis
     src/parse/query_runner.cpp
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
+    src/parse/text_regex.cpp
     src/parse/time_limit.cpp
     src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
@@ -173,6 +174,7 @@ add_library(ulsp_analysis
     src/resolve/accessors.cpp
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
+    src/resolve/import_files.cpp
     src/resolve/imports.cpp
     src/resolve/global_types.cpp
     src/resolve/in_place.cpp
@@ -182,6 +184,7 @@ add_library(ulsp_analysis
     src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
+    src/resolve/imports_sass.cpp
     src/resolve/imports_swift.cpp
     src/resolve/included_text.cpp
     src/resolve/inherited_types.cpp

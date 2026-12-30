@@ -167,6 +167,63 @@ private:
     bool kept_ = false;
 };
 
+/// Moves the entry `name` to another directory, where nothing may be called so.
+inline std::error_code move_new(int from, int to, const char* name) {
+#if defined(__linux__)
+    int refused =
+        static_cast<int>(::syscall(SYS_renameat2, from, name, to, name, RENAME_NOREPLACE));
+#elif defined(__APPLE__)
+    int refused = ::renameatx_np(from, name, to, name, RENAME_EXCL);
+#else
+    int refused = -1;
+    errno = ENOSYS;
+#endif
+    if (refused != 0 && (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP)) {
+        refused = ::linkat(from, name, to, name, 0); // its first name goes with the directory
+    }
+    return refused == 0 ? std::error_code{} : std::error_code{errno, std::system_category()};
+}
+
+/// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
+/// there, and what a crash leaves is known by its name.
+class AsideFile {
+public:
+    explicit AsideFile(const fs::path& path)
+        : name_(path.filename().string()), dir_(path.parent_path(), random_staging_name) {}
+
+    fs::path path() const { return dir_.path() / name_; }
+
+    std::error_code take() {
+        const auto here = dir_.open();
+        if (!here.dir.valid() ||
+            ::renameat(here.parent.get(), name_.c_str(), here.dir.get(), name_.c_str()) != 0) {
+            return {errno, std::system_category()};
+        }
+        return {};
+    }
+
+    /// Whether it is gone for good.
+    bool remove() {
+        const auto here = dir_.open();
+        return here.dir.valid() && ::unlinkat(here.dir.get(), name_.c_str(), 0) == 0;
+    }
+
+    /// Back to its place, unless something else is there: then it stays here.
+    bool put_back() {
+        const auto here = dir_.open();
+        if (!here.dir.valid() || move_new(here.dir.get(), here.parent.get(), name_.c_str())) {
+            dir_.keep();
+            return false;
+        }
+        dir_.holds(name_);
+        return true;
+    }
+
+private:
+    std::string name_;
+    StagingDir dir_;
+};
+
 /// The target's new text, in its staging directory under the target's own name.
 /// `original` is the file whose access rules it takes, none for a new one.
 class StagedFile {
@@ -259,6 +316,19 @@ public:
             return Swap::unsupported;
         }
         cannot("replace", target_, errno, replace_fix);
+    }
+
+    /// Puts the file in place where nothing is; false: something is there.
+    bool place() {
+        const auto here = open();
+        if (const auto refused = move_new(here.dir.get(), here.parent.get(), name_.c_str())) {
+            if (refused == std::errc::file_exists) {
+                return false;
+            }
+            cannot("create", target_, refused.value(), space_fix);
+        }
+        settle(here.parent.get());
+        return true;
     }
 
     void rename_over() {

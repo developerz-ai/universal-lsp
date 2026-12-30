@@ -52,7 +52,7 @@ What runs today:
   cannot walk a met target back out of reach. `indexed_kloc` is the lines of the files
   the index parsed; `live_anon_mb_per_mloc` divides the committer's anonymous RSS by it —
   the unit of the memory target. At every engine release; on a PR only when it touches the
-  gate itself (`bench/**`, `scripts/perf/**`, the bench sources
+  gate itself (`bench/index_bench.ts`, `scripts/perf/gate.ts`, the two baselines, the bench sources
   `tests/engine/index/settle_bench.cpp`, `tests/engine/mcp/mcp_bench.cpp` and
   `tests/analysis/search_bench.cpp`, the workflow). What measured nothing is no pass: a name the
   corpus does not have, a save that no settle took in, an index that is not whole, a time of 0. The

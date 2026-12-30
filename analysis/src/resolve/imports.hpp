@@ -163,6 +163,8 @@ inline std::string_view php_qualified(std::string_view name) {
 ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
+/// `found`, or for a Sass module that is nowhere else the partial `_colors.scss`.
+ImportResolution or_partial(ImportResolution found, const ImportRequest& r, const FileSet& files);
 } // namespace detail
 
 } // namespace ulsp::analysis::resolve

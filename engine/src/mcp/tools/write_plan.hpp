@@ -67,6 +67,17 @@ const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
 /// `- kind name (path:line)` of a definition of a file, as an answer lists it.
 std::string definition_line(const edit::Definitions& in, std::string_view path, std::uint32_t row);
 
+/// Whether the edit of one file would break it: its syntax, or a definition the edit is not
+/// about. `frame` says so then.
+bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
+             std::string_view after_text, render::Frame& frame);
+
+/// The one line a call of a write tool leaves in the log: `result`, and what else there is to say.
+void audit(const ToolEnv& env, const WriteRequest& request, const std::string& result);
+
+/// Offers the call that writes what a preview showed.
+void offer_apply(render::Frame& frame, const render::Call& again);
+
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 
 } // namespace ulsp::mcp::detail

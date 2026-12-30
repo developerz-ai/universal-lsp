@@ -130,7 +130,7 @@ result claims. The same table says which that is (`Claims`), for each method, an
 | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `diagnostic`, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
 | finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                              | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
-| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                                 | `RequestFailed` (-32803), found or not                                                                         |
+| is read as all there is                                          | `references`, `implementation`, `rename`, `willRenameFiles`, the calls and types of a hierarchy, `ulsp/impact`                                                              | `RequestFailed` (-32803), found or not                                                                         |
 
 The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
 not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
@@ -187,6 +187,7 @@ one that no other client uses is unloaded after the grace period.
 | L3   | `references`                                                | every use of a local or a parameter; else the index's reference sites (with open buffers re-read), each place once; `includeDeclaration` honoured                                                                                                                                              |
 | L3   | `documentHighlight`                                         | the uses of a local; else the name's occurrences in the document that mean no local; definitions and writes `Write`, uses `Read`                                                                                                                                                               |
 | L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
+| L3   | `workspace/willRenameFiles`                                 | the edits that keep the imports on a file or folder an editor is about to move, or null; see below                                                                                                                                                                                             |
 | L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder; for an empty query, which asks for every symbol, the 100 that the code uses most                                                                                                                                        |
 | L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges, of a buffer what its text says; items carry `data` (file, qualified name, kind, ordinal) to re-find them in a newer text                                                                                                          |
 | L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
@@ -199,6 +200,13 @@ A C or C++ function, or a C++ class, declared in a header and defined once is on
 ([ADR 0020](../architecture/decisions/0020-one-cpp-function-several-declarations.md)):
 `definition` gives both places, `references`, `callHierarchy` and `codeLens` answer
 the same from either, and `rename` edits both.
+
+**A file that moves** has the plan of the MCP tool `rename`, over the open buffers
+([mcp.md](mcp.md#moving-a-file)). File filters ask for it: the languages whose imports name files,
+and every folder. The editor moves the files itself, whatever is answered, so a
+`window/showMessage` says what is not followed: an import that no spelling keeps, a file whose
+place says what it declares, a move from one workspace folder to another. Places that write the
+path and are no import (`jest.mock("./till")`) are not looked for here, as the tool does.
 
 **Locals and parameters** are answered by the language's `locals` query
 ([authoring.md](../plugins/authoring.md#locals-captures)) over the open buffer, the

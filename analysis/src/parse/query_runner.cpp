@@ -14,8 +14,7 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <limits>
-#include <locale>
+#include <regex>
 #include <string>
 #include <utility>
 
@@ -106,38 +105,6 @@ std::optional<Alternatives> literal_alternatives(std::string_view re) {
         }
     }
     return out.any_case && one_case ? std::nullopt : std::optional(std::move(out));
-}
-
-// libstdc++'s ctype<char>::narrow caches each character's result on first use,
-// a plain write into the shared facet; std::regex's scanner narrows every
-// character it reads. Queries compile on whichever worker needs them first, so
-// two compiles race on that cache (GCC PR 77704). Filling it once, before the
-// first compile, leaves every later call a read.
-void fill_narrow_cache() {
-    static const bool filled = [] {
-        // Keep the locale alive: use_facet's reference is owned by it, and the
-        // temporary in use_facet(...) would leave it dangling under GCC 13.
-        const std::locale loc;
-        const auto& ctype = std::use_facet<std::ctype<char>>(loc);
-        for (int c = 1; c <= std::numeric_limits<unsigned char>::max(); ++c) {
-            (void)ctype.narrow(static_cast<char>(c), '\0');
-        }
-        return true;
-    }();
-    (void)filled;
-}
-
-std::regex compile_regex(std::string_view pattern, const std::string& what) {
-    fill_narrow_cache();
-    try {
-        return std::regex(pattern.begin(), pattern.end(),
-                          std::regex::ECMAScript | std::regex::optimize);
-    } catch (const std::regex_error& error) {
-        throw core::ConfigError("parse::CompiledQuery",
-                                what + ": regex '" + std::string(pattern) +
-                                    "' does not compile: " + error.what(),
-                                "rewrite the predicate's regex in ECMAScript syntax");
-    }
 }
 
 // Thread-local guard: the query cursor is one per thread and one run at a time.
@@ -281,7 +248,7 @@ void CompiledQuery::read_predicates(std::uint32_t pattern, const TSLanguage* lan
                 p.literals = std::move(literals->texts);
                 p.any_case = literals->any_case;
             } else {
-                p.regex = compile_regex(re, what_);
+                p.regex.emplace(re, what_);
             }
         } else if (name == "any-of?" || name == "not-any-of?") {
             p.op = name == "any-of?" ? PredicateOp::any_of : PredicateOp::not_any_of;
@@ -336,7 +303,7 @@ void CompiledQuery::read_predicates(std::uint32_t pattern, const TSLanguage* lan
         } else if (name == "strip!") {
             p.op = PredicateOp::strip;
             p.capture = capture_arg(0);
-            p.regex = compile_regex(string_arg(1), what_);
+            p.regex.emplace(string_arg(1), what_);
         } else if (name == "set!") {
             const std::size_t k =
                 !args.empty() && args[0].type == TSQueryPredicateStepTypeCapture ? 1 : 0;
@@ -407,7 +374,7 @@ std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
     std::string out(text);
     for (const auto& p : patterns_.at(pattern).predicates) {
         if (p.op == PredicateOp::strip && p.capture == capture && p.regex) {
-            out = std::regex_replace(out, *p.regex, "");
+            out = std::regex_replace(out, p.regex->of(out), "");
         }
     }
     return out;
@@ -423,7 +390,8 @@ Cut CompiledQuery::cut(std::uint32_t pattern, std::uint32_t capture, std::string
         // One pattern may take both ends off: `^"|"$`.
         std::uint32_t front = 0;
         std::uint32_t back = 0;
-        for (Matches match(text.begin(), text.end(), *p.regex); match != Matches{}; ++match) {
+        for (Matches match(text.begin(), text.end(), p.regex->of(text)); match != Matches{};
+             ++match) {
             const auto length = static_cast<std::uint32_t>(match->length());
             if (match->position() == 0) {
                 front = length;

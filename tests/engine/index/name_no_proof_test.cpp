@@ -275,5 +275,32 @@ TEST_F(NameNoProof, AVariableIsNotTheTypeThatIsCalledSo) {
                 "use.cpp:2"}});
 }
 
+// What a macro makes of the names it is given its rules say, and no tree.
+TEST_F(NameNoProof, AMacroMayCallAMemberItIsGivenBare) {
+    const auto c = [](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"till.h", "struct till { int cash; };\nint twice(int n);\n"},
+                     {"till.c", "#include \"till.h\"\n" + code + "\n"}},
+                    "cash",
+                    "till.c:2"};
+    };
+    const auto cpp = [](const std::string& what, const std::string& code) {
+        return Case{what,
+                    {{"till.hpp", "class Till { public: virtual int cash(); };\n"},
+                     {"till.cpp", "#include \"till.hpp\"\n" + code + "\n"}},
+                    "Till::cash",
+                    "till.cpp:2"};
+    };
+    all_told({rust("a call", "starts_as!(cash(0));"),
+              rust("in a method", "impl Desk { fn f(&self) { check!(desk, cash, 1); } }"),
+              rust("a macro in a macro", "all! { one => { check!(cash) } }"),
+              c("a field", "int f(struct till *t) { return FIELD(t, cash); }"),
+              cpp("a mock's method", "void f(Mock& mock) { EXPECT_CALL(mock, cash()); }"),
+              cpp("a name", "void f() { BIND_METHOD(Till, cash); }")});
+    none_told({rust("a variable", "fn f() { let cash = 1; assert_eq!(cash, 1); }"),
+               c("what a function is given", "int f(void) { return twice(cash); }"),
+               c("a variable", "int f(int cash) { return FIELD(1, cash); }")});
+}
+
 } // namespace
 } // namespace ulsp::test

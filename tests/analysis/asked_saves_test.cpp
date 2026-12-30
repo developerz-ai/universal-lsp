@@ -1,0 +1,185 @@
+// What a file asks for and no reference in it spells: the member that a type leads to
+// (`App['scene']`, the `then` of what is awaited, the constructor that says what a callback is
+// given), the name that an import of another file binds. A save that changes it changes the file's
+// answers. In a debug build a rule that does not note such a name throws (resolve/table_reads.hpp).
+#include "one_save.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+const std::string kItem = "export class Item { hit() {} }\n";
+const std::string kLowTs = "import { Mid } from './mid';\n"
+                           "export function go(m: Mid) { m.make().hit(); }\n";
+const std::string kMidTs = "export class Mid { make(): store.Item { throw 0; } }\n";
+
+const std::string kGoItem = "\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n";
+const std::string kGoLow = "package low\n\nimport \"m/mid\"\n\n"
+                           "func Go(m mid.Mid) { m.Make().Hit() }\n";
+const std::string kGoMid = "\ntype Mid struct{}\n\n"
+                           "func (m Mid) Make() store.Item { return store.Item{} }\n";
+
+/// Go: `mid` imports what `before` and then what `after` says.
+test::Save go(std::string name, const std::string& before, const std::string& after) {
+    return {std::move(name),
+            {{"go.mod", "module m\n"},
+             {"x/x.go", "package x" + kGoItem},
+             {"y/y.go", "package y" + kGoItem},
+             {"low/low.go", kGoLow},
+             {"mid/mid.go", "package mid\n\n" + before + kGoMid}},
+            {{"mid/mid.go", "package mid\n\n" + after + kGoMid}}};
+}
+
+test::Save typescript(std::string name, const std::string& before, const std::string& after) {
+    return {std::move(name),
+            {{"x.ts", kItem}, {"y.ts", kItem}, {"low.ts", kLowTs}, {"mid.ts", before + kMidTs}},
+            {{"mid.ts", after + kMidTs}}};
+}
+
+/// `use` of what `app.ts` has: `before`, and then `after`.
+test::Save member(std::string name, const std::string& use, const std::string& before,
+                  const std::string& after) {
+    const std::string imports = "import { One, Two } from './one';\n";
+    return {std::move(name),
+            {{"one.ts", "export class One { run() {} }\nexport class Two { run() {} }\n"},
+             {"app.ts", imports + before},
+             {"use.ts", "import { App } from './app';\n" + use}},
+            {{"app.ts", imports + after}}};
+}
+
+const std::string kOnes = "export class One { run() {} }\nexport class Two { run() {} }\n";
+const std::string kLazy = "export class Row { grade() {} }\n";
+const std::string kAwaits =
+    "import { Lazy } from './rows';\n"
+    "export async function run(p: Lazy) { const r = await p; r.grade(); }\n";
+const std::string kLazyRow = kLazy + "export class Lazy extends Row { }\n";
+const std::string kLazyThen =
+    kLazy + "export class Lazy extends Row { then(f: (n: number) => void) { f(1); } }\n";
+
+const std::string kCSharp = "public interface IStore { void Put(); }\n"
+                            "public class Cache { public void Put() {} }\n";
+const std::string kCSharpUse = "class Shop(IStore store) : Base { void Own() { store.Put(); } }\n";
+
+const std::string kPython = "class Store:\n    def run(self): ...\n\n"
+                            "class Other:\n    def run(self): ...\n\n"
+                            "class Odd:\n    def run(self): ...\n";
+const std::string kPythonLow = "from store import Odd\n\nclass Low(Odd): ...\n\n"
+                               "def go():\n    low = Low()\n    low.run()\n";
+const std::string kNode = "class Other:\n    def run(self): ...\n\n"
+                          "class Node:\n    def run(self): ...\n";
+const std::string kLeaf = "\nclass Leaf(Node):\n    def run(self): ...\n";
+const std::string kWith = "from node import Leaf\n\n"
+                          "def go():\n    with Leaf() as leaf:\n        leaf.run()\n";
+const std::string kTop = "class Other:\n    def run(self): ...\n\n"
+                         "class Top:\n    def run(self): ...\n\n    def me(self):\n";
+
+const std::vector<test::Save> kSaves{
+    // `store` of `store.Item` is what the import of that file says.
+    go("GoAnImportUnderANameLeadsElsewhere", "import store \"m/x\"\n", "import store \"m/y\"\n"),
+    go("GoAnImportUnderANameGoes", "import store \"m/x\"\n", ""),
+    typescript("TypeScriptANamespaceLeadsElsewhere", "import * as store from './x';\n",
+               "import * as store from './y';\n"),
+    typescript("TypeScriptANamespaceGoes", "import * as store from './x';\n", ""),
+    typescript("TypeScriptANamespaceOfALibraryIsOurs", "import * as store from 'store';\n",
+               "import * as store from './x';\n"),
+    typescript("TypeScriptAnImportByRequireLeadsElsewhere", "import store = require('./x');\n",
+               "import store = require('./y');\n"),
+    member("TypeScriptAMemberThatATypeNames", "export function f(s: App['held']) { s.run(); }\n",
+           "export class App { held: One; }\n", "export class App { held: Two; }\n"),
+    member("TypeScriptAMemberThatATypeNamesGoes",
+           "export function f(s: App['held']) { s.run(); }\n", "export class App { held: One; }\n",
+           "export class App { }\n"),
+    member("TypeScriptAMemberThatIsGivenAFunction",
+           "export function f(app: App) { app.done = (o) => { o.run(); }; }\n",
+           "export class App { done?: (o: One) => void; }\n",
+           "export class App { done?: (o: Two) => void; }\n"),
+    member("TypeScriptAConstructorSaysWhatACallbackIsGiven",
+           "export function f() { new App((o) => o.run()); }\n",
+           "export class App { constructor(boot: (o: One) => void) {} }\n",
+           "export class App { constructor(boot: (o: Two) => void) {} }\n"),
+    member("TypeScriptAConstructorComes", "export function f() { new App((o) => o.run()); }\n",
+           "export class App { }\n",
+           "export class App { constructor(boot: (o: Two) => void) {} }\n"),
+    {"TypeScriptAMethodBehindTheOneThatIsCalled",
+     {{"a.ts", kOnes + "export class A { me() { return new One(); } }\n"},
+      {"m.ts", "import { A } from './a';\n"
+               "export class M extends A { up() { return this.me(); } }\n"},
+      {"use.ts", "import { M } from './m';\nexport function go() { new M().up().run(); }\n"}},
+     {{"a.ts", kOnes + "export class A { me() { return new Two(); } }\n"}}},
+    {"TypeScriptThePromiseOfAMethodInAThirdFile",
+     {{"rows.ts", kLazy + "export class Sow { grade() {} }\n"
+                          "export interface Shelf { next(): Promise<Row> }\n"},
+      {"made.ts", "import { type Shelf } from './rows';\n"
+                  "export async function made(s: Shelf) { return s.next(); }\n"},
+      {"use.ts", "import { made } from './made';\n"
+                 "export async function run() { (await made(null!)).grade(); }\n"}},
+     {{"rows.ts", kLazy + "export class Sow { grade() {} }\n"
+                          "export interface Shelf { next(): Promise<Sow> }\n"}}},
+    {"TypeScriptWhatIsAwaitedGetsAThen",
+     {{"rows.ts", kLazyRow}, {"use.ts", kAwaits}},
+     {{"rows.ts", kLazyThen}}},
+    {"TypeScriptWhatIsAwaitedLosesItsThen",
+     {{"rows.ts", kLazyThen}, {"use.ts", kAwaits}},
+     {{"rows.ts", kLazyRow}}},
+    {"TypeScriptAConstructorSaysWhatALiteralOverrides",
+     {{"a.ts", "export interface Clock { tick(n: number): number }\n"
+               "export interface Drum { tick(n: number): number }\n"
+               "export class Hub { constructor(c: Clock) {} }\n"},
+      {"use.ts", "import { Hub } from './a';\nnew Hub({ tick: (n) => n });\n"}},
+     {{"a.ts", "export interface Clock { tick(n: number): number }\n"
+               "export interface Drum { tick(n: number): number }\n"
+               "export class Hub { constructor(c: Drum) {} }\n"}}},
+    // A parameter of the header is the field of its name that a base has.
+    {"CSharpTheBaseGetsAFieldOfAParametersName",
+     {{"Lib.cs", kCSharp + "public class Base { }\n"}, {"App.cs", kCSharpUse}},
+     {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}}},
+    {"CSharpTheBaseLosesAFieldOfAParametersName",
+     {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}, {"App.cs", kCSharpUse}},
+     {{"Lib.cs", kCSharp + "public class Base { }\n"}}},
+    {"PythonWhatAClassMakesIsSaidByItsBase",
+     {{"store.py", kPython + "\n    def __new__(cls) -> Other: ...\n"}, {"use.py", kPythonLow}},
+     {{"store.py", kPython + "\n    def __new__(cls) -> Store: ...\n"}}},
+    {"PythonAClassMakesAnother",
+     {{"store.py", kPython}, {"use.py", kPythonLow}},
+     {{"store.py", kPython + "\n    def __new__(cls) -> Store: ...\n"}}},
+    {"PythonAContextGivesAnother",
+     {{"node.py", kNode + "\n    def __enter__(self):\n        return self\n" + kLeaf},
+      {"use.py", kWith}},
+     {{"node.py", kNode + "\n    def __enter__(self):\n        return Other()\n" + kLeaf}}},
+    {"PythonAContextComes",
+     {{"node.py", kNode + kLeaf}, {"use.py", kWith}},
+     {{"node.py", kNode + "\n    def __enter__(self):\n        return self\n" + kLeaf}}},
+    {"PythonAMethodBehindTheOneThatIsCalled",
+     {{"top.py", kTop + "        return self\n"},
+      {"mid.py", "from top import Top\n\nclass Mid(Top):\n    def up(self):\n"
+                 "        return self.me()\n"},
+      {"low.py", "from mid import Mid\n\nclass Low(Mid):\n    def run(self): ...\n\n"
+                 "def go():\n    Low().up().run()\n"}},
+     {{"top.py", kTop + "        return Other()\n"}}},
+    // The macro of `on!` is written in a module of one whose file is not there yet.
+    {"RustTheFileOfAMacroModuleComes",
+     {{"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::dial;\nfn run() { dial(); }\n"},
+      {"src/net.rs", "on! {\n    pub fn dial() {}\n}\n"},
+      {"src/rules/deeper.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"}},
+     {{"src/rules.rs", "#[macro_use]\nmod deeper;\n"}}}};
+
+class AskedSaves : public testing::TestWithParam<test::Save> {};
+
+TEST_P(AskedSaves, LeaveWhatAFreshGraphSays) {
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
+}
+
+TEST_P(AskedSaves, LeaveWhatAFreshGraphSaysOnceRestored) {
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
+}
+
+INSTANTIATE_TEST_SUITE_P(Saves, AskedSaves, testing::ValuesIn(kSaves),
+                         [](const auto& save) { return save.param.name; });
+
+} // namespace

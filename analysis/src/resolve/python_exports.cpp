@@ -47,11 +47,11 @@ public:
         const auto last = std::ranges::find_if(
             out.rbegin(), out.rend(), [&](const TopBinding& b) { return b.sure && !star(b); });
         const bool sure = last != out.rend();
-        if (!sure || std::any_of(out.rbegin(), last, star)) {
+        if (!sure || std::ranges::any_of(out.rbegin(), last, star)) {
             asks_order(file, ws_.strings.intern("*"));
         }
         if (!sure || is_package(file) ||
-            std::any_of(out.rbegin(), std::next(last), [](const TopBinding& b) {
+            std::ranges::any_of(out.rbegin(), std::next(last), [](const TopBinding& b) {
                 return b.by == TopBinding::By::import || b.by == TopBinding::By::package ||
                        b.by == TopBinding::By::value;
             })) {

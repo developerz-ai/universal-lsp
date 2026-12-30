@@ -815,6 +815,14 @@ just read by index. Then:
   counts as an import of what its module has, and one of a library of everything.
   `from __future__ import annotations` settles it; the version that `pyproject.toml` asks for is not
   read. Pinned: `PythonAnnotations`.
+- **Python: a type in quotes is read in an annotation alone.** `cast("Till", x)`, a `TypeVar` with
+  `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
+  whose text has an escape or a prefix, or is written in two strings. Pinned: `QuotedTypes`,
+  `PythonQuoted`.
+- **Python: an import of a module that is not there is a library's where nothing here is called as its
+  first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
+  told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no
+  folder that it could be is there: a library of that name reads the same. Pinned: `LostModule`.
 - **Python: a module beside a file is a guess where the file may be run as a script or not.** In a
   package `import aiohttp` beside an `aiohttp.py` is the library's where the file speaks of its
   package anywhere (`from . import a`, `import shop.a` in `shop/`), and either in one that does not:

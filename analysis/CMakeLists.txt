@@ -16,6 +16,7 @@ add_library(ulsp_analysis
     src/extract/python_names.cpp
     src/extract/python_arms.cpp
     src/extract/python_cls.cpp
+    src/extract/python_quoted.cpp
     src/extract/python_values.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
@@ -120,6 +121,7 @@ add_library(ulsp_analysis
     src/parse/language_registry.cpp
     src/parse/plugin_languages.cpp
     src/parse/leading_runs.cpp
+    src/parse/quoted_types.cpp
     src/parse/local_captures.cpp
     src/parse/local_names.cpp
     src/parse/pattern_fields.cpp

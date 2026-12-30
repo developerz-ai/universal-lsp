@@ -154,6 +154,14 @@ TermId UnnamedTypes::worked_out(std::string_view name, TSNode arguments, int dep
                                                  : walk.store_.unknown();
 }
 
+TermId UnnamedTypes::quoted(TSNode string, int depth) {
+    if (!quoted_) {
+        quoted_.emplace(walk_->source_);
+    }
+    const auto type = quoted_->in(string);
+    return ts_node_is_null(type) ? walk_->store_.unknown() : walk_->annotation(type, depth + 1);
+}
+
 void UnnamedTypes::of_alias(TSNode n, const NodeRule& r, int depth) {
     auto& walk = *walk_;
     const auto body = walk.field(n, r.body);

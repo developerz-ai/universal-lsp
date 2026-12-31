@@ -202,8 +202,8 @@ bool is_called(const IndexSnapshot& snap, Row row, std::string_view name) {
     return own == name || (own.starts_with('#') && own.substr(1) == name);
 }
 
-/// Holds what is at the line of `r` against the function that the trace names.
-void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
+/// Holds what is at the line of `r`, which is in `file`, against the function that the trace names.
+void hold_to_name(const IndexSnapshot& snap, std::uint32_t file, ResolvedFrame& r) {
     const auto& t = snap.symbols();
     const std::string_view name = r.frame.function;
     const std::string_view compiled = r.frame.compiled;
@@ -217,7 +217,7 @@ void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
     };
     // Where the trace names what one of them is in, no other is meant: `Desk.get_Total` is not that
     // of `Vault`. Any part of the name will do, for `Till.IDesk.Open` is in `Till`.
-    const auto rows = snap.rows_of_file(*r.file);
+    const auto rows = snap.rows_of_file(file);
     const auto held = [&](Row row) {
         const auto owner = owner_part(t.qualified_name(row));
         return !owner.empty() && has_word(r.frame.holder, owner);
@@ -320,7 +320,7 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                                  frames[i + 1].line == frame.line &&
                                  speech(snap.files()[file]->language()) == speech("ruby");
             if (!frame.function.empty() && !runtime) {
-                hold_to_name(snap, r);
+                hold_to_name(snap, file, r);
             }
         }
         out.push_back(std::move(r));

@@ -55,9 +55,12 @@ struct FileText {
 /// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
 /// directories alone, and either the same file, by a name that is there while the old one is not,
 /// or another one with the text it is to hold, where `old` holds its own still. Else `old` stays or
-/// goes back. nullopt: it is gone.
+/// goes back. nullopt: it is gone. Windows lets nobody move a file that a process has open, unless
+/// that shares its removal: with `wait` it is tried for a second, and `wait` is false once that was
+/// in vain, for one process may have all of a directory open.
 std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
-                                           const FileText& kept, const ReplaceFault& fault = {});
+                                           const FileText& kept, bool& wait,
+                                           const ReplaceFault& fault = {});
 
 /// The directories that a move makes, and those that it leaves.
 class MovedDirectories {

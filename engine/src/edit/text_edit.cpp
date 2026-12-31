@@ -211,8 +211,8 @@ bool holds(const fs::path& path, std::string_view text) {
 }
 
 ReplaceOutcome::Problem drifted(const fs::path& path, std::size_t file) {
-    return {file, path.string() + " changed on disk since it was read", "run the same edit again",
-            true};
+    return {file, core::path_to_utf8(path) + " changed on disk since it was read",
+            "run the same edit again", true};
 }
 
 /// Replaces them in order. What stopped it, if one cannot be: those before it are done.
@@ -243,8 +243,9 @@ std::vector<ReplaceOutcome::Problem> take_back(std::span<const Replacement> file
     for (std::size_t i = stopped.file; i-- > 0;) {
         try {
             if (!staged[i]->take_back(files[i].before, files[i].after, fault)) {
-                left.push_back({i, files[i].path.string() + " was saved since it was written",
-                                "read what is in it now", true});
+                left.push_back(
+                    {i, core::path_to_utf8(files[i].path) + " was saved since it was written",
+                     "read what is in it now", true});
             }
         } catch (const core::Error& e) {
             left.push_back({i, e.problem(), e.fix()});

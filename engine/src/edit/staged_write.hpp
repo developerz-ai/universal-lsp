@@ -93,7 +93,8 @@ public:
         }
         if (!staged_) { // no swap on this filesystem: the old text, for the old file is gone
             if (linked_) {
-                throw core::IoError("edit::atomic_write", path_.string() + " was a symlink",
+                throw core::IoError("edit::atomic_write",
+                                    core::path_to_utf8(path_) + " was a symlink",
                                     "make the link again");
             }
             return StagedWrite(path_, before).publish_over(after, before, fault);
@@ -101,7 +102,8 @@ public:
         const auto old = staged_->held();
         if (exchange(fault) != Swap::done) {
             throw core::IoError("edit::atomic_write",
-                                path_.string() + " is another kind of file since it was written",
+                                core::path_to_utf8(path_) +
+                                    " is another kind of file since it was written",
                                 replace_fix);
         }
         try {
@@ -123,7 +125,8 @@ private:
     [[noreturn]] void keep_copy(const core::Error& e) {
         staged_->keep();
         throw core::IoError("edit::atomic_write",
-                            e.problem() + "; a copy is kept in " + staged_->path().string(),
+                            e.problem() + "; a copy is kept in " +
+                                core::path_to_utf8(staged_->path()),
                             "compare the two, then remove the copy");
     }
 
@@ -155,9 +158,9 @@ private:
             }
             placed = saved;
         }
-        throw core::IoError("edit::atomic_write",
-                            path_.string() + " kept changing while its text was put back",
-                            replace_fix);
+        throw core::IoError(
+            "edit::atomic_write",
+            core::path_to_utf8(path_) + " kept changing while its text was put back", replace_fix);
     }
 
     fs::path path_;

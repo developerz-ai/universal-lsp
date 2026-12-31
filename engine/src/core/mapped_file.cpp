@@ -4,6 +4,7 @@
 #include "engine/core/beneath.hpp"
 #include "engine/core/file_time.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -33,13 +34,13 @@ namespace {
 Failure<IoError> io_failure(const std::filesystem::path& path, std::string_view step,
                             const std::string& detail) {
     return fail(IoError("core::MappedFile::open",
-                        std::string(step) + " '" + path.string() + "' failed: " + detail,
+                        std::string(step) + " '" + path_to_utf8(path) + "' failed: " + detail,
                         "check the path exists, is a regular file and is readable"));
 }
 
 Failure<IoError> too_large(const std::filesystem::path& path, std::uint64_t size) {
     return fail(IoError("core::MappedFile::open",
-                        "'" + path.string() + "' is " + std::to_string(size) +
+                        "'" + path_to_utf8(path) + "' is " + std::to_string(size) +
                             " bytes; engine offsets are 32-bit",
                         "exclude files over 4 GiB from the workspace (they are not source)"));
 }

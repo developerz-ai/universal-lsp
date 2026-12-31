@@ -301,6 +301,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_shared_words(symbol, indexed_places(files, symbol, sites).places);
     refuse_unexplained(symbol, uses);
     refuse_accessors(symbol, family, uses);
+    refuse_module_file(symbol);
     if (!keys.stay.contains({view->uri(), cursor.begin}) &&
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);

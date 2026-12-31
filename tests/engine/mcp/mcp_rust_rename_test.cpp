@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <utility>
 
 namespace ulsp::test {
 namespace {
@@ -16,6 +17,18 @@ protected:
                     R"({"handle":")" + handle + R"(","new_name":")" + to + R"(","apply":true})")
             .text;
     }
+
+    /// A crate with `mod title;` in it, whose file is at `path`.
+    void with_title(const std::string& path) {
+        spit(repo() / "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n");
+        spit(repo() / "src/lib.rs", "pub mod title;\n\npub fn go() -> u32 {\n"
+                                    "    title::text() + crate::title::text()\n}\n");
+        spit(repo() / path, kText);
+    }
+
+    bool there(const std::string& path) const { return fs::exists(repo() / path); }
+
+    const std::string kText = "pub fn text() -> u32 {\n    1\n}\n";
 };
 
 // `Sq { w }` gives the field `w` what the variable has, which keeps its name.
@@ -48,6 +61,80 @@ TEST_F(EngineMcpRustRename, AFunctionThatAMacroIsGivenLeavesTheFieldItsName) {
     const auto text = slurp(repo() / "src/lib.rs");
     EXPECT_NE(text.find("vec![Kit { make: build }]\n"), std::string::npos) << text;
     EXPECT_NE(text.find("    pub make: fn() -> u32,\n"), std::string::npos) << text;
+}
+
+TEST_F(EngineMcpRustRename, TheFileOfAModuleGoesAlong) {
+    with_title("src/title.rs");
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    EXPECT_NE(r.find("rename from src/title.rs\nrename to src/heading.rs\n"), std::string::npos)
+        << r;
+    EXPECT_NE(r.find("; its file goes along: src/heading.rs\n"), std::string::npos) << r;
+    EXPECT_FALSE(there("src/title.rs"));
+    ASSERT_TRUE(there("src/heading.rs"));
+    EXPECT_EQ(slurp(repo() / "src/heading.rs"), kText);
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"), "pub mod heading;\n\npub fn go() -> u32 {\n"
+                                            "    heading::text() + crate::heading::text()\n}\n");
+}
+
+// One that says its own name in the file has edits there too, and what is there by the new name
+// stays: then nothing is written.
+TEST_F(EngineMcpRustRename, TheFileOfAModuleIsEditedAndNotPutInThePlaceOfAnother) {
+    with_title("src/title.rs");
+    const std::string own = "pub fn text() -> u32 {\n    1\n}\n\npub fn twice() -> u32 {\n"
+                            "    2 * crate::title::text()\n}\n";
+    spit(repo() / "src/title.rs", own);
+    spit(repo() / "src/taken.rs", "// of nobody\n");
+    start();
+    const auto refused = rename("src/lib.rs:title", "taken");
+    EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+    EXPECT_NE(refused.find("src/taken.rs"), std::string::npos) << refused;
+    EXPECT_EQ(slurp(repo() / "src/title.rs"), own);
+    EXPECT_TRUE(slurp(repo() / "src/lib.rs").starts_with("pub mod title;\n"));
+
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    ASSERT_TRUE(there("src/heading.rs"));
+    EXPECT_NE(slurp(repo() / "src/heading.rs").find("2 * crate::heading::text()"),
+              std::string::npos);
+}
+
+// Its folder would have to go too, or another `mod` with it: that is told, and nothing moves.
+TEST_F(EngineMcpRustRename, TheFolderOfAModuleIsNamed) {
+    with_title("src/title/mod.rs");
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    EXPECT_NE(r.find("its file is found by its name: rename src/title/mod.rs"), std::string::npos)
+        << r;
+    EXPECT_TRUE(there("src/title/mod.rs"));
+}
+
+TEST_F(EngineMcpRustRename, AFileThatTwoModulesAreIsNamed) {
+    with_title("src/title.rs");
+    spit(repo() / "src/main.rs", "mod title;\n\nfn main() {\n    title::text();\n}\n");
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_NE(r.find("its file is found by its name: rename src/title.rs"), std::string::npos) << r;
+    EXPECT_TRUE(there("src/title.rs"));
+}
+
+// Counter-examples: a module that says which file it is, and one that has its items in braces.
+TEST_F(EngineMcpRustRename, AModuleThatIsNotFoundByItsNameLeavesTheFile) {
+    spit(repo() / "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n");
+    spit(repo() / "src/lib.rs", "#[path = \"title.rs\"]\npub mod title;\n\n"
+                                "pub mod inner {\n    pub fn deep() {}\n}\n");
+    spit(repo() / "src/title.rs", kText);
+    start();
+    for (const auto& [handle, to] :
+         {std::pair{"src/lib.rs:title", "heading"}, std::pair{"src/lib.rs:inner", "outer"}}) {
+        const auto r = rename(handle, to);
+        EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+        EXPECT_EQ(r.find("its file"), std::string::npos) << r;
+        EXPECT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    }
+    EXPECT_TRUE(there("src/title.rs"));
 }
 
 } // namespace

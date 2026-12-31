@@ -450,6 +450,7 @@ add_library(ulsp_index
     src/index/scanned_files.cpp
     src/index/name_verdict.cpp
     src/index/name_imported.cpp
+    src/index/module_file.cpp
     src/index/name_labels.cpp
     src/index/name_linked.cpp
     src/index/name_renamed.cpp

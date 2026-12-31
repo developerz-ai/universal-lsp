@@ -56,7 +56,9 @@ public:
             // `impl Trait for Row`: the trait has it, a type and a constant too, or this does not
             // compile.
             const auto above = snap_.graph().entity_out(snap_.row_node(row), EdgeKind::overrides);
-            return above.empty() ? facts.receiver_of(def) : std::string_view{};
+            const bool module = facts.defs.kind[def] == analysis::extract::DefKind::module;
+            return above.empty() && !module ? facts.receiver_of(def) // else what `#[path]` names
+                                            : std::string_view{};
         }
         const Row its_enum = enum_around(snap_.symbols(), row);
         const Row type = its_enum != SymbolTable::kNoRow ? its_enum : member_of(snap_, row);

@@ -691,6 +691,11 @@ written at all. A class that is not public, or stands in another, leaves its fil
 autoloader finds by its file, a model of Rails or a class of PHP that its file is called after, is said:
 `rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
 
+**The file of a module of Rust goes along** in the same way: `mod title;` finds `title.rs` by its name
+(`engine/src/index/module_file.hpp`). Where more would have to move, `title/mod.rs` or a folder `title/`, or
+where another `mod` declares the same file, none does and the answer names it. An editor's rename moves no
+file and is refused for such a module. One with `#[path]` keeps its file.
+
 **A name that the language gives** is not renamed, whatever is allowed, by `rename` or in an editor,
 where `prepareRename` says so already: by another one nothing would run the definition
 (`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:

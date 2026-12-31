@@ -117,6 +117,21 @@ std::vector<std::uint32_t> open_definitions(const indexer::IndexSnapshot& snap,
     return out;
 }
 
+std::string renamed_all_the_same(const indexer::IndexSnapshot& snap,
+                                 const DefinitionLines& definitions, const Keep& keep) {
+    std::string out;
+    for (const auto& [place, line] : definitions) {
+        const auto& path = snap.files()[place.first]->path;
+        if (line != kOwnLine && keep.covers(path, line)) {
+            out += "- " + path + ":" + std::to_string(line) + "\n";
+        }
+    }
+    return out.empty() ? out
+                       : "renamed all the same, for what keep names there is a definition that "
+                         "goes with this one:\n" +
+                             out;
+}
+
 bool are_one(const ToolEnv& env, const std::vector<indexer::Row>& rows, std::size_t scan_limit) {
     const auto& snap = *env.snap;
     auto nodes = snap.graph().entity(snap.row_node(rows.front()));

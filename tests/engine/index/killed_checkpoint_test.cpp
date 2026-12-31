@@ -3,12 +3,16 @@
 // the index before or the one after, whole, and the leavings go with its own checkpoint.
 //
 // Every process here is a child: one that has threads must not be forked, and an index has some.
+#include "../edit/linux_process.hpp"
 #include "engine/cache/checkpoint.hpp"
+#include "engine/cache/snapshot_export.hpp"
+#include "engine/core/owned_file.hpp"
 #include "index_fixture.hpp"
 
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <csignal>
 #include <exception>
 #include <functional>
@@ -18,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -157,6 +162,68 @@ TEST_F(KilledCheckpoint, LeavesTheOneBeforeOrTheOneAfter) {
         }
     }
 }
+
+#if defined(__linux__)
+// Somebody puts a file where a snapshot is about to have one, right before each change of the disk
+// that the copy makes: it is not written to, and does not go with a snapshot that comes to nothing.
+TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
+    ASSERT_EQ(save(0), 0);
+    auto names = cache::checkpoint_parts(cache());
+    names.emplace_back(cache::index_file);
+    const auto to = scratch_.path() / "snapshot";
+    for (const bool links : {true, false}) {
+        const auto body = [&] {
+            if (!links && (!refuse(SYS_linkat, EPERM)
+#if defined(SYS_link)
+                           || !refuse(SYS_link, EPERM)
+#endif
+                               )) {
+                return false;
+            }
+            try {
+                return cache::export_snapshot(cache(), to, {}).linked == links;
+            } catch (const core::FileExists&) {
+                return true;
+            } catch (const core::Error& e) {
+                std::cerr << e.what() << "\n";
+                return false;
+            }
+        };
+        std::size_t kept = 0;
+        for (int nth = 1;; ++nth) {
+            ASSERT_LT(nth, 100);
+            SCOPED_TRACE((links ? "linked, before change " : "copied, before change ") +
+                         std::to_string(nth));
+            fs::remove_all(to);
+            bool stopped = false;
+            std::vector<std::string> mine;
+            const auto ended = stop_before_change(nth, body, [&] {
+                stopped = true;
+                for (const auto& name : names) {
+                    if (fs::is_directory(to) && !fs::exists(to / name)) {
+                        spit(to / name, "mine");
+                        mine.push_back(name);
+                    }
+                }
+                return true;
+            });
+            if (ended == Ended::not_traced && nth == 1) {
+                GTEST_SKIP()
+                    << "this system lets no process be watched, or refuses no call for one";
+            }
+            ASSERT_EQ(ended, Ended::by_itself);
+            for (const auto& name : mine) {
+                EXPECT_EQ(slurp(to / name), "mine") << name;
+            }
+            kept += mine.size();
+            if (!stopped) {
+                break; // it makes no more changes
+            }
+        }
+        EXPECT_GE(kept, names.size());
+    }
+}
+#endif
 
 } // namespace
 } // namespace ulsp::test

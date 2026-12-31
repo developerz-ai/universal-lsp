@@ -85,6 +85,9 @@ INSTANTIATE_TEST_SUITE_P(
         star("a tuple, which nobody adds to",
              "__all__ = ()\nnames = __all__\nfill(__all__)\n\n\n" + kRun, "", "own.py:run",
              "certain"),
+        star("a tuple that a star's list takes the place of, which is added to",
+             "__all__ = ()\nfrom b import *\n__all__.append(\"run\")\n\n\n" + kRun,
+             "__all__ = [\"__all__\"]\n", "a.py:run", "candidate"),
         // b's list takes the place of a's own.
         star("a list that a star brings", "__all__ = []\nfrom b import *\n", kWhole, "b.py:run",
              "candidate"),

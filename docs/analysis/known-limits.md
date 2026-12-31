@@ -339,7 +339,7 @@ a rename of one neither takes the other along nor refuses for it:
   what names the protocol in the type's own file counts.
 - **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
   `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
-- **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
+- **PHP's names in another case** (`function STEP()`), about which a rename asks, a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
 
 A base that is not indexed and may declare the method stops a rename that would be right, too: of

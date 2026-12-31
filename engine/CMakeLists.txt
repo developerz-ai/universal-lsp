@@ -457,6 +457,7 @@ add_library(ulsp_index
     src/index/name_renamed.cpp
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
+    src/index/other_case.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp

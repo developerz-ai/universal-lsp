@@ -15,6 +15,7 @@
 #include "index/known_words.hpp"
 #include "index/name_pages.hpp"
 #include "index/name_verdict.hpp"
+#include "index/other_case.hpp"
 #include "index/scan_misses.hpp"
 #include "index/scanned_files.hpp"
 #include "index/text_lines.hpp"
@@ -466,6 +467,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                std::tie(snap.files()[b.file]->path, b.begin);
     };
     uses_elsewhere(snap, nodes, scan, out);
+    if (scan.again) { // whoever writes
+        uses_in_another_case(snap, nodes, scan, out);
+    }
     for (auto& uses : out) {
         std::ranges::sort(uses.elsewhere, by_place);
         std::ranges::sort(uses.unexplained, by_place);

@@ -652,6 +652,12 @@ be of the type, `allow_heuristic` renames it too, and `op: delete` stops at it. 
 given, or a table or an object that is written out (`const kit = {}`), is not
 (`engine/src/index/name_given.hpp`).
 
+**PHP takes `OPEN()` for `open()`**, and `new TILL` for a `Till`: a function, a class or a method that is
+spelled in another case is a use all the same. A rename and `op: delete` list each such place as
+unexplained, and `allow_heuristic` writes it, where the receiver, the namespace or the `use` of the file
+does not say that it is another. `$x->OPEN()` of a `$x` that nobody tells the type of is left to the method
+that is called exactly so, where there is one (`engine/src/index/other_case.hpp`).
+
 **A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
 is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
 well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias Shop.Desk`, `{Low,

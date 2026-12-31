@@ -17,6 +17,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/other_case.hpp"
 #include "index/short_names.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/bounded_lists.hpp"
@@ -235,9 +236,19 @@ private:
         const std::string brief(indexer::short_name(snap_, row_));
         for (const auto& use : uses_.unexplained) {
             const bool is_brief = !brief.empty() && use.end - use.begin == brief.size();
-            found.try_emplace({use.file, use.begin},
-                              Site{use.file, use.begin, use.line + 1, Site::Kind::unexplained,
-                                   use.code, is_brief ? brief : std::string()});
+            Site site{use.file,     use.begin,
+                      use.line + 1, Site::Kind::unexplained,
+                      use.code,     is_brief ? brief : std::string()};
+            const auto* text = text_of(use.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            if (auto word = text->substr(use.begin, use.end - use.begin);
+                word != old_name_ && indexer::same_but_for_case(word, old_name_)) {
+                site.as = std::move(word); // `OPEN()` of PHP
+                site.now = p_.new_name;
+            }
+            found.try_emplace({use.file, use.begin}, std::move(site));
         }
         for (const auto& use : uses_.again) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,

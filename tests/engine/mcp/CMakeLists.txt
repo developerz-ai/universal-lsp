@@ -56,6 +56,7 @@ set(_suites
     named_file
     naming
     next
+    other_case
     overrides
     own_file
     paging

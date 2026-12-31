@@ -34,13 +34,15 @@ constexpr Text kList = "__all__";
 
 /// Whether a method of `__all__` may stand in `source`: a dot behind the name, as far as blanks, a
 /// `\` at the end of a line and a parenthesis go, or a comment, behind which nobody looks. Or
-/// something is given it: `(`, `,`, `=`, `:` or `[` before the name. The tree says whether it is
-/// so.
+/// something is given it: `(`, `,`, `=`, `:` or `[` before the name, or a word as in `[] if FAST
+/// else __all__`. The tree says whether it is so.
 bool may_change_list(Text source) {
     for (auto at = source.find(kList); at != Text::npos; at = source.find(kList, at)) {
         const auto before = skip_back(source, static_cast<std::uint32_t>(at), python_space);
+        const auto word = before == at ? Text{} : ident_ending_at(source, before);
         at = source.find_first_not_of(" \t\r\n\\)", at + kList.size());
         if ((before != 0 && Text("(,=:[").find(source[before - 1]) != Text::npos) ||
+            word == "else" || word == "or" || word == "and" ||
             (at != Text::npos && (source[at] == '.' || source[at] == '#'))) {
             return true;
         }
@@ -341,12 +343,19 @@ private:
         }
     }
 
-    void more_of_list(TSNode name) {
-        while (type_of(name) == "parenthesized_expression") {
-            name = ts_node_named_child(name, 0);
-        }
-        if (type_of(name) == "identifier" && parse::node_text(name, source_) == kList) {
-            changed_.push_back({kGivenValue, name});
+    /// `value` may be the list itself: `(__all__)`, `__all__ if FAST else []`, `__all__ or []`.
+    void more_of_list(TSNode value) {
+        parts_.assign(1, value);
+        while (!parts_.empty()) {
+            const auto part = parts_.back();
+            const auto is = type_of(part);
+            parts_.pop_back();
+            if (is == "parenthesized_expression" || is == "conditional_expression" ||
+                is == "boolean_operator") {
+                std::ranges::copy(parse::named_children(part), std::back_inserter(parts_));
+            } else if (is == "identifier" && parse::node_text(part, source_) == kList) {
+                changed_.push_back({kGivenValue, part});
+            }
         }
     }
 
@@ -389,6 +398,7 @@ private:
     PythonDeclarations declarations_;
     std::vector<PythonValue> out_;
     std::vector<PythonValue> changed_; // where more than one plain list is made of `__all__`
+    std::vector<TSNode> parts_;        // of more_of_list(): what is left to look at
     std::map<Text, bool> own_;         // of only_reads(): own()
     bool fixed_ = false;               // it is a tuple, which nobody changes
     const void* skipped_ = nullptr;    // the last body that says nothing of the module

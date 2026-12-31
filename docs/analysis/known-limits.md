@@ -202,8 +202,9 @@ the behaviour changes, so that change updates it and this page.
   trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
-  compared. So is a call that leaves out what only one of the two has a default for, and one of a
-  method whose parameters take more than 512 bytes to write. `self.init(by: 1)` has no edge. Pinned:
+  compared. So is a call that leaves out what only one of the two has a default for, one of a
+  method whose parameters take more than 512 bytes to write, and `Till.open(n)` of a `Till` with an
+  `open(_:)` and an `open(at:)`: that may be the method of the value `n`, whose arguments come later. `self.init(by: 1)` has no edge. Pinned:
   `SwiftLabels`, `PassedOver`, `EngineMcpPassedOver`.
 - **TypeScript, JavaScript: `this` in a member without a name is of either side.** `[Symbol.iterator]()
   { this.open(); }` is of an instance and `static { this.open(); }` of the class, and the index has
@@ -567,10 +568,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
-- **Astro and Svelte: a regex with a lone quote or brace in it, behind a word or a parenthesis**:
-  `return /"/.test(a)`, `if (a) /'/.test(b)`. There the `/` is taken to divide and the quote to open a
-  string, and what stands behind it in the file may be lost. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and
-  their like a regex is read as one. A `<script>` of either is read by its own grammar, which knows.
+- **Astro and Svelte: a regex with a lone quote or brace in it, behind a parenthesis or a sign of
+  arithmetic**: `if (a) /'/.test(b)`, `1 + /}/.exec(a)`. There the `/` is taken to divide and the quote
+  to open a string, and what stands behind it in the file may be lost: in the text of an element,
+  `<b>- / {all}</b>`, it is no regex. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and their like, and behind
+  a word as `return`, a regex is read as one. A `<script>` of either is read by its own grammar, which
+  knows.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.
@@ -650,7 +653,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
   table called as the variable is before others. A function or a value of no table is certain where
   its file puts it into one under its own name (`return { go = go }`, `d.go = go`), or is a global of
-  a file that sets `_ENV` or calls `module(...)`; whether that table is the one returned is no fact.
+  a file that sets `_ENV` by a statement of its own, in no function or `do`, or calls `module(...)`;
+  whether that table is the one returned is no fact.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
   uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
   before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
@@ -1090,7 +1094,8 @@ just read by index. Then:
   `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
   whose text has an escape or a prefix, or is written in two strings. What stands in `Literal[..]` is a
   value, also where an import gives that another name (`Literal as L`); by `L = typing.Literal` it is
-  read as a type. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
+  read as a type. The other name is looked for in the text of the file: a comment that has `Literal as
+  L` makes an `L` of another import one too. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
 - **Python: an import of a module that is not there is a library's where nothing here is called as its
   first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
   told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no

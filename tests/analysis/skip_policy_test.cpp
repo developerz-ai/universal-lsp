@@ -81,6 +81,16 @@ TEST(SkipPolicy, ABundleWithShortLinesIsMinified) {
     EXPECT_EQ(classify(repeated(packed(60) + "\n", 20) + some), SkipReason::minified);
 }
 
+// A comment is no code, however it is drawn, and hides none that stands behind it.
+TEST(SkipPolicy, TheTextOfACommentIsNoPackedCode) {
+    const std::string source = "const a = 1;\nconst b = 2;\nconst c = 3;\n";
+    const std::string marks = repeated(";", 500);
+    EXPECT_EQ(classify(source + repeated("//" + marks + "\n", 40)), SkipReason::none);
+    EXPECT_EQ(classify(source + "/*\n" + repeated(marks + "\n", 40) + "*/\n"), SkipReason::none);
+    EXPECT_EQ(classify(source + repeated("/* app */" + packed(60) + "\n", 20)),
+              SkipReason::minified);
+}
+
 // What is typed on one line is read: it costs nothing, and its names are asked for.
 TEST(SkipPolicy, ASmallFileIsParsedWhateverItsLines) {
     EXPECT_EQ(classify(packed(60)), SkipReason::none);

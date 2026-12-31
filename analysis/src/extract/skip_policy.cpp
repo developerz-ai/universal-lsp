@@ -76,6 +76,13 @@ private:
     bool open_ = false;
 };
 
+/// What `line`, which begins in or with a comment, has behind it: a licence may stand before a
+/// bundle.
+std::string_view past_comment(std::string_view line) {
+    const auto end = line.find("*/");
+    return end == std::string_view::npos ? std::string_view{} : line.substr(end + 2);
+}
+
 /// What a program wrote on few lines, for no one to read. By the text alone: facts are kept by it,
 /// and a bundle is as often called `app.js` as `app.min.js`. Of 985 files that were taken for one
 /// by their mean line, in 22 repositories, 723 were sources with a long line. Beside too few lines
@@ -92,8 +99,8 @@ bool minified(std::string_view bytes) {
     each_line(bytes, [&](std::string_view line) {
         longest = std::max(longest, line.size());
         if (line.size() > long_line) {
-            static_cast<void>(comments.has(line)); // it may end one
-            packed_bytes += packed(line) ? line.size() : 0;
+            const auto code = comments.has(line) ? past_comment(line) : line;
+            packed_bytes += packed(code) ? code.size() : 0;
             typed += line.size() <= longest_typed && spaced(line) ? 1U : 0U;
         } else if (!comments.has(line) &&
                    line.find_first_not_of(" \t\r") != std::string_view::npos) {

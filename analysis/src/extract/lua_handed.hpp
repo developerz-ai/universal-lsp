@@ -5,14 +5,16 @@
 
 #include "analysis/extract/file_facts.hpp"
 
+#include <tree_sitter/api.h>
+
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
 
-/// Sets modifier::handed on each function and value of `f`, whose text is `source`, that the file
-/// puts into a table under its own name. A global of a Lua file that sets its environment
-/// (`_ENV`, `module(...)`) is in that table already.
-void mark_handed(FileFacts& f, std::string_view source);
+/// Sets modifier::handed on each function and value of `f`, whose text is `source` and whose tree
+/// has `root`, that the file puts into a table under its own name. A global of a Lua file that sets
+/// its environment (`_ENV = kit`, `module(...)`) is in that table already.
+void mark_handed(FileFacts& f, TSNode root, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

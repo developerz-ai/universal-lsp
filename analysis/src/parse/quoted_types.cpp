@@ -126,9 +126,10 @@ std::uint32_t QuotedTypes::types_until(TSNode node) {
     if (kind != "generic_type" && kind != "subscript") {
         return ts_node_end_byte(node);
     }
-    const auto written = node_text(ts_node_named_child(node, 0), source_);
-    const auto dot = written.rfind('.'); // `typing.List`
-    const auto name = dot == std::string_view::npos ? meant(written) : written.substr(dot + 1);
+    const auto written = ts_node_named_child(node, 0);
+    const auto name = type_of(written) == "attribute" // `typing.List`
+                          ? node_text(field(written, "attribute"), source_)
+                          : meant(node_text(written, source_));
     if (name == kLiteral) {
         return ts_node_start_byte(node);
     }

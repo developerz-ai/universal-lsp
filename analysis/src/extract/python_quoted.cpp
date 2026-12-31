@@ -45,6 +45,9 @@ bool may_begin(Text source, std::uint32_t at) {
         }
     }
     const char last = before == 0 ? '\0' : source[before - 1];
+    if (python_space(last)) {
+        return true; // as far as this looks
+    }
     if (last == ':') {
         const auto name = skip_back(source, before - 1, python_space);
         return name != 0 && (ident(source[name - 1]) || source[name - 1] == ']');

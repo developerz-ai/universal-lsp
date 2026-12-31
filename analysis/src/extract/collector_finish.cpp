@@ -239,8 +239,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     hide_untyped_locals(f, intern, rows);
     own_attributes(f, intern, rows);
     drop_local_writes(f, rows);
-    if (f.language == "lua" || f.language == "luau") {
-        mark_handed(f, source_);
+    if ((f.language == "lua" || f.language == "luau") && !rows.def_nodes.empty()) {
+        mark_handed(f, ts_tree_root_node(rows.def_nodes.front().tree), source_);
     }
     add_imports(f, intern);
 

@@ -232,4 +232,5 @@
   (#eq? @definition.implicit "main")
   (#any-of? @_of "String" "java.lang.String")
   (#match? @_rank "^\\[\\s*\\]$") ; and no `String[][]`
-  (#not-match? @_access "(^|[^\\w\"])private([^\\w\"]|$)"))
+  ; the word, and none in the text of an annotation
+  (#not-match? @_access "^(?:[^\"]*\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\")*[^\"]*\\bprivate\\b"))

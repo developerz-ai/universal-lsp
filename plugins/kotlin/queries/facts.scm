@@ -270,15 +270,19 @@
   (#eq? @_operator "operator"))
 
 ; What starts a program: a `main` outside every class that takes nothing, an `Array<String>` or
-; `vararg args: String`, `suspend` or not; and one that is Java's `static main`, which takes the same.
+; `vararg args: String` and says no type but `Unit`, `suspend` or not; and one that is Java's
+; `static main`, which takes and gives the same.
 (source_file
   (function_declaration "fun" . (simple_identifier) @definition.implicit .
-    (function_value_parameters) @_takes)
+    (function_value_parameters) @_takes . (user_type)? @_gives . (function_body))
   (#eq? @definition.implicit "main")
+  (#any-of? @_gives "Unit" "kotlin.Unit")
   (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
 ((function_declaration
   (modifiers (annotation (user_type (type_identifier) @_static)))
-  "fun" . (simple_identifier) @definition.implicit . (function_value_parameters) @_takes)
+  "fun" . (simple_identifier) @definition.implicit . (function_value_parameters) @_takes
+  . (user_type)? @_gives . (function_body))
   (#eq? @_static "JvmStatic")
   (#eq? @definition.implicit "main")
+  (#any-of? @_gives "Unit" "kotlin.Unit")
   (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<\\s*(out\\s+)?([\\w.]+\\.)?String\\s*>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))

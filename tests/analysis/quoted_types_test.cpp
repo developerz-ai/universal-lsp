@@ -38,6 +38,7 @@ std::string named(std::string_view text) {
 TEST(QuotedTypes, HaveTheirNamesWhereTheyStand) {
     EXPECT_EQ(named("x: \"Till\"\n"), "Till@4");
     EXPECT_EQ(named("x: \"Till | None\"\n"), "Till@4");
+    EXPECT_EQ(named("x:" + std::string(97, ' ') + "\"Till\"\n"), "Till@100");
     EXPECT_EQ(named("x: \"A | Till\"\n"), "A@4 Till@8");
     EXPECT_EQ(named("x: 'dict[\"A\", \"Till | B\"]'\n"), "A@10 Till@15 B@22");
     EXPECT_EQ(named("x: \"\"\"Till\"\"\"\n"), "Till@6");
@@ -83,6 +84,8 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "class D: \"Till\"\n",
              "x: Literal[\"Till\", \"Till\"]\n",
              "x: typing.Literal[\"Till\", \"Till\"]\n",
+             "x: typing . Literal[\"Till\"]\n",
+             "x: typing. \\\n  Literal[\"Till\"]\n",
              "x: Annotated[int, \"Till\", \"Till\"]\n",
              "from typing import Literal as L\nx: L[\"Till\", \"Till\"]\n",
              "from typing import Literal as L\nx: 'L[\"Till\"] | None'\n",

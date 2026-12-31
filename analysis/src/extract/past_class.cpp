@@ -57,6 +57,11 @@ void read_there(TSNode node, std::vector<TSNode>& open, std::vector<TSNode>& pas
         for (const TSNode part : parse::named_children(node)) {
             const bool enters = type_of(part) == "for_in_clause" && std::exchange(first, false);
             (enters ? open : past).push_back(enters ? field(part, "right") : part);
+            // `for till.side in ..` reads `till` once it is entered. A plain name is its own.
+            const auto target = enters ? field(part, "left") : TSNode{};
+            if (type_of(target) == "attribute" || type_of(target) == "subscript") {
+                past.push_back(target);
+            }
         }
         return;
     }

@@ -1425,8 +1425,8 @@ told alone, over the fixtures of every language).
 
 ## Measured: what 1.7 asks of a file (2026-12-30)
 
-`ulsp init` of vscode's `src/vs/editor` and `src/vs/base` (1,780 files) took 72.4 G instructions in 1.6.0, and
-81.5 G with what 1.7 finds out about calls. Nearly all of the difference was in reading a file, in looks
+`ulsp init` of vscode's `src/vs/editor` and `src/vs/base` (1,780 files) took 81.5 G instructions when 1.7 had
+all that it finds out about calls, and the published 1.6.0 takes 72.4 G. Nearly all of the difference was in reading a file, in looks
 that are asked of each reference, call or definition, and that say no:
 
 | Asked                                                                      |  Took | Now                                                                 |
@@ -1437,18 +1437,22 @@ that are asked of each reference, call or definition, and that say no:
 | does `instanceof` stand before the name? Its parent says so                | 0.8 G | the classes are found from the word (`extract::CheckedClasses`)     |
 | is there a comment behind `this.row`? A list of them is a walk of the tree | 0.8 G | not where an `=` follows, which starts none (`types::value_writes`) |
 
-With these it was 76.3 G, 5.4% more than 1.6.0. More than half of that is not 1.7's: the published 1.6.0 is
-compiled by clang with `-O3` and a link that sees the whole program (`release-static`), the build that was
-counted by GCC with `-O2` (`release`). The parser is the same in both and reads the same: each called
-TypeScript's scanner 3,372,496 times. Count two builds of one preset, or read the parser's line first:
+With these it is 76.4 G, and 1.6.0 built by the same compiler from its own source takes 75.0 G: **1.9% more**. The
+published 1.6.0 is no measure for that: clang compiles it with `-O3` and a link that sees the whole program
+(`release-static`), and GCC the build that was counted, with `-O2` (`release`). The parser alone, which is the same
+code and reads the same, takes 17.0 G there and 19.2 G here. Count two builds of one preset.
 
-| Part of `init`, in G instructions (of 72.4 and of 76.5)   | 1.6.0 |  1.7 |
-| --------------------------------------------------------- | ----: | ---: |
-| tree-sitter's parser                                      |  17.0 | 19.3 |
-| the queries for facts                                     |  20.1 | 20.9 |
-| the types: what each call passes is read (1.05), and more |   8.4 | 10.5 |
-| the rest of reading a file                                |  13.3 | 12.6 |
-| the index and who means whom                              |   9.7 |  9.7 |
+| Part of `init`, in G instructions                  | 1.6.0 |  1.7 |
+| -------------------------------------------------- | ----: | ---: |
+| tree-sitter's parser                               |  19.2 | 19.2 |
+| the queries                                        |  19.0 | 19.5 |
+| the types: what each call passes is read, and more |   9.1 | 10.4 |
+| writing the types down (`types::annotate`)         |   1.9 |  1.3 |
+| the index and who means whom                       |   8.8 |  9.3 |
+| all of it                                          |  75.0 | 76.4 |
+
+The profile of the compiler is not in these numbers, and takes off ten times as much
+([below](#measured-a-profile-for-the-compiler-2026-12-30)).
 
 What a call passes is read in the tree, 3,000 instructions each. A function that is called in more than eight
 ways is told of none (`CalledTypes`), so since then its other calls are not read.
@@ -1471,7 +1475,7 @@ function had twenty matches open behind its name, one for each kind of value. In
 | what a namespace and a `declare module` hold                                         |        2.2 M |    +0.2% |
 | `new shop.Till()`                                                                    |        1.2 M |    +0.1% |
 
-Both find the same 68,696 definitions and 396,934 edges in the 1,780 files. In 23,600 more of bun, React, the
+Both forms of 1.7 found the same 68,696 definitions and 396,934 edges in the 1,780 files. In 23,600 more of bun, React, the
 TypeScript compiler and its test cases they differ in four files, by an exported variable that is not at the
 top: inside of an error, or behind `if (x)`, `with (x)` or a label. 1.6.0 did not have those either.
 `query_steps_test` holds the three queries to it: a local `const a = b` costs at most twice what `a = b` does.

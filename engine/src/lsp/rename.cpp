@@ -341,13 +341,14 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                           : written(use->rename, cursor.name, new_name).text});
     }
     add_short(service, places, symbol, family, new_name, edits, stop);
+    const EditedPlaces edited(edits);
+    const auto stay = [&](const std::string& uri, std::uint32_t begin) {
+        return keys.stay.contains({uri, begin});
+    };
     for (const Symbol& each : renamed) {
-        const auto stay = [&](const std::string& uri, std::uint32_t begin) {
-            return keys.stay.contains({uri, begin});
-        };
-        refuse_left(places, each, edits, stay, stop);
+        refuse_left(places, each, edited, stay, stop);
         for (const Symbol& twin : twins(service, each, stop)) {
-            refuse_left(places, twin, edits, stay, stop);
+            refuse_left(places, twin, edited, stay, stop);
         }
     }
     refuse_other_folders(service, renamed, stop);

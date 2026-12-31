@@ -67,14 +67,38 @@ void refuse_typed(const std::string& name, const std::vector<Symbol>& definition
            "save the open files and retry, or edit them by hand first");
 }
 
-void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,
+EditedPlaces::EditedPlaces(const std::vector<Edit>& edits) : edits_(edits) {
+    for (const Edit& edit : edits) {
+        spans_[edit.text.uri].push_back(edit.span);
+    }
+    for (auto& [uri, spans] : spans_) {
+        std::ranges::sort(spans, {}, &analysis::extract::Span::begin);
+        std::uint32_t end = 0;
+        for (auto& span : spans) {
+            end = span.end = std::max(span.end, end);
+        }
+    }
+}
+
+bool EditedPlaces::any_in(std::string_view uri, analysis::extract::Span span) const {
+    const auto its = spans_.find(uri);
+    if (its == spans_.end()) {
+        return false;
+    }
+    const auto& spans = its->second;
+    const auto behind =
+        std::ranges::lower_bound(spans, span.end, {}, &analysis::extract::Span::begin);
+    return behind != spans.begin() && std::prev(behind)->end > span.begin;
+}
+
+void refuse_left(Places& places, const Symbol& definition, const EditedPlaces& edits,
                  const std::function<bool(const std::string& uri, std::uint32_t begin)>& stay,
                  const std::stop_token& stop) {
     const auto at = place(places, definition, stop);
     if (!at) {
         const auto& snap = *definition.snap;
         std::vector<std::string> others; // of what is gone there is no line to look at
-        for (const Edit& edit : edits) {
+        for (const Edit& edit : edits.edits()) {
             auto line = line_in(edit.text, edit.span.begin);
             if (others.empty() || others.back() != line) {
                 others.push_back(std::move(line));
@@ -88,11 +112,7 @@ void refuse_left(Places& places, const Symbol& definition, const std::vector<Edi
                "save that file and retry, or give the definition the name back");
     }
     const auto& [uri, locator, version] = at->text;
-    const bool written = std::ranges::any_of(edits, [&](const Edit& edit) {
-        return edit.text.uri == uri && edit.span.begin < at->name.end &&
-               at->name.begin < edit.span.end;
-    });
-    if (!written && !stay(uri, at->name.begin)) {
+    if (!edits.any_in(uri, at->name) && !stay(uri, at->name.begin)) {
         const auto line = locator->position(at->name.begin, text::PositionEncoding::utf8).line;
         refuse("rename of `" + definition.name +
                    "` refused: nothing would be written at its "

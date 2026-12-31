@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/family.hpp"
+#include "engine/core/error.hpp"
 #include "index/name_syntax.hpp"
 #include "index/place_verdict.hpp"
 #include "lsp/unsaved_documents.hpp"
@@ -10,6 +11,7 @@
 #include <array>
 #include <optional>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -53,8 +55,10 @@ std::vector<std::uint32_t> tables_given(const DocView& view, std::string_view la
     return out;
 }
 
-Names names_here(const FileFacts& facts, const Names& called) {
-    Names out = called;
+namespace {
+
+/// Calls `each(there, bound)` for each name that `facts` import: what it is called there, and here.
+void each_import(const FileFacts& facts, const auto& each) {
     const auto& imports = facts.imports;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
@@ -66,11 +70,52 @@ Names names_here(const FileFacts& facts, const Names& called) {
             if (there.empty() && facts.language != "python") {
                 there = indexer::taken_from(facts.str(imports.spec[i]), bound);
             }
-            if (called.contains(there)) {
-                out.emplace(bound);
-            }
+            each(there, bound);
         }
     }
+}
+
+/// What the files that were read import by another name than it has, by that.
+class OtherNames {
+public:
+    void read(const FileFacts& facts) {
+        each_import(facts, [&](std::string_view there, std::string_view bound) {
+            if (there != bound && !there.empty() && !bound.empty()) {
+                names_[std::string(there)].emplace(bound);
+            }
+        });
+    }
+
+    /// Of `fresh`, those that `called` has not: they are added to it.
+    Names of(const Names& fresh, Names& called) const {
+        Names out;
+        for (const auto& name : fresh) {
+            const auto its = names_.find(name);
+            if (its == names_.end()) {
+                continue;
+            }
+            for (const auto& other : its->second) {
+                if (called.insert(other).second) {
+                    out.insert(other);
+                }
+            }
+        }
+        return out;
+    }
+
+private:
+    std::unordered_map<std::string, Names> names_;
+};
+
+} // namespace
+
+Names names_here(const FileFacts& facts, const Names& called) {
+    Names out = called;
+    each_import(facts, [&](std::string_view there, std::string_view bound) {
+        if (called.contains(there)) {
+            out.emplace(bound);
+        }
+    });
     out.erase("");
     return out;
 }
@@ -83,36 +128,41 @@ Names names_anywhere(Service& service, const Context& ctx, std::string_view lang
     }
     const auto& languages = ctx.snap->languages();
     const auto documents = unsaved_documents(service, ctx.folder, *ctx.snap, language);
+    OtherNames others;
+    for (const auto& document : documents) {
+        others.read(document.view->facts(stop));
+    }
+    std::vector<std::uint32_t> unread;
+    for (std::uint32_t f = 0; f < ctx.snap->files().size(); ++f) {
+        const auto& record = *ctx.snap->files()[f];
+        if (!record.is_config() && !shown_otherwise(documents, f) &&
+            languages.family(record.extracted->summary().language) == languages.family(language)) {
+            unread.push_back(f);
+        }
+    }
     Names fresh = called;
     std::erase_if(fresh, constructor_name);
-    while (!fresh.empty()) {
-        Names found;
-        const auto read = [&](const FileFacts& facts) {
-            for (const auto& name : names_here(facts, fresh)) {
-                if (!called.contains(name)) {
-                    found.insert(name);
-                }
+    // Each file is read once, and only for a name that it may have: what a repository hands on has
+    // a name or two more. One that goes on and on is followed through all that is left, or each
+    // name would ask every file.
+    constexpr int kAsked = 8;
+    for (int asked = 0; !fresh.empty(); ++asked) {
+        std::erase_if(unread, [&](std::uint32_t f) {
+            if (stop.stop_requested()) {
+                throw core::Cancelled("lsp rename", "stopped while imports were read",
+                                      "none: the request was cancelled");
             }
-        };
-        for (std::uint32_t f = 0; f < ctx.snap->files().size(); ++f) {
-            const auto& record = *ctx.snap->files()[f];
-            if (record.is_config() || shown_otherwise(documents, f) ||
-                languages.family(record.extracted->summary().language) !=
-                    languages.family(language)) {
-                continue;
+            const auto& extracted = *ctx.snap->files()[f]->extracted;
+            const auto may_have = [&](const std::string& name) {
+                return analysis::extract::may_have(extracted.beside().words, name);
+            };
+            if (asked < kAsked && std::ranges::none_of(fresh, may_have)) {
+                return false;
             }
-            const auto words = record.extracted->beside().words;
-            if (std::ranges::any_of(fresh, [&](const std::string& name) {
-                    return analysis::extract::may_have(words, name);
-                })) {
-                read(record.extracted->surface());
-            }
-        }
-        for (const auto& document : documents) {
-            read(document.view->facts(stop));
-        }
-        called.insert(found.begin(), found.end());
-        fresh = std::move(found);
+            others.read(extracted.surface());
+            return true;
+        });
+        fresh = others.of(fresh, called);
     }
     return called;
 }
@@ -230,6 +280,10 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
         return languages.family(analysis::resolve::program_of(language));
     };
     for (std::uint32_t f = 0; f < ctx.snap->files().size(); ++f) {
+        if (stop.stop_requested()) {
+            throw core::Cancelled("lsp rename", "stopped while callers were looked for",
+                                  "none: the request was cancelled");
+        }
         const auto& record = ctx.snap->files()[f];
         if (record->is_config() || record->path == ctx.relative || shown_otherwise(documents, f) ||
             family(record->extracted->summary().language) != family(facts.language)) {

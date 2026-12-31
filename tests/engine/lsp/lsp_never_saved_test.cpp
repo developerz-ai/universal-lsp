@@ -134,10 +134,12 @@ TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
 
 // A parameter without a name is its type alone, of however many words that is.
 TEST_F(LspNeverSaved, TwoFunctionsWhoseParametersHaveNoNameAreTwo) {
-    create("hold/step.cpp", "void step(unsigned int) {}\nvoid step(unsigned long) {}\n"
-                            "void go() { step(1U); }\n");
+    create("hold/step.cpp", "void step(unsigned int) {}\nvoid step(unsigned long) {}\n");
     EXPECT_EQ(renamed(spot("hold/step.cpp", "step")), std::nullopt);
     EXPECT_EQ(renamed(spot("hold/step.cpp", "step", 1)), std::nullopt);
+    create("hold/pace.cpp", "void pace(unsigned int);\nvoid pace(unsigned int n) {}\n");
+    EXPECT_EQ(renamed(spot("hold/pace.cpp", "pace")).value_or(Places{}).size(), 2U)
+        << refusal(spot("hold/pace.cpp", "pace"));
 }
 
 // Each of two that are built on the same two: by every way there are 2^24 of the last.

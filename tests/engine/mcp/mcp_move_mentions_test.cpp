@@ -275,19 +275,15 @@ TEST_F(EngineMcpMoveLinked, AnImportThroughALinkToItsDirectory) {
     expect_all(files, python.text);
 }
 
-// As an absolute target, with a way in it that goes back.
-TEST_F(EngineMcpMoveLinked, AnImportThroughALinkWithAnAbsoluteTarget) {
-    write_only({{"common/till.ts", kScript},
-                {"app/a.ts", "export {};\n"},
-                {"main.ts", "import { K } from './shared/till';\n"}});
+// Its target is absolute, and has a way in it that goes back.
+TEST_F(EngineMcpMoveLinked, ALinkToTheFileThatMoves) {
+    write_only({{"common/till.ts", kScript}, {"app/a.ts", "export {};\n"}});
     const auto root = ulsp::test::fs::canonical(repo());
-    ulsp::test::fs::create_directory_symlink(root / "app/../common", repo() / "shared");
+    ulsp::test::fs::create_symlink(root / "app/../common/till.ts", repo() / "till.ts");
     start();
     const auto r = move("common/till.ts", "common/desk.ts", kApply);
-    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
-    EXPECT_NE(r.text.find("  it leads to common/till.ts through a symbolic link"),
-              std::string::npos)
-        << r.text;
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(r.text.find("- till.ts  a symbolic link to "), std::string::npos) << r.text;
 }
 
 // As many as are followed, and not one less.

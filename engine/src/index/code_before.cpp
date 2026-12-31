@@ -19,6 +19,14 @@ bool space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
+/// Whether `a::b` of the language is a path. In these the sign gives a type, as in `total :: Int`,
+/// puts one element before a list, `total :: rest`, or stands around a label.
+bool joins_a_path(std::string_view language) {
+    constexpr auto kOthers = std::to_array<std::string_view>(
+        {"elixir", "elm", "erlang", "haskell", "julia", "lua", "luau", "ocaml", "sql"});
+    return std::ranges::find(kOthers, language) == kOthers.end();
+}
+
 /// The one of `spans`, in order, that has byte `at`; null for none.
 template <class Of, class Spans>
 const typename Spans::value_type* around(const Spans& spans, std::size_t at, const Of& span) {
@@ -88,6 +96,9 @@ Accessor CodeBefore::accessor(std::size_t at) const {
     const auto ends = [&](std::string_view s) { return text_.substr(0, end).ends_with(s); };
     Accessor out;
     if (ends("::")) {
+        if (tree_ != nullptr && !joins_a_path(tree_->language->id())) {
+            return {};
+        }
         out = {Accessor::Kind::path, end - 2};
     } else if (ends(".")) {
         if (ends("..")) {

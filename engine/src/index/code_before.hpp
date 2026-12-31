@@ -37,7 +37,7 @@ public:
     /// Where the code before `at` ends: past blanks, and the comments among them.
     std::size_t end(std::size_t at) const;
 
-    /// The accessor that ends just before `at`.
+    /// The accessor that ends just before `at`. The `::` of a type, `total :: Int`, is none.
     Accessor accessor(std::size_t at) const;
 
     /// What stands before the accessor that begins at `at`: `a.b` as written, `?` for an expression

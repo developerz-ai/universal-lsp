@@ -189,9 +189,10 @@ const std::vector<Qualified> kQualified{
     {"Haskell_module",
      {{"P1/Base.hs", "module P1.Base where\ndata Base = MkBase Int\n"},
       {"Use.hs", "module Use where\nimport qualified P1.Base\nimport qualified P1.Base as B\n"
-                 "f :: P1.Base.Base -> Int\nf _ = 1\ng :: B.Base -> Int\ng _ = 1\n"}},
+                 "f :: P1.Base.Base -> Int\nf _ = 1\ng :: B.Base -> Int\ng _ = 1\n"
+                 "h::B.Base -> Int\nh _ = 1\n"}},
      "P1/Base.hs:Base",
-     {"Use.hs:4", "Use.hs:6"}},
+     {"Use.hs:4", "Use.hs:6", "Use.hs:8"}},
     {"Julia_module",
      {{"base.jl", "module P1\nabstract type Base end\nend\n"},
       {"use.jl", "include(\"base.jl\")\nimport .P1\nstruct Ext <: P1.Base end\n"

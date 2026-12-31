@@ -118,8 +118,8 @@ TEST_F(FileAnswersTest, AWordOutsideOfEveryDefinitionIsSaid) {
     snap_ = index_->settle().snapshot;
     const auto text = answers("where are the robots and the flurbs");
     EXPECT_TRUE(text.best(5).empty());
-    EXPECT_TRUE(text.says("robots"));
-    EXPECT_FALSE(text.says("flurbs"));
+    EXPECT_TRUE(text.said_at("robots").has_value());
+    EXPECT_FALSE(text.said_at("flurbs").has_value());
 }
 
 // `export` and `const` stand before what the index has of the definition, and its first line was
@@ -162,8 +162,8 @@ TEST_F(FileAnswersTest, WhatIsInAFunctionOrOverItIsTheFunctions) {
 TEST_F(FileAnswersTest, ANameThatNoTextHasIsAskedForByItsWords) {
     const auto text = answers("clerkRest");
     EXPECT_EQ(names(text.best(5)).size(), 2U);
-    EXPECT_TRUE(text.says("clerkRest"));
-    EXPECT_FALSE(text.says("clerkFlurb"));
+    EXPECT_TRUE(text.said_at("clerkRest").has_value());
+    EXPECT_FALSE(text.said_at("clerkFlurb").has_value());
 }
 
 // Its lines are not those the index knows: nothing is said of whose they are.

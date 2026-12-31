@@ -267,13 +267,19 @@ DocView::compared(const std::shared_ptr<const indexer::FileRecord>& record,
     return compared_;
 }
 
+/// The whole of what reference `ref` writes: `shop.Till`.
+static std::string path_of(const FileFacts& facts, std::uint32_t ref) {
+    const std::string on(facts.str(facts.refs.receiver[ref]));
+    return (on.empty() ? on : on + ".") + std::string(facts.written(ref));
+}
+
 std::optional<std::vector<Symbol>> type_in_a_string(Asked& ask, const Cursor& cursor) {
     if (cursor.kind != Cursor::Kind::reference || !in_a_string(ask.view->tree(), cursor.begin)) {
         return std::nullopt;
     }
     std::vector<Symbol> out;
     Owners owners(ask.service, ask.view, ask.ctx, ask.stop);
-    if (const auto type = owners.named(cursor.name, owners.here())) {
+    if (const auto type = owners.named(path_of(ask.facts, cursor.index), owners.here())) {
         out.push_back(owners.symbol(*type));
     }
     return out;
@@ -290,7 +296,7 @@ public:
     std::optional<bool> operator()(std::uint32_t ref, bool left_out) {
         const auto cursor = ask_.cursor(ref);
         if (in_a_string(ask_.view->tree(), cursor.begin)) {
-            return names_it();
+            return names_it(path_of(ask_.facts, ref));
         }
         if (left_out && new_types().empty()) {
             return false;
@@ -323,17 +329,17 @@ public:
     }
 
 private:
-    /// Whether the type that a string names is the symbol; nullopt: nobody knows it. Asked once,
-    /// for it goes through the file.
-    std::optional<bool> names_it() {
-        if (!asked_) {
+    /// Whether the type that a string names by `path` is the symbol; nullopt: nobody knows it.
+    /// Asked once for each path, for it goes through the file.
+    std::optional<bool> names_it(const std::string& path) {
+        const auto [known, fresh] = names_it_.try_emplace(path);
+        if (fresh) {
             Owners owners(ask_.service, ask_.view, ask_.ctx, ask_.stop);
-            const auto type = owners.named(symbol_.name, owners.here());
-            names_it_ =
-                type ? std::optional(same_definition(owners.symbol(*type), symbol_)) : std::nullopt;
-            asked_ = true;
+            if (const auto type = owners.named(path, owners.here())) {
+                known->second = same_definition(owners.symbol(*type), symbol_);
+            }
         }
-        return names_it_;
+        return known->second;
     }
 
     using Names = std::set<std::string, std::less<>>;
@@ -348,8 +354,7 @@ private:
     Asked& ask_;
     const Symbol& symbol_;
     std::unique_ptr<const Names> new_types_;
-    std::optional<bool> names_it_;
-    bool asked_ = false;
+    std::map<std::string, std::optional<bool>> names_it_; // by path
 };
 
 } // namespace

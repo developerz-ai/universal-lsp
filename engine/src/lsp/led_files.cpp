@@ -107,25 +107,26 @@ std::optional<std::uint32_t> file_of(Service& service, const Symbol& symbol,
     return hit ? snap.file_index(hit->relative) : std::nullopt;
 }
 
-} // namespace
-
-From handed_on(const FileFacts& facts, std::string_view name, bool all) {
-    From out;
+/// The parts of handed_on(), each with where it stands in the file.
+std::vector<std::pair<std::uint32_t, Handed>> handed_at(const FileFacts& facts,
+                                                        std::string_view name, bool all) {
+    std::vector<std::pair<std::uint32_t, Handed>> out;
     const auto& imports = facts.imports;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         if (!all && imports.reexport[i] == 0) {
             continue;
         }
         const auto spec = facts.str(imports.spec[i]);
+        const auto place = imports.range[i].bytes.begin;
         if (spec.ends_with('*') || (imports.bound_count[i] == 0 && imports.reexport[i] != 0)) {
-            out.insert(Handed{spec, "*", "*"});
+            out.emplace_back(place, Handed{spec, "*", "*"});
         }
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
             const auto at = imports.first_bound[i] + k;
             const auto bound = facts.str(imports.bound_names[at]);
             const auto its = exported(facts, at);
             if (bound == name || its == name || bound == "*" || bound == ".") {
-                out.insert(Handed{spec, its, bound});
+                out.emplace_back(place, Handed{spec, its, bound});
             }
         }
     }
@@ -134,8 +135,35 @@ From handed_on(const FileFacts& facts, std::string_view name, bool all) {
         const auto parent = defs.parent[d];
         if (facts.str(defs.name[d]) == name &&
             (parent == kNone || defs.kind[parent] == DefKind::module)) {
-            out.insert(kItself);
+            out.emplace_back(defs.range[d].bytes.begin, kItself);
         }
+    }
+    return out;
+}
+
+/// Whether what `was` and `now` say of `name` is the same in another order: in a module of Python
+/// the last one counts, `from a import run` above `from b import run`.
+bool says_it_in_another_order(const FileFacts& was, const FileFacts& now, std::string_view name) {
+    const auto in_order = [&](const FileFacts& facts) {
+        auto parts = handed_at(facts, name, true);
+        std::ranges::stable_sort(parts, {}, &std::pair<std::uint32_t, Handed>::first);
+        std::vector<Handed> out;
+        for (const auto& [place, part] : parts) {
+            out.push_back(part);
+        }
+        return out;
+    };
+    const auto before = in_order(was);
+    const auto since = in_order(now);
+    return before != since && std::ranges::is_permutation(before, since);
+}
+
+} // namespace
+
+From handed_on(const FileFacts& facts, std::string_view name, bool all) {
+    From out;
+    for (const auto& [place, part] : handed_at(facts, name, all)) {
+        out.insert(part);
     }
     return out;
 }
@@ -159,7 +187,9 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
         const auto& record = snap->files()[file];
         const FileFacts& was = record->extracted->facts();
         const FileFacts& now = document.view->facts(stop);
-        const bool all = hands_on_imports(*document.view, now.language);
+        // Of a text that has no language nothing is handed on, whatever its file did.
+        const bool all =
+            document.view->language() == nullptr || hands_on_imports(*document.view, now.language);
         for (const auto& name : *names) {
             // Who took one from here that was not there has no proof of it to lose.
             const auto before = handed_on(was, name, all);
@@ -170,7 +200,9 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
                 })) {
                 since.insert(kItself); // it is there by the name that it was given by hand
             }
-            if (!before.empty() && before != since) {
+            if (!before.empty() &&
+                (before != since ||
+                 (now.language == "python" && says_it_in_another_order(was, now, name)))) {
                 through.insert(file);
                 moved.insert(name);
                 add_other_names(was, moved);

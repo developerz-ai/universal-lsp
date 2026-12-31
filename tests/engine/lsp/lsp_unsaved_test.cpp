@@ -222,6 +222,9 @@ TEST_F(LspUnsaved, WhatOnlyReadsAFunctionIsNoCallOfIt) {
     EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/both.ts", 2, 17), Places{});
     edit("moor/use.ts", "dock();", "dock;");
     EXPECT_EQ(hierarchy_ends("outgoingCalls", "moor/use.ts", 1, 17), Places{});
+    // The same by the name that the import gives it.
+    edit("quay/alias.ts", "  bind();", "  const other = bind;");
+    EXPECT_EQ(hierarchy_ends("outgoingCalls", "quay/alias.ts", 1, 17), Places{});
 }
 
 TEST_F(LspUnsaved, AnImportIsNoCallOfTheFunctionBelowIt) {

@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "engine/index/def_shape.hpp"
 #include "engine/index/file_record.hpp"
 #include "lsp/documents.hpp"
 
@@ -109,11 +110,12 @@ bool beside_the_same(const FileFacts& facts, std::uint32_t def, const FileFacts&
 }
 
 /// Whether `a` is `b` under another name: a type has some member still, and of anything else all
-/// but the name is as long as it was, at its place.
-bool alike(const FileFacts& indexed, std::uint32_t a, const FileFacts& live, std::uint32_t b) {
+/// but the name is as it was, `same_text(a, b)`, at its place.
+bool alike(const FileFacts& indexed, std::uint32_t a, const FileFacts& live, std::uint32_t b,
+           const auto& same_text) {
     const auto as_it_was = [&] {
-        return indexed.called_with(a) == live.called_with(b) &&
-               rest_of(indexed, a) == rest_of(live, b) && beside_the_same(indexed, a, live, b);
+        return indexed.called_with(a) == live.called_with(b) && same_text(a, b) &&
+               beside_the_same(indexed, a, live, b);
     };
     if (!analysis::extract::owns_members(indexed.defs.kind[a])) {
         return as_it_was();
@@ -146,7 +148,16 @@ bool writes(const FileFacts& facts, std::string_view name) {
 
 } // namespace
 
-RenamedDefs::RenamedDefs(const FileFacts& indexed, const FileFacts& live) {
+RenamedDefs::RenamedDefs(const indexer::Extracted& file, const FileFacts& live,
+                         std::string_view text) {
+    const FileFacts& indexed = file.facts();
+    // By the hash of it without the name, and where it is too short to have one by its length.
+    const auto same_text = [&](std::uint32_t a, std::uint32_t b) {
+        const auto& digests = file.digests();
+        const auto shape = a < digests.size() ? digests[a].shape : 0;
+        return shape == indexer::def_shape(live, b, text) &&
+               (shape != 0 || rest_of(indexed, a) == rest_of(live, b));
+    };
     const auto of_live = identities(live);
     const auto gone = without(indexed, of_live);
     const auto fresh = gone.empty() ? gone : without(live, identities(indexed));
@@ -177,7 +188,7 @@ RenamedDefs::RenamedDefs(const FileFacts& indexed, const FileFacts& live) {
         for (std::size_t i = 0; same && i < pair.gone.size(); ++i) {
             same = own_name(indexed, pair.gone[i]) == old &&
                    own_name(live, pair.fresh[i]) == called &&
-                   alike(indexed, pair.gone[i], live, pair.fresh[i]);
+                   alike(indexed, pair.gone[i], live, pair.fresh[i], same_text);
         }
         for (std::size_t i = 0; same && i < pair.gone.size(); ++i) {
             const auto full = full_name(live, pair.fresh[i]);
@@ -222,8 +233,7 @@ DocView::renamed(const std::shared_ptr<const indexer::FileRecord>& record,
     const FileFacts& buffer = facts(stop);
     const std::scoped_lock lock(compared_mutex_);
     if (renamed_.first != record) {
-        renamed_ = {record,
-                    std::make_shared<const RenamedDefs>(record->extracted->facts(), buffer)};
+        renamed_ = {record, std::make_shared<const RenamedDefs>(*record->extracted, buffer, text_)};
     }
     return renamed_.second;
 }

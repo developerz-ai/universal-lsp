@@ -332,6 +332,16 @@ TEST_F(LspRenamedByHand, AFunctionHasTheUsesOfAFileThatNobodyChanged) {
     EXPECT_EQ(renamed(spot("bay/row.ts", "total")), std::nullopt);
 }
 
+// It is as long as the one that is gone, and does something else.
+TEST_F(LspRenamedByHand, AFunctionOfAnotherBodyThatIsAsLongHasNoUseOfTheOneThatWasDeleted) {
+    spit(repo() / "bay/till.ts", "import { sum } from './row';\nexport const till = sum([]);\n");
+    settle_index();
+    edit("bay/row.ts", "function sum", "function total");
+    edit("bay/row.ts", "return all", "return 123");
+    const auto total = spot("bay/row.ts", "total");
+    EXPECT_EQ(references(total), Places{total});
+}
+
 // What both take is the same, and where they stand.
 TEST_F(LspRenamedByHand, AFunctionThatWasTypedHasNoUseOfTheOneThatWasDeleted) {
     spit(repo() / "bay/till.ts", "import { sum } from './row';\nexport const till = sum([]);\n");

@@ -259,6 +259,9 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
     }
     const auto documents = unsaved_documents(service, ctx.folder, *ctx.snap, facts.language);
     for (const auto& document : documents) {
+        if (document.view->language() == nullptr) {
+            continue;
+        }
         const std::string_view text = document.view->text();
         const auto writes_one = [&](const Names& names) {
             return std::ranges::any_of(names, [&](const std::string& name) {

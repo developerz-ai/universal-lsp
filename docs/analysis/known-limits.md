@@ -855,6 +855,9 @@ Each of these breaks the program, and nothing in the answer says so.
   `[Shop.AuditAttribute]` asked about.
 - **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
   every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **JavaScript: a second function for an object whose class is a function.** `Till.prototype.open =
+  function () {}` is no method to the index, and `t.open = () => 5` in another file is not told when that
+  one is renamed. Of a `class Till` it is asked about, as Ruby's and Lua's are.
 - **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
   library that is built on it.
 - **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a

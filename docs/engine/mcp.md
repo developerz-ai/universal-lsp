@@ -644,6 +644,14 @@ the one, `$this->kind` the other. Whatever found a place, one that is proven to 
 which stays is not written, `allow_heuristic` or not: the answer lists it under `left as they are,
 proven to mean another symbol of the name` (`engine/src/index/proven_elsewhere.hpp`).
 
+**A method that is given from outside** is a definition of its own, and runs where the one of the type
+would: `till.open = () => 1` and `Till.prototype.open = ..` of a script, Lua's `function till.open()`,
+Ruby's `def till.open`, and a `def open` in `class << till`, `Class.new(Till) do`, `Till.class_eval do`
+or `refine Till do`. No edge ties the two. So it is listed as unexplained where what it is given to may
+be of the type, `allow_heuristic` renames it too, and `op: delete` stops at it. One that another type is
+given, or a table or an object that is written out (`const kit = {}`), is not
+(`engine/src/index/name_given.hpp`).
+
 **A module of Elixir** is called `Shop.Desk.Till`, and `alias Shop.Desk.Till` binds `Till`, for that
 is what the name ends in. So a rename to `Shop.Desk.One` writes `One.open(1)` below the statement as
 well, and `%One{}`, `[One]`, `<One.card />` in a `~H`, `Desk.One` below `alias Shop.Desk`, `{Low,

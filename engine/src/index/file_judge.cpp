@@ -3,6 +3,7 @@
 #include "engine/core/hash.hpp"
 #include "index/file_text.hpp"
 #include "index/name_checked.hpp"
+#include "index/name_given.hpp"
 #include "index/text_lines.hpp"
 
 #include <algorithm>
@@ -42,7 +43,10 @@ public:
         const auto proven = own_ ? names.in_time(std::optional<ProvenPlace>{},
                                                  [&] { return names.proven(name, begin); })
                                  : std::nullopt;
-        auto few = proven ? name.concerned(*proven) : std::nullopt;
+        // One that is given to an object from outside may be anybody's, for who writes.
+        const bool given =
+            proven && proven->definition && j_.scan_.again && GivenMethods(names).written(begin);
+        auto few = proven && !given ? name.concerned(*proven) : std::nullopt;
         // Whoever this file is done with stays so. Else each of the thousand places of a name would
         // be held against all of its thousand symbols, where none of them is proven.
         std::vector<std::size_t>& open = few ? *few : open_of(name);
@@ -109,8 +113,13 @@ private:
             out_.left.push_back(symbol);
             return;
         }
-        if (*told == NameVerdict::presumed && j_.scan_.again &&
+        if (j_.scan_.again && *told == NameVerdict::presumed &&
             may_be_after_all(symbol, subject, begin)) {
+            told = NameVerdict::open;
+        }
+        const bool others = *told == NameVerdict::explained || *told == NameVerdict::presumed;
+        if (j_.scan_.again && others && !run && !attribute &&
+            names.in_time(true, [&] { return GivenMethods(names).may_be(subject, begin); })) {
             told = NameVerdict::open;
         }
         if (const auto list = list_of(symbol, *told); list != nullptr) {

@@ -44,6 +44,7 @@ struct RustTaken;
 
 namespace ulsp::indexer {
 
+class GivenMethods;
 class IndexedRust;
 class ModuleMeanings;
 
@@ -130,6 +131,8 @@ public:
                                           const std::vector<std::string>& names);
 
 private:
+    friend class GivenMethods; // name_given.hpp
+
     using Row = analysis::index::Row;
     using Place = NamePlace;
     using Reach = ScopeReach;

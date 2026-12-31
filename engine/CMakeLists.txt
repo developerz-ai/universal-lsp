@@ -451,6 +451,7 @@ add_library(ulsp_index
     src/index/name_verdict.cpp
     src/index/name_imported.cpp
     src/index/module_file.cpp
+    src/index/name_given.cpp
     src/index/name_labels.cpp
     src/index/name_linked.cpp
     src/index/name_renamed.cpp

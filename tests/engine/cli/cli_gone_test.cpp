@@ -148,6 +148,25 @@ TEST_F(CliGone, AFixtureIsAskedForByAParameterOfItsName) {
     EXPECT_EQ(still_written(diff), Paths{"store tests/test_till.py:1"});
 }
 
+// pytest looks for it in the folder of the test and in those above, and takes the nearest.
+TEST_F(CliGone, AFixtureIsGoneFromTheTestsThatWereHandedIt) {
+    const std::string fixture = "import pytest\n\n\n@pytest.fixture\ndef ";
+    index({{"tests/shop/conftest.py", fixture + "drawer():\n    return 1\n"},
+           {"tests/shop/far/test_far.py", "def test_f(store):\n    assert store\n"},
+           {"tests/shop/test_marked.py", "import pytest\n\n\n@pytest.mark.usefixtures(\"store\")\n"
+                                         "def test_m():\n    assert 1\n"},
+           {"tests/shop/test_own.py", "import pytest\n\n\n"
+                                      "@pytest.mark.parametrize(\"store\", [1])\n"
+                                      "def test_o(store):\n    assert store\n"},
+           {"tests/mall/conftest.py", fixture + "store():\n    return 2\n"},
+           {"tests/mall/test_receipt.py", "def test_r(store):\n    assert store\n"},
+           {"tests/desk/test_desk.py", "def test_d(store):\n    assert store\n"}});
+    EXPECT_EQ(still_written("--- a/tests/shop/conftest.py\n+++ b/tests/shop/conftest.py\n"
+                            "@@ -4,3 +4,3 @@\n @pytest.fixture\n-def store():\n+def drawer():\n"
+                            "     return 1\n"),
+              (Paths{"store tests/shop/far/test_far.py:1", "store tests/shop/test_marked.py:4"}));
+}
+
 // Every definition of it is still there, and none where the imports say.
 TEST_F(CliGone, OfAMovedFileAllIsGoneFromWhereItWas) {
     index({{"app/__init__.py", ""},

@@ -11,6 +11,17 @@
 #include <utility>
 
 namespace ulsp::indexer {
+namespace {
+
+/// The language of a file nobody read, where a caller may stand in it: `set` by the settings, or
+/// else what its name says. nullptr: it is no source.
+const analysis::parse::Language* source_language(const analysis::parse::LanguageRegistry& languages,
+                                                 std::string_view path, std::string_view set) {
+    const auto* language = set.empty() ? languages.detect(path, {}) : languages.find_by_name(set);
+    return language != nullptr && records_calls(*language) ? language : nullptr;
+}
+
+} // namespace
 
 bool records_calls(const analysis::parse::Language& language) {
     constexpr std::string_view capture = "@reference.call";
@@ -19,9 +30,9 @@ bool records_calls(const analysis::parse::Language& language) {
            queries.facts.find(capture) != std::string_view::npos;
 }
 
-bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path) {
-    const auto* language = languages.detect(path, {});
-    return language != nullptr && records_calls(*language);
+bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path,
+                 std::string_view set) {
+    return source_language(languages, path, set) != nullptr;
 }
 
 bool holds_code(std::span<const RecordPtr> indexed,
@@ -92,8 +103,11 @@ source_too_large(const workspace::Workspace& workspace,
     }
     std::vector<UnreadFile> out;
     for (const auto& [path, file] : workspace.skipped()) {
-        if (file.kind == workspace::SkipKind::too_large && holds_calls(languages, path)) {
-            out.push_back({path, workspace::skip_reason(file)});
+        if (file.kind != workspace::SkipKind::too_large) {
+            continue;
+        }
+        if (const auto* language = source_language(languages, path, workspace.language(path))) {
+            out.push_back({path, workspace::skip_reason(file), std::string(language->id())});
         }
     }
     return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));
@@ -104,8 +118,11 @@ source_unreadable(const workspace::Workspace& workspace,
                   const analysis::parse::LanguageRegistry& languages) {
     std::vector<UnreadFile> out;
     for (auto& [path, why] : workspace.unread()) {
-        if (path.ends_with('/') || holds_calls(languages, path)) {
+        if (path.ends_with('/')) {
             out.push_back({std::move(path), std::move(why)});
+        } else if (const auto* language =
+                       source_language(languages, path, workspace.language(path))) {
+            out.push_back({std::move(path), std::move(why), std::string(language->id())});
         }
     }
     return out.empty() ? nullptr : std::make_shared<const std::vector<UnreadFile>>(std::move(out));

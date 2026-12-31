@@ -350,8 +350,10 @@ void WorkspaceIndex::absorb() {
 IndexStatus WorkspaceIndex::status() {
     if (ws_ && (!left_out_ || left_out_version_ != ws_->left_out_version())) {
         left_out_version_ = ws_->left_out_version();
-        left_out_ = std::make_shared<const workspace::LeftOutReport>(
-            ws_->left_out([this](auto path) { return holds_calls(*options_.registry, path); }));
+        left_out_ =
+            std::make_shared<const workspace::LeftOutReport>(ws_->left_out([this](auto path) {
+                return holds_calls(*options_.registry, path, ws_->config().language(path));
+            }));
     }
     IndexStatus now{epoch_, pending_.size(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0,
                     left_out_};

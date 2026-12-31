@@ -1,0 +1,97 @@
+// Source that is in no index, for it is over the size limit or cannot be read: whether it is source
+// the settings say as well as its name, and that it does not use a name is known of one that was
+// read alone.
+#include "name_uses_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <system_error>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+
+namespace ulsp::test {
+namespace {
+
+using Paths = std::vector<std::string>;
+
+class UnreadFiles : public NameUses {
+protected:
+    void SetUp() override {
+        if (::geteuid() == 0) {
+            GTEST_SKIP() << "root reads every file";
+        }
+    }
+
+    void TearDown() override {
+        for (const char* path : {"app/big", "app/shut.custom"}) {
+            std::error_code none;
+            fs::permissions(repo() / path, fs::perms::owner_all, none);
+        }
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() override {
+        if (fs::exists(repo() / "app/shut.custom")) {
+            fs::permissions(repo() / "app/shut.custom", fs::perms::none);
+        }
+        return NameUses::index_to_ask();
+    }
+
+    /// `line`, and more after it than an index takes of one file.
+    static std::string too_large(const std::string& line) {
+        std::string out = line + "\n";
+        while (out.size() <= std::size_t{4} << 20) {
+            out += "row = [1, 'some text of a row that nothing asks for']\n";
+        }
+        return out;
+    }
+
+    static Paths paths(const std::vector<indexer::UnreadFile>& files) {
+        Paths out;
+        for (const auto& file : files) {
+            out.push_back(file.path);
+        }
+        return out;
+    }
+};
+
+// Its size could not be asked any more, and it was taken for a file that is gone.
+TEST_F(UnreadFiles, OneTooLargeThatCannotBeReadAnyMoreMayUseEveryName) {
+    load({{"app/till.py", "def total():\n    return 1\n\n\ndef other():\n    return 2\n"},
+          {"app/big/uses.py", too_large("total()")}});
+    const Paths big{"app/big/uses.py"};
+    EXPECT_EQ(paths(scan("total").passed_over), big);
+    EXPECT_EQ(paths(scan("other").passed_over), Paths{}) << "it was read, and has no such name";
+    fs::permissions(repo() / "app/big", fs::perms::none);
+    EXPECT_EQ(paths(scan("total").passed_over), big);
+    EXPECT_EQ(paths(scan("other").passed_over), big) << "nobody knows";
+    EXPECT_FALSE(scan("other").none());
+    fs::permissions(repo() / "app/big", fs::perms::owner_all);
+    fs::remove(repo() / "app/big/uses.py");
+    EXPECT_EQ(paths(scan("total").passed_over), Paths{}) << "that one is gone";
+}
+
+// By the end of its name it was no source at all, and left out of both lists.
+TEST_F(UnreadFiles, TheSettingsSayWhatIsSource) {
+    load({{"ulsp.toml", "[languages]\n\"*.custom\" = \"python\"\n\"notes/*.py\" = \"markdown\"\n"},
+          {"app/till.py", "def total():\n    return 1\n"},
+          {"app/uses.custom", too_large("total()")},
+          {"notes/uses.py", too_large("total()")},
+          {"app/shut.custom", "total()\n"}});
+    ASSERT_NE(snap_->status().too_large, nullptr);
+    EXPECT_EQ(paths(*snap_->status().too_large), Paths{"app/uses.custom"});
+    ASSERT_NE(snap_->status().unreadable, nullptr);
+    EXPECT_EQ(paths(*snap_->status().unreadable), Paths{"app/shut.custom"});
+    const auto uses = scan("total");
+    EXPECT_EQ(paths(uses.passed_over), Paths{"app/uses.custom"});
+    EXPECT_EQ(paths(uses.unreadable), Paths{"app/shut.custom"});
+}
+
+} // namespace
+} // namespace ulsp::test
+
+#endif

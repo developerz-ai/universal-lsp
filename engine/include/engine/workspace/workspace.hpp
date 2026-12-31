@@ -165,6 +165,9 @@ public:
     /// listed, or only in part, with their '/' ("./" for the root), and then the files.
     std::vector<WalkProblem> unread() const;
 
+    /// Config::language of `path`, which is relative to the workspace: indexed, skipped or unread.
+    std::string_view language(std::string_view path) const;
+
     /// How often it looked at the disk: while it is the same, `unread` is.
     std::uint64_t looks() const noexcept { return looks_; }
 

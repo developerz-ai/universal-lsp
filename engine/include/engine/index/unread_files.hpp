@@ -24,8 +24,10 @@ namespace ulsp::indexer {
 
 /// Whether a file of this language can hold a caller: JSON cannot, whatever it names.
 bool records_calls(const analysis::parse::Language& language);
-/// The same of a file by its path; false for one in no language here.
-bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path);
+/// The same of a file by its path; false for one in no language here. `set`: the language that the
+/// settings of its workspace give it (workspace::Config::language), "" for none.
+bool holds_calls(const analysis::parse::LanguageRegistry& languages, std::string_view path,
+                 std::string_view set);
 
 /// Whether one of `indexed` is in a language that records calls.
 bool holds_code(std::span<const RecordPtr> indexed,
@@ -38,6 +40,8 @@ std::string why_unread(const FileRecord& record);
 struct UnreadFile {
     std::string path;
     std::string reason;
+    /// That the index would read it in; "" for a directory, and for one that is no source.
+    std::string language{};
 
     friend bool operator==(const UnreadFile&, const UnreadFile&) = default;
 };

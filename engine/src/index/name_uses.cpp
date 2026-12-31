@@ -201,23 +201,25 @@ void pass_over_large(const IndexSnapshot& snap, const NameScan& scan, const Pass
         return;
     }
     for (const UnreadFile& file : *large) {
-        const auto* language = snap.languages().detect(file.path, {});
-        if (language == nullptr || !reads(language->id(), pass)) {
+        if (!reads(file.language, pass)) {
             continue;
         }
         if (time.over()) {
             misses.late(kNoIndex);
             continue;
         }
-        std::error_code gone;
+        std::error_code failed;
         const auto size =
-            std::filesystem::file_size(scan.root / core::path_from_utf8(file.path), gone);
-        if (gone) {
-            continue;
+            std::filesystem::file_size(scan.root / core::path_from_utf8(file.path), failed);
+        if (failed == std::errc::no_such_file_or_directory ||
+            failed == std::errc::not_a_directory) {
+            continue; // gone since
         }
-        std::optional<std::vector<std::size_t>> named;
-        if (size <= most_searched) {
-            named = judge.writers(FileText(scan, file.path).view());
+        std::optional<std::vector<std::size_t>> named; // of one that cannot be read nobody knows
+        if (!failed && size <= most_searched) {
+            if (const FileText text(scan, file.path); text.present()) {
+                named = judge.writers(text.view());
+            }
         }
         for (const auto i : named ? std::span<const std::size_t>(*named) : members) {
             out[i].passed_over.push_back(file);

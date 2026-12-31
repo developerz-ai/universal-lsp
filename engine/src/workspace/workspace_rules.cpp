@@ -188,6 +188,10 @@ std::vector<WalkProblem> Workspace::unread() const {
     return out;
 }
 
+std::string_view Workspace::language(std::string_view path) const {
+    return config_->language(prefix_ + std::string(path));
+}
+
 void Workspace::note_unread(const std::string& path, const std::string& why) {
     unread_.insert_or_assign(path, why);
     report({{path, why}});

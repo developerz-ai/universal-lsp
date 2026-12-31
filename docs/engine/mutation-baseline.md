@@ -50,7 +50,8 @@ pass cannot establish a clean-base to fixed conversion or prove which cases were
 on the clean base.
 
 To complete the comparison, run
-`ctest --test-dir <configured-build> --no-tests=error -V -R '^ulsp_18_mutation_safety$'`.
+`ctest --test-dir <configured-build> --no-tests=error -V -R '^engine_mcp_mutation_test\.ulsp_18_mutation_safety$'`.
+The rehearsal now uses its binary's suite prefix so CI runs it on the shard that builds it.
 Use the same fixture sources and names against the clean committed base and the repaired build.
 Preserve both verbose outputs, including failed assertions on the base. Use the named inventory
 in `tests/engine/mcp/CMakeLists.txt` to match the implementation revision, outcome, diagnostic and

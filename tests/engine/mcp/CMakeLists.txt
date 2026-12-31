@@ -107,8 +107,8 @@ ulsp_add_test(engine_mcp_mutation_test
 target_compile_definitions(engine_mcp_mutation_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 target_include_directories(engine_mcp_mutation_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
-# Also expose the complete issue 562 matrix under its rehearsal name.
-# The ordinary per-case discovery above remains the sharded gate's entry point.
+# Also expose the complete issue 562 matrix as one rehearsal.
+# Keep the binary's suite prefix: shards must build it before running this wrapper.
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake" CONTENT [=[
 set(safety
     IncludedCStatic IncludedCStaticFromCpp TokenPaste MacroMember SwiftProjection SwiftBacking
@@ -143,10 +143,11 @@ if(NOT status STREQUAL "0")
     message(FATAL_ERROR "Mutation test executable returned ${status}")
 endif()
 ]=])
-add_test(NAME ulsp_18_mutation_safety COMMAND ${CMAKE_COMMAND}
+add_test(NAME engine_mcp_mutation_test.ulsp_18_mutation_safety COMMAND ${CMAKE_COMMAND}
     -Dtest_binary=$<TARGET_FILE:engine_mcp_mutation_test>
     -P "${CMAKE_CURRENT_BINARY_DIR}/mutation-matrix-$<CONFIG>.cmake")
-set_tests_properties(ulsp_18_mutation_safety PROPERTIES LABELS integration)
+set_tests_properties(engine_mcp_mutation_test.ulsp_18_mutation_safety PROPERTIES
+    LABELS "integration;concurrency")
 
 # The built binary over stdio: `ulsp init`, then `ulsp serve --mcp --no-daemon`
 # with scripted requests (explore, impact, a bad call), checked end to end.

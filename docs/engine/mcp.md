@@ -724,6 +724,25 @@ nobody says what that is: a question. A method that a type has from outside it (
 services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
 the type it is written on: where that is a library's, on each value of a library's type.
 
+**The new name may make something else of the definition** (`indexer::new_name`), and is refused for that,
+by `rename` and by an editor:
+
+- a word that the language keeps for itself, `type` in Rust, `await` in JavaScript. The plugin has the list
+  (`completion.keywords`); a word that is one in some places only, Kotlin's `open`, is an ordinary name, and
+  so is any for a member in JavaScript, TypeScript and PHP. Scala, Dart, Zig and the others whose plugin
+  lists none are not asked;
+- the constructor's, `constructor`, `__init__`, `initialize`;
+- one that fewer see: in Go `open` where another package uses `Open`, in Dart `_open` where another file
+  does, in Python `__open`, which is `_Till__open` outside of `Till`. Where the old name of Python was such
+  a one, the places that write `_Till__open` are listed: no rename writes those;
+- one that the language or a library runs by itself, `__len__`, `init` of Go, `toString()` of Java: the file
+  is read as it would be, and the plugin says so of the definition as it does of any other.
+
+A word of the language, a constructor's name and one that a use of Go or Python no longer sees are final.
+For the others `keep` says that it is meant, with the line of the definition, for somebody may want `label`
+to be the `toString` of its type, or with the lines that are listed (`_Till__open`, and Dart's, whose `part`
+sees it). An editor has no `keep`, and refuses.
+
 **The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
 too ``:
 

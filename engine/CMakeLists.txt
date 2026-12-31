@@ -409,6 +409,8 @@ add_library(ulsp_index
     src/index/index_layout.cpp
     src/index/indexed_rust.cpp
     src/index/fixed_names.cpp
+    src/index/new_names.cpp
+    src/index/reserved_words.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp

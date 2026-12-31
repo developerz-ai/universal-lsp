@@ -55,6 +55,7 @@ set(_suites
     move_stopped
     named_file
     naming
+    new_name
     next
     overrides
     own_file

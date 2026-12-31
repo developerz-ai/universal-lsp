@@ -867,6 +867,9 @@ Each of these breaks the program, and nothing in the answer says so.
   nothing of any name that is taken, but for a variable's.
 - **The new name in a block of Kotlin that runs on another object** (`with(till) { load() }`), where that has
   a member of it: the member would win, and the type of what the block runs on is not looked at.
+- **What a name says to code that reads it at run time**: a field of Go that begins with a small letter from
+  then on is left out of its JSON, `from till import *` of Python takes no `_open`, and Rust's
+  `#[derive(Serialize)]` writes the new name. No answer says so.
 - **Rust: one of two files that are built under two conditions** (`#[cfg(unix)] mod unix;`, and `use
   unix as sys;`): the function of the name in the other one is another function, for all that is read
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.

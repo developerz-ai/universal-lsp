@@ -75,7 +75,7 @@ TEST_F(EngineMcpWideRename, OfOneLongFileShowsHowItsDiffBegins) {
 TEST_F(EngineMcpWideRename, ThatIsRefusedSaysHowToGoOn) {
     spit(repo() / "a.py", "def shut():\n    return 1\n\n\ndef go():\n" + calls("    shut()\n"));
     start();
-    const auto done = renamed("a.py:shut", "class", R"(,"apply":true)");
+    const auto done = renamed("a.py:shut", "shut$", R"(,"apply":true)");
     EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
     EXPECT_NE(done.find("\nfix: write a text that parses, then make the call again\n"),
               std::string::npos)

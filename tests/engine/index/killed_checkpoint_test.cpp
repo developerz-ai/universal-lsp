@@ -176,9 +176,11 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
         spit(to / "saved", "mine");
         fs::rename(to / "saved", to / name);
     };
-    for (const auto& [links, over] : std::vector<std::pair<bool, bool>>{
+    for (const auto& way : std::vector<std::pair<bool, bool>>{
              {true, false}, {false, false}, {true, true}, {false, true}}) {
-        const auto body = [&, links = links, over = over] {
+        const bool links = way.first;
+        const bool over = way.second;
+        const auto body = [&] {
             if (!links && (!refuse(SYS_linkat, EPERM)
 #if defined(SYS_link)
                            || !refuse(SYS_link, EPERM)

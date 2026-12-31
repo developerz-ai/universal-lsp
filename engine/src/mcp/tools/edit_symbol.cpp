@@ -14,6 +14,7 @@
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/mutation_safety.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/write_plan.hpp"
@@ -215,6 +216,14 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
         detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
     if (!plan.refused.empty()) {
         return not_alone(request.target, v.path, was, plan.refused);
+    }
+    if (p.op == "delete") {
+        const auto scan = detail::name_scan_to_write(env, 5000);
+        if (const auto reason = indexer::mutation_blocker(snap, *row, std::nullopt, scan)) {
+            f.status = "refused";
+            f.summary = reason->message() + "; nothing was written";
+            return f;
+        }
     }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);

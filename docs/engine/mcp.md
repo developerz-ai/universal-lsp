@@ -572,6 +572,18 @@ the ones that may, as for two functions that call only each other. An editor's
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
 
+**Mutation blockers.** Some uses are not ordinary references: a Python entry point names a
+function in configuration, a Swift property wrapper creates other spellings, and a runtime
+can dispatch a method without a call in the source. Rename and delete can refuse before
+writing when the planner identifies such a risk. Rename also checks the proposed name where
+it could give a declaration a constructor or runtime role, collide with a Go package
+declaration, or hide a Go export used by another package. These refusals name the reason and
+location, and neither `keep` nor `allow_heuristic` overrides them. MCP does not apply the write;
+LSP returns an error instead of a `WorkspaceEdit`. The diagnostic identifies a risk, not a
+resolved reference. The checks do not expand macros or run framework code, and the diagnosed
+patterns are not a completeness guarantee.
+See [the issue 562 regression matrix and evidence limits](mutation-baseline.md).
+
 **A use by another name.** Java reads Kotlin's `size` as `getSize()`, and Kotlin Java's `getName()`
 as `name`: proven uses, and none of them spells the symbol. `references` lists them with the rest. A
 `rename` does not write the accessor's new name: it refuses and lists each such place, an
@@ -643,8 +655,9 @@ alone would be half a rename (`engine/index/symbol_parts.hpp`):
 - `edit_symbol` names the definitions that stay when it takes one of them away. That stops
   nothing: the symbol is still there.
 
-Not found: a TypeScript interface that another module adds to (`declare module './till'`,
-`declare global`), and the halves of a C# partial method.
+Not resolved as symbol parts: a TypeScript interface augmented from another module and the
+halves of a C# partial method. The mutation check can flag a matching `declare global`
+type or member declaration without creating a reference edge or guessing an edit.
 
 **Session dedup** (Probe's idea): with `dedup: true`, `explore` and `symbol` name source
 already sent in this session instead of resending it. Sent is what an answer held whole

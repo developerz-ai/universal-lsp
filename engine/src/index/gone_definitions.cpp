@@ -9,6 +9,7 @@
 #include "index/gone_left.hpp"
 #include "index/gone_uses.hpp"
 #include "index/name_subject.hpp"
+#include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>

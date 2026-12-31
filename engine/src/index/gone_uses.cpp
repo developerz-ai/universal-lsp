@@ -15,6 +15,7 @@
 #include "index/parse_budget.hpp"
 #include "index/place_verdict.hpp"
 #include "index/single_refs.hpp"
+#include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
 #include "workspace/read_text.hpp"
 

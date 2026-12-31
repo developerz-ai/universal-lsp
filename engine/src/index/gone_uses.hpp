@@ -20,10 +20,6 @@
 
 namespace ulsp::indexer {
 
-inline std::string_view directory_of(std::string_view path) {
-    return path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
-}
-
 /// A definition that is gone, and what its file said of it.
 struct GoneName {
     GoneDefinition told;

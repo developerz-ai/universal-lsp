@@ -216,8 +216,8 @@ TEST(UnifiedDiff, AFileBeginsWhereItsHeadIsWhateverTheHunkBeforeItCounts) {
 TEST(UnifiedDiff, TwoLinesThatReadLikeAHeadAreOfTheHunkThatTheNextOneGoesOnFrom) {
     for (const std::string hunks : {"@@ -4 +4 @@\n--- a/x\n+++ b/x\n@@ -9 +9 @@\n-c\n+d\n",
                                     "@@ -4,2 +4 @@\n-old\n--- a/x\n+++ b/x\n@@ -9 +8 @@\n-c\n+d\n",
-                                    "@@ -4,0 +5,2 @@\n+new\n+more\n@@ -7,2 +9,2 @@\n-old\n+new\n"
-                                    "--- a/x\n+++ b/x\n@@ -9,0 +12 @@\n+d\n"}) {
+                                    "@@ -4,0 +5,2 @@\n+new\n+more\n@@ -7,2 +9 @@\n-old\n"
+                                    "--- a/x\n+++ b/x\n@@ -9,0 +11 @@\n+d\n"}) {
         SCOPED_TRACE(hunks);
         const auto text = "--- a/q.py\n+++ b/q.py\n" + hunks;
         const auto diff = parse_unified_diff(text);
@@ -229,6 +229,10 @@ TEST(UnifiedDiff, TwoLinesThatReadLikeAHeadAreOfTheHunkThatTheNextOneGoesOnFrom)
         }
         EXPECT_EQ(file.hunks.back().lines.back().text, "d");
     }
+    // One too many of each side, counted by hand, whatever the numbers of the next file are.
+    const std::string counted = "--- a/a.py\n+++ b/a.py\n@@ -4,2 +4,2 @@\n-a\n+b\n"
+                                "--- a/c.py\n+++ b/c.py\n@@ -9 +9 @@\n-c\n+d\n";
+    EXPECT_EQ(parse_unified_diff(counted).size(), 2U);
     // Of headers alone the next file is the next head.
     const std::string heads = "--- a/a.py\n+++ b/a.py\n@@ -4 +4 @@\n"
                               "--- a/c.py\n+++ b/c.py\n@@ -9 +9 @@\n";

@@ -104,8 +104,8 @@ public:
     bool ends_with_two() const noexcept { return before_left_ == 1 && after_left_ == 1; }
 
     /// Whether the hunk that `rest` begins with is the next one of the same file. Its numbers go on
-    /// from this one, which has no line around its changes, as `diff -U0` writes: any other hunk
-    /// with one behind it ends in some.
+    /// from this one, which has had nothing but lines that went: `diff -U0` writes those first,
+    /// then what came, and no line around them, which any other hunk with one behind it ends in.
     bool goes_on_in(std::string_view rest) const {
         const auto nl = std::min(rest.find('\n'), rest.size());
         const auto before = read_span(rest.substr(0, nl), " -");
@@ -121,8 +121,8 @@ public:
         };
         return between(hunk_.before, *before) >= 0 &&
                between(hunk_.before, *before) == between(hunk_.after, *after) &&
-               std::ranges::none_of(
-                   hunk_.lines, [](const DiffLine& line) { return line.mark == DiffMark::both; });
+               std::ranges::all_of(
+                   hunk_.lines, [](const DiffLine& line) { return line.mark == DiffMark::before; });
     }
 
     /// False: `line`, which has no '\n', is no line of the hunk.

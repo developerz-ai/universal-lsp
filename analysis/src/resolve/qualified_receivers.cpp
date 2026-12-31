@@ -108,6 +108,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     while (scope != extract::kNone && !extract::owns_members(defs.kind[scope])) {
         scope = defs.parent[scope];
     }
+    // C#: `using A = B;` may be nearer than the namespace of `A.Desk`.
+    const bool aliased =
+        self_.language == "csharp" && detail::bound_by_import(ws_, self_, receiver);
     // `joint`: between the receiver and the name.
     const auto in = [&](std::string_view joint) {
         std::string q;
@@ -176,8 +179,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             Overloads(*this).prefer_taking(found);
         }
         auto o = Outcome::of(std::move(found), Provenance::resolved);
-        if (!seen || (self_.language == "ruby" && scope == extract::kNone &&
-                      ruby_constant(receiver) && ruby().in_library(enclosing))) {
+        if (!seen || aliased ||
+            (self_.language == "ruby" && scope == extract::kNone && ruby_constant(receiver) &&
+             ruby().in_library(enclosing))) {
             o.demote(); // of a module or a project this file does not name; a gem's may be nearer
         }
         return o;

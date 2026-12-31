@@ -116,6 +116,27 @@ TEST(CSharpNamespaces, ANewObjectsMethodIsItsTypes) {
     expect(found, "u.cs:App.User.Go -calls[resolved]-> s.cs:Shop.Store.Open");
 }
 
+// `using A = C;` in the namespace around the use is nearer than the namespace `A` at the root.
+TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThatName) {
+    const std::string desk = "{ public class Desk {\n  public void Open() {}\n"
+                             "  public static void Shut() {}\n} }\n";
+    const auto of = [&](const std::string& alias) {
+        return edges({{"a.cs", "namespace A " + desk + "namespace C " + desk},
+                      {"u.cs", "namespace App {\n" + alias +
+                                   "  class User {\n    void Given(A.Desk d) { d.Open(); }\n"
+                                   "    void Made() { new A.Desk().Open(); }\n"
+                                   "    void Named() { A.Desk.Shut(); }\n  }\n}\n"}});
+    };
+    const auto plain = of("");
+    const auto aliased = of("  using A = C;\n");
+    for (const std::string use :
+         {"Given -calls[resolved]-> a.cs:A.Desk.Open", "Made -calls[resolved]-> a.cs:A.Desk.Open",
+          "Named -calls[resolved]-> a.cs:A.Desk.Shut"}) {
+        expect(plain, "u.cs:App.User." + use);
+        EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
+    }
+}
+
 TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
     const auto found = edges({{"s.cs", kShapes}, {"u.cs", use("", "App")}});
     EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;

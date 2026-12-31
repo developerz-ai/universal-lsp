@@ -88,6 +88,11 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
     }
 }
 
+bool bound_by_import(Workspace& ws, const FileRecord& file, std::string_view path) {
+    const auto first = ws.strings.find(path.substr(0, path.find('.')));
+    return first && !file.imports_by_name.find(*first).empty();
+}
+
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
                                       std::uint32_t row) {
     ImportResolution out;

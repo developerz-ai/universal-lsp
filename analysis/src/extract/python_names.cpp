@@ -72,7 +72,7 @@ FlatMap<std::string_view, std::span<const TopNames::Named>> bound_twice(const To
 
 bool says_of_a_module(std::string_view label) noexcept {
     return label == kListedName || gives_a_value(label) || label == kOnlyTyped ||
-           label == kReadBetween || is_arm(label);
+           label == kReadBetween || label == kPastClass || is_arm(label);
 }
 
 bool gives_a_value(std::string_view label) noexcept {
@@ -328,6 +328,35 @@ std::uint32_t runs_at(const FileFacts& facts, std::uint32_t at, std::uint32_t en
         }
     }
     return at;
+}
+
+std::uint32_t read_in(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
+    const auto& defs = facts.defs;
+    auto def = enclosing; // `size = lambda: 1` is a definition, and no scope
+    while (def != kNone && ((!callable(defs.kind[def]) && !names_type(defs.kind[def])) ||
+                            at < defs.signature[def].end)) {
+        def = defs.parent[def];
+    }
+    return def;
+}
+
+std::uint32_t class_seen_from(const FileFacts& facts, std::uint32_t at, std::uint32_t enclosing) {
+    const auto def = read_in(facts, at, enclosing);
+    if (def == kNone || !names_type(facts.defs.kind[def])) {
+        return kNone;
+    }
+    // In the order of the text, and none in another: the last above it, if that is in the class.
+    const auto& at_text = facts.literals.range;
+    const auto begin = [](const Range& r) { return r.bytes.begin; };
+    auto k = std::ranges::upper_bound(at_text, at, {}, begin) - at_text.begin();
+    const auto from = facts.defs.range[def].bytes.begin;
+    while (at != kNone && k-- > 0 && at_text[static_cast<std::size_t>(k)].bytes.begin >= from) {
+        const auto row = static_cast<std::size_t>(k);
+        if (facts.str(facts.literals.label[row]) == kPastClass) {
+            return at < at_text[row].bytes.end ? kNone : def;
+        }
+    }
+    return def;
 }
 
 std::vector<std::pair<std::string_view, std::string>> names_bound_again(const FileFacts& facts,

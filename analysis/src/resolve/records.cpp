@@ -90,7 +90,8 @@ static std::vector<std::pair<Sid, std::uint32_t>> module_words(StringPool& strin
     for (std::uint32_t k = 0; facts.language == "python" && k < literals.size(); ++k) {
         if (const auto label = facts.str(literals.label[k]);
             label == extract::kListedName || extract::gives_a_value(label) ||
-            label == extract::kReadBetween || extract::is_arm(label)) {
+            label == extract::kReadBetween || label == extract::kPastClass ||
+            extract::is_arm(label)) {
             out.emplace_back(strings.intern(facts.str(literals.value[k])), k);
         }
     }

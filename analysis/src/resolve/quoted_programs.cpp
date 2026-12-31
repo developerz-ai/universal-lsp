@@ -1,6 +1,7 @@
 #include "quoted_programs.hpp"
 
 #include "lookup.hpp"
+#include "python_scopes.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -17,8 +18,13 @@ std::uint32_t scope_in(const extract::FileFacts& facts, std::uint32_t def, std::
 }
 
 std::uint32_t scope_of(const extract::FileFacts& facts, std::uint32_t ref) {
-    return scope_in(facts, facts.refs.enclosing[ref],
-                    facts.quoted_at(facts.refs.range[ref].bytes.begin));
+    const auto at = facts.refs.range[ref].bytes.begin;
+    const auto def = scope_in(facts, facts.refs.enclosing[ref], facts.quoted_at(at));
+    const bool head =
+        facts.language == "python" && def != kNone &&
+        (extract::callable(facts.defs.kind[def]) || extract::names_type(facts.defs.kind[def])) &&
+        at < facts.defs.signature[def].end;
+    return head ? python_head_scope(facts.defs, def) : def;
 }
 
 bool QuotedPrograms::closed(std::uint32_t ref) const {

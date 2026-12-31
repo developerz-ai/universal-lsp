@@ -913,6 +913,11 @@ just read by index. Then:
   Till()`), where a framework may put another thing into each object, and for a name that more than 64
   classes write (`few_have`). A write by the class of an object (`type(box).api = x`) in the file of
   the class is not seen.
+- **Python: an annotation in a class is read once the class is whole, where it names a type.** `def
+  row(self) -> Row` above a `class Row` of the same body means that one, as from Python 3.14 on and
+  with `from __future__ import annotations`; an older Python without it finds the module's `Row`. An
+  attribute of the class is what an annotation means only below it. In Django, Home Assistant and
+  Spark no annotation stands above a class of its body that the module has as well (2026-12-31).
 - **Python: `self` is the object of the class around it, whatever a method assigns to it.** After
   `self = other` a `self.run()` still is the class's own `run`. Of 99,421 methods in Django, Home
   Assistant and Spark six do so, and each gives it another object of its class (`self =

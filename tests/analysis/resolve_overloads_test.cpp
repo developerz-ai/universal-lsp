@@ -1,7 +1,7 @@
 // A class's own method that cannot take a call, or that the call may not name, hides nothing:
 // the one it inherits is meant (spark's `checkAnswer(df, answer)` in a suite with a private
 // `checkAnswer` of three; spring-boot's `analyzer.analyze(failure)`). Java, Kotlin, C#, Scala.
-#include "project.hpp"
+#include "edge_cases.hpp"
 
 #include <gtest/gtest.h>
 
@@ -255,6 +255,49 @@ INSTANTIATE_TEST_SUITE_P(
              {"Low.one -calls[resolved]-> a.scala:Base.check",
               "Low.two -calls[resolved]-> a.scala:Base.show"}}),
     name_of);
+
+/// How sure `low.put(at)` is of the `put` of Base and of that of Low, which is built on it: each
+/// says in its own file what its `Date` is.
+Lines puts(const std::string& base, const std::string& low) {
+    const Files files{{"Base.java", "package shop;\n" + base + "\n"},
+                      {"Low.java", "package shop;\n" + low + "\n"},
+                      {"Use.java", "package shop;\nclass Use {\n"
+                                   "  void run(Low low, Object at) { low.put(at); }\n}\n"}};
+    return {test::edge({"", files, "Use.java:Use.run", "Base.java:Base.put", ""}),
+            test::edge({"", files, "Use.java:Use.run", "Low.java:Low.put", ""})};
+}
+
+const Lines kEither{"candidate", "candidate"};
+const Lines kItsOwn{"none", "certain"};
+
+// Neither `Date` is here. Where each file opens packages of its own they are two types, and a
+// method that takes the one stands beside the one that takes the other.
+TEST(OverloadsInJava, ANameOfTwoPackagesIsTwoTypes) {
+    const std::string base = "class Base { void put(Date at) {} }";
+    const std::string low = "class Low extends Base { void put(Date at) {} }";
+    const std::string util = "import java.util.*;\n";
+    const std::string sql = "import java.sql.*;\n";
+    EXPECT_EQ(puts(util + base, sql + low), kEither);
+    EXPECT_EQ(puts("import java.util.Date;\n" + base, sql + low), kEither);
+    EXPECT_EQ(puts(util + base, util + low), kItsOwn);
+    EXPECT_EQ(puts(util + base, sql + util + low), kItsOwn);
+    EXPECT_EQ(puts("import java.util.Date;\n" + base, util + low), kItsOwn);
+    EXPECT_EQ(puts(base, util + low), kItsOwn) << "nothing says that they are two";
+    // What Java itself has, and what the class is given, are of no package.
+    EXPECT_EQ(puts(util + "class Base { void put(String at) {} }",
+                   sql + "class Low extends Base { void put(String at) {} }"),
+              kItsOwn);
+    EXPECT_EQ(puts(util + "class Base<T> { void put(T at) {} }",
+                   sql + "class Low<T> extends Base<T> { void put(T at) {} }"),
+              kItsOwn);
+}
+
+// `java.util.List` is the type that `import java.util.List;` names.
+TEST(OverloadsInJava, ATypeByItsWholeNameIsTheOneThatIsImported) {
+    const std::string base = "import java.util.List;\nclass Base { void put(List at) {} }";
+    EXPECT_EQ(puts(base, "class Low extends Base { void put(java.util.List at) {} }"), kItsOwn);
+    EXPECT_EQ(puts(base, "class Low extends Base { void put(org.lib.List at) {} }"), kEither);
+}
 
 // `private[shop]` is seen in all of the package.
 // What a call passes is asked of it alone. `make` is not here, so what `box()` gives is looked

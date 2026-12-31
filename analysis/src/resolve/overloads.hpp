@@ -62,6 +62,11 @@ bool takes_no_arguments(const FileRecord& there, std::uint32_t def);
 /// the call fits as well stands beside another.
 bool overloads_by_type(std::string_view language);
 
+/// Whether `parameters`, a list that methods of two files of Java both spell so, may be one of the
+/// same types: not where a name is of `java.util.*` in one and of `java.sql.*` in the other.
+bool java_spell_one_list(StringPool& strings, const FileRecord& a, const FileRecord& b,
+                         std::string_view parameters);
+
 /// The methods the call of `lookup`, which outlives this, may mean. Says yes to any when it is
 /// resolving none.
 class Overloads {

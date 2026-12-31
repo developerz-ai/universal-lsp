@@ -107,6 +107,9 @@ private:
                                                   .facts = &facts_});
         const auto module = slashed(spec_);
         for (const auto& file : files) {
+            if (file == importer_ && is_own_name(spec_, importer_)) {
+                continue;
+            }
             for (auto path = module_path(file); !path.empty(); path = directory_of(path)) {
                 if (path == module || path.ends_with("/" + module)) {
                     base_ = path;
@@ -238,8 +241,12 @@ private:
             const auto is = module_path(now(was));
             if (was.empty() || is == under(base, name)) {
                 stay.push_back(&item);
-                if (!was.empty()) {
-                    named.push_back(now(was));
+                // A name that no file was, for the package gives it or nobody did, has a file of
+                // that name listed by the resolver all the same, once one goes there.
+                if (auto listed =
+                        was.empty() ? file_of(layouts_.after, under(base, name)) : now(was);
+                    !listed.empty()) {
+                    named.push_back(std::move(listed));
                 }
             } else if (!can_say(name_of(is))) {
                 return;

@@ -120,6 +120,9 @@ Lead Leads::lead(const ImportFiles& files, ImportText text, ImportStyle style, b
         text.importer = typed;
     }
     Lead out{files.named(text), {}};
+    if (style == ImportStyle::python && is_own_name(text.spec, text.importer)) {
+        std::erase(out.files, text.importer);
+    }
     if (out.files.empty() && by_path) {
         out.at = place_of(text, style).value_or("");
     }

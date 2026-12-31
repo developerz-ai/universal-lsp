@@ -78,8 +78,8 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
         return;
     }
     const auto kept = rest == "." ? is : is / rest;
-    // Else it was to go for another file than the one that is asked for now, which has that text by
-    // chance or for it is a copy, and that no call of ours has put there.
+    // Else it was to go for another file than the one that is asked for now. This one may have the
+    // text by chance, or be a copy or one more name: no call of ours has put it there.
     const bool leads = of->leads(old, kept);
     bool proven = leads && is_same_file(root, kept, file);
     if (leads && !proven) {

@@ -62,7 +62,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   move that file by hand first.
 - **Nothing is renamed over what is there**: `renameat2(RENAME_NOREPLACE)`, `renameatx_np(RENAME_EXCL)`,
   `MoveFileExW`, and where the kernel has no such rename a second name, of which the old one is taken
-  away. A disk that has neither (exFAT on macOS, some FUSE mounts) is refused, and both paths are as
+  away. That is done to what is in a staging directory alone: from a name that everybody sees, the second step
+  would take what an editor has renamed over it since the first. A disk that has neither (exFAT on macOS, some FUSE mounts) is refused, and both paths are as
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.

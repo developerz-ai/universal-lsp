@@ -102,12 +102,16 @@ bool TestFiles::runs(std::uint32_t file) const {
 }
 
 bool TestFiles::runs_by_path(std::uint32_t file) const {
-    if (const auto says = declared(file)) {
-        return *says;
+    auto& known = runs_by_path_[file];
+    if (known == Known::unasked) {
+        const auto& record = *snap_.files()[file];
+        const auto says = declared(file);
+        const bool runs = says ? *says
+                               : !record.is_config() && by_path(file) &&
+                                     rule(record.language()) != Rule::no_code && !built_with(file);
+        known = runs ? Known::yes : Known::no;
     }
-    const auto& record = *snap_.files()[file];
-    return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code &&
-           !built_with(file);
+    return known == Known::yes;
 }
 
 bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {

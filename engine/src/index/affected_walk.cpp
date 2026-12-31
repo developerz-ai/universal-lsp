@@ -263,8 +263,12 @@ bool AffectedWalk::by_its_path(std::uint32_t node, const NameUse& use) const {
 }
 
 AffectedWalk::Row AffectedWalk::owner_of(Row row) const {
-    const Row type = member_of(snap_, row);
-    return type != SymbolTable::kNoRow ? type : t_.parent[row];
+    const auto [known, fresh] = owners_.try_emplace(row, SymbolTable::kNoRow);
+    if (fresh) {
+        const Row type = member_of(snap_, row);
+        known->second = type != SymbolTable::kNoRow ? type : t_.parent[row];
+    }
+    return known->second;
 }
 
 bool AffectedWalk::read_names() {

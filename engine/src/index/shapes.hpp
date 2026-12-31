@@ -13,6 +13,7 @@
 #include <map>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -39,14 +40,23 @@ private:
         bool closed = false;
     };
 
+    /// The used members of one name, by what a class has to have beside it. Thousands of classes
+    /// have a `dispose`, and so have the types that each may stand for: of those it is compared
+    /// with the ones whose rarest member it has.
+    struct Asked {
+        std::map<std::string_view, std::vector<Row>> by_rarest;
+        std::vector<Row> of_any; // nothing has to be there: each member may be missing
+    };
+
     const Type& type(std::uint32_t node);
-    /// Those called `name`, one of the snapshot's, in every type that goes by its shape: looked for
-    /// once, as thousands of classes have a `dispose` and each may be asked for.
-    const std::vector<Row>& used_members(std::string_view name);
+    /// Those called `name`, one of the snapshot's, in every type that goes by its shape.
+    std::vector<Row> used_members(std::string_view name, bool script);
+    /// used_members(), put in order once. Null where the time was up.
+    const Asked* asked(std::string_view name, bool script);
     /// Whether an object may be of the type that has `member` without having that. False too once
     /// the time is up, and `cut_` then.
     bool optional(Row member);
-    bool has_shape_of(std::uint32_t own, std::uint32_t asked);
+    bool has_all(const Type& own, const Type& asked);
 
     const IndexSnapshot& snap_;
     const NameScan& scan_;
@@ -57,7 +67,7 @@ private:
     std::optional<FileText> held_;
     std::map<std::uint32_t, Type> types_;
     std::map<Row, bool> optional_;
-    std::map<std::string_view, std::vector<Row>> used_;
+    std::map<std::pair<std::string_view, bool>, Asked> asked_;
 };
 
 } // namespace ulsp::indexer

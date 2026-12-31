@@ -22,7 +22,8 @@ namespace ulsp::indexer {
 class TestFiles {
 public:
     explicit TestFiles(const IndexSnapshot& snap)
-        : snap_(snap), by_path_(snap.files().size(), Known::unasked) {}
+        : snap_(snap), by_path_(snap.files().size(), Known::unasked),
+          runs_by_path_(snap.files().size(), Known::unasked) {}
 
     /// Whether its path says that it is a test, or helps one: it is in `tests/`, or it is called as
     /// the plugin of its language says that a test is (`tests.files`). `test_send.rb` in `app/` is
@@ -146,7 +147,8 @@ private:
     mutable std::map<std::string, Rule, std::less<>> rules_;
     /// By language: `tests.files`, compiled.
     mutable std::map<std::string, std::optional<workspace::IgnoreRules>, std::less<>> declared_;
-    mutable std::vector<Known> by_path_; // by file: asked of each edge of a walk
+    mutable std::vector<Known> by_path_;      // by file: asked of each edge of a walk
+    mutable std::vector<Known> runs_by_path_; // by file: asked again for each that gives something
 };
 
 } // namespace ulsp::indexer

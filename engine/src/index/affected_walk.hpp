@@ -136,6 +136,8 @@ private:
     NameScan disk_;
     ScanTime time_{disk_};
     Shapes shapes_;
+    /// owner_of(), which looks for the type by its name and is asked of a node at each step.
+    mutable analysis::FlatMap<Row, Row> owners_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

@@ -296,28 +296,38 @@ TEST_F(WalkSteps, FunctionsOfOneNameAreLookedForOnce) {
     EXPECT_LE(growth(cost, 30), linear);
 }
 
-// Only a `Protocol` is given what has its members. Hundreds of Django's classes have a `get`, and
-// for each of them the members of all the others were gathered first: a third of its `affected`.
-TEST_F(WalkSteps, ClassesOfPythonWithOneMethodAreNotEachComparedWithAll) {
-    const auto cost = [&](int classes) {
+// Hundreds of Django's classes have a `get`, thousands of vscode's a `dispose`, and each was
+// compared with all the others for who may stand for whom: a third of `affected`. In Python only a
+// `Protocol` is given what has its members, and in TypeScript a type is asked of who has its rarest
+// one.
+TEST_F(WalkSteps, ClassesWithOneMethodAreNotEachComparedWithAll) {
+    const auto cost = [&](bool script, int classes) {
         fs::remove_all(repo());
-        std::string text = "def leaf():\n    return 1\n";
+        std::string text =
+            script ? "function leaf() { return 1; }\n" : "def leaf():\n    return 1\n";
         for (int i = 0; i < classes; ++i) {
             const auto n = std::to_string(i);
-            text += "\n\nclass C" + n + ":\n    def get(self):\n        return leaf()\n";
-            text += "\n\ndef u" + n + "(c: C" + n + "):\n    return c.get()\n";
+            text += script ? "class C" + n + " { get() { return leaf(); } own" + n +
+                                 "() {} }\nexport function u" + n + "(c: C" + n +
+                                 ") { return c.get(); }\n"
+                           : "\n\nclass C" + n + ":\n    def get(self):\n        return leaf()\n" +
+                                 "\n\ndef u" + n + "(c: C" + n + "):\n    return c.get()\n";
         }
-        spit(repo() / "shop.py", text);
-        spit(repo() / "tests/test_shop.py", "from shop import u0\n\n\ndef test_it():\n    u0(1)\n");
-        const auto snap = reopened("shapes" + std::to_string(classes));
+        const std::string test = script ? "src/shop.test.ts" : "tests/test_shop.py";
+        spit(repo() / (script ? "src/shop.ts" : "shop.py"), text);
+        spit(repo() / test, script
+                                ? "import { u0 } from './shop';\ntest('it', () => { u0(null); });\n"
+                                : "from shop import u0\n\n\ndef test_it():\n    u0(1)\n");
+        const auto snap = reopened("shapes" + std::to_string(classes) + test.substr(0, 3));
         const auto changed = nodes(*snap, "leaf");
         indexer::AffectedTests found;
         const auto taken =
             steps_of([&] { found = indexer::affected_tests(*snap, changed, repo()); });
-        EXPECT_EQ(found.files, std::vector<std::string>{"tests/test_shop.py"});
+        EXPECT_EQ(found.files, std::vector<std::string>{test});
         return taken;
     };
-    EXPECT_LE(growth(cost, 40), linear);
+    EXPECT_LE(growth([&](int n) { return cost(false, n); }, 40), linear);
+    EXPECT_LE(growth([&](int n) { return cost(true, n); }, 40), linear);
 }
 
 // A lockfile has a thousand definitions and as many places that write a name of one: what each

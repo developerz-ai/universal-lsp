@@ -3,6 +3,7 @@
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <utility>
@@ -82,13 +83,18 @@ void GivenTests::add(const Rule& rule, std::string_view path,
     if (!scope) {
         return;
     }
-    for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
-        const auto& record = *snap_.files()[file];
-        if (record.path.starts_with(*scope) && speech(record.language()) == speech(rule.language) &&
-            tests_.runs(file)) {
-            out.push_back(file);
+    std::ranges::copy_if(tests_of(rule.language), std::back_inserter(out),
+                         [&](auto file) { return snap_.files()[file]->path.starts_with(*scope); });
+}
+
+const std::vector<std::uint32_t>& GivenTests::tests_of(std::string_view language) const {
+    const auto [known, fresh] = by_speech_.try_emplace(std::string(speech(language)));
+    for (std::uint32_t file = 0; fresh && file < snap_.files().size(); ++file) {
+        if (speech(snap_.files()[file]->language()) == known->first && tests_.runs(file)) {
+            known->second.push_back(file);
         }
     }
+    return known->second;
 }
 
 } // namespace ulsp::indexer

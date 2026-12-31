@@ -110,31 +110,53 @@ bool Shapes::optional(Row member) {
     return may_be_missing;
 }
 
-bool Shapes::has_shape_of(std::uint32_t own, std::uint32_t asked) {
-    const Type& has = type(own);
-    const Type& wants = type(asked);
-    if (wants.closed) {
-        return false;
-    }
-    return has.open_ended || std::ranges::all_of(wants.members, [&](const auto& member) {
-               return has.members.contains(member.first) || optional(member.second);
-           });
+bool Shapes::has_all(const Type& own, const Type& asked) {
+    return std::ranges::all_of(asked.members, [&](const auto& member) {
+        return own.members.contains(member.first) || optional(member.second);
+    });
 }
 
-const std::vector<Row>& Shapes::used_members(std::string_view name) {
-    const auto [it, fresh] = used_.try_emplace(name);
-    if (fresh) {
-        const auto& t = snap_.symbols();
-        for (const Row row : snap_.exact(name)) {
-            if (t.name(row) == name && is_member(t.kind[row]) && by_shape(t.language(row)) &&
-                t.parent[row] != SymbolTable::kNoRow &&
-                analysis::graph::names_type(t.kind[t.parent[row]]) &&
-                takes_a_shape(snap_, t.parent[row]) && used(snap_, snap_.row_node(row))) {
-                it->second.push_back(row);
-            }
+std::vector<Row> Shapes::used_members(std::string_view name, bool script) {
+    const auto& t = snap_.symbols();
+    std::vector<Row> out;
+    for (const Row row : snap_.exact(name)) {
+        if (t.name(row) == name && is_member(t.kind[row]) && by_shape(t.language(row)) &&
+            is_script(t.language(row)) == script && t.parent[row] != SymbolTable::kNoRow &&
+            analysis::graph::names_type(t.kind[t.parent[row]]) &&
+            takes_a_shape(snap_, t.parent[row]) && used(snap_, snap_.row_node(row)) &&
+            !type(snap_.row_node(t.parent[row])).closed) {
+            out.push_back(row);
         }
     }
-    return it->second;
+    return out;
+}
+
+const Shapes::Asked* Shapes::asked(std::string_view name, bool script) {
+    if (const auto known = asked_.find({name, script}); known != asked_.end()) {
+        return &known->second;
+    }
+    const auto rows = used_members(name, script);
+    const auto type_of = [&](Row row) -> const Type& {
+        return type(snap_.row_node(snap_.symbols().parent[row]));
+    };
+    std::map<std::string_view, std::size_t> had; // by how many of them
+    for (const Row row : rows) {
+        for (const auto& [member, at] : type_of(row).members) {
+            ++had[member];
+        }
+    }
+    Asked out;
+    for (const Row row : rows) {
+        const std::pair<const std::string_view, Row>* rarest = nullptr;
+        for (const auto& member : type_of(row).members) {
+            if ((rarest == nullptr || had[member.first] < had[rarest->first]) &&
+                !optional(member.second)) {
+                rarest = &member;
+            }
+        }
+        (rarest == nullptr ? out.of_any : out.by_rarest[rarest->first]).push_back(row);
+    }
+    return cut_ ? nullptr : &asked_.emplace(std::pair(name, script), std::move(out)).first->second;
 }
 
 std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) {
@@ -147,16 +169,35 @@ std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) 
     }
     const Row own = t.parent[row];
     cut_ = false;
-    for (const Row other : used_members(t.name(row))) {
-        const Row asked = t.parent[other];
-        // An interface called as the class beside it is more of that.
-        const bool itself = asked == own || (t.name(asked) == t.name(own) &&
-                                             snap_.row_file(asked) == snap_.row_file(own));
-        if (!itself && is_script(t.language(other)) == is_script(t.language(row)) &&
-            has_shape_of(snap_.row_node(own), snap_.row_node(asked))) {
-            out.push_back(snap_.row_node(other));
+    const Asked* asked = this->asked(t.name(row), is_script(t.language(row)));
+    if (asked == nullptr) {
+        return std::nullopt;
+    }
+    const Type& has = type(snap_.row_node(own));
+    const auto add = [&](const std::vector<Row>& members) {
+        for (const Row other : members) {
+            const Row wanted = t.parent[other];
+            // An interface called as the class beside it is more of that.
+            const bool itself = wanted == own || (t.name(wanted) == t.name(own) &&
+                                                  snap_.row_file(wanted) == snap_.row_file(own));
+            if (!itself && (has.open_ended || has_all(has, type(snap_.row_node(wanted))))) {
+                out.push_back(snap_.row_node(other));
+            }
+        }
+    };
+    add(asked->of_any);
+    if (has.open_ended) { // and may have any other
+        for (const auto& [member, rows] : asked->by_rarest) {
+            add(rows);
+        }
+    } else {
+        for (const auto& [member, at] : has.members) {
+            if (const auto rows = asked->by_rarest.find(member); rows != asked->by_rarest.end()) {
+                add(rows->second);
+            }
         }
     }
+    std::ranges::sort(out, {}, [&](std::uint32_t each) { return snap_.graph().ref(each).row; });
     return cut_ ? std::nullopt : std::optional(std::move(out));
 }
 

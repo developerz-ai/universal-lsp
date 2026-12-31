@@ -73,9 +73,10 @@ public:
             return;
         }
         const auto node = canonical(type);
-        if (own_.try_emplace(node, row).second && !own_alone(row)) {
+        if (own_.try_emplace(node, row).second && (!own_alone(row) || t_.language(row) == "cpp")) {
             for (const auto& [base, proven] : scopes_.above(node)) {
                 auto& known = above_.try_emplace(base, row, proven).first->second;
+                known.first = own_alone(known.first) ? row : known.first;
                 known.second = known.second || proven;
             }
         }
@@ -99,14 +100,17 @@ public:
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
-        if (const auto base = above_.find(node); base != above_.end() && !own_alone(other)) {
+        if (const auto base = above_.find(node);
+            base != above_.end() &&
+            (is_virtual(other) || (!own_alone(other) && !own_alone(base->second.first)))) {
             return judged(base->second.first, other, Where::above, base->second.second);
         }
         // A private one below hides it all the same, or is taken for one that overrides it.
         std::optional<TakenBeside> out;
         for (const auto& [base, proven] : scopes_.above(node)) {
             const auto own = own_.find(base);
-            if (own != own_.end() && !own_alone(own->second) && (!out || proven)) {
+            if (own != own_.end() && (is_virtual(own->second) || !own_alone(own->second)) &&
+                (!out || proven)) {
                 out = judged(own->second, other, Where::below, proven);
             }
         }
@@ -258,6 +262,14 @@ private:
         return (language == "python" && name_.starts_with("__") && !name_.ends_with("__")) ||
                (of.facts->defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
                 (enforces_private(language) || one_of(language, also)));
+    }
+
+    /// C++: what a class below has of its name and arguments overrides it, whoever may call either.
+    bool is_virtual(Row row) const {
+        namespace modifier = analysis::extract::modifier;
+        const auto of = defined(row);
+        constexpr auto any = modifier::virtual_ | modifier::override_ | modifier::final_;
+        return t_.language(row) == "cpp" && (of.facts->defs.modifiers[of.def] & any) != 0;
     }
 
     const IndexSnapshot& snap_;

@@ -146,6 +146,9 @@ INSTANTIATE_TEST_SUITE_P(
                "local kit = require('kit')", "kit.alone()"),
         ending("one of two", "if x then\n  return Kit\nend\nreturn { near = Row.near }\n",
                "Kit.near", "candidate"),
+        // Known limit, and wrong where `x` is set: only what the file ends with is read.
+        ending("one that an `if` returns before", "if x then\n  return Row\nend\nreturn Kit\n",
+               "Kit.near", "certain"),
         ending("a function that the table is given", "return { plain = plain }\n", "plain",
                "certain", kTake, "Kit.plain()"),
         ending("one that it is given later", "Kit.plain = plain\nreturn Kit\n", "plain", "certain",

@@ -91,8 +91,9 @@ public:
     /// Whether something of another file uses the file.
     bool left(std::uint32_t file) const { return left_[file]; }
 
-    /// Whether a place outside the changed `file`, reached or not, may use a member of it.
-    bool leaves(std::uint32_t file) const;
+    /// Whether a place outside the changed `file`, reached or not, may use a member of it. nullopt:
+    /// none was found, and not every place was looked at.
+    std::optional<bool> leaves(std::uint32_t file) const;
 
     /// Whether more depends on the change, past the depth asked for.
     bool deeper() const noexcept { return deeper_; }

@@ -327,13 +327,17 @@ private:
         for (const auto file : changed_) {
             if (doubted.contains(file) || walk_.left(file) || tests_.has(file) ||
                 (tests_.by_path(file) && tests_.is_test(file)) || named_from_.contains(file) ||
-                analysis::index::is_document(snap_.files()[file]->language()) || hand(file) ||
-                walk_.leaves(file)) {
+                analysis::index::is_document(snap_.files()[file]->language()) || hand(file)) {
                 continue;
             }
-            out.push_back(
-                {.node = snap_.file_node(file),
-                 .kind = tests_.by_path(file) ? DoubtKind::test_support : DoubtKind::unused_file});
+            const auto leaves = walk_.leaves(file);
+            if (leaves.value_or(false)) {
+                continue;
+            }
+            out.push_back({.node = snap_.file_node(file),
+                           .kind = !leaves                ? DoubtKind::unread_uses
+                                   : tests_.by_path(file) ? DoubtKind::test_support
+                                                          : DoubtKind::unused_file});
         }
         out.insert(out.end(), walk_.unread().begin(), walk_.unread().end());
         sort(out);

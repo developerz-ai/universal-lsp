@@ -193,6 +193,18 @@ TEST_F(EngineMcpLateTools, TheDocumentsLeaveTimeForTheUses) {
     EXPECT_LT(unread(r.text), late_files) << "none was read" << r.text;
 }
 
+// A frame that nobody came to was counted, and was neither in the workspace nor outside of it.
+TEST_F(EngineMcpLateTools, TheFramesThatWereNotLookedAtAreCounted) {
+    std::string trace;
+    for (int i = 0; i < 300; ++i) {
+        trace += "  File \\\"app/desk.py\\\", line 5, in desk\\n";
+    }
+    const auto r = call("trace_to_symbols", R"({"trace":")" + trace + "\"}");
+    EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+    EXPECT_NE(r.text.find(" not looked at in time\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("\nthe deadline came before the last "), std::string::npos) << r.text;
+}
+
 /// A diff takes `lost_till` out of a file, and the last file that a search comes to still calls it.
 class EngineMcpLateGone : public EngineMcpLateTools {
 protected:

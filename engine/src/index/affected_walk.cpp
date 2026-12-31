@@ -382,7 +382,7 @@ std::uint32_t AffectedWalk::around(std::uint32_t file, std::uint32_t begin) {
     return row ? snap_.row_node(*row) : snap_.file_node(file);
 }
 
-bool AffectedWalk::leaves(std::uint32_t file) const {
+std::optional<bool> AffectedWalk::leaves(std::uint32_t file) const {
     std::vector<std::uint32_t> members;
     for (const auto node : reached_) {
         const NodeRef& ref = g_.ref(node);
@@ -396,10 +396,14 @@ bool AffectedWalk::leaves(std::uint32_t file) const {
                                         .threads = ask_.threads,
                                         .expired = ask_.expired,
                                         .indexed_words = true});
-    return std::ranges::any_of(uses, [&](const NameUses& each) {
+    const bool found = std::ranges::any_of(uses, [&](const NameUses& each) {
         return std::ranges::any_of(each.unexplained,
                                    [&](const NameUse& use) { return use.file != file; });
     });
+    const bool whole = std::ranges::all_of(uses, [](const NameUses& each) {
+        return each.complete && !each.more && each.passed_over.empty();
+    });
+    return found || whole ? std::optional(found) : std::nullopt;
 }
 
 bool AffectedWalk::of_a_test(std::uint32_t node) const {

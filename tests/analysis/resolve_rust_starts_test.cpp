@@ -128,6 +128,8 @@ INSTANTIATE_TEST_SUITE_P(
         crate("either, where some builds have it", "#[cfg(unix)]\n" + kAsKit, "kit::far();", "kit",
               "candidate"),
         crate("or the other then", "#[cfg(unix)]\n" + kAsKit, "kit::far();", "other", "candidate"),
+        crate("either, where some builds have one that is not here",
+              "#[cfg(unix)]\nextern crate remote as kit;\n", "kit::far();", "kit", "candidate"),
         crate("another crate by its own name", kAsKit + "extern crate kit as z;\n", "z::far();",
               "kit", "certain"),
         crate("the crate itself", "extern crate self as kit;\npub fn far() {}\n", "kit::far();",

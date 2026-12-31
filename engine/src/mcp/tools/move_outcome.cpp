@@ -31,14 +31,16 @@ void say_what_stays(render::Frame& f, const fs::path& root, const edit::MoveOutc
 
 /// An old file that stays, or came back, though its new one is there, and is another file than
 /// that: two that say different things. Not a directory, nor a file that somebody has open on
-/// Windows and that has both names till he is done.
+/// Windows and that has both names till he is done. Nor where the new one is gone by now: the old
+/// one is the only one then.
 void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
                        std::span<const edit::FileMove> moves) {
     const auto two = std::ranges::find_if(done.left, [&](const edit::MoveOutcome::Left& left) {
         const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
         std::error_code ignored; // then nothing says that it is one
         return !fs::is_directory(left.path, ignored) &&
-               (move == moves.end() || !fs::equivalent(move->from, move->to, ignored));
+               (move == moves.end() || (fs::exists(fs::symlink_status(move->to, ignored)) &&
+                                        !fs::equivalent(move->from, move->to, ignored)));
     });
     if (two == done.left.end()) {
         return;

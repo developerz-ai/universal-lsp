@@ -109,19 +109,25 @@ private:
 
     /// `delta` with nothing before it.
     bool bare(const GoneName& name, std::uint32_t ref, bool import) {
-        if (const auto rows = binding(name.name, ref); !rows.empty()) {
-            return brings(rows, name);
-        }
-        if (import) { // `import shop.Till`, whose statement binds what the language says it does
+        if (import) { // its own statement alone: another may bind the name to something else
             const auto at = facts_.refs.range[ref].bytes.begin;
             const auto& ranges = facts_.imports.range;
+            bool own = false;
             for (std::uint32_t i = 0; i < ranges.size(); ++i) {
-                if (ranges[i].bytes.begin <= at && at < ranges[i].bytes.end &&
-                    brought_.by(file_, i, name)) {
-                    return true;
+                if (ranges[i].bytes.begin <= at && at < ranges[i].bytes.end) {
+                    own = true;
+                    if (brought_.by(file_, i, name)) {
+                        return true;
+                    }
                 }
             }
-            return false;
+            if (own) {
+                return false;
+            }
+        }
+        const auto rows = binding(name.name, ref);
+        if (!rows.empty() || import) {
+            return brings(rows, name);
         }
         const auto& rules = language_->rules().receivers;
         if ((name.member ? !moved(name) : name.anywhere) && rules.implicit_self &&

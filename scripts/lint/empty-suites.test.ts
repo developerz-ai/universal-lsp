@@ -65,6 +65,7 @@ describe('empty-suites', () => {
     expect(noneOnWindows(`${elif}X\nTEST(A, C) {}\n#endif\n`)).toBe(false);
     expect(noneOnWindows('#if defined(_WIN32) && X\n#else\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if !defined(_WIN32) || X\nTEST(A, B) {}\n#endif\n')).toBe(false);
+    expect(noneOnWindows('#if defined(_WIN32) == 0\n#else\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if !defined(_WIN32) == 0\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if !defined(_WIN32) && X // no\nTEST(A, B) {}\n#endif\n')).toBe(true);
     expect(noneOnWindows(`#if !defined(_WIN32)\n#include <a>\n#endif\n${EVERYWHERE}`)).toBe(false);

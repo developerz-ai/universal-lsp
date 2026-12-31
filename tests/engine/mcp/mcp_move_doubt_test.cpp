@@ -246,6 +246,13 @@ TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesByItsPlace) {
           {"- src/till.test.ts:7", "- src/till.test.ts:8"});
 }
 
+TEST_F(EngineMcpMoveTold, WhatTheMovedFileNamesWithABlankInIt) {
+    moves({{"src/my data.txt", "D"},
+           {"src/till.js", "const a = new URL(\"./my data.txt\", import.meta.url);\n"
+                           "const b = \"./no data.txt\";\n"}},
+          "src/till.js", "src/desk/till.js", {"- src/till.js:1  const a"}, {"- src/till.js:2"});
+}
+
 TEST_F(EngineMcpMoveTold, WhatAMovedPageNamesByItsPlace) {
     moves({{"a/q.html", "<p>q</p>\n"},
            {"a/i.png", "png"},

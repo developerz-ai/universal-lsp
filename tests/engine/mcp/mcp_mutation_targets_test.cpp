@@ -114,6 +114,14 @@ TEST_F(MutationSafety, GlobalAugmentationMember) {
     check(input, "launch", "base.ts:1", "extra.ts:2");
 }
 
+// Which block it is in says the tree: a comment closes none.
+TEST_F(MutationSafety, GlobalInterfaceBehindAComment) {
+    check({{"base.ts",
+            "export {};\ndeclare global { /* } */\n  interface Till { open(): void }\n}\n"},
+           {"extra.ts", "export {};\ndeclare global { interface Till { shut(): void } }\n"}},
+          "Till", "base.ts:3", "global augmentation", "Desk");
+}
+
 TEST_F(MutationSafety, ModuleLocalInterfaceWithGlobalAugmentation) {
     const Files input{
         {"base.ts", "export interface Window { launch(): void; }\n"},

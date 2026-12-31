@@ -161,6 +161,17 @@ TEST_F(CliGone, OfAMovedFileAllIsGoneFromWhereItWas) {
     EXPECT_EQ(affected(diff), (Paths{"tests/test_desk.py", "tests/test_alpha.py"}));
 }
 
+// One statement of the file has it from where it was, the other from where it is.
+TEST_F(CliGone, AnImportIsAskedOfItsOwnStatement) {
+    index({{"app/__init__.py", ""},
+           {"app/desk.py", "def alpha():\n    return 1\n"},
+           {"tests/test_both.py", "from app.desk import alpha as other\n"
+                                  "from app.till import alpha\n\n\ndef test_a():\n    other()\n"}});
+    const std::string diff = "diff --git a/app/till.py b/app/desk.py\nsimilarity index 100%\n"
+                             "rename from app/till.py\nrename to app/desk.py\n";
+    EXPECT_EQ(still_written(diff), Paths{"alpha tests/test_both.py:2"});
+}
+
 TEST_F(CliGone, OfADeletedFileTheDiffHasTheText) {
     index(
         {{"app/__init__.py", ""},

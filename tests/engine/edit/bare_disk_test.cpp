@@ -269,6 +269,47 @@ TEST_F(EngineBareDisk, WhatWasRenamedGoesBack) {
     expect_untouched();
 }
 
+// Nobody planned to move the link that has the name by then: it goes back, and nothing is moved.
+TEST_F(EngineBareDisk, ALinkInThePlaceOfALooseFileIsNotMoved) {
+    dir_.write("other.log", "other\n");
+    const auto refused = where(Lacks::links, [&] {
+        const std::vector<FileMove> one{loose("dev.log")};
+        const auto out = move_files(dir_.path(), one, {}, {}, [&](const fs::path& path) {
+            if (path == at("lib/dev.log")) {
+                fs::remove(at("src/dev.log"));
+                fs::create_symlink(at("other.log"), at("src/dev.log"));
+            }
+        });
+        return is_refused(out, "src/dev.log changed on disk since it was read", "the same call");
+    });
+    SKIP_IF_NOT_HAD(refused);
+    EXPECT_TRUE(*refused);
+    EXPECT_EQ(fs::read_symlink(at("src/dev.log")), at("other.log"));
+    EXPECT_FALSE(fs::exists(at("lib")));
+}
+
+// Somebody saved one of their own in the new place, and a later file cannot be moved: theirs stays
+// there and is told, for the old place never had it.
+TEST_F(EngineBareDisk, WhatSomebodyPutInTheNewPlaceDoesNotGoBack) {
+    const auto told = where(Lacks::links, [&] {
+        const std::vector<FileMove> two{loose("dev.log"), till()};
+        const auto out = move_files(dir_.path(), two, {}, {}, [&](const fs::path& path) {
+            if (path == at("lib/till.ts")) {
+                dir_.write("mine.log", "mine\n");
+                fs::rename(at("mine.log"), at("lib/dev.log"));
+                dir_.write("lib/till.ts", "mine\n");
+            }
+        });
+        return !out.moved && out.left.size() == 1 && out.left[0].path == at("lib/dev.log") &&
+               out.left[0].why.find("another file by now") != std::string::npos;
+    });
+    SKIP_IF_NOT_HAD(told);
+    EXPECT_TRUE(*told);
+    EXPECT_EQ(slurp(at("lib/dev.log")), "mine\n");
+    EXPECT_FALSE(fs::exists(at("src/dev.log")));
+    EXPECT_EQ(slurp(at("src/till.ts")), "export {}\n");
+}
+
 // A link that came in the place of a file cannot be swapped where the disk has no such rename, nor
 // on Windows: replaced, it could not come back for a later file that cannot be written.
 TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {

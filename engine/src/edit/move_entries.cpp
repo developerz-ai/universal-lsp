@@ -5,6 +5,7 @@
 #include "engine/core/move_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/closed_places.hpp"
+#include "index/name_syntax.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
@@ -233,6 +234,24 @@ void find_gone(const fs::path& root, std::span<const FileMove> moves,
             wanted.erase(found);
         }
     }
+}
+
+std::string who_names(const fs::path& root, std::span<const FileMove> moves,
+                      std::span<const Replacement> edits, const fs::path& file) {
+    const auto name = core::path_to_utf8(file.filename());
+    const auto stem = std::string_view(name).substr(0, name.find('.', 1));
+    const auto has = [&](std::string_view text) { return indexer::has_word(text, stem); };
+    for (const auto& move : moves) {
+        if ((move.before && has(*move.before)) || (move.after && has(*move.after))) {
+            return core::path_beneath(root, move.from);
+        }
+    }
+    for (const auto& edit : edits) {
+        if (has(edit.before) || has(edit.after)) {
+            return core::path_beneath(root, edit.path);
+        }
+    }
+    return {};
 }
 
 TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,

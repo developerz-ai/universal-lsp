@@ -188,11 +188,16 @@ bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
         while (end < text.size() && in_a_path(text[end])) {
             ++end;
         }
-        const auto said = text.substr(begin, end - begin);
         // `q.html#top` and `./work?url`: up to there it is a path.
         const auto rest = text.find_first_of("\"'`()\n", end);
-        const char last = end < text.size() ? text[end] : '\0';
         const char closed = close[open.find(text[at])];
+        const auto beside = text.substr(begin, 3);
+        if (rest != std::string_view::npos && text[rest] == closed && text[end] == ' ' &&
+            (beside.starts_with("./") || beside == "../")) {
+            end = rest; // `./my data.txt`: whether that is there the disk says
+        }
+        const auto said = text.substr(begin, end - begin);
+        const char last = end < text.size() ? text[end] : '\0';
         if (said.empty() ||
             (last != closed && ((last != '?' && last != '#') || rest == std::string_view::npos ||
                                 text[rest] != closed))) {

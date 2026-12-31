@@ -4,7 +4,6 @@
 #include "edit/stagings.hpp"
 #include "engine/core/beneath.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "index/name_syntax.hpp"
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
@@ -45,7 +44,7 @@ public:
         : root_(root), moves_(moves), edits_(edits.begin(), edits.end()), fault_(fault),
           directories_(root, directories), old_directories_(directories), staged_(moves.size()),
           records_(moves.size()), how_(moves.size(), How::not_yet), alone_(moves.size()),
-          made_(moves.size()) {}
+          made_(moves.size()), renamed_(moves.size()) {}
 
     MoveOutcome run() {
         clear();
@@ -288,7 +287,8 @@ private:
     void rename_alone(std::size_t i) {
         const auto& move = moves_[i];
         const auto old_path = core::path_beneath(root_, move.from);
-        if (const auto importer = who_names(move.from); !importer.empty()) {
+        if (const auto importer = detail::who_names(root_, moves_, edits_, move.from);
+            !importer.empty()) {
             out_.blocked.push_back(
                 {i,
                  old_path + " can have no second name on this disk, and " + importer +
@@ -298,6 +298,7 @@ private:
                      " by hand first, then make the same call"});
             return;
         }
+        const auto was = detail::file_id(move.from);
         const auto refused = detail::rename_new(root_, move.from, move.to);
         if (refused == std::errc::not_supported) {
             detail::cannot_keep(move.to);
@@ -314,26 +315,11 @@ private:
                                     "again"});
         } else {
             how_[i] = How::renamed;
-        }
-    }
-
-    /// A file that is written or moves with `file` and has the name of that in it, but for the
-    /// ending, before or after; empty: none, so no import that is read leads to it.
-    std::string who_names(const fs::path& file) const {
-        const auto name = core::path_to_utf8(file.filename());
-        const auto stem = std::string_view(name).substr(0, name.find('.', 1));
-        const auto has = [&](std::string_view text) { return indexer::has_word(text, stem); };
-        for (const auto& move : moves_) {
-            if ((move.before && has(*move.before)) || (move.after && has(*move.after))) {
-                return core::path_beneath(root_, move.from);
+            renamed_[i] = detail::file_id(move.to);
+            if (detail::kind_of(move.to) != fs::file_type::regular || renamed_[i] != was) {
+                out_.blocked.push_back(drifted(i)); // another entry had the old name by then
             }
         }
-        for (const auto& edit : edits_) {
-            if (has(edit.before) || has(edit.after)) {
-                return core::path_beneath(root_, edit.path);
-            }
-        }
-        return {};
     }
 
     /// The new names are on the disk before an old one goes.
@@ -360,7 +346,11 @@ private:
                     leave_record(i); // whose it is, for the same call
                 }
             } else if (how_[i] == How::renamed) {
-                if (const auto refused = detail::rename_new(root_, move.to, move.from)) {
+                if (detail::file_id(move.to) != renamed_[i]) {
+                    out_.left.push_back({move.to, "it is another file by now than the one that " +
+                                                      core::path_beneath(root_, move.from) +
+                                                      " was renamed to"});
+                } else if (const auto refused = detail::rename_new(root_, move.to, move.from)) {
                     out_.left.push_back({move.to, "it cannot go back to " +
                                                       core::path_beneath(root_, move.from) + ": " +
                                                       refused.message()});
@@ -474,6 +464,7 @@ private:
     std::vector<How> how_;
     std::vector<std::optional<detail::FileId>> alone_; // the old files that had one name
     std::vector<std::optional<detail::Held>> made_;    // the new files as this call put them there
+    std::vector<std::optional<detail::FileId>> renamed_; // by rename_alone(), as it left them
     std::set<std::uint64_t> asked_; // the disks that a file can go back on (require_way_back)
     bool wait_ = true;              // as take_away() has it
 };

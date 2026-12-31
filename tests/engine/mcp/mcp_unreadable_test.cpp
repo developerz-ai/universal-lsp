@@ -141,6 +141,16 @@ TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
     EXPECT_TRUE(r.text.starts_with("status: ok\n")) << "no wait makes it more: " << r.text;
 }
 
+// One over the limit is in no index either.
+TEST_F(EngineMcpUnreadable, AFileThatIsTooLargeIsNamedAsNotSearched) {
+    spit(repo() / "till/large.ts", "openTill();\n" + std::string(std::size_t{5} << 20U, ' '));
+    events_->add(repo(), "till/large.ts");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("structural_search", R"j({"pattern":"shutTill()","lang":"typescript"})j");
+    EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+    EXPECT_TRUE(has(r, "\n- till/large.ts: ")) << r.text;
+}
+
 // "0 matches in 0 of 2 files", and it was no word of the third.
 TEST_F(EngineMcpUnreadable, AFileThatWasNeverReadIsNamedAsNotSearched) {
     spit(repo() / "till/hidden.ts", "import { openTill } from './open';\n\nopenTill();\n");

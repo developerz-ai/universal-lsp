@@ -358,6 +358,6 @@
   ])
   (#eq? @definition.implicit "Main")
   (#eq? @_static "static")
-  (#any-of? @_of "string" "String")
+  (#match? @_of "^(string|((global::)?System\\.)?String)$")
   (#match? @_rank "^\\[\\s*\\]$") ; and no `string[,]`
   (#match? @_gives "^(void|int|([\\w.]+\\.)?Task(<int>)?)$"))

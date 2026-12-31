@@ -164,15 +164,21 @@ TEST_F(KilledCheckpoint, LeavesTheOneBeforeOrTheOneAfter) {
 }
 
 #if defined(__linux__)
-// Somebody puts a file where a snapshot is about to have one, right before each change of the disk
-// that the copy makes: it is not written to, and does not go with a snapshot that comes to nothing.
+// Somebody puts a file where a snapshot is about to have one, or saves one over what it has there,
+// right before each change of the disk that the copy makes: it is not written to, and does not go
+// with a snapshot that comes to nothing.
 TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
     ASSERT_EQ(save(0), 0);
     auto names = cache::checkpoint_parts(cache());
     names.emplace_back(cache::index_file);
     const auto to = scratch_.path() / "snapshot";
-    for (const bool links : {true, false}) {
-        const auto body = [&] {
+    const auto save_over = [&](const std::string& name) {
+        spit(to / "saved", "mine");
+        fs::rename(to / "saved", to / name);
+    };
+    for (const auto& [links, over] : std::vector<std::pair<bool, bool>>{
+             {true, false}, {false, false}, {true, true}, {false, true}}) {
+        const auto body = [&, links = links, over = over] {
             if (!links && (!refuse(SYS_linkat, EPERM)
 #if defined(SYS_link)
                            || !refuse(SYS_link, EPERM)
@@ -185,8 +191,8 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
             } catch (const core::FileExists&) {
                 return true;
             } catch (const core::Error& e) {
-                std::cerr << e.what() << "\n";
-                return false;
+                std::cerr << (over ? "" : e.what());
+                return over; // what was saved is no part of an index
             }
         };
         std::size_t kept = 0;
@@ -200,10 +206,11 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
             const auto ended = stop_before_change(nth, body, [&] {
                 stopped = true;
                 for (const auto& name : names) {
-                    if (fs::is_directory(to) && !fs::exists(to / name)) {
-                        spit(to / name, "mine");
-                        mine.push_back(name);
+                    if (!fs::is_directory(to) || fs::exists(to / name) != over) {
+                        continue;
                     }
+                    over ? save_over(name) : spit(to / name, "mine");
+                    mine.push_back(name);
                 }
                 return true;
             });

@@ -93,11 +93,10 @@ const TypeScopes::Types& TypeScopes::above(std::uint32_t node) {
 }
 
 std::vector<std::uint32_t> TypeScopes::below(std::uint32_t node) const {
-    constexpr std::size_t most = 4096;
     const auto& g = snap_.graph();
     std::set<std::uint32_t> known{node};
     std::vector<std::uint32_t> out;
-    for (std::size_t next = 0; next <= out.size() && out.size() < most; ++next) {
+    for (std::size_t next = 0; next <= out.size(); ++next) {
         for (const QueryEdge& e : g.entity_in(next == 0 ? node : out[next - 1])) {
             const auto its = is_base(e.kind) ? g.canonical(e.node) : node;
             if (known.insert(its).second) {

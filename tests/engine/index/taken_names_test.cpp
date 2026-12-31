@@ -117,5 +117,16 @@ TEST_F(TakenNames, ATypeOfMoreBasesThanAreLookedForIsOpenEnded) {
     EXPECT_TRUE(open("C70"));
 }
 
+// A base of vscode has 7,000 below it. After 4,096 the rest was left out, and nothing said so.
+TEST_F(TakenNames, AllBelowATypeAreFound) {
+    std::string text = "class Base:\n    pass\n";
+    for (int i = 0; i < 4200; ++i) {
+        text += "\n\nclass C" + std::to_string(i) + "(Base):\n    pass\n";
+    }
+    load({{"a.py", text + "\n\nclass Last(C0):\n    pass\n"}});
+    indexer::TypeScopes scopes(*snap_);
+    EXPECT_EQ(scopes.below(snap_->graph().canonical(node("Base"))).size(), 4201U);
+}
+
 } // namespace
 } // namespace ulsp::test

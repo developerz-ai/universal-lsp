@@ -28,7 +28,8 @@ protected:
         return f;
     }
 
-    const fs::path root_ = fs::temp_directory_path() / "repo";
+    const ulsp::test::TempDir dir_;
+    const fs::path root_ = dir_.path() / "repo";
     const std::vector<FileMove> moves_{{root_ / "src/a.ts", root_ / "lib/a.ts", "a", {}},
                                        {root_ / "src/b.ts", root_ / "lib/b.ts", "b", "import"}};
 };
@@ -61,11 +62,14 @@ TEST_F(EngineMcpMoveOutcome, NorIsOneThatIsNotWhereItWasToGo) {
     EXPECT_NE(f.body.find("- src/b.ts  not at lib/b.ts\n"), std::string::npos) << f.body;
 }
 
-// Somebody saved the old one meanwhile: it says something that the new one does not.
+// Somebody saved the old one meanwhile: it says something that the new one does not. Where the new
+// one is gone by now the old one is the only one, and nobody is told to remove it.
 TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
     MoveOutcome done;
     done.moved = true;
     done.left = {{root_ / "src/b.ts", "it was saved since"}};
+    EXPECT_EQ(said(done).body.find("remove the old one"), std::string::npos);
+    ulsp::test::spit(root_ / "lib/b.ts", "b");
     const auto f = said(done);
     EXPECT_EQ(f.status, "error");
     EXPECT_EQ(f.summary, "src → lib: 2 files moved; 1 path could not go");

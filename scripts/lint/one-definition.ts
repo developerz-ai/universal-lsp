@@ -59,7 +59,8 @@ function types(parameters: string): string {
 export function definitions(text: string): Map<string, number> {
   const found = new Map<string, number>();
   const within: string[] = [];
-  for (const part of text.matchAll(PART)) {
+  const code = text.replace(/\/\*.*?\*\//gs, (comment) => comment.replace(/[^\n]/g, ' '));
+  for (const part of code.matchAll(PART)) {
     const [whole, namespace, called, parameters = ''] = part;
     if (namespace !== undefined) within.push(namespace);
     else if (called === undefined) within.pop();

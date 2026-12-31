@@ -50,13 +50,17 @@ std::string why_not_searched(const std::filesystem::path& path, render::SourceFi
     return std::filesystem::exists(path, failed) || failed ? "it cannot be read" : "";
 }
 
-/// The files of `scope` in `language` that the index has not, for they could not be read. What is
-/// in a directory that could not be nobody knows: each answer counts those (render::freshness).
+/// The files of `scope` in `language` that the index has not, for they could not be read or are too
+/// large. What is in a directory that could not be nobody knows: each answer counts those
+/// (render::freshness).
 std::vector<indexer::UnreadFile> never_read(const indexer::IndexSnapshot& snap,
                                             const indexer::PathScope& scope,
                                             std::string_view language) {
     std::vector<indexer::UnreadFile> out;
-    if (const auto& all = snap.status().unreadable; all != nullptr) {
+    for (const auto& all : {snap.status().unreadable, snap.status().too_large}) {
+        if (all == nullptr) {
+            continue;
+        }
         std::ranges::copy_if(*all, std::back_inserter(out), [&](const indexer::UnreadFile& each) {
             return each.language == language && scope.covers(each.path) &&
                    !snap.file_index(each.path);

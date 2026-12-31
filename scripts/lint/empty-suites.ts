@@ -21,7 +21,7 @@ export const describe = 'a suite has a test on Windows, or is not built there';
 const TEST_FILE = /_test\.(?:c|cc|cpp)$/;
 const DIRECTIVE = /^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$/;
 const NAMED = /^\s*_WIN32\b/;
-const ON_WINDOWS = /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)(?!.*&&)/;
+const ON_WINDOWS = /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)\s*(?:$|\/[/*]|\|\|(?!.*&&))/;
 const OFF_WINDOWS = /^\s*!\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)\s*(?:$|\/[/*]|&&(?!.*\|\|))/;
 const TEST = /^\s*(?:TYPED_)?TEST(?:_F|_P)?\(/;
 

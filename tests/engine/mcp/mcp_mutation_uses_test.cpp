@@ -16,6 +16,12 @@ TEST_F(MutationSafety, IncludedCStaticFromCpp) {
           "fetch", "impl.c:1", "driver.cpp:");
 }
 
+TEST_F(MutationSafety, IncludedCStaticBehindABlank) {
+    check({{"impl.c", "static int fetch(void) { return 1; }\n"},
+           {"driver.c", "#  include \"impl.c\"\nint run(void) { return fetch(); }\n"}},
+          "fetch", "impl.c:1", "driver.c:");
+}
+
 TEST_F(MutationSafety, TokenPaste) {
     check({{"macro.c", "int RM_StreamIteratorNextField(void) { return 1; }\n"
                        "#define RM_API(x) RM_ ## x\n"

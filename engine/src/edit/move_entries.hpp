@@ -68,6 +68,11 @@ Target target_of(const fs::path& root, const FileMove& move);
 void find_gone(const fs::path& root, std::span<const FileMove> moves,
                std::span<const std::optional<FileId>> alone, std::vector<MoveOutcome::Gone>& gone);
 
+/// A file that is written or moves with `file` and has the name of that in it, but for the
+/// ending, before or after; empty: none, so no import that is read leads to it.
+std::string who_names(const fs::path& root, std::span<const FileMove> moves,
+                      std::span<const Replacement> edits, const fs::path& file);
+
 struct FileText {
     const fs::path& path;
     std::optional<std::string_view> text;    // nullopt: whatever it is

@@ -31,6 +31,14 @@ describe('one-definition', () => {
     expect(await with_(inside('int size(const Row& row, int n) {\n}\n', 'ulsp::edit'))).toEqual([]);
   });
 
+  it('takes nothing in a comment for one', async () => {
+    const files = {
+      'engine/a.cpp': inside('/* As it was:\nint size() {\n}\n*/\nint of() {\n}\n'),
+      'engine/b.cpp': inside('int size() {\n}\n'),
+    };
+    expect(await flagged(files)).toEqual([]);
+  });
+
   it('keeps the type of a parameter without a name', async () => {
     const with_ = (one: string, other: string) =>
       flagged({

@@ -1,5 +1,8 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -18,6 +21,7 @@ namespace ulsp::indexer {
 namespace {
 
 using namespace analysis::extract;
+namespace parse = analysis::parse;
 constexpr std::string_view kGlobal = "declare global";
 constexpr std::string_view kDescription = "description"; // of Swift's CustomStringConvertible
 
@@ -140,32 +144,36 @@ std::string_view text_of(const FileFacts& facts, std::uint32_t def, std::string_
     return text.substr(range.begin, name.begin - range.begin);
 }
 
-/// Whether definition `def` stands in a `declare global` of TypeScript.
-bool in_global(const FileFacts& facts, std::uint32_t def, std::string_view text) {
-    if (facts.language != "typescript" && facts.language != "tsx") {
+/// Whether a definition of TypeScript is a global one: of a script, or in a `declare global`. True
+/// where its text could not be read.
+bool is_global(const IndexSnapshot& snap, const MutationDefinition& of, const NameScan& scan) {
+    if (of.facts.language != "typescript" && of.facts.language != "tsx") {
         return false;
     }
-    if (facts.is_script()) {
+    if (of.facts.is_script() || of.text.find(kGlobal) == std::string_view::npos) {
+        return of.facts.is_script();
+    }
+    const auto* language = snap.languages().find(of.facts.language);
+    if (language == nullptr) {
         return true;
     }
-    const auto at = text.substr(0, facts.defs.name_range[def].bytes.begin).rfind(kGlobal);
-    if (at == std::string_view::npos) {
-        return false;
+    const auto tree = parse::parse({language->ts_language(), of.text, nullptr, {}}, scan.stop);
+    if (!tree) {
+        return true;
     }
-    const auto open = text.find('{', at);
-    int depth = 0; // of the brackets between its own and the name
-    for (auto i = open; i < facts.defs.name_range[def].bytes.begin; ++i) {
-        depth += text[i] == '{' ? 1 : text[i] == '}' ? -1 : 0;
-        if (depth == 0) {
-            return false;
-        }
+    const auto name = of.facts.defs.name_range[of.def].bytes;
+    auto node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree.value().get()), name.begin,
+                                                  name.end);
+    while (!ts_node_is_null(node) && (parse::type_of(node) != "ambient_declaration" ||
+                                      !parse::node_text(node, of.text).starts_with(kGlobal))) {
+        node = parse::parent_of(node);
     }
-    return open != std::string_view::npos;
+    return !ts_node_is_null(node);
 }
 
 /// A definition, and what of it every file is asked for.
 struct Subject {
-    explicit Subject(const MutationDefinition& of)
+    Subject(const MutationDefinition& of, bool is_global)
         : from(&of), name(of.facts.str(of.facts.defs.name[of.def])),
           parent(of.facts.defs.parent[of.def]),
           owner(parent == kNone ? std::string_view{}
@@ -173,7 +181,7 @@ struct Subject {
           module(of.facts.language == "python" ? module_name(of.path) : std::string()),
           wrapped(of.facts.language == "swift" && holds_value(of.facts.defs.kind[of.def]) &&
                   text_of(of.facts, of.def, of.text).find('@') != std::string_view::npos),
-          global(in_global(of.facts, of.def, of.text)) {}
+          global(is_global) {}
 
     const MutationDefinition* from;
     std::string_view name;
@@ -217,7 +225,7 @@ bool may_hold_one(const Subject& subject, std::string_view path, std::string_vie
         const bool shut = file.ends_with(".c") && (defs.modifiers[def] & modifier::static_) != 0;
         const bool member = own && subject.parent != kNone &&
                             names_type(defs.kind[subject.parent]) && holds_value(defs.kind[def]);
-        return (shut && !own && has("#include") && has(file)) || (member && has("#define")) ||
+        return (shut && !own && has("include") && has(file)) || (member && has("#define")) ||
                pastes(text, subject.name);
     }
     if (facts.language == "python") {
@@ -383,7 +391,11 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                              std::span<const MutationDefinition> definitions,
                                              const NameScan& scan,
                                              std::optional<std::string_view> destination) {
-    std::vector<Subject> subjects(definitions.begin(), definitions.end());
+    std::vector<Subject> subjects;
+    subjects.reserve(definitions.size());
+    for (const MutationDefinition& each : definitions) {
+        subjects.emplace_back(each, is_global(snap, each, scan));
+    }
     constexpr std::size_t max_parse_bytes = std::size_t{16} * 1024 * 1024;
     auto budget = std::min(scan.most_parsed, max_parse_bytes);
 

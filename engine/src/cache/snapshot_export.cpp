@@ -1,14 +1,19 @@
 #include "engine/cache/snapshot_export.hpp"
 
 #include "engine/cache/location.hpp"
+#include "engine/core/file_identity.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/owned_file.hpp"
 
 #if defined(_WIN32)
 #include "cache/checkpoint_lock_win.hpp"
 #endif
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace ulsp::cache {
@@ -38,54 +43,70 @@ public:
     bool add(const fs::path& from, const std::string& name, bool& linked) {
         const fs::path source = from / name;
         const fs::path to = dir_ / name;
+        const auto known = core::identify(source); // a link is the same file
         std::error_code ec;
         fs::create_hard_link(source, to, ec);
         linked = !ec;
         if (linked) {
-            names_.push_back(name);
+            made_.emplace_back(to, known);
             return true;
         }
         if (ec == std::errc::no_such_file_or_directory) {
             return false;
         }
-        make_empty(to);
-        names_.push_back(name);
-        fs::copy_file(source, to, fs::copy_options::overwrite_existing, ec);
-        if (ec == std::errc::no_such_file_or_directory) {
-            return false;
+        const auto part = core::MappedFile::open(source);
+        if (!part) {
+            if (!fs::exists(source, ec) && !ec) {
+                return false;
+            }
+            throw part.error();
         }
-        if (ec) {
-            throw core::IoError("cache::export_snapshot",
-                                "cannot copy '" + source.string() + "' to '" + to.string() +
-                                    "': " + ec.message(),
-                                "check free space and permissions of the snapshot directory");
-        }
+        copy(part.value().view(), to);
         return true;
     }
 
     void clear() noexcept {
-        for (const std::string& name : names_) {
+        for (const auto& [file, known] : made_) {
             std::error_code ignored;
-            fs::remove(dir_ / name, ignored);
+            if (core::still_is(file, known)) { // not what somebody has saved in its place
+                fs::remove(file, ignored);
+            }
         }
-        names_.clear();
+        made_.clear();
     }
 
-    void done() noexcept { names_.clear(); }
+    void done() noexcept { made_.clear(); }
 
 private:
-    static void make_empty(const fs::path& to) {
+    /// By the handle that made the file: by its name it may be another one by now.
+    void copy(std::string_view part, const fs::path& to) {
+        std::optional<core::NewFile> file;
         try {
-            core::NewFile(to).close();
+            file.emplace(to);
         } catch (const core::FileExists&) {
             throw core::FileExists("cache::export_snapshot",
                                    "'" + to.string() + "' was put there meanwhile",
                                    "pass a directory that nobody else writes to");
         }
+        const auto at_first = core::identify(to);
+        const auto keep = [&] {
+            const auto now = core::identify(to);
+            if (now && at_first && now->inode == at_first->inode) {
+                made_.emplace_back(to, now);
+            }
+        };
+        try {
+            file->write(part);
+            file->close();
+        } catch (...) {
+            keep(); // what a full disk took of it
+            throw;
+        }
+        keep();
     }
 
     const fs::path& dir_;
-    std::vector<std::string> names_;
+    std::vector<std::pair<fs::path, std::optional<core::FileIdentity>>> made_;
 };
 
 } // namespace

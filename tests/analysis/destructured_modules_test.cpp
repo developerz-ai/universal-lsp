@@ -67,9 +67,50 @@ TEST_P(DestructuredModules, GiveEachNameToTheFileOrToAnImport) {
              Case{"export const a = require(`./x/${name}`);\n", "a < "},
              Case{"var a = require(join(root, 'x'));\n", "a < "},
              Case{"const a = load('./x');\n", "a < "},
+             // Node's, by its other name in a module; and one that is not told from it.
+             Case{"const require = createRequire(import.meta.url);\nconst a = require('./x');\n",
+                  "require < a"},
+             Case{"const require = (x) => x;\nconst a = require('./x');\n", "require < a"},
          }) {
         EXPECT_EQ(names(text), wanted) << text;
     }
+}
+
+// A hoisted `var require`, as a file for a browser has it, may be anybody's: what it gives is a
+// constant of the file, and no import. Node's own stands where nothing takes its place.
+TEST_P(DestructuredModules, TakeWhatTheFilesOwnRequireGivesForItsOwn) {
+    const std::string own = "if (!load) { var require = pick(); }\n";
+    for (const std::string value : {
+             "const a = require('./x');\n",
+             "var a = require(`./x`);\n",
+             "export let a = require('./x');\n",
+             "const { a } = require('./x');\n",
+             "const [a] = require('./x');\n",
+         }) {
+        const auto facts = test::extract(GetParam(), own + value);
+        EXPECT_NE(test::find_def(facts, "a"), extract::kNone) << value;
+        EXPECT_EQ(facts.imports.size(), 0U) << value;
+    }
+}
+
+// What is taken of a module by its place in a list is no name of it. The module is imported all the
+// same.
+TEST_P(DestructuredModules, AreImportedWhereAListTakesThemApart) {
+    for (const std::string text : {
+             "const [a, b] = require('./x');\n",
+             "const [a] = require(`./x`);\n",
+             "var [a = 1, ...b] = require('./x');\n",
+             "export const [a] = require(/* c */ './x');\n",
+             "function go() { const [a] = require('./x'); }\n",
+         }) {
+        const auto facts = test::extract(GetParam(), text);
+        ASSERT_EQ(facts.imports.size(), 1U) << text;
+        EXPECT_EQ(facts.str(facts.imports.spec[0]), "./x") << text;
+        EXPECT_TRUE(facts.imports.bound_names.empty()) << text;
+    }
+    const auto own =
+        test::extract(GetParam(), "function go(require) { const [a] = require('./x'); }\n");
+    EXPECT_EQ(own.imports.size(), 0U);
 }
 
 // `Pane` is the module's. What another file's class of that name makes is looked at all the same,

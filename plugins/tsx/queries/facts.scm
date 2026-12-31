@@ -103,7 +103,7 @@
     value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))
   (export_statement (variable_declaration (variable_declarator name: (identifier)
     value: (call_expression function: (identifier) @_req arguments: (arguments . (comment)* . [(string) (template_string . (string_fragment) .)]))) @definition.skip))])
-  (#eq? @_req "require"))
+  (#eq? @_req "require") (#is-not? local @_req))
 
 ; `const Square = class extends Shape { ... }` declares a class.
 (program [
@@ -286,6 +286,12 @@
   arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import
   (#eq? @_req "require") (#is-not? local @_req)
   (#not-has-parent? @import variable_declarator))
+; `const [a, b] = require("./pair")`: they are what the module's value has first and second, no names
+; that it exports.
+((variable_declarator name: (array_pattern) value: (call_expression
+  function: (identifier) @_req
+  arguments: (arguments . (comment)* . [(string) @import.source (template_string . (string_fragment) @import.source .)])) @import)
+  (#eq? @_req "require") (#is-not? local @_req))
 ((call_expression
   function: (member_expression
     object: (identifier) @_module

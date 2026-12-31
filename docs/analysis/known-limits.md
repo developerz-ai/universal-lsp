@@ -651,6 +651,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   is what the module gives known where no `local` has it: of `require("a").open()` and
   `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
   such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
+- **JavaScript, TypeScript: a `require` that the top level of a file declares is taken for Node's.**
+  `const require = createRequire(import.meta.url)` is Node's, and stands in 302 files of five
+  projects; what `function require(x)` or `const require = x => x` gives is told from it by nothing
+  that the rules read, and `const a = require("./x")` below it imports `./x`. One that a function
+  has, or that a `var` in a block of the file may give, is the file's own. Pinned:
+  `DestructuredModules`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),

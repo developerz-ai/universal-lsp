@@ -826,6 +826,17 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   names. In another language the hierarchies and completion have what it brings once it is saved, and
   document links go by the imports that the saved text has too, so a file that was never saved has
   none.
+- **Who calls a function through a module that is changed and not saved is told for the open texts
+  alone.** `bridge.ts` takes `open` from another file by now, in a buffer: the call hierarchy lists the
+  callers in saved files behind it as they were indexed, until the save. `references`, `rename` and the
+  type hierarchy ask those files again.
+- **An alias of Kotlin's, `import quay.Berth as B`, that was typed and not saved** leads nowhere: no
+  jump, no caller and no subtype by `B` until the save.
+- **A default that is handed on by a variable**, `import Q from "./quay"; export default Q`, gives its
+  importer no other name for `Quay` in a buffer that is not saved.
+- **A document that is opened with a text that ulsp does not read as source** (over 4 MiB, minified, a
+  NUL in it) beside an indexed file of another text: until the save `references` and the call hierarchy
+  have the places of the indexed text, which are other places of this one, and a rename is refused.
 - **In a file that was never saved an overload is told by how many arguments a call passes** (Java,
   Kotlin, C#, Scala), and not by their types. Of two that take as many the jump offers both, the
   hierarchy lists the call for neither, and a rename of either is refused until the save. One method in

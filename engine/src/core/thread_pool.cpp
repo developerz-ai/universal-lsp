@@ -128,10 +128,10 @@ Lane::Lane(std::size_t threads, Priority priority)
     }
     std::iota(free_slots_.rbegin(), free_slots_.rend(), std::size_t{0});
     const std::scoped_lock lock(mutex_);
-    static_cast<void>(start_worker_locked());
+    start_worker_locked();
 }
 
-std::jthread Lane::start_worker_locked() {
+void Lane::start_worker_locked() {
     const std::size_t slot = free_slots_.back();
     const auto body = [this, slot, released = release_](const std::stop_token& stop) {
         const bool lower = priority_ == Priority::background;
@@ -141,46 +141,23 @@ std::jthread Lane::start_worker_locked() {
         }
         work(stop, slot, released);
     };
-    std::jthread ended = std::exchange(threads_[slot], start_thread(body));
+    threads_[slot] = start_thread(body);
     free_slots_.pop_back();
     ++idle_;
-    return ended;
 }
 
-std::jthread Lane::start_if_short_locked() {
+bool Lane::start_if_short_locked() noexcept {
     if (fifo_.size() + window_.size() <= idle_ || free_slots_.empty()) {
-        return {};
+        return false;
     }
     try {
-        return start_worker_locked();
+        start_worker_locked();
+        return true;
     } catch (const std::exception&) {
         // At a limit of the system, of threads or of memory: those there are do the work, and the
         // next task tries again.
-        return {};
+        return false;
     }
-}
-
-bool Lane::rest() {
-    std::vector<std::jthread> ended; // joined once the lock is released
-    {
-        const std::scoped_lock lock(mutex_);
-        const bool idle =
-            idle_ + free_slots_.size() == threads_.size() && fifo_.empty() && window_.empty();
-        if (!idle || std::exchange(worked_, false)) {
-            return false;
-        }
-        for (const std::size_t slot : free_slots_) {
-            if (threads_[slot].joinable()) {
-                ended.push_back(std::move(threads_[slot]));
-            }
-        }
-        resting_ = idle_ > 1;
-        if (!resting_) {
-            return !ended.empty();
-        }
-    }
-    ready_.notify_all();
-    return !ended.empty();
 }
 
 Lane::~Lane() {
@@ -233,13 +210,11 @@ bool Lane::owns_this_thread() const noexcept {
 }
 
 void Lane::push(QueuedTask task) {
-    std::jthread ended; // joined once the lock is released
     {
         const std::scoped_lock lock(mutex_);
         if (!stopping_) {
             fifo_.push_back(std::move(task));
-            resting_ = false;
-            ended = start_if_short_locked();
+            static_cast<void>(start_if_short_locked());
             ready_.notify_one();
             return;
         }
@@ -283,15 +258,9 @@ void Lane::work(const std::stop_token& stop, std::size_t slot, std::uint64_t rel
                 lock.lock();
             }
             if (!ready_.wait(lock, stop, [&] {
-                    return !fifo_.empty() || !window_.empty() || released != release_ ||
-                           (resting_ && slot != last_);
+                    return !fifo_.empty() || !window_.empty() || released != release_;
                 })) {
                 return;
-            }
-            if (resting_ && slot != last_) {
-                --idle_;
-                free_slots_.push_back(slot); // allocates nothing: all of them were in there
-                return;                      // its heap goes with it
             }
             task = pop_locked();
             if (!task) {
@@ -309,8 +278,6 @@ void Lane::ran(std::size_t slot) {
     const std::scoped_lock lock(mutex_);
     running_[slot] = std::stop_source{std::nostopstate};
     ++idle_;
-    worked_ = true;
-    last_ = slot;
 }
 
 } // namespace detail

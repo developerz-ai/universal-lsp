@@ -120,13 +120,13 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
 }
 
 /// The background pool's queue and the threads that drain it, in LPT windows. It has one from the
-/// start and always. Whoever pushes a task that no idle worker is left for starts another, up to
-/// `threads`; at `rest` all end but the one that worked last. One task after another starts none:
-/// a worker is idle before the handle of its task is complete, so who waited for that and pushes
-/// the next at once finds it.
+/// start. Whoever pushes a task that no idle worker is left for starts another, up to `threads`.
+/// One task after another starts none: a worker is idle before the handle of its task is complete,
+/// so who waited for that and pushes the next at once finds it.
 ///
-/// A thread keeps what its first task built, an arena of 1 MiB, a parser, a Lua state: so a burst
-/// finds the workers of the one before, and what a pool holds with nothing to do is one of each.
+/// A worker ends with its lane and not before: it keeps what its first task built (an arena of
+/// 1 MiB, a parser, a Lua state), and its heap holds what outlives its tasks, the facts of files,
+/// which leaves holes that nobody fills once it is gone (docs/engine/concurrency.md).
 ///
 /// A thread begins with the priority of who starts it, and cannot rise (Linux): nobody lowered may
 /// push to a lane of normal priority.
@@ -159,8 +159,6 @@ public:
     /// goes idle.
     void release_free_heaps();
 
-    bool rest();
-
     /// True on one of this lane's worker threads.
     bool owns_this_thread() const noexcept;
 
@@ -174,11 +172,11 @@ private:
     /// The worker of `slot` is done with its task.
     void ran(std::size_t slot);
     std::optional<QueuedTask> pop_locked();
-    /// The thread that ended and had its slot, if one did: to join once the lock is released.
     /// Throws IoError when the system gives no thread.
-    std::jthread start_worker_locked();
-    /// The same, if a task waits that no idle worker is left for.
-    std::jthread start_if_short_locked();
+    void start_worker_locked();
+    /// The same, if a task waits that no idle worker is left for; whether it did. Not where the
+    /// system gives no more.
+    bool start_if_short_locked() noexcept;
 
     Priority priority_;
     /// Of the thread that made the lane (Linux): a worker that another one starts begins lower.
@@ -186,11 +184,6 @@ private:
     std::mutex mutex_;
     /// Workers without a task, those too that did not come yet to ask for one.
     std::size_t idle_ = 0;
-    /// Whether a task ran since the last `rest`, and the slot of the worker that ran the last one.
-    bool worked_ = false;
-    std::size_t last_ = 0;
-    /// Every worker but that one is to end. Until the next push.
-    bool resting_ = false;
     std::condition_variable_any ready_;
     bool stopping_ = false;
     /// Bumped by `release_free_heaps`: a worker that has not seen this value collects.
@@ -228,12 +221,6 @@ public:
     /// freed of a sleeping worker's heap stays resident until its own allocator runs
     /// (core/heap.hpp). Returns at once.
     void release_free_heaps() { lane_.release_free_heaps(); }
-
-    /// For who owns the pool, again and again (WorkspaceHost at its ticks): once a call finds
-    /// nothing to do and that no task ran since the one before, every worker but one ends. True
-    /// when some have ended since: what their heaps held goes back to the system with another
-    /// thread's collection, and not before (core/heap.hpp).
-    bool rest() { return lane_.rest(); }
 
     /// True when called from one of this pool's workers.
     bool runs_on_this_thread() const noexcept { return lane_.owns_this_thread(); }

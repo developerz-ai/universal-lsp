@@ -1,5 +1,5 @@
-// The part of WorkspaceHost that gives memory back while it stays loaded: the heaps of its
-// pools' threads, and those threads.
+// The part of WorkspaceHost that gives memory back while it stays loaded: what the heaps of its
+// pools' threads hold for nobody.
 #include "engine/core/heap.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "session/host_impl.hpp"
@@ -15,16 +15,6 @@ namespace {
 constexpr std::uint64_t return_memory_after = 64;
 
 } // namespace
-
-void WorkspaceHost::rest_pools() {
-    if (!loaded_) {
-        return;
-    }
-    const bool ended = loaded_->pool->rest();
-    if (loaded_->bulk_pool->rest() || ended) {
-        core::release_thread_heap();
-    }
-}
 
 void WorkspaceHost::return_memory() {
     const std::uint64_t replaced = loaded_->index->replaced();

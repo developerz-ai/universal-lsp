@@ -30,7 +30,7 @@ const std::vector<Refusal>& refusals() {
          "function f(outer: number) { return (|a: number) => a + outer; }\n", "outer",
          "already means"},
         {"AKeyword", "src/r4.ts", "typescript", "function f(|a: number) { return a; }\n", "class",
-         "no longer parse"},
+         "is a word of the language itself"},
         {"PythonShadowing", "pkg/r6.py", "python",
          "def f(|a):\n    total = 1\n    return a + total\n", "total", "already means"},
         {"APytestFixture", "pkg/test_r11.py", "python",

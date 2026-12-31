@@ -1,6 +1,6 @@
 // How many threads a pool holds, and what it does where the system gives no more: a container's
-// pids.max, TasksMax of a service. A daemon had 17 for each workspace on 8 cores, at rest, and once
-// the limit was met no other workspace could be opened.
+// pids.max, TasksMax of a service. A daemon had 17 for each workspace on 8 cores from the start,
+// and once the limit was met no other workspace could be opened.
 #include "../daemon/no_new_threads.hpp"
 #include "../daemon/repo_fixture.hpp"
 #include "engine/core/error.hpp"
@@ -56,33 +56,18 @@ std::vector<std::ptrdiff_t> threads_as_eight_begin(BackgroundPool& pool) {
     return seen;
 }
 
-pid_t thread_of_a_task(BackgroundPool& pool) {
-    pid_t thread = 0;
-    pool.submit(0, [&](const std::stop_token&) { thread = ::gettid(); }).wait();
-    return thread;
-}
-
-TEST(EnginePoolThreads, AreThoseItsTasksNeedAtOnceAndOneAtRest) {
+TEST(EnginePoolThreads, AreThoseItsTasksNeedAtOnce) {
     const BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first other one
     const auto before = threads();
     BackgroundPool pool(8);
     EXPECT_EQ(threads(), before + 1);
     std::vector<std::ptrdiff_t> grown(8);
     std::iota(grown.begin(), grown.end(), before + 1);
-    for (int burst = 0; burst < 3; ++burst) {
-        EXPECT_EQ(threads_as_eight_begin(pool), grown);
-        const auto last = thread_of_a_task(pool);
-        EXPECT_FALSE(pool.rest());
-        EXPECT_EQ(threads(), before + 8) << "tasks ran since the rest before";
-        pool.rest();
-        EXPECT_TRUE(ulsp::test::wait_until([&] { return threads() == before + 1; })) << threads();
-        EXPECT_TRUE(pool.rest()) << "they are gone, and what they held is for another to collect";
-        EXPECT_FALSE(pool.rest());
-        EXPECT_EQ(thread_of_a_task(pool), last) << "the one with the arena and the parser stays";
-    }
+    EXPECT_EQ(threads_as_eight_begin(pool), grown);
+    EXPECT_EQ(threads(), before + 8);
 }
 
-/// The threads that ran a task, an ended one and its successor as two.
+/// The threads that ran a task.
 class Workers {
 public:
     void ran() {
@@ -134,31 +119,6 @@ TEST(EnginePoolThreads, OneTaskAfterTheOtherStartsNone) {
     }
     // A worker is free before anybody sees that its task is done: who comes back at once finds it.
     EXPECT_EQ(workers.count(), 1U);
-}
-
-// A walk of directories that have one with files and one that goes on: time and again no task waits
-// while two workers have none, and the owner of the pool says that it is time to rest.
-TEST(EnginePoolThreads, NoneEndsWhileATaskRuns) {
-    Workers workers;
-    std::atomic<int> pending = 1;
-    std::promise<void> walked;
-    BackgroundPool pool(8);
-    const std::function<void(int)> visit = [&](int below) {
-        workers.ran();
-        EXPECT_FALSE(pool.rest());
-        if (below > 0) {
-            pending += 2;
-            for (const int next : {below - 1, 0}) {
-                pool.submit(0, [&, next](const std::stop_token&) { visit(next); });
-            }
-        }
-        if (--pending == 0) {
-            walked.set_value();
-        }
-    };
-    pool.submit(0, [&](const std::stop_token&) { visit(1000); });
-    walked.get_future().wait();
-    EXPECT_LE(workers.count(), pool.size());
 }
 
 TEST(EnginePoolThreads, APoolGoesOnWithThoseItHas) {

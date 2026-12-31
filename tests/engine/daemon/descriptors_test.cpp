@@ -94,49 +94,30 @@ session::RegistryOptions of_eight_threads(const test::TempDir& scratch, const co
     return o;
 }
 
-// It had two for each core and one more for as long as it was loaded, and a daemon holds a
-// workspace for each worktree somebody works in.
-TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
+// It had two for each core and one more from the start, and a daemon holds a workspace for each
+// worktree somebody works in.
+TEST(DaemonDescriptors, AWorkspaceHasTheThreadsThatItsWorkTook) {
     const test::TempDir scratch;
     const core::SystemClock wall;
-    auto o = of_eight_threads(scratch, wall);
-    o.host.rest_after = 50ms;
-    session::WorkspaceRegistry registry(o);
     const fs::path repo = scratch.path() / "repo";
     test::make_chain_repo(repo, "alpha", 40);
     const core::BackgroundPool first(1); // ThreadSanitizer's own thread begins with the first one
     const auto before = threads();
-    const session::Lease lease = registry.acquire(repo);
-    const auto expect_three = [&](const char* when) {
-        EXPECT_EQ(lease.host().state(), session::HostState::warm) << when;
-        EXPECT_TRUE(test::wait_until([&] { return threads() <= before + 3; }, 60s))
-            << when << ", " << threads() - before << ": its own, and one of each pool";
-    };
-    ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
-    expect_three("indexed");
-    test::write_file(repo / "src/saved.ts", "export function saved(): void {}\n");
-    const auto saved = lease.host().settle({}, 60s).snapshot;
-    ASSERT_TRUE(saved);
-    ASSERT_FALSE(indexer::resolve_symbol(*saved, "saved").empty());
-    expect_three("after a save");
-}
-
-// They ended at the second quiet tick, so they began and ended with every save of an agent, and
-// what each left behind of the heap made the server grow by 3 to 8 MiB a minute (`bin/qa soak`).
-TEST(DaemonDescriptors, ThreadsDoNotEndBetweenTwoSaves) {
-    const test::TempDir scratch;
-    const core::SystemClock wall;
-    session::WorkspaceRegistry registry(of_eight_threads(scratch, wall));
-    const fs::path repo = scratch.path() / "repo";
-    test::make_chain_repo(repo, "alpha", 40);
-    const core::BackgroundPool first(1);
-    const auto before = threads();
-    const session::Lease lease = registry.acquire(repo);
-    ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
-    const auto indexed = threads();
-    ASSERT_GT(indexed, before + 3) << "forty files take more than one worker";
-    EXPECT_FALSE(test::wait_until([&] { return threads() < indexed; }, 500ms))
-        << "a hundred ticks and no ten seconds";
+    {
+        session::WorkspaceRegistry indexes(of_eight_threads(scratch, wall));
+        const session::Lease lease = indexes.acquire(repo);
+        ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+        const auto indexed = threads();
+        EXPECT_GT(indexed, before + 3) << "forty files take more than one worker";
+        EXPECT_LT(indexed, before + 17) << "forty files are no bulk work";
+        // They ended when it was quiet, and what each left behind of the heap made a server that
+        // is worked with grow by 3 to 8 MiB a minute (`bin/qa soak`).
+        EXPECT_FALSE(test::wait_until([&] { return threads() < indexed; }, 500ms));
+        test::write_file(repo / "src/saved.ts", "export function saved(): void {}\n");
+        ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+        EXPECT_GE(threads(), indexed) << "a save finds them";
+    }
+    EXPECT_TRUE(test::wait_until([&] { return threads() == before; }, 60s)) << "they go with it";
 }
 #endif
 

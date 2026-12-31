@@ -30,19 +30,30 @@ In the daemon each workspace has two pools of its own while it is loaded:
 | `IndexOptions::bulk_pool` | background (`nice` +10)     | extraction of more than 256 files at once, the last part of a checkpoint                          |
 | `IndexOptions::pool`      | normal, as the request's is | what a request waits for: the walk, reads, extraction of a save's files, every commit, going live |
 
-A pool starts a thread for a task that no idle worker is left for, up to its size. The host ends
-them once it was quiet for ten seconds (`HostOptions::rest_after`): from then on it asks at every
-tick, and when no task ran since the one before, all but the one that worked last end, and the host
-collects what their heaps held, which nobody else would (`BackgroundPool::rest`). The pool of a
-command, which ends with it, is never asked.
+A pool starts a thread for a task that no idle worker is left for, up to its size, and each stays
+until the workspace is unloaded: after an hour without a request, or ten minutes without a session
+([daemon.md](daemon.md#idle-offload)).
 
-Not sooner: between two saves of an agent there is many a quiet tick. A thread that ends leaves the
-pages in which other threads still have blocks to nobody, and what is freed there later stays
-resident until some thread happens to take the segment over. With threads that ended after 200 ms a
-server in the [soak](qa.md#the-soaks-memory-gate) grew by 3 to 8 MiB a minute; with threads that
-never end it was flat, and mimalloc's `abandoned_reclaim_on_free` changed nothing (3.8, 5.1).
+**None ends sooner.** What a worker makes outlives its task: the facts of the files it read are in
+its heap, two thirds and more of all that a server holds. mimalloc fills the holes that saves leave there only
+as long as that thread runs. Once it has ended they stay resident, the next version of each file goes
+into fresh pages, and a server with a flat live heap grows. MiB a minute in the
+[soak](qa.md#the-soaks-memory-gate), 1 is allowed:
 
-They do not end with the burst they were started for, as a thread keeps what its first task built:
+| The threads of a workspace                  | 8 cores | A runner's 4 |
+| ------------------------------------------- | ------- | ------------ |
+| never end                                   | -0.1    | 0.8, 1.7     |
+| end after ten quiet seconds                 | 4.6     | 2.7          |
+| end after 200 ms                            | 8.4     | 2.7, 4.1     |
+| end after ten quiet seconds, mimalloc 3.7.3 |         | 1.4          |
+| end after 200 ms, mimalloc 3.7.3            |         | 2.8          |
+
+Nor does it level off: with a pause before each of nine storms of saves it went from 328 to 381 MiB,
+6.6 more each time. To have one of the threads that are left take over the segments of those that
+ended is worse (335 against 382 MiB after three minutes), and `abandoned_reclaim_on_free` changes
+nothing. What it would save is 6 MiB of 296.
+
+A thread keeps what its first task built, too:
 
 | State of a thread                                                   | Its first task pays                | Stays                |
 | ------------------------------------------------------------------- | ---------------------------------- | -------------------- |

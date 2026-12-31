@@ -191,10 +191,9 @@ void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
     const auto& languages = snap.languages();
     std::string list;
     std::size_t count = 0;
-    for (const auto& [path, reason] : *all) {
-        const auto* language = languages.detect(path, {});
-        const bool may = path.ends_with('/') ||
-                         (language != nullptr && languages.family(language->id()) == family);
+    for (const auto& [path, reason, language] : *all) {
+        const bool may =
+            path.ends_with('/') || (!language.empty() && languages.family(language) == family);
         if (may && ++count <= uses_named) {
             list += (count == 1 ? "" : ", ") + path + ": " + reason;
         }

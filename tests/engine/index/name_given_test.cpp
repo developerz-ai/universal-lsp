@@ -60,6 +60,14 @@ INSTANTIATE_TEST_SUITE_P(
               "Till.open",
               {"b.js:2"},
               {}},
+        Given{"to a parameter that is called like another class",
+              {{"a.js", kTill},
+               {"b.js", "import { Till } from './a';\n"
+                        "function mock(Door) {\n  Door.open = () => 5;\n}\nmock(new Till());\n"},
+               {"c.js", "import { Door } from './a';\nDoor.open = () => 5;\n"}},
+              "Till.open",
+              {"b.js:3"},
+              {"c.js:2"}},
         Given{"to a plain object, which is none of the type",
               {{"a.js", kTill},
                {"b.js", "const kit = {};\nkit.open = () => 5;\nfunction api() {}\n"
@@ -115,7 +123,14 @@ INSTANTIATE_TEST_SUITE_P(
                          "function Door:open() return 2 end\nDoor.open = function() end\n"}},
               "Till.open",
               {},
-              {"a.lua:4", "a.lua:5"}}));
+              {"a.lua:4", "a.lua:5"}},
+        Given{"to a parameter that is called like another table",
+              {{"a.lua", "local Till = {}\nfunction Till:open() return 1 end\nlocal Door = {}\n"
+                         "function Door:open() return 2 end\n"
+                         "function mock(Door)\n  Door.open = function() end\nend\n"}},
+              "Till.open",
+              {"a.lua:6"},
+              {"a.lua:4"}}));
 
 const std::string kShape = "class Shape\n  def area = 1\n  def self.make = new\nend\n"
                            "class Other\n  def area = 2\nend\n";
@@ -129,6 +144,21 @@ INSTANTIATE_TEST_SUITE_P(
               "Shape#area",
               {"b.rb:2"},
               {"b.rb:4"}},
+        Given{"by its own def, of one that a constant has",
+              {{"a.rb", kShape},
+               {"b.rb", "S = Shape.new\ndef S.area = 8\nO = Other.new\ndef O.area = 9\n"
+                        "L = Logger.new\ndef L.area = 9\nN = [1]\ndef N.area = 9\n"
+                        "class << S\n  def area = 7\nend\n"}},
+              "Shape#area",
+              {"b.rb:2", "b.rb:10"},
+              {"b.rb:4", "b.rb:6", "b.rb:8"}},
+        Given{"by its own def, of a constant of another file",
+              {{"a.rb", kShape},
+               {"b.rb", "S = Shape.new\n"},
+               {"c.rb", "def S.area = 8\ndef Far.area = 9\n"}},
+              "Shape#area",
+              {"c.rb:1"},
+              {"c.rb:2"}},
         Given{"in its own class",
               {{"a.rb", kShape},
                {"b.rb", "s = Shape.new\nclass << s\n  def area = 8\nend\no = Other.new\n"

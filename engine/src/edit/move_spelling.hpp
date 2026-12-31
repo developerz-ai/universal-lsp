@@ -55,6 +55,10 @@ bool is_from_here(const analysis::resolve::ImportText& text);
 /// looks for `../dep.php` where the program was started, and for `dep.php` beside the file too.
 std::string php_path(const analysis::resolve::ImportText& was, const std::string& path);
 
+/// Whether `spec` is what Python calls the file at `importer` itself. The resolver has that file
+/// among what `import aiohttp` in an aiohttp.py may be, and as a rule it is the library.
+bool is_own_name(std::string_view spec, std::string_view importer) noexcept;
+
 /// Whether what an import of `language` names is a URL to who reads it.
 bool is_url(std::string_view language) noexcept;
 

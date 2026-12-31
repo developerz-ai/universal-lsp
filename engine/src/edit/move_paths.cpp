@@ -81,6 +81,11 @@ std::string php_path(const analysis::resolve::ImportText& was, const std::string
     return was.spec.starts_with('.') && !up ? "./" + path : path;
 }
 
+bool is_own_name(std::string_view spec, std::string_view importer) noexcept {
+    const auto name = name_of(importer);
+    return name.ends_with(".py") && name.substr(0, name.size() - 3) == spec;
+}
+
 bool is_url(std::string_view language) noexcept {
     return import_style(language) == ImportStyle::script || language == "html" ||
            language == "css" || language == "scss";

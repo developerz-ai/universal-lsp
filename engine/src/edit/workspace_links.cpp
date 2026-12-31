@@ -38,10 +38,9 @@ bool read_entry(const fs::directory_entry& entry, const fs::path& root, Workspac
         out.unread = out.unread || ec != std::errc::no_such_file_or_directory;
         return false;
     }
+    // An absolute target stands for itself.
     const auto leads =
-        target.is_absolute()
-            ? target.lexically_relative(root)
-            : (entry.path().parent_path() / target).lexically_relative(root).lexically_normal();
+        (entry.path().parent_path() / target).lexically_normal().lexically_relative(root);
     auto to = core::path_to_utf8(leads);
     while (to.ends_with('/')) { // `../common/`
         to.pop_back();

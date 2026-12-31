@@ -138,21 +138,6 @@ TEST_F(EngineUnlisted, OneThatIsGoneIsNoProblemAnyMore) {
     EXPECT_TRUE(ws.status().problems.empty());
 }
 
-// An editor asks for no such look.
-TEST_F(EngineUnlisted, OneIsLookedAtAgainFromTimeToTime) {
-    fs::permissions(at("shut"), fs::perms::none);
-    Workspace ws = open();
-    ws.pump(std::chrono::milliseconds(0));
-    fs::permissions(at("shut"), fs::perms::owner_all);
-    ws.pump(std::chrono::milliseconds(0));
-    EXPECT_EQ(ws.files().live_count(), 1U) << "not at every tick";
-    clock_.advance(Workspace::degraded_rescan_interval);
-    ws.pump(std::chrono::milliseconds(0));
-    clock_.advance(std::chrono::seconds(10)); // the quiet period
-    ws.pump(std::chrono::milliseconds(0));
-    EXPECT_EQ(ws.files().live_count(), 3U);
-}
-
 // It is listed, and what is in it cannot be looked at: each file was a problem of its own, and
 // one that was known was taken for gone.
 TEST_F(EngineUnlisted, OneThatMayBeListedAndNotEnteredIsOneProblem) {
@@ -162,7 +147,7 @@ TEST_F(EngineUnlisted, OneThatMayBeListedAndNotEnteredIsOneProblem) {
     kernel_.subtree("");
     EXPECT_EQ(ws.settle().changed, Paths{});
     EXPECT_EQ(ws.files().live_count(), 3U);
-    ASSERT_FALSE(ws.status().problems.empty());
+    ASSERT_EQ(ws.status().problems.size(), 1U) << "nor is what is in it said beside it";
     EXPECT_EQ(ws.status().problems.front().path, "shut/");
 }
 

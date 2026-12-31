@@ -116,7 +116,8 @@ public:
 
     /// Has the next commit list every directory that has no watch, and nothing else
     /// again; how many there are. A watch it can have by then is taken. With them, uncounted,
-    /// what is `unread`: no event says that it can be. For each that is a stat and an open.
+    /// what is `unread`: no event says that it can be. For each that is a stat and an open, so who
+    /// asks for more than what is published has it done, and no tick of a workspace at rest.
     std::size_t look_at_unwatched();
 
     /// Has the next commit list every directory and stat every file, whatever the watcher says: on
@@ -163,6 +164,9 @@ public:
     /// What is there and could not be looked at, each with why: the directories that could not be
     /// listed, or only in part, with their '/' ("./" for the root), and then the files.
     std::vector<WalkProblem> unread() const;
+
+    /// How often it looked at the disk: while it is the same, `unread` is.
+    std::uint64_t looks() const noexcept { return looks_; }
 
     /// What ulsp left out by its own judgement, as of the last walk or event. The same
     /// while `left_out_version` is.
@@ -258,6 +262,7 @@ private:
     /// the table has of them stays, and nothing in them has ignore rules. Sorted, none below
     /// another.
     std::vector<std::string> unlisted_;
+    std::uint64_t looks_ = 0;
     /// Files that are there and could not be read, each with why.
     std::map<std::string, std::string, std::less<>> unread_;
     WorkspaceStatus status_;
@@ -266,8 +271,6 @@ private:
     std::uint64_t proofs_ = 0;
     bool proven_ = false; // since `proofs_` counted up
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
-    /// While some is `unread`.
-    std::optional<std::chrono::steady_clock::time_point> next_unread_look_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer
 };
 

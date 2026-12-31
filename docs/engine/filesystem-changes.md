@@ -100,9 +100,11 @@ What this does not cover:
 - **Degraded watch** (the watch limit is hit): a directory without a watch is looked at by each
   `settle` a client asks for, by each call that writes (next section) and every 30 s (plus one quiet
   period), not by any other request. `status` names the problem.
-- **A directory or a file that cannot be read**: it becomes readable without an event, so a
-  `settle` that a client asks for, any event below it, the next walk and every 30 s look again: a
-  failed open for each. What is known of it stays, for it is not empty (at a limit of open files
+- **A directory or a file that cannot be read**: it becomes readable without an event, so each
+  `settle` a client asks for, each call that writes, each request of an editor that is read as all
+  there is (references, a rename), any event below it and the next walk look again: a failed open for
+  each. Nothing looks by the clock: a workspace with one comes to rest like any other
+  (`quiet_host_test.cpp`). What is known of it stays, for it is not empty (at a limit of open files
   that is every directory). Until then `status` names it with the reason, the index line of each
   answer counts it, `affected` has exit 1, and `rename`, a move and an `edit_symbol` that takes a
   name away are refused, for what is in there may use it: `keep` with that path passes them, and

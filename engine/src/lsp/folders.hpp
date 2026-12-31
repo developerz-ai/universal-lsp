@@ -61,7 +61,8 @@ struct Folder {
     std::string lacks() const;
 
     /// The same for an answer that is about to be read as complete: a few files that changed
-    /// are taken in first. It never waits for a whole index.
+    /// are taken in first, and what could not be read is looked at again. It never waits for a
+    /// whole index.
     std::string lacks_after_catching_up(const std::stop_token& stop) const;
 
 private:

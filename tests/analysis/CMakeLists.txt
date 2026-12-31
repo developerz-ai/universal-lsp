@@ -170,7 +170,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_doubt_test.cpp resolve_cpp_visits_test.cpp
             resolve_cpp_includes_test.cpp resolve_cpp_scopes_test.cpp resolve_inheritance_test.cpp
             resolve_c_uses_test.cpp resolve_c_receivers_test.cpp resolve_c_doubt_test.cpp
-            resolve_c_misread_test.cpp
+            resolve_c_misread_test.cpp resolve_c_open_parameters_test.cpp
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp

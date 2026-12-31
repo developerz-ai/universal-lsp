@@ -23,9 +23,9 @@ public:
     /// wherever it is opened again.
     std::vector<std::uint32_t> of(analysis::index::Row row);
 
-    /// The C or C++ functions that may be `node`, declared or defined elsewhere: where the syntax
-    /// does not say what one of the two takes (`int size();` in a header, an `#if` among the
-    /// parameters), no edge joins them (ADR 0020).
+    /// The C or C++ functions that may be `node`, declared or defined elsewhere, and that no edge
+    /// joins to it: the syntax does not say what one of the two takes (`int size();` of C, an `#if`
+    /// among the parameters), and there is more than one definition, or nothing says so (ADR 0020).
     std::vector<std::uint32_t> maybe_twins(std::uint32_t node);
 
 private:

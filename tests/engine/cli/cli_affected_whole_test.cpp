@@ -197,12 +197,13 @@ TEST_F(CliAffectedWhole, AFileWithATestInItIsATestFile) {
 }
 
 // `int size();` alone in a header is C's, which says nothing of the parameters, and no edge joins
-// it to the definition (ADR 0020). The other function of the file has users: without this the
-// list was short of a test and the exit code 0.
+// it to either of two definitions (ADR 0020). The other function of the file has users: without
+// this the list was short of a test and the exit code 0.
 TEST_F(CliAffectedWhole, AFunctionThatMayBeTheOneDeclaredElsewhereIsFollowed) {
     const Files files{{"src/size.h", "int size();\nint area(int side);\n"},
                       {"src/size.cc", "#include \"size.h\"\nint size() { return 1; }\n"
                                       "int area(int side) { return side * side; }\n"},
+                      {"src/size_win.cc", "#include \"size.h\"\nint size() { return 2; }\n"},
                       {"tests/area_test.cc", "#include \"../src/size.h\"\n"
                                              "TEST(Area, Squares) { EXPECT_EQ(area(2), 4); }\n"},
                       {"tests/measure_test.cc", "#include \"../src/size.h\"\n"

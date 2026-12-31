@@ -1,7 +1,8 @@
 // One C/C++ function or variable, declared any number of times and defined once. Its rows
 // are one entity when they share the qualified name, the linkage and the
 // parameter types, and exactly one is a definition. Types spelled another way are the same
-// where nothing else is left for either (Members::join_spellings). A second definition is
+// where nothing else is left for either (Members::join_spellings), and `void f();` of C, which
+// does not say them, has those of the definition (Members::join_open). A second definition is
 // another program's, or another function's: then only what one file both declares and
 // defines is proven.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_CPP_ENTITIES_HPP

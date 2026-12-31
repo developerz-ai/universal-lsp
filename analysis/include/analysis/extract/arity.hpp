@@ -89,6 +89,9 @@ struct Arity {
     }
 };
 
+/// The Arity::types() of a function that takes nothing: `void f(void)` in C, `void f()` in C++.
+CppTypes cpp_no_parameters() noexcept;
+
 /// The languages whose overloads are told apart by these counts alone (resolve/overloads.hpp).
 constexpr bool counts_arguments(std::string_view language) noexcept {
     return language == "java" || language == "kotlin" || language == "csharp" ||

@@ -108,6 +108,21 @@ TEST_F(LspNeverSaved, AnOverloadHasTheCallsThatPassWhatItTakes) {
         << refusal(spot("quay/Cart.java", "add(int"));
 }
 
+// However it is laid out, `this::hold` is the method, and a field has its name.
+TEST_F(LspNeverSaved, WhatStandsBehindTwoColonsIsTheMethodOfJava) {
+    create("quay/Bay.java", "package quay;\nclass Bay {\n  int hold;\n  int hold() { return 1; }\n"
+                            "  Run a() { return this::hold; }\n"
+                            "  Run b() { return this:: hold; }\n"
+                            "  Run c() { return this:: /* it */ hold; }\n"
+                            "  int d() { return hold; }\n}\n");
+    const auto method = places("quay/Bay.java", "hold", {1, 2, 3, 4});
+    for (const auto& from : method) {
+        EXPECT_EQ(jump(from), places("quay/Bay.java", "hold", {1}));
+        EXPECT_EQ(renamed(from), method) << refusal(from);
+    }
+    EXPECT_EQ(jump(spot("quay/Bay.java", "hold", 5)), places("quay/Bay.java", "hold", {0}));
+}
+
 // What `1` is nobody works out in a text that no index has.
 TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
     create("quay/Crate.java", "package quay;\nclass Crate {\n  void put(int a) {}\n"

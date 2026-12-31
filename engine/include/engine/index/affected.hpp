@@ -113,6 +113,9 @@ struct AffectedTests {
     /// test file by their plugin: `tests/run.sh`, and no `conftest.py`, which its plugin gives to
     /// tests. `files` does not have them. By path.
     std::vector<std::string> unlisted;
+    /// Source over the size limit, which is in no index, that writes the name of something the
+    /// change reaches: it may be a test, or lead to one, and `files` has neither. By path.
+    std::vector<std::string> too_large;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;
     /// Why the change is not bounded, as far as the walk went: it stops at the first round that

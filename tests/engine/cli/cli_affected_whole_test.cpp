@@ -389,5 +389,24 @@ TEST_F(CliAffectedWhole, AnIndexBehindTheDiskVouchesForNothing) {
     EXPECT_NE(r.err.find("1 file changed on disk since the last sync"), std::string::npos) << r.err;
 }
 
+// It is in no index, so it is on no list. That its text has the name was known, and the answer was
+// one test, with exit 0.
+TEST_F(CliAffectedWhole, ATestThatIsTooLargeToBeIndexedIsNamed) {
+    auto files = python("tests/test_leaf.py", "def test_leaf():\n    assert leaf()\n");
+    std::string large = "from pkg.leaf import leaf\n\n\ndef test_large():\n    assert leaf()\n";
+    large += std::string(std::size_t{5} << 20, '\n');
+    files.emplace_back("tests/test_large.py", large);
+    const auto r = affected(files, "pkg/leaf.py");
+    EXPECT_EQ(r.out, "tests/test_leaf.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("tests/test_large.py is over the size limit of the index and writes the "
+                         "name of something the change reaches"),
+              std::string::npos)
+        << r.err;
+    // One without the name says nothing of the change.
+    files.back().second = std::string(std::size_t{5} << 20, '\n');
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_leaf.py\n");
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -327,6 +327,8 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
             if (const auto at = snap_.file_index(each.path)) {
                 used_at(asked[i], *at, 0);
+            } else {
+                too_large_.insert(each.path);
             }
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class

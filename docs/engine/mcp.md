@@ -489,8 +489,9 @@ Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
-`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
-it leaves as they are.
+`unreferenced` what such a file may use, and a rename names those it leaves as they are. `affected`
+lists a test that was not parsed. One over the size limit it cannot list, for the index does not have
+it: it names the file, and ends with exit 1 for a pipeline to run every test.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
@@ -613,7 +614,7 @@ where the language goes by something else. Four uses are still taken for another
 does not know them: a keyword that Python gives to a function which hands it on
 (`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
 object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
-field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
+field in the options of a `.proto`.
 
 ### Writes that cannot be proven
 

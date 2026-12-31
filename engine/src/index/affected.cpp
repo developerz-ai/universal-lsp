@@ -50,6 +50,7 @@ public:
         out.all = unbounded();
         walk(out);
         out.deeper = walk_.deeper();
+        out.too_large.assign(walk_.too_large().begin(), walk_.too_large().end());
         auto every = tests_.all();
         out.known = every.size();
         if (out.all) {

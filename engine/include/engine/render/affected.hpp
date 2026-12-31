@@ -29,6 +29,10 @@ std::string why_every_test(const indexer::IndexSnapshot& snap,
 /// any other. How many of them an answer has, a limit or a page says.
 std::string most_tests(const indexer::AffectedTests& tests);
 
+/// `src/big.js is over the size limit of the index, and writes the name of ..`, of the files of
+/// AffectedTests::too_large; "" for none.
+std::string too_large(const std::vector<std::string>& files);
+
 /// `the lines of the diff are not those of a.py as it is indexed: every definition of it is taken
 /// as changed`, of the `files` of indexer::DiffSeeds::taken_whole; "" for none.
 std::string taken_whole(const std::vector<std::string>& files);

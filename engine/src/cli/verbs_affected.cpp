@@ -89,6 +89,7 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
+    d.set(s.data(), "too_large", strings(d, tests.too_large));
     d.set(s.data(), "unlisted", strings(d, tests.unlisted));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
@@ -205,6 +206,9 @@ Answer verb_affected(Session& s) {
     if (tests.deeper && !tests.all) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
+    }
+    if (const auto large = render::too_large(tests.too_large); !large.empty()) {
+        misses(large);
     }
     if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {
         misses(cut);

@@ -317,8 +317,8 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 ## `affected`
 
 Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci)). `truncated` is
-true, `deeper` is and `all` is not, `tests_not_indexed` or `cut` is not empty, `index.pending_files` is
-not 0, or `all` is true and `total` 0.
+true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is not empty,
+`index.pending_files` is not 0, or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                                          |
 | --------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -350,6 +350,8 @@ not 0, or `all` is true and `total` 0.
 | `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
 | `tests_not_indexed[]` | string            | a path                                                                                                           |
+| `too_large`           | array             | source over the size limit that has the name of something the change reaches: a test there is not in `paths`     |
+| `too_large[]`         | string            | a path                                                                                                           |
 | `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`                      |
 | `unlisted[]`          | string            | a path                                                                                                           |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                              |

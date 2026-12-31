@@ -47,6 +47,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     } else if (const auto most = render::most_tests(tests); !most.empty()) {
         f.summary += "; " + most;
     }
+    if (!tests.too_large.empty()) {
+        f.summary += "; " + core::counted(tests.too_large.size(), "file") +
+                     " over the size limit may have, or lead to, more";
+    }
     f.body = told + "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";
     auto page = detail::page(tests.files.size(), offset, limit);
@@ -65,6 +69,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
         if (!out.cut) {
             out.next_cursor = std::move(page.next_cursor);
         }
+    }
+    if (const auto large = render::too_large(tests.too_large); !large.empty()) {
+        const std::string line = "not listed: " + large + "\n";
+        f.body += detail::fits(f, line) ? line : "";
     }
     for (const auto& path : tests.unlisted) {
         const std::string line = "not listed, for no test runner is given it: " + path + "\n";

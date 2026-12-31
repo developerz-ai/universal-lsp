@@ -196,9 +196,10 @@ the behaviour changes, so that change updates it and this page.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
   method of the name. A class or a trait here that stands in front of it with a `__get` of its own
-  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says. In
-  a trait `$this->posts` is one always, for a class that uses it may declare the property. Not seen is
-  the `__get` of a library's trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
+  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says.
+  So does a stub of `Model` or of a collection here that has none. In a trait `$this->posts` is one
+  always, for a class that uses it may declare the property. Not seen is the `__get` of a library's
+  trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
   compared. So is a call that leaves out what only one of the two has a default for, and one of a

@@ -92,7 +92,8 @@ using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 /// file that holds its new text, and every other one is as it was. A process that is
 /// killed half way takes nothing back: a file whose old text says what is still to
 /// be done belongs last. Below `root`, if it is given, a file is reached by
-/// directories alone, also when a link takes the place of one meanwhile.
+/// directories alone, also when a link takes the place of one meanwhile, and one of
+/// version control's own is blocked (closed_places.hpp).
 ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {},
                              const std::filesystem::path& root = {});
 

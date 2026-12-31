@@ -45,6 +45,7 @@ set(_suites
     memory
     module_rename
     module_uses
+    move_closed
     move_disk
     move_doubt
     move_names

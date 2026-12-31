@@ -321,6 +321,7 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
+    src/edit/closed_places.cpp
     src/edit/definition_guard.cpp
     src/edit/move_doubts.cpp
     src/edit/move_entries.cpp

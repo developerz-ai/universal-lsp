@@ -968,6 +968,14 @@ Refused, with the reason and nothing written:
   the same file, or the new file that a call which was stopped had put there, counts as done, and the
   answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
+- what version control keeps, from there or to there: `.git` (a directory, or the file of a worktree) in
+  any case, `.hg`, `.svn`, `.jj`, and a bare repository by any name. A hook that is put there is run by the
+  next commit. So is a directory that has one in it. No other tool writes there either, `edit_symbol`,
+  `rename` of a symbol and `ulsp sg --rewrite`, also where an `ulsp.toml` has it indexed. And a place that
+  no index ever sees: `.ulsp-tmp-*`, `.ulsp`, `src~`;
+- a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
+  would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
+  `a.ts.`);
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
   macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style

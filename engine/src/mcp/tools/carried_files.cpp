@@ -1,6 +1,7 @@
 #include "mcp/tools/carried_files.hpp"
 
 #include "engine/core/path_encoding.hpp"
+#include "engine/edit/closed_places.hpp"
 
 #include <algorithm>
 #include <system_error>
@@ -74,12 +75,14 @@ bool carry_directory(const ToolEnv& env, CarriedFiles& out, render::Frame& f) {
             each.disable_recursion_pending(); // of an edit that was stopped
             continue;
         }
-        if (kind == fs::file_type::directory && last_name(path) != ".git") {
+        const bool kept = !edit::repository_data(last_name(path)).empty();
+        if (kind == fs::file_type::directory && !kept) {
             out.directories.push_back({each->path(), on_disk(edit::path_after({move}, path))});
             continue;
         }
-        if (kind != fs::file_type::regular || last_name(path) == ".git") {
-            f = move_refused(path + (kind == fs::file_type::symlink
+        if (kind != fs::file_type::regular || kept) {
+            f = move_refused(path + (kept ? " is version control's own, and is not moved"
+                                     : kind == fs::file_type::symlink
                                          ? " is a symbolic link, whose path may be read from "
                                            "where it stands"
                                          : " is no file that can be moved with the directory"),

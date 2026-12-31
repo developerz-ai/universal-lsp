@@ -65,6 +65,12 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.
+- **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
+  `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
+  let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`
+  is a repository whatever it is called. `rename` refuses such a path before it plans, `replace_files` blocks
+  such a file for each tool that writes. Files that run code and are the project's own (`.husky/`,
+  `package.json`, a `.envrc`) are moved and edited like all others: they are what the tools are for.
 - **What is done to a directory is done to the one that was reached from the root by directories
   alone**: by a handle on Linux and macOS (`openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`, or a step at
   a time), and on Windows by holding it open, which keeps it and all on the way to it from being

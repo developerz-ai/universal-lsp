@@ -36,10 +36,6 @@ std::string otherwise_lines(const indexer::IndexSnapshot& snap,
 /// Why `count` of them stop a rename, for its summary.
 std::string otherwise_reason(std::size_t count);
 
-/// That the file of `row` has to be renamed too (indexer::loaded_by_its_file); "" where it need
-/// not.
-std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row);
-
 /// What was not looked at, and how to go on: allow_heuristic does not pass it. "" for nothing.
 std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending);
 

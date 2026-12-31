@@ -670,6 +670,13 @@ in the family, but for a `private` or a compiled language's `static` method, and
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
 
+**The file of a public class of Java goes along**: `Till.java` is `Chest.java` once the class is a `Chest`,
+for no compiler takes it otherwise. The diff has it as `rename from` and `rename to`, it is written as a
+file that is moved ([below](#moving-a-file)), and where something is by that name already nothing is
+written at all. A class that is not public, or stands in another, leaves its file as it is. What an
+autoloader finds by its file, a model of Rails or a class of PHP that its file is called after, is said:
+`rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
+
 **A name that the language gives** is not renamed, whatever is allowed, by `rename` or in an editor,
 where `prepareRename` says so already: by another one nothing would run the definition
 (`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:

@@ -5,6 +5,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/edit/move_files.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
@@ -14,6 +15,8 @@
 #include <functional>
 #include <iterator>
 #include <ranges>
+#include <span>
+#include <utility>
 
 namespace ulsp::mcp::detail {
 
@@ -140,6 +143,34 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
     }
     f.next.push_back({"settle", {}});
     return f;
+}
+
+/// Writes `files`, and `moved` to its new path; that one is the first in what comes of it. `stays`:
+/// what is at one of its two paths and was to go.
+edit::ReplaceOutcome write_and_move(const ToolEnv& env, const edit::FileMove& moved,
+                                    const std::vector<edit::Replacement>& files,
+                                    const edit::ReplaceFault& fault, std::string& stays) {
+    auto done = edit::move_files(env.root, std::span(&moved, 1), files, {}, fault);
+    for (const auto& each : done.left) {
+        stays += "still there: " + core::path_to_utf8(each.path.lexically_relative(env.root)) +
+                 "  " + each.why + "\n";
+    }
+    edit::ReplaceOutcome out;
+    out.written = done.moved && !done.failed ? files.size() + 1 : done.stuck.size();
+    out.blocked = std::move(done.blocked);
+    out.failed = std::move(done.failed);
+    out.left = std::move(done.stuck);
+    return out;
+}
+
+/// The diff of a file that has another path from then on.
+std::string moved_diff(const std::string& from, const std::string& to, const FilePlan& plan) {
+    auto out = edit::unified_diff(from, plan.before, plan.edits);
+    const auto name = "+++ b/" + from + "\n";
+    if (const auto at = out.find(name); at != std::string::npos) {
+        out.replace(at, name.size(), "+++ b/" + to + "\n");
+    }
+    return "rename from " + from + "\nrename to " + to + "\n" + out;
 }
 
 } // namespace
@@ -325,20 +356,38 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     std::size_t in_all = 0;
     std::vector<std::string> paths;
     std::vector<edit::Replacement> files;
+    std::optional<edit::FileMove> moved;
     std::vector<std::string> writes;
     std::size_t edits = 0;
     for (const auto& plan : request.files) {
         const auto& rec = *snap.files()[plan.file];
+        const bool moves = request.last == plan.file && !request.last_to.empty();
+        const auto on_disk = env.root / core::path_from_utf8(rec.path);
+        auto after = edit::apply_edits(plan.before, plan.edits);
         paths.push_back(rec.path);
-        files.push_back({env.root / core::path_from_utf8(rec.path), plan.before,
-                         edit::apply_edits(plan.before, plan.edits)});
         writes.push_back(written_in(rec.path, plan.before, plan.edits));
         edits += plan.edits.size();
-        if (refuses(env, request, plan, files.back().after, f)) {
+        if (refuses(env, request, plan, after, f)) {
             return f;
         }
-        diffs.push_back(core::visible(edit::unified_diff(rec.path, plan.before, plan.edits)));
+        diffs.push_back(core::visible(moves
+                                          ? moved_diff(rec.path, request.last_to, plan)
+                                          : edit::unified_diff(rec.path, plan.before, plan.edits)));
         in_all += diffs.back().size();
+        if (!moves) {
+            files.push_back({on_disk, plan.before, std::move(after)});
+            continue;
+        }
+        moved = edit::FileMove{on_disk, env.root / core::path_from_utf8(request.last_to),
+                               plan.before, std::move(after)};
+        if (const auto way = edit::in_the_way(env.root, *moved)) {
+            f.status = "refused";
+            f.summary = request.target + ": its file goes along, and " + way->problem +
+                        "; nothing was written";
+            f.body = "cause: " + way->problem + "\nfix: " + way->fix + "\n";
+            audit(env, request, "refused_in_the_way file=" + request.last_to);
+            return f;
+        }
     }
     // What is not written is said in the notes, and nowhere else: they are told whole, and of the
     // diffs what there is room for.
@@ -351,9 +400,9 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     for (std::size_t i = 0; i < diffs.size(); ++i) {
         diff.add(paths[i], diffs[i], request.files[i].edits.size());
     }
-    const std::string what = std::to_string(edits) + (edits == 1 ? " edit" : " edits") + " in " +
-                             std::to_string(request.files.size()) +
-                             (request.files.size() == 1 ? " file" : " files");
+    const std::string what =
+        core::counted(edits, "edit") + " in " + core::counted(request.files.size(), "file");
+    std::string stays;
     const bool news = is_news(env, request, std::move(writes));
     if (request.apply && !news) {
         if (request.last) {
@@ -363,15 +412,21 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
                 std::rotate(list.begin() + at, list.begin() + std::min(at + 1, std::ssize(list)),
                             list.end());
             };
-            to_end(files);
-            to_end(paths);
+            if (moved) { // the first, as write_and_move() counts them
+                std::rotate(paths.begin(), paths.begin() + at, paths.begin() + at + 1);
+            } else {
+                to_end(files);
+                to_end(paths);
+            }
         }
-        const auto outcome = edit::replace_files(files, request.fault);
-        if (outcome.written != files.size()) {
+        const auto outcome = moved ? write_and_move(env, *moved, files, request.fault, stays)
+                                   : edit::replace_files(files, request.fault);
+        if (outcome.written != paths.size()) {
             f = unfinished(request, paths, outcome);
+            f.body += stays;
             audit(env, request,
                   f.status + " written=" + std::to_string(outcome.written) + "/" +
-                      std::to_string(files.size()));
+                      std::to_string(paths.size()));
             return f;
         }
         f.status = "applied";
@@ -385,7 +440,10 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
             refuse_news(f, request, what);
         }
     }
-    f.body = diff.text() + (notes.empty() ? "" : "\n" + notes);
+    if (moved) {
+        f.summary += "; its file goes along: " + request.last_to;
+    }
+    f.body = stays + diff.text() + (notes.empty() ? "" : "\n" + notes);
     audit(env, request, f.status + " " + what);
     return f;
 }

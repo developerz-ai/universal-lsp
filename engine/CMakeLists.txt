@@ -575,6 +575,7 @@ add_library(ulsp_index
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_otherwise.cpp
+    src/mcp/tools/rename_own_file.cpp
     src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp

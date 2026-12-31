@@ -831,6 +831,9 @@ Each of these breaks the program, and nothing in the answer says so.
   here. Of two modules that are written out in one file, under a `#[cfg]` each, a rename asks.
 - **TypeScript, JavaScript: a declaration file that is not beside the code** (`types/till.d.ts` of
   `lib/till.js`). Where it is, each of the two asks for the other.
+- **A module that is found by its file**, of Haskell, Elm, OCaml or Perl, when it gets another name: the
+  file stays, and no answer says so. Of a public class of Java the MCP `rename` moves the file, and
+  `textDocument/rename` does not.
 - **Rails: the table of a model**, and what else is named after it by convention: the directory of a
   module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
   sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)

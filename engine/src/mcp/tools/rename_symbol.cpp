@@ -25,6 +25,7 @@
 #include "mcp/tools/rename_hand_outs.hpp"
 #include "mcp/tools/rename_modules.hpp"
 #include "mcp/tools/rename_otherwise.hpp"
+#include "mcp/tools/rename_own_file.hpp"
 #include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/rename_taken.hpp"
 
@@ -125,6 +126,7 @@ public:
         }
         request.notes = std::move(notes);
         request.last = snap_.row_file(row_);
+        request.last_to = own_file_after(snap_, row_, p_.new_name);
         request.fault = p_.fault;
         for (auto& [file, edits] : edits_of(open)) {
             request.files.push_back({file, texts_.at(file), std::move(edits)});

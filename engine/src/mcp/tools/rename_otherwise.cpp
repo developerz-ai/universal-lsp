@@ -47,13 +47,6 @@ std::string otherwise_reason(std::size_t count) {
            " it in another spelling";
 }
 
-std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row) {
-    return indexer::loaded_by_its_file(snap, row)
-               ? "its file is found by its name: rename " + snap.files()[snap.row_file(row)]->path +
-                     " in the same change\n"
-               : std::string();
-}
-
 std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending) {
     std::string out;
     if (pending != 0) {

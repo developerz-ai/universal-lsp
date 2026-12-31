@@ -77,6 +77,8 @@ struct WriteRequest {
     /// The file that is written last, an index into the snapshot's files: with its old text the
     /// same call finds what is left to do, should this one be killed half way.
     std::optional<std::uint32_t> last{};
+    /// The path that this file has from then on; "" where it keeps its own.
+    std::string last_to{};
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault;
 };

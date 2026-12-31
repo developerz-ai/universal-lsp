@@ -92,7 +92,10 @@ TEST_P(EngineMcpQualifiedRename, ChangesAllOrNothing) {
     const bool applied = r.text.starts_with("status: applied\n");
     EXPECT_EQ(applied, GetParam().proven) << r.text;
     for (const auto& [path, text] : files) {
-        EXPECT_EQ(slurp(repo() / path), applied ? renamed(text) : text) << path << '\n' << r.text;
+        // A public class of Java is found in the file of its name alone.
+        const auto now = applied && path.ends_with(".java") ? renamed(path) : path;
+        ASSERT_TRUE(ulsp::test::fs::exists(repo() / now)) << now << '\n' << r.text;
+        EXPECT_EQ(slurp(repo() / now), applied ? renamed(text) : text) << path << '\n' << r.text;
     }
 }
 

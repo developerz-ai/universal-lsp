@@ -56,6 +56,7 @@ set(_suites
     naming
     next
     overrides
+    own_file
     paging
     passed_over
     presumed

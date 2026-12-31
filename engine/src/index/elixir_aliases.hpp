@@ -17,6 +17,9 @@ namespace ulsp::indexer {
 /// Whether `whole` is `module` or begins with it: `Shop.Till.Low` with `Shop.Till`.
 bool within_module(std::string_view whole, std::string_view module);
 
+/// `Shop.Till` of `Elixir.Shop.Till`, which means that whatever `Shop` is bound to; else `path`.
+std::string_view without_root(std::string_view path);
+
 class ElixirAliases {
 public:
     /// The module of code whose own is not known: what a macro quotes is of who uses it.

@@ -46,10 +46,11 @@ class ModuleMeanings {
 public:
     /// One module that a name may mean.
     struct Way {
-        std::string whole;  // of ElixirAliases, `unknown` and all
-        bool bound = false; // by an `alias` or the module around; else it is the module's own name
-        bool given = false; // the statement says the word itself, by `as:`
-        bool sure = true;   // it means that one alone
+        std::string whole;   // of ElixirAliases, `unknown` and all
+        bool bound = false;  // by an `alias` or the module around; else it is the module's own name
+        bool given = false;  // the statement says the word itself, by `as:`
+        bool sure = true;    // it means that one alone
+        bool rooted = false; // behind `Elixir.`: no alias is asked what it means
     };
 
     /// The aliases of all files, in the order of HandedAlias. Asked for when a name needs them.
@@ -77,8 +78,6 @@ public:
     /// Whether the text may have a `scope "/", Shop do`, which goes before what stands in it.
     bool routes();
 
-    /// `Shop.Till` of `Elixir.Shop.Till`, which means that whatever is bound there; else `path`.
-    static std::string_view without_root(std::string_view path);
     /// Whether `whole` may be the module `subject`: is it, or ends like it below what is unknown.
     static bool may_be(std::string_view whole, std::string_view subject);
 

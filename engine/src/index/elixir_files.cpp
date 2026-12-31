@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -135,7 +136,10 @@ std::vector<HandedAlias> ElixirFiles::handed() const {
         std::optional<ModulePlaces> read; // for its quotes, once a statement may be in one
         add_handed(
             file, *now, ElixirAliases(*now, text.view()),
-            [&](const auto& each) { return within_module(subject_.whole, each.whole); },
+            [&](const auto& each) {
+                return within_module(subject_.whole, each.whole) ||
+                       each.name == first_part(subject_.whole); // which then may mean another
+            },
             [&](std::uint32_t at) {
                 if (!read) {
                     read = places(record, text.view());
@@ -165,10 +169,15 @@ const analysis::parse::Language& ElixirFiles::language(const FileRecord& record)
 
 bool ElixirFiles::binds_a_part(const FileFacts& facts) const {
     const auto dotted = "." + subject_.whole + ".";
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto last = last_part(facts.str(facts.imports.spec[i]));
-        if (facts.imports.bound_count[i] != 0 &&
-            dotted.find("." + std::string(last) + ".") != std::string::npos) {
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto bound =
+            std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
+        const auto last = last_part(facts.str(imports.spec[i]));
+        if (!bound.empty() && (dotted.find("." + std::string(last) + ".") != std::string::npos ||
+                               std::ranges::any_of(bound, [&](auto name) {
+                                   return facts.str(name) == first_part(subject_.whole);
+                               }))) {
             return true;
         }
     }

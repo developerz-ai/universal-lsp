@@ -9,6 +9,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/base_names.hpp"
+#include "index/elixir_aliases.hpp"
 #include "index/name_kin.hpp"
 #include "index/workspace_words.hpp"
 
@@ -104,6 +105,7 @@ std::vector<Row> named_whole(const IndexSnapshot& snap, std::string_view name,
                              std::string_view language, std::string_view spec) {
     const auto& t = snap.symbols();
     std::vector<Row> out;
+    spec = language == "elixir" ? without_root(spec) : spec;
     for (const Row row : snap.exact(name)) {
         const Row up = t.parent[row];
         if (t.name(row) == name && speech(t.language(row)) == speech(language) &&

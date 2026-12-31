@@ -40,11 +40,6 @@ ModuleMeanings::ModuleMeanings(const IndexSnapshot& snap, std::uint32_t file,
     : snap_(snap), file_(file), facts_(facts), text_(text), handed_(std::move(handed)),
       aliases_(facts, text) {}
 
-std::string_view ModuleMeanings::without_root(std::string_view path) {
-    constexpr std::string_view root = "Elixir.";
-    return path.starts_with(root) ? path.substr(root.size()) : path;
-}
-
 bool ModuleMeanings::may_be(std::string_view whole, std::string_view subject) {
     return whole.starts_with(ElixirAliases::unknown)
                ? subject.ends_with(whole.substr(ElixirAliases::unknown.size()))
@@ -82,9 +77,8 @@ std::vector<Way> ModuleMeanings::of(std::string_view path, std::uint32_t at) {
     if (!bound.empty()) {
         return out;
     }
-    auto itself = aliases_.whole(path, at); // `__MODULE__.Low` too
-    const bool sure = known(itself);
-    out.push_back({.whole = std::move(itself), .sure = sure});
+    const auto itself = aliases_.whole(path, at); // `__MODULE__.Low` too
+    out.push_back({.whole = itself, .sure = known(itself)});
     const bool here = quoted(at);
     const bool code = facts_.language == "elixir"; // else a page, which has those of its module
     if (code && !here && !uses_macros()) {
@@ -94,10 +88,10 @@ std::vector<Way> ModuleMeanings::of(std::string_view path, std::uint32_t at) {
          std::ranges::equal_range(handed_(), first, {}, &HandedAlias::name)) {
         const bool own = each.macro == file_;
         if (!code || (own ? here : each.macro != kNone && uses_macros())) {
-            out.push_back({.whole = each.whole + std::string(rest),
-                           .bound = true,
-                           .given = each.given,
-                           .sure = false});
+            auto whole = each.whole + std::string(rest);
+            out.front().sure = out.front().sure && whole == itself;
+            out.push_back(
+                {.whole = std::move(whole), .bound = true, .given = each.given, .sure = false});
         }
     }
     return out;

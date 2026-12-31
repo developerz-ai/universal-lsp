@@ -118,6 +118,12 @@ std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& 
         return both ? std::optional(path_or_symbol(env, *from, directory, symbols)) : std::nullopt;
     }
     auto to = indexer::path_below(env.root, asked.to);
+    // The directory it goes into, under its own name: of the call that goes on from one that was
+    // stopped as well.
+    const bool into = to && (asked.to.ends_with('/') || to->empty());
+    if (into && !from->empty()) {
+        *to += (to->empty() ? "" : "/") + std::string(last_name(*from));
+    }
     // Else it is a symbol's name, as `src/a.ts:open` is.
     if (file || slashed || kind != fs::file_type::not_found) {
         if (auto refused = closed(env, from, to)) {
@@ -129,10 +135,8 @@ std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& 
         left.look_beside(*to);
     }
     if (!file && !directory) {
-        if (asked.apply && to) {
-            const auto now =
-                *to + (asked.to.ends_with('/') ? "/" + std::string(last_name(*from)) : "");
-            if (auto ended = end_stopped_call(env, *from, now)) {
+        if (asked.apply && to && *to != *from) {
+            if (auto ended = end_stopped_call(env, *from, *to)) {
                 return ended;
             }
         }
@@ -171,9 +175,7 @@ std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& 
     }
     const auto again = env.call.without("apply");
     const auto dir = from->substr(0, from->size() - last_name(*from).size()); // with its slash
-    if (asked.to.ends_with('/') || to->empty()) {
-        *to += (to->empty() ? "" : "/") + std::string(last_name(*from));
-    } else if (!slashed && !dir.empty()) {
+    if (!into && !slashed && !dir.empty()) {
         auto f = move_refused("new_name is a path from the workspace's root, and \"" + asked.to +
                                   "\" may be meant beside " + *from,
                               "say which");

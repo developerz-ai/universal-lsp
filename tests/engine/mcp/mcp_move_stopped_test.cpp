@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -89,6 +90,25 @@ TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlace) {
     EXPECT_TRUE(back.text.starts_with("status: refused\n")) << back.text;
     EXPECT_NE(back.text.find("- src/a.ts\n"), std::string::npos) << back.text;
     EXPECT_EQ(slurp(repo() / "src/a.ts"), text);
+}
+
+// The same call may say the directory alone, and the workspace itself is one.
+TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlaceOnTheWayIntoADirectory) {
+    const std::string text = "export const a = 1\n";
+    const auto aside = "src/" + staging_name('o', text, text, "a.ts") + "/a.ts";
+    write_only({{"src/b.ts", "export const b = 1\n"}});
+    start();
+    for (const auto& [into, now] :
+         {std::pair<std::string, std::string>{".", "a.ts"}, {"./", "a.ts"}, {"lib/", "lib/a.ts"}}) {
+        SCOPED_TRACE(into);
+        write_all({{now, text}, {aside, text}});
+        settle_disk();
+        const auto r = move("src/a.ts", into, kApply, 1);
+        EXPECT_TRUE(r.text.starts_with("status: applied\nsummary: src/a.ts → " + now +
+                                       ": a call that was stopped had moved it"))
+            << r.text;
+        EXPECT_EQ(names("src"), (std::vector<std::string>{"b.ts"})) << r.text;
+    }
 }
 
 // The script is where it was to go, and its declarations still have their old name: that is half

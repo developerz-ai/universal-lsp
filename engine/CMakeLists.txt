@@ -583,6 +583,7 @@ add_library(ulsp_index
     src/lsp/rename_sites.cpp
     src/lsp/rename_taken.cpp
     src/lsp/rename_target.cpp
+    src/lsp/rename_unseen.cpp
     src/lsp/renamed_defs.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
@@ -626,6 +627,7 @@ add_library(ulsp_index
     src/mcp/tools/rename_hand_outs.cpp
     src/mcp/tools/rename_modules.cpp
     src/mcp/tools/rename_sites.cpp
+    src/mcp/tools/refuse_unseen.cpp
     src/mcp/tools/rename_symbol.cpp
     src/mcp/tools/rename_taken.cpp
     src/mcp/tools/search.cpp

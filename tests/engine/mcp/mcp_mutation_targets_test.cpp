@@ -3,9 +3,12 @@
 namespace ulsp::test {
 namespace {
 
+/// What a rename says that would shut a name of Go in its package.
+constexpr std::string_view kUnseen = "is seen in its own package alone";
+
 TEST_F(MutationSafety, GoPackageCollision) {
     check({{"a.go", "package store\nfunc fetch() {}\n"}, {"b.go", "package store\nvar load = 1\n"}},
-          "fetch", "a.go:2", "b.go:2", "load", {}, false);
+          "fetch", "a.go:2", "b.go:2", "load", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoOtherPackage) {
@@ -18,7 +21,7 @@ TEST_F(MutationSafety, GoOtherPackage) {
 
 TEST_F(MutationSafety, GoInitDestinationWithoutCollision) {
     check({{"a.go", "package store\nfunc setup() {}\n"}}, "setup", "a.go:2",
-          "Go initialization hook", "init", {}, false);
+          "what starts a program", "init", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoExportLoss) {
@@ -26,8 +29,8 @@ TEST_F(MutationSafety, GoExportLoss) {
            {"store/a.go", "package store\nfunc Load() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Load() }\n"}},
-          "Load", "store/a.go:2", "hide a Go export", "load", {}, true, "client/a.go:", {}, false,
-          true, false);
+          "Load", "store/a.go:2", kUnseen, "load", {}, true, "client/a.go:", {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, GoUnicodeExportLoss) {
@@ -35,7 +38,7 @@ TEST_F(MutationSafety, GoUnicodeExportLoss) {
            {"store/a.go", "package store\nfunc Éclair() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Éclair() }\n"}},
-          "Éclair", "store/a.go:2", "hide a Go export", "éclair", {}, false);
+          "Éclair", "store/a.go:2", kUnseen, "éclair", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoUnicodeExportPreserved) {
@@ -55,7 +58,7 @@ TEST_F(MutationSafety, GoAstralExportLoss) {
            {"store/a.go", "package store\nfunc 𐐀pen() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.𐐀pen() }\n"}},
-          "𐐀pen", "store/a.go:2", "hide a Go export", "open", {}, false);
+          "𐐀pen", "store/a.go:2", kUnseen, "open", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GoTitlecaseIsNotExported) {
@@ -63,7 +66,7 @@ TEST_F(MutationSafety, GoTitlecaseIsNotExported) {
            {"store/a.go", "package store\nfunc Load() {}\n"},
            {"client/a.go", "package client\nimport \"example.org/shop/store\"\n"
                            "func run() { store.Load() }\n"}},
-          "Load", "store/a.go:2", "hide a Go export", "ǅata", {}, false);
+          "Load", "store/a.go:2", kUnseen, "ǅata", {}, false, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, QualifiedAttribute) {
@@ -78,6 +81,13 @@ TEST_F(MutationSafety, GenericAttribute) {
           "AuditAttribute", "App.cs:1", "App.cs:2", "LogAttribute");
 }
 
+TEST_F(MutationSafety, PlainAttributeIsWrittenToo) {
+    const std::string audit = "class AuditAttribute : System.Attribute {}\n";
+    check({{"App.cs", audit + "[Audit] class Till {}\n"}}, "AuditAttribute", "App.cs:1", {},
+          "LogAttribute",
+          {{"App.cs", "class LogAttribute : System.Attribute {}\n[Log] class Till {}\n"}}, false);
+}
+
 TEST_F(MutationSafety, GdscriptOverride) {
     check({{"base.gd", "class_name Base\nextends Node\nfunc scan():\n\treturn 1\n"},
            {"child.gd", "extends \"res://base.gd\"\nfunc scan():\n\treturn 2\n"}},
@@ -88,7 +98,8 @@ TEST_F(MutationSafety, ObjcMessage) {
     check({{"Till.m", "@interface Till\n+ (int)open;\n@end\n"
                       "@implementation Till\n+ (int)open { return 1; }\n@end\n"
                       "int use(void) { return [Till open]; }\n"}},
-          "open", "Till.m:5", "Till.m:");
+          "open", "Till.m:5", "Till.m:7", "renamed", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, GlobalAugmentation) {
@@ -125,7 +136,8 @@ TEST_F(MutationSafety, ElixirSpecAlias) {
     check({{"till.ex", "defmodule Shop.Till do\n  @type t :: integer()\nend\n"},
            {"other.ex", "defmodule Other do\n  alias Shop.Till, as: Box\n"
                         "  @spec get() :: Box.t()\n  def get(), do: 1\nend\n"}},
-          "t", "till.ex:2", "other.ex:");
+          "t", "till.ex:2", "other.ex:3", "renamed", {}, true, std::nullopt, {}, false, false,
+          false);
 }
 
 TEST_F(MutationSafety, ElixirMacroAlias) {

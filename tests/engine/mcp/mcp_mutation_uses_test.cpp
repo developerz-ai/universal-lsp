@@ -54,13 +54,22 @@ TEST_F(MutationSafety, SwiftBacking) {
           "isOpen", "View.swift:2", "wrapped property");
 }
 
+// SwiftUI has a wrapper on every second property. Where nothing writes `$isOpen` or `_isOpen` it is
+// one like any other.
 TEST_F(MutationSafety, SwiftState) {
-    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n}\n"}},
-          "isOpen", "View.swift:3", "wrapped property");
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
+    check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
+          {{"View.swift", head + "isShown = false\n}\n"}}, false);
+    check({{"View.swift", head + "isOpen = false\n    var copy: Bool { $isOpen }\n}\n"}}, "isOpen",
+          "View.swift:3", "wrapped property");
 }
 
 TEST_F(MutationSafety, SwiftBinding) {
-    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @Binding var isOpen: Bool\n}\n"}},
+    const std::string head = "import SwiftUI\nstruct Panel {\n    @Binding var ";
+    check({{"View.swift", head + "isOpen: Bool\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
+          {{"View.swift", head + "isShown: Bool\n}\n"}}, false);
+    check({{"View.swift", head + "isOpen: Bool\n}\n"},
+           {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
           "isOpen", "View.swift:3", "wrapped property");
 }
 
@@ -117,6 +126,30 @@ TEST_F(MutationSafety, UnrelatedTokenPaste) {
           {{"app.c", "#define OTHER(x) other_ ## x\nint renamed(void) { return 1; }\n"}}, false);
 }
 
+// Each file of a project in C has a `#`. They were all parsed, and past 16 MiB of them no name
+// could be changed at all.
+TEST_F(MutationSafety, OrdinaryCIsNotParsedForIt) {
+    fs::remove_all(repo());
+    const std::string text = "#include <stdio.h>\n#define OTHER(x) other_ ## x\n"
+                             "int fetch(void) { return 1; }\n";
+    spit(repo() / "app.c", text);
+    spit(repo() / "more.c", "#include <stdio.h>\nint more(void) { return 2; }\n");
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        if (rec->path == "app.c") {
+            family.push_back({rec->extracted->facts(), 0, rec->path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    ASSERT_EQ(family[0].facts.str(family[0].facts.defs.name[0]), "fetch");
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
+}
+
 TEST_F(MutationSafety, SwiftBackingOtherFile) {
     check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n}\n"},
            {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
@@ -138,7 +171,8 @@ TEST_F(MutationSafety, PythonCommentedPluginEntryPoint) {
 
 TEST_F(MutationSafety, MutationFamilyReadsAndParsesFileOnce) {
     fs::remove_all(repo());
-    const std::string text = "def first():\n    return 1\ndef second():\n    return 2\n";
+    const std::string text =
+        "def first():\n    return \"app.first\"\ndef second():\n    return 2\n";
     spit(repo() / "app.py", text);
     start();
     const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;

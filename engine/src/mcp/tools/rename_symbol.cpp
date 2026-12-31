@@ -16,11 +16,11 @@
 #include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
-#include "engine/session/workspace_host.hpp"
 #include "index/other_case.hpp"
 #include "index/short_names.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/bounded_lists.hpp"
+#include "mcp/tools/refuse_unseen.hpp"
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_hand_outs.hpp"
@@ -80,6 +80,9 @@ public:
         request.again = again();
         request.keeps_edits = std::ranges::any_of(
             kept_, [](const auto& each) { return each.second.kind == Site::Kind::proven; });
+        if (auto refused = refuse_unseen(env_, request, family_.nodes, p_.new_name)) {
+            return std::move(*refused);
+        }
         std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
         own_ = own_file_after(snap_, row_, p_.new_name, p_.keep);
@@ -118,11 +121,7 @@ public:
             f.body = "proven sites: " + std::to_string(proven_) + "\n" +
                      within(notes, room_beside(f, again()));
             offer(f, open);
-            if (env_.host != nullptr) {
-                env_.host->audit(
-                    "tool=rename target=" + target_ +
-                    " apply=true result=refused unproven=" + std::to_string(open.size()));
-            }
+            audit(env_, request, "refused unproven=" + std::to_string(open.size()));
             return f;
         }
         request.notes = std::move(notes);

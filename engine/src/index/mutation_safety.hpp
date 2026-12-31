@@ -1,3 +1,7 @@
+// What breaks when a name is changed or its definition taken away, and no use of it shows: a
+// runtime calls it by its name, a macro or a wrapper makes the name of a part of it, a stub or a
+// configuration says it too. What a list of uses shows is not here, nor what the new name means
+// (engine/index/fixed_names.hpp, index/taken_names.hpp).
 #ifndef ULSP_ENGINE_SRC_INDEX_MUTATION_SAFETY_HPP
 #define ULSP_ENGINE_SRC_INDEX_MUTATION_SAFETY_HPP
 
@@ -44,11 +48,18 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                              std::span<const MutationDefinition> definitions,
                                              const NameScan& scan,
                                              std::optional<std::string_view> destination = {});
-/// No destination means delete. A rename also checks the entity parts of its family.
-std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap, analysis::index::Row row,
+/// What stops a rename to `destination`, or without one a delete, and no list of uses shows: who
+/// calls one of `definitions` by a name that no code writes, and what makes its name of a part of
+/// it. None: these shapes are not there, which is no proof that no other is.
+std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap,
+                                                std::span<const MutationDefinition> definitions,
                                                 std::optional<std::string_view> destination,
-                                                const NameScan& scan,
-                                                std::span<const std::uint32_t> family = {});
+                                                const NameScan& scan);
+/// The same of the nodes `family` and their twins, by the text that is saved.
+std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap,
+                                                std::span<const std::uint32_t> family,
+                                                std::optional<std::string_view> destination,
+                                                const NameScan& scan);
 
 } // namespace ulsp::indexer
 

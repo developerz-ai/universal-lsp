@@ -891,17 +891,24 @@ the ones that may, as for two functions that call only each other. The strings t
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
 
-**Mutation blockers.** Some uses are not ordinary references: a Python entry point names a
-function in configuration, a Swift property wrapper creates other spellings, and a runtime
-can dispatch a method without a call in the source. Rename and delete can refuse before
-writing when the planner identifies such a risk. Rename also checks the proposed name where
-it could give a declaration a constructor or runtime role, collide with a Go package
-declaration, or hide a Go export used by another package. These refusals name the reason and
-location, and neither `keep` nor `allow_heuristic` overrides them. MCP does not apply the write;
-LSP returns an error instead of a `WorkspaceEdit`. The diagnostic identifies a risk, not a
-resolved reference. The checks do not expand macros or run framework code, and the diagnosed
-patterns are not a completeness guarantee.
-See [the issue 562 regression matrix and evidence limits](mutation-baseline.md).
+**What no list of uses shows.** Some names are used where nobody writes them. A `rename`, an editor's
+too, and an `edit_symbol` that deletes are refused before anything is written, with the reason and its
+line, where one of these is seen (`engine/src/index/mutation_safety.hpp`):
+
+- a runtime calls it by its name: `_ready` of Godot, `init` and `handle_call` of a GenServer, a method
+  of a Haskell `instance`, Swift's `description`, R's `print.till`, `build` of `build.zig`, Java's
+  `readObject`. Or it would, by the new name;
+- the name is made of parts: C's `RM_ ## x`, a member that a `#define` declares, `$isOpen` and
+  `_isOpen` of a Swift property with a wrapper, the alias that an Elixir macro binds;
+- something says it that is no code of the module: an entry point in `pyproject.toml`, a stub `.pyi`,
+  `patch("app.load")`, `cast("Till", x)`, `TypeVar(bound="Till")`;
+- another part of it is not joined with it: a `declare global` of TypeScript, a GDScript method that
+  overrides it through `extends "res://base.gd"`, a `static` of a `.c` file that another one includes,
+  C#'s `[Shop.Audit]` and `[Audit<int>]`.
+
+Neither `keep` nor `allow_heuristic` passes these: edit such a one by hand, with what goes by its name.
+A file is parsed for them only where its text has the shape. No macro is expanded and no framework's
+code is run, so an answer without a refusal is no proof that there is none.
 
 **A use by another name.** Java reads Kotlin's `size` as `getSize()`, and Kotlin Java's `getName()`
 as `name`: proven uses, and none of them spells the symbol. `references` lists them with the rest. A

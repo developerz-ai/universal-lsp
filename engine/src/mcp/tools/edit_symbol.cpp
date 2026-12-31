@@ -18,6 +18,7 @@
 #include "engine/session/workspace_host.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/refuse_unseen.hpp"
 #include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/unreadable.hpp"
@@ -272,6 +273,12 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     if (!plan.astray.empty()) {
         detail::audit(env, request, "refused_astray file=" + v.path);
         return not_there(request.target, plan.astray);
+    }
+    if (p.op == "delete") {
+        const auto node = snap.row_node(*row);
+        if (auto refused = detail::refuse_unseen(env, request, {&node, 1}, std::nullopt)) {
+            return std::move(*refused);
+        }
     }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);

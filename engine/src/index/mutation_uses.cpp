@@ -1,64 +1,25 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/children.hpp"
-#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "index/file_text.hpp"
 #include "index/mutation_safety.hpp"
+#include "index/mutation_text.hpp"
+#include "index/name_syntax.hpp"
 #include "index/syntax_text.hpp"
 
 #include <algorithm>
-#include <cctype>
-#include <deque>
 #include <iterator>
+#include <map>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
 
 using namespace analysis::extract;
-namespace parse = analysis::parse;
-
-bool word(std::string_view text, std::string_view name) {
-    if (name.empty()) {
-        return false;
-    }
-    const auto continues = [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
-    };
-    for (auto at = text.find(name); at != std::string_view::npos; at = text.find(name, at + 1)) {
-        const auto end = at + name.size();
-        if ((at == 0 || !continues(text[at - 1])) &&
-            (end == text.size() || !continues(text[end]))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::string_view trim(std::string_view s) {
-    const auto start = s.find_first_not_of(" \t\r\n");
-    return start == std::string_view::npos
-               ? std::string_view{}
-               : s.substr(start, s.find_last_not_of(" \t\r\n") - start + 1);
-}
-
-std::string_view unquote(std::string_view text) {
-    if (text.size() >= 2 && (text.front() == '"' || text.front() == '\'') &&
-        text.back() == text.front()) {
-        return text.substr(1, text.size() - 2);
-    }
-    return {};
-}
-
-std::string module_name(std::string_view path) {
-    auto module = core::path_to_utf8(core::path_from_utf8(path).replace_extension());
-    std::ranges::replace(module, '/', '.');
-    if (module.ends_with(".__init__")) {
-        module.resize(module.size() - 9);
-    }
-    return module;
-}
+constexpr std::string_view kGlobal = "declare global";
+constexpr std::string_view kDescription = "description"; // of Swift's CustomStringConvertible
 
 std::optional<MutationBlocker> script_entry(const MutationDefinition& from, std::string_view name,
                                             const std::string& path, std::string_view text) {
@@ -135,11 +96,9 @@ void elixir_aliases(std::string_view text, std::string_view target, std::vector<
 }
 
 std::optional<MutationBlocker> elixir_use(const MutationDefinition& from, const std::string& path,
-                                          std::string_view bytes, std::string_view target,
+                                          std::string_view bytes,
                                           std::span<const ElixirAlias> aliases,
                                           const NameScan& scan) {
-    const auto prefix = "alias " + std::string(target) + ", as:";
-    std::string local;
     std::uint32_t line = 0;
     const auto name = from.facts.str(from.facts.defs.name[from.def]);
     std::vector<const ElixirAlias*> used;
@@ -147,7 +106,7 @@ std::optional<MutationBlocker> elixir_use(const MutationDefinition& from, const 
         if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
             return MutationBlocker{"mutation evidence scan stopped", path, 1};
         }
-        if (word(bytes, "use " + alias.library)) {
+        if (has_word(bytes, "use " + alias.library)) {
             used.push_back(&alias);
         }
     }
@@ -159,17 +118,9 @@ std::optional<MutationBlocker> elixir_use(const MutationDefinition& from, const 
         ++line;
         const auto end = text.find('\n');
         const auto now = trim(text.substr(0, end));
-        if (now.starts_with("defmodule ")) {
-            local.clear();
-        } else if (now.starts_with(prefix)) {
-            local = trim(now.substr(prefix.size()));
-        }
         const auto mentions = [&](std::string_view alias) {
-            return !alias.empty() && word(now, std::string(alias) + '.' + std::string(name));
+            return !alias.empty() && has_word(now, std::string(alias) + '.' + std::string(name));
         };
-        if (now.starts_with("@spec ") && mentions(local)) {
-            return MutationBlocker{"Elixir spec refers to the type through an alias", path, line};
-        }
         for (const auto* alias : used) {
             if (mentions(alias->alias)) {
                 return MutationBlocker{"Elixir macro can inject the alias used here", path, line};
@@ -183,7 +134,107 @@ std::optional<MutationBlocker> elixir_use(const MutationDefinition& from, const 
     return std::nullopt;
 }
 
-bool relevant(const MutationDefinition& from, std::string_view lang, std::string_view path) {
+std::string_view text_of(const FileFacts& facts, std::uint32_t def, std::string_view text) {
+    const auto range = facts.defs.range[def].bytes;
+    const auto name = facts.defs.name_range[def].bytes;
+    return text.substr(range.begin, name.begin - range.begin);
+}
+
+/// Whether definition `def` stands in a `declare global` of TypeScript.
+bool in_global(const FileFacts& facts, std::uint32_t def, std::string_view text) {
+    if (facts.language != "typescript" && facts.language != "tsx") {
+        return false;
+    }
+    if (facts.is_script()) {
+        return true;
+    }
+    const auto at = text.substr(0, facts.defs.name_range[def].bytes.begin).rfind(kGlobal);
+    if (at == std::string_view::npos) {
+        return false;
+    }
+    const auto open = text.find('{', at);
+    int depth = 0; // of the brackets between its own and the name
+    for (auto i = open; i < facts.defs.name_range[def].bytes.begin; ++i) {
+        depth += text[i] == '{' ? 1 : text[i] == '}' ? -1 : 0;
+        if (depth == 0) {
+            return false;
+        }
+    }
+    return open != std::string_view::npos;
+}
+
+/// A definition, and what of it every file is asked for.
+struct Subject {
+    explicit Subject(const MutationDefinition& of)
+        : from(&of), name(of.facts.str(of.facts.defs.name[of.def])),
+          parent(of.facts.defs.parent[of.def]),
+          owner(parent == kNone ? std::string_view{}
+                                : of.facts.str(of.facts.defs.qualified_name[parent])),
+          module(of.facts.language == "python" ? module_name(of.path) : std::string()),
+          wrapped(of.facts.language == "swift" && holds_value(of.facts.defs.kind[of.def]) &&
+                  text_of(of.facts, of.def, of.text).find('@') != std::string_view::npos),
+          global(in_global(of.facts, of.def, of.text)) {}
+
+    const MutationDefinition* from;
+    std::string_view name;
+    std::uint32_t parent;
+    std::string_view owner;
+    std::string module; // of Python
+    std::vector<ElixirAlias> aliases;
+    bool wrapped; // `@State var isOpen`
+    bool global;
+};
+
+/// Whether a `##` of `text` has something before it that `name` begins with.
+bool pastes(std::string_view text, std::string_view name) {
+    for (auto at = text.find("##"); at != std::string_view::npos; at = text.find("##", at + 2)) {
+        auto left = trim(text.substr(0, at));
+        auto begin = left.size();
+        while (begin > 0 && name_byte(left[begin - 1])) {
+            --begin;
+        }
+        left.remove_prefix(begin);
+        if (!left.empty() && name.starts_with(left)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// Whether the text of a file may hold what mutation_node_hazard() knows of `subject`. It is not
+/// parsed otherwise: a project of C has a `#` in every file, and most names are in many.
+bool may_hold_one(const Subject& subject, std::string_view path, std::string_view text) {
+    const auto& facts = subject.from->facts;
+    const auto& defs = facts.defs;
+    const auto def = subject.from->def;
+    const auto has = [&](std::string_view part) {
+        return text.find(part) != std::string_view::npos;
+    };
+    const auto quoted = [&](char quote) { return has(quote + std::string(subject.name) + quote); };
+    const bool own = path == subject.from->path;
+    if (facts.language == "c" || facts.language == "cpp") {
+        const auto file = subject.from->path.substr(subject.from->path.rfind('/') + 1);
+        const bool shut = file.ends_with(".c") && (defs.modifiers[def] & modifier::static_) != 0;
+        const bool member = own && subject.parent != kNone &&
+                            names_type(defs.kind[subject.parent]) && holds_value(defs.kind[def]);
+        return (shut && !own && has("#include") && has(file)) || (member && has("#define")) ||
+               pastes(text, subject.name);
+    }
+    if (facts.language == "python") {
+        return (own && names_type(defs.kind[def]) && (quoted('"') || quoted('\''))) ||
+               (subject.parent == kNone && has(subject.module + "." + std::string(subject.name)));
+    }
+    if (facts.language == "csharp") {
+        const auto end = subject.name.size() - (subject.name.ends_with("Attribute") ? 9 : 0);
+        return has(subject.name.substr(0, end)) && has("[");
+    }
+    return subject.global && has(kGlobal);
+}
+
+/// Whether a file by its language, and one of another by its path, is read for `subject`.
+bool relevant(const Subject& subject, std::optional<std::string_view> destination,
+              std::string_view lang, std::string_view path) {
+    const auto& from = *subject.from;
     const auto l = from.facts.language;
     if (l == "cpp" || l == "c") {
         return lang == "c" || lang == "cpp";
@@ -192,14 +243,131 @@ bool relevant(const MutationDefinition& from, std::string_view lang, std::string
         return lang == "python" || path == "pyproject.toml";
     }
     if (l == "swift") {
-        return lang == "swift";
+        return lang == l &&
+               (subject.wrapped || subject.name == kDescription || destination == kDescription);
     }
-    if (l == "csharp" && !names_type(from.facts.defs.kind[from.def])) {
-        return false;
+    if (l == "typescript" || l == "tsx") {
+        return subject.global && (lang == "typescript" || lang == "tsx");
     }
-    return (l == "csharp" || l == "gdscript" || l == "elixir" || l == "typescript" || l == "tsx" ||
-            l == "objc") &&
-           lang == l;
+    if (l == "csharp") {
+        return lang == l && names_type(from.facts.defs.kind[from.def]);
+    }
+    return (l == "gdscript" || l == "elixir") && lang == l;
+}
+
+std::optional<MutationBlocker> stopped(const NameScan& scan, const std::string& path) {
+    if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
+        return MutationBlocker{"mutation evidence scan stopped", path, 1};
+    }
+    return std::nullopt;
+}
+
+/// What the stub `rec` of a Python module says of `subject`, or the module of a stub.
+std::optional<MutationBlocker> other_half(const Subject& subject, const FileRecord& rec,
+                                          std::string_view text) {
+    const auto& from = *subject.from;
+    if (rec.path == from.path || rec.language() != "python" ||
+        module_name(rec.path) != subject.module) {
+        return std::nullopt;
+    }
+    if (core::hash128(text) != rec.content) {
+        return MutationBlocker{"matching Python stub or implementation changed", rec.path, 1};
+    }
+    const auto& facts = rec.extracted->facts();
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.str(facts.defs.qualified_name[d]) ==
+            from.facts.str(from.facts.defs.qualified_name[from.def])) {
+            return MutationBlocker{"Python stub and implementation are not edited together",
+                                   rec.path, facts.defs.name_range[d].start_line + 1};
+        }
+    }
+    return std::nullopt;
+}
+
+/// The method of a script that extends that of `subject` by its path: `extends "res://base.gd"`.
+std::optional<MutationBlocker> godot_override(const Subject& subject, const FileRecord& rec,
+                                              std::string_view text) {
+    const auto& from = *subject.from;
+    if (rec.path == from.path ||
+        text.find("extends \"res://" + std::string(from.path) + '"') == std::string_view::npos) {
+        return std::nullopt;
+    }
+    if (core::hash128(text) != rec.content) {
+        return MutationBlocker{"potential GDScript override changed", rec.path, 1};
+    }
+    const auto& facts = rec.extracted->facts();
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (callable(facts.defs.kind[d]) && facts.str(facts.defs.name[d]) == subject.name) {
+            return MutationBlocker{"GDScript override may need a joint edit", rec.path,
+                                   facts.defs.name_range[d].start_line + 1};
+        }
+    }
+    return std::nullopt;
+}
+
+/// The names that a property wrapper makes, `$isOpen` and `_isOpen`, and whether an extension
+/// makes `description` what prints the type.
+std::optional<MutationBlocker> swift_use(const Subject& subject, const FileRecord& rec,
+                                         std::string_view text,
+                                         std::optional<std::string_view> destination) {
+    const auto& defs = subject.from->facts.defs;
+    const auto def = subject.from->def;
+    const std::string name(subject.name);
+    if (subject.wrapped && (has_word(text, "$" + name) || has_word(text, "_" + name))) {
+        return MutationBlocker{"wrapped property may have generated backing or projection names",
+                               rec.path, 1};
+    }
+    if ((subject.name != kDescription && destination != kDescription) ||
+        !holds_value(defs.kind[def]) || subject.owner.empty() ||
+        (defs.modifiers[def] & modifier::static_) != 0) {
+        return std::nullopt;
+    }
+    if (core::hash128(text) != rec.content) {
+        return MutationBlocker{"Swift runtime hook conformance could not be checked", rec.path, 1};
+    }
+    const auto& facts = rec.extracted->facts();
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.context[r] != RefContext::inherit) {
+            continue;
+        }
+        // Any supertype can require description in turn, one from outside the workspace too. An
+        // extension of a type of another file may have no row for it here.
+        const auto owner = facts.refs.enclosing[r];
+        if (owner == kNone || facts.str(facts.defs.qualified_name[owner]) == subject.owner) {
+            return MutationBlocker{"runtime hook conformance may be declared here", rec.path,
+                                   facts.refs.range[r].start_line + 1};
+        }
+    }
+    return std::nullopt;
+}
+
+/// The first hazard in the tree of a file for one of `subjects`.
+std::optional<MutationBlocker> hazard_in(const FileRecord& rec, std::string_view text,
+                                         const SyntaxText::Tree& tree,
+                                         std::span<const Subject* const> subjects,
+                                         const NameScan& scan) {
+    std::vector<TSNode> pending{ts_tree_root_node(tree.tree.get())};
+    while (!pending.empty()) {
+        if (auto reason = stopped(scan, rec.path)) {
+            return reason;
+        }
+        const auto current = pending.back();
+        pending.pop_back();
+        for (const auto* subject : subjects) {
+            if (auto reason =
+                    mutation_node_hazard(*subject->from, rec.path, text, rec.language(), current);
+                !reason.empty()) {
+                return MutationBlocker{std::string(reason), rec.path,
+                                       ts_node_start_point(current).row + 1};
+            }
+        }
+        const auto first_child = std::ssize(pending);
+        for (const auto child : analysis::parse::named_children(current)) {
+            pending.push_back(child);
+        }
+        std::reverse(pending.begin() + first_child, pending.end());
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -208,255 +376,87 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                              std::span<const MutationDefinition> definitions,
                                              const NameScan& scan,
                                              std::optional<std::string_view> destination) {
-    struct Subject {
-        const MutationDefinition* from;
-        std::string_view name;
-        std::string_view owner;
-        std::vector<ElixirAlias> aliases;
-        bool wrapped = false;
-        bool builtin_wrapper = false;
-        bool global = false;
-    };
-
-    std::vector<Subject> subjects;
-    for (const auto& from : definitions) {
-        const auto& facts = from.facts;
-        const auto parent = facts.defs.parent[from.def];
-        const auto owner =
-            parent == kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[parent]);
-        std::string_view declaration;
-        if (facts.language == "swift" && holds_value(facts.defs.kind[from.def])) {
-            const auto range = facts.defs.range[from.def].bytes;
-            const auto name = facts.defs.name_range[from.def].bytes;
-            declaration = from.text.substr(range.begin, name.begin - range.begin);
-        }
-        const bool wrapped = declaration.find('@') != std::string_view::npos;
-        const bool builtin_wrapper = word(declaration, "State") || word(declaration, "Binding");
-        subjects.push_back({&from,
-                            facts.str(facts.defs.name[from.def]),
-                            owner,
-                            {},
-                            wrapped,
-                            builtin_wrapper,
-                            facts.is_script()});
-    }
-
-    struct HeldFile {
-        std::uint32_t file;
-        FileText text;
-        std::unique_ptr<SyntaxText> syntax;
-    };
-
-    std::deque<HeldFile> files;
+    std::vector<Subject> subjects(definitions.begin(), definitions.end());
     constexpr std::size_t max_parse_bytes = std::size_t{16} * 1024 * 1024;
     auto budget = std::min(scan.most_parsed, max_parse_bytes);
-    // Keep each mapping or live buffer alive once, including Elixir providers used below.
+
+    std::vector<std::uint32_t> files;
+    std::map<std::uint32_t, FileText> held; // of Elixir: a macro may stand in a later file
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& rec = *snap.files()[file];
         if ((scan.only && !std::ranges::binary_search(*scan.only, file)) ||
-            !std::ranges::any_of(subjects, [&](const auto& subject) {
-                return relevant(*subject.from, rec.language(), rec.path);
+            std::ranges::none_of(subjects, [&](const Subject& each) {
+                return relevant(each, destination, rec.language(), rec.path);
             })) {
             continue;
         }
-        if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
-            return MutationBlocker{"mutation evidence scan stopped", rec.path, 1};
-        }
-        files.push_back({file, FileText(scan, rec.path), {}});
-        const auto& text = files.back().text;
-        if (!text.present()) {
-            return MutationBlocker{"mutation evidence could not be read", rec.path, 1};
-        }
+        files.push_back(file);
         if (rec.language() == "elixir") {
-            for (auto& subject : subjects) {
-                if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
-                    return MutationBlocker{"mutation evidence scan stopped", rec.path, 1};
-                }
+            if (auto reason = stopped(scan, rec.path)) {
+                return reason;
+            }
+            const auto& text = held.try_emplace(file, scan, rec.path).first->second;
+            for (Subject& subject : subjects) {
                 elixir_aliases(text.view(), subject.owner, subject.aliases);
             }
         }
-        if (rec.language() == "typescript" || rec.language() == "tsx") {
-            for (auto& subject : subjects) {
-                if (subject.global || subject.from->path != rec.path) {
-                    continue;
-                }
-                auto& syntax = files.back().syntax;
-                if (!syntax) {
-                    const auto* language = snap.languages().find(rec.language());
-                    if (!language) {
-                        continue;
-                    }
-                    if (text.view().size() > budget) {
-                        return MutationBlocker{"mutation evidence exceeds the scan budget",
-                                               rec.path, 1};
-                    }
-                    budget -= text.view().size();
-                    syntax = std::make_unique<SyntaxText>(*language, snap.languages(), text.view(),
-                                                          scan.stop);
-                }
-                const auto* tree = syntax->covering(0, scan.stop);
-                if (!tree) {
-                    return MutationBlocker{"mutation evidence could not be parsed", rec.path, 1};
-                }
-                const auto name = subject.from->facts.defs.name_range[subject.from->def].bytes;
-                auto node = ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()),
-                                                              name.begin, name.end);
-                for (; !ts_node_is_null(node); node = ts_node_parent(node)) {
-                    if (analysis::parse::type_of(node) == "ambient_declaration" &&
-                        analysis::parse::node_text(node, text.view())
-                            .starts_with("declare global")) {
-                        subject.global = true;
-                        break;
-                    }
-                }
-            }
-        }
     }
-    for (auto& held : files) {
-        const auto& rec = *snap.files()[held.file];
-        const auto bytes = held.text.view();
-        std::vector<const Subject*> candidates;
-        for (const auto& subject : subjects) {
-            const auto& from = *subject.from;
-            const auto& facts = from.facts;
-            const auto name = subject.name;
-            if (!relevant(from, rec.language(), rec.path)) {
-                continue;
-            }
-            if ((facts.language == "typescript" || facts.language == "tsx") && !subject.global) {
-                continue;
-            }
-            if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
-                return MutationBlocker{"mutation evidence scan stopped", rec.path, 1};
-            }
-            if (facts.language == "python" && rec.path != from.path &&
-                module_name(rec.path) == module_name(from.path) && rec.extracted) {
-                if (core::hash128(bytes) != rec.content) {
-                    return MutationBlocker{"matching Python stub or implementation changed",
-                                           rec.path, 1};
-                }
-                const auto& stub = rec.extracted->facts();
-                for (std::uint32_t d = 0; d < stub.defs.size(); ++d) {
-                    if (stub.str(stub.defs.qualified_name[d]) ==
-                        facts.str(facts.defs.qualified_name[from.def])) {
-                        return MutationBlocker{
-                            "Python stub and implementation are not edited together", rec.path,
-                            stub.defs.name_range[d].start_line + 1};
-                    }
-                }
-            }
-            if (rec.path == "pyproject.toml") {
-                if (auto reason = script_entry(from, name, rec.path, bytes)) {
-                    return reason;
-                }
-                continue;
-            }
-            if (facts.language == "gdscript" && rec.path != from.path && rec.extracted &&
-                bytes.find("extends \"res://" + std::string(from.path) + '"') !=
-                    std::string_view::npos) {
-                if (core::hash128(bytes) != rec.content) {
-                    return MutationBlocker{"potential GDScript override changed", rec.path, 1};
-                }
-                const auto& child = rec.extracted->facts();
-                for (std::uint32_t d = 0; d < child.defs.size(); ++d) {
-                    if (callable(child.defs.kind[d]) && child.str(child.defs.name[d]) == name) {
-                        return MutationBlocker{"GDScript override may need a joint edit", rec.path,
-                                               child.defs.name_range[d].start_line + 1};
-                    }
-                }
-            }
-            if (subject.wrapped && (word(bytes, std::string("$") + std::string(name)) ||
-                                    word(bytes, std::string("_") + std::string(name)) ||
-                                    (rec.path == from.path && subject.builtin_wrapper))) {
-                return MutationBlocker{
-                    "wrapped property may have generated backing or projection names", rec.path, 1};
-            }
-            if (facts.language == "swift") {
-                if ((name == "description" || destination == "description") &&
-                    holds_value(facts.defs.kind[from.def]) && !subject.owner.empty() &&
-                    (facts.defs.modifiers[from.def] & modifier::static_) == 0) {
-                    if (!rec.extracted || core::hash128(bytes) != rec.content) {
-                        return MutationBlocker{
-                            "Swift runtime hook conformance could not be checked", rec.path, 1};
-                    }
-                    const auto& other = rec.extracted->facts();
-                    for (std::uint32_t r = 0; r < other.refs.size(); ++r) {
-                        if (other.refs.context[r] != RefContext::inherit) {
-                            continue;
-                        }
-                        const auto owner = other.refs.enclosing[r];
-                        // Any supertype can transitively require description, including
-                        // protocols supplied outside the indexed workspace.
-                        // A cross-file extension may have no local owner row.
-                        // Without a proven owner it cannot exclude this type.
-                        if (owner == kNone ||
-                            other.str(other.defs.qualified_name[owner]) == subject.owner) {
-                            return MutationBlocker{"runtime hook conformance may be declared here",
-                                                   rec.path, other.refs.range[r].start_line + 1};
-                        }
-                    }
-                }
-                continue;
-            }
-            const bool c = facts.language == "c" || facts.language == "cpp";
-            const auto short_name =
-                name.ends_with("Attribute") ? name.substr(0, name.size() - 9) : name;
-            if (c ? bytes.find('#') == std::string_view::npos
-                  : bytes.find(name) == std::string_view::npos &&
-                        (facts.language != "csharp" ||
-                         bytes.find(short_name) == std::string_view::npos)) {
-                continue;
-            }
-            if (facts.language == "elixir" && !subject.owner.empty()) {
-                if (auto reason =
-                        elixir_use(from, rec.path, bytes, subject.owner, subject.aliases, scan)) {
-                    return reason;
-                }
-                continue;
-            }
-            candidates.push_back(&subject);
+    for (const auto file : files) {
+        const auto& rec = *snap.files()[file];
+        if (auto reason = stopped(scan, rec.path)) {
+            return reason;
         }
-        if (candidates.empty()) {
-            continue;
+        const auto known = held.find(file);
+        const std::optional<FileText> own =
+            known == held.end() ? std::optional<FileText>(std::in_place, scan, rec.path)
+                                : std::nullopt;
+        const FileText& text = own ? *own : known->second;
+        if (!text.present()) {
+            return MutationBlocker{"mutation evidence could not be read", rec.path, 1};
+        }
+        const auto bytes = text.view();
+        std::vector<const Subject*> candidates;
+        for (const Subject& subject : subjects) {
+            const auto& from = *subject.from;
+            if (!relevant(subject, destination, rec.language(), rec.path)) {
+                continue;
+            }
+            std::optional<MutationBlocker> reason;
+            if (rec.path == "pyproject.toml") {
+                reason = script_entry(from, subject.name, rec.path, bytes);
+            } else if (from.facts.language == "python") {
+                reason = other_half(subject, rec, bytes);
+            } else if (from.facts.language == "gdscript") {
+                reason = godot_override(subject, rec, bytes);
+            } else if (from.facts.language == "swift") {
+                reason = swift_use(subject, rec, bytes, destination);
+            } else if (from.facts.language == "elixir" && !subject.owner.empty() &&
+                       bytes.find(subject.name) != std::string_view::npos) {
+                reason = elixir_use(from, rec.path, bytes, subject.aliases, scan);
+            }
+            if (reason) {
+                return reason;
+            }
+            if (rec.path != "pyproject.toml" && may_hold_one(subject, rec.path, bytes)) {
+                candidates.push_back(&subject);
+            }
         }
         const auto* language = snap.languages().find(rec.language());
-        if (!language) {
+        if (candidates.empty() || language == nullptr) {
             continue;
         }
-        if (!held.syntax) {
-            if (bytes.size() > budget) {
-                return MutationBlocker{"mutation evidence exceeds the scan budget", rec.path, 1};
-            }
-            budget -= bytes.size();
-            held.syntax =
-                std::make_unique<SyntaxText>(*language, snap.languages(), bytes, scan.stop);
+        if (bytes.size() > budget) {
+            return MutationBlocker{"mutation evidence exceeds the scan budget", rec.path, 1};
         }
-        const auto* tree = held.syntax->covering(0, scan.stop);
-        if (!tree) {
+        budget -= bytes.size();
+        const SyntaxText syntax(*language, snap.languages(), bytes, scan.stop);
+        const auto* tree = syntax.covering(0, scan.stop);
+        if (tree == nullptr) {
             return MutationBlocker{"mutation evidence could not be parsed", rec.path, 1};
         }
-        std::vector<TSNode> pending{ts_tree_root_node(tree->tree.get())};
-        while (!pending.empty()) {
-            if (scan.stop.stop_requested() || (scan.expired && scan.expired())) {
-                return MutationBlocker{"mutation evidence scan stopped", rec.path, 1};
-            }
-            const auto current = pending.back();
-            pending.pop_back();
-            for (const auto* subject : candidates) {
-                if (auto reason = mutation_node_hazard(*subject->from, rec.path, bytes,
-                                                       rec.language(), current);
-                    !reason.empty()) {
-                    return MutationBlocker{std::string(reason), rec.path,
-                                           ts_node_start_point(current).row + 1};
-                }
-            }
-            const auto first_child = std::ssize(pending);
-            for (const auto child : parse::named_children(current)) {
-                pending.push_back(child);
-            }
-            std::reverse(pending.begin() + first_child, pending.end());
+        if (auto reason = hazard_in(rec, bytes, *tree, candidates, scan)) {
+            return reason;
         }
-        held.syntax.reset();
     }
     return std::nullopt;
 }

@@ -1,6 +1,7 @@
 #include "core/meddle_with_read.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "temp_dir.hpp"
 
 #include <gtest/gtest.h>
@@ -223,7 +224,8 @@ TEST(EngineMappedFile, MissingFileIsAnIoErrorNamingThePath) {
     const auto file = MappedFile::open(missing);
     ASSERT_FALSE(file.has_value());
     EXPECT_EQ(file.error().code(), ErrorCode::io);
-    EXPECT_NE(std::string(file.error().what()).find(missing.string()), std::string::npos);
+    EXPECT_NE(std::string(file.error().what()).find(ulsp::core::path_to_utf8(missing)),
+              std::string::npos);
 }
 
 TEST(EngineMappedFile, DirectoryIsAnIoError) {

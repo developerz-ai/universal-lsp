@@ -113,6 +113,13 @@ private:
             out_.left.push_back(symbol);
             return;
         }
+        // An answer lists what no edge explains; whoever writes has what the modules say of it.
+        if (j_.scan_.again && (*told == NameVerdict::open || *told == NameVerdict::explained)) {
+            const auto ours = names.in_time(std::optional<bool>{}, [&] {
+                return run || attribute ? std::nullopt : names.by_module_path(subject, begin);
+            });
+            told = !ours ? told : *ours ? NameVerdict::taken : NameVerdict::explained;
+        }
         if (j_.scan_.again && *told == NameVerdict::presumed &&
             may_be_after_all(symbol, subject, begin)) {
             told = NameVerdict::open;

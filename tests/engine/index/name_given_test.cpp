@@ -67,6 +67,15 @@ INSTANTIATE_TEST_SUITE_P(
               "Till.open",
               {},
               {"b.js:2", "b.js:4"}},
+        Given{"to one that a call gives, at the top of the file",
+              {{"a.js", kTill},
+               {"b.js", "import { make } from './make';\nconst t = make();\n"
+                        "t.open = () => 5;\n"},
+               {"make.js", "import { Till } from './a';\n"
+                           "export function make() { return new Till(); }\n"}},
+              "Till.open",
+              {"b.js:3"},
+              {}},
         Given{"to all that the class makes",
               {{"a.js", kTill},
                {"b.js", "import { Till, Door } from './a';\n"

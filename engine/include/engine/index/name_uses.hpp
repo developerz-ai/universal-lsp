@@ -87,7 +87,7 @@ struct NameUses {
     /// The import statements proven to take it by its name where no edge says so, for their file
     /// does no more with it: `export { open } from './a'`, `from .a import open` of a package's
     /// __init__.py, and the name in its `__all__`. Uses, and a rename writes them. By path, then
-    /// offset; all of them.
+    /// offset; all of them. Where NameScan::again asks also `title` of Rust's `title::text()`.
     std::vector<NameUse> taken;
     /// Members of a value that is taken not to have the symbol, for its type is another one's or
     /// for a function is no member, where nothing proves it: `door.open()` of a `Door` that has no

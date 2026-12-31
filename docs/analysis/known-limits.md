@@ -702,8 +702,7 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a variable that is called as a class and is of another one (`T box;` beside `struct box`): the
   grammar reads `class API Box;` as such a variable, which means the class. Pinned:
   `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
-- **C: a variable that only a macro or C23's `auto` declares is not known.** After
-  `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
+- **C: a variable that only a macro declares is not known.** In `EACH(it, all) { it->port; }` `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
 - **C: a type of a header that no include finds is the one type of the workspace that is called so**,

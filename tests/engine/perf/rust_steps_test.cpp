@@ -5,6 +5,7 @@
 #include "../../analysis/held_clock.hpp"
 #include "../index/index_fixture.hpp"
 #include "engine/index/name_uses.hpp"
+#include "index/file_refs.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -99,6 +100,42 @@ TEST_F(RustSteps, AHubOfGlobsIsReadOnceForAllWhoImportFromIt) {
         return steps_of_a_rename("src/m" + std::to_string(modules - 1) + ".rs", modules);
     };
     EXPECT_LE(growth(cost, 25), linear);
+}
+
+// `impact` asks one function of a file how it names a type, and only the names of that function
+// matter: those of the others are each looked for in every module that the file takes whole.
+TEST_F(RustSteps, OneFunctionIsAskedWithoutTheNamesOfTheOthers) {
+    const auto cost = [&](int modules) {
+        std::string root = "pub struct Till;\npub fn user(till: Till) {}\n";
+        for (int i = 0; i < modules; ++i) {
+            const auto n = std::to_string(i);
+            root += "pub mod m" + n + ";\npub use m" + n + "::*;\n";
+            root += "fn f" + n + "() { name" + n + "(); }\n";
+        }
+        begin(root);
+        for (int i = 0; i < modules; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("src/m" + n + ".rs"), "pub fn name" + n + "() {}\n");
+        }
+        clock_.pass(std::chrono::hours{1});
+        const auto index = open(options(scratch_.path() / ("cache" + std::to_string(modules))));
+        const auto snap = index->settle().snapshot;
+        const auto type = indexer::resolve_symbol(*snap, "src/lib.rs:Till");
+        const auto user = indexer::resolve_symbol(*snap, "src/lib.rs:user");
+        EXPECT_EQ(type.size() + user.size(), 2U);
+        if (type.empty() || user.empty()) {
+            return std::uint64_t{0};
+        }
+        indexer::FileRefs read(*snap);
+        std::vector<std::uint32_t> uses;
+        const auto taken = steps_of([&] {
+            uses = read.of_symbol(snap->row_file(type.front()), snap->row_def(user.front()),
+                                  type.front());
+        });
+        EXPECT_EQ(uses.size(), 1U);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 60), linear);
 }
 
 } // namespace

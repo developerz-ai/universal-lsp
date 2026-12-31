@@ -35,6 +35,21 @@ bool is_level(std::string_view code) {
 
 } // namespace
 
+std::vector<Span> members_of(const FileFacts& facts) {
+    using analysis::extract::DefKind;
+    const auto& defs = facts.defs;
+    std::vector<Span> out;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        const auto around = defs.parent[d];
+        if (defs.kind[d] == DefKind::method || defs.kind[d] == DefKind::field ||
+            (around != kNone && analysis::extract::names_type(defs.kind[around]))) {
+            out.push_back(defs.name_range[d].bytes);
+        }
+    }
+    std::ranges::sort(out, {}, &Span::begin);
+    return out;
+}
+
 DeclaredNames::DeclaredNames(const FileFacts& facts, std::uint32_t size, std::string_view name,
                              const DefinedIn& subject, bool implicit_self)
     : facts_(facts), size_(size), implicit_self_(implicit_self),

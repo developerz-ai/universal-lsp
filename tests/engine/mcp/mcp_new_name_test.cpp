@@ -221,6 +221,25 @@ TEST_P(EngineMcpNewName, IsWrittenOnlyWhereItMayBeMeant) {
         << done;
 }
 
+class EngineMcpNewNameTwice : public McpFixture {};
+
+// A name may say two things, and who means the one has not said so of the other.
+TEST_F(EngineMcpNewNameTwice, EachIsToldAndKeptByItself) {
+    const std::string text = "class A:\n    def __secret(self):\n        return 1\n\n\n"
+                             "print(A()._A__secret())\n";
+    spit(repo() / "a.py", text);
+    start();
+    const std::string ask = R"({"handle":"a.py:A.__secret","new_name":"__len__","apply":true)";
+    const auto one = call("rename", ask + R"(,"keep":["a.py:6"]})").text;
+    EXPECT_TRUE(one.starts_with("status: refused\n")) << one;
+    EXPECT_NE(one.find(": `__len__` is run by code that does not write its name"),
+              std::string::npos)
+        << one;
+    EXPECT_EQ(slurp(repo() / "a.py"), text);
+    const auto both = call("rename", ask + R"(,"keep":["a.py:6","a.py:2"]})").text;
+    EXPECT_TRUE(both.starts_with("status: applied\n")) << both;
+}
+
 INSTANTIATE_TEST_SUITE_P(Each, EngineMcpNewName, ::testing::ValuesIn(cases()),
                          [](const auto& made) { return made.param.test; });
 

@@ -55,22 +55,6 @@ bool has_functions_apart(std::string_view language) {
     return std::ranges::find(those, language) != those.end();
 }
 
-/// The names of the members that the types of a file declare, by where they begin: nobody reads one
-/// from the scopes around.
-std::vector<Span> members_of(const FileFacts& facts) {
-    const auto& defs = facts.defs;
-    std::vector<Span> out;
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto around = defs.parent[d];
-        if (defs.kind[d] == DefKind::method || defs.kind[d] == DefKind::field ||
-            (around != analysis::extract::kNone && names_type(defs.kind[around]))) {
-            out.push_back(defs.name_range[d].bytes);
-        }
-    }
-    std::ranges::sort(out, {}, &Span::begin);
-    return out;
-}
-
 /// What a rename asks of one file: the names of the symbol in it, and the code that sees that.
 struct Asked {
     std::vector<std::uint32_t> begins;
@@ -80,10 +64,18 @@ struct Asked {
 /// What a rename asks of one file after the other.
 class Search {
 public:
-    Search(const IndexSnapshot& snap, std::uint32_t node, std::string_view name,
+    /// `nodes`: the symbol, and what is renamed with it.
+    Search(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, std::string_view name,
            const NameScan& scan, FarNames& names)
         : snap_(snap), name_(name), scan_(scan), far_(names) {
-        const auto row = snap.graph().ref(node).row;
+        for (const auto node : nodes) {
+            for (const auto twin : snap.graph().entity(node)) {
+                const auto row = snap.graph().ref(twin).row;
+                all_.push_back(
+                    {&snap.files()[snap.row_file(row)]->extracted->surface(), snap.row_def(row)});
+            }
+        }
+        const auto row = snap.graph().ref(nodes.front()).row;
         old_name_ = snap.symbols().name(row);
         length_ = static_cast<std::uint32_t>(old_name_.size());
         subject_ = {&snap.files()[snap.row_file(row)]->extracted->surface(), snap.row_def(row)};
@@ -92,13 +84,26 @@ public:
 
     bool expired() const { return scan_.expired && scan_.expired(); }
 
+    /// Whether the new name means something at one of those places of `file` though that may write
+    /// it nowhere: a base of a type around has it, or another file of the package. `text`: the
+    /// file's, where it is at hand.
+    bool is_seen_unwritten(std::uint32_t file, const Asked& asked, std::string_view text) const {
+        const auto& facts = snap_.files()[file]->extracted->surface();
+        const auto behind = [&](std::uint32_t at) { // `till.load`, and not `...load()`
+            return at > 1 && at <= text.size() && text[at - 1] == '.' && text[at - 2] != '.';
+        };
+        return std::ranges::any_of(asked.begins, [&](std::uint32_t at) {
+            return !behind(at) && far_.member_at(file, facts, at);
+        });
+    }
+
     /// Adds what the names that are `asked` of in `file` would mean. False: it was not read to its
     /// end.
     bool read(std::uint32_t file, const Asked& asked, TakenNames& out) const {
         const auto& record = *snap_.files()[file];
         const FileText held(scan_, record.path);
         const auto text = held.view();
-        if (!has_word(text, name_)) {
+        if (!has_word(text, name_) && !is_seen_unwritten(file, asked, text)) {
             return true;
         }
         const auto content = core::hash128(text);
@@ -133,6 +138,7 @@ public:
         for (const auto& region : asked.regions) {
             newly_seen(in, region);
         }
+        out.more = out.more || in.more;
         for (const auto& [at, one] : in.found) {
             (one ? out.declared : out.beside).push_back(use_at(file, text, at, name_.size()));
         }
@@ -155,7 +161,8 @@ private:
         std::map<std::uint32_t, bool>
             found; // where it is declared, and whether one hides the other
         std::map<analysis::index::Row, bool>
-            elsewhere; // the same of what the text does not declare
+            elsewhere;     // the same of what the text does not declare
+        bool more = false; // than are told of
     };
 
     /// Adds what the name at `begin`, one of the symbol's, would mean, or who would mean it.
@@ -221,9 +228,9 @@ private:
         const auto& refs = in.facts.refs;
         const auto length = static_cast<std::uint32_t>(name_.size());
         std::size_t uses = 0;
-        for (std::uint32_t i = 0; i < refs.size() && uses < kUsesTold; ++i) {
+        for (std::uint32_t i = 0; i < refs.size(); ++i) {
             const auto at = used_at(in, i);
-            if (!at || !holds(region.within, *at)) {
+            if (!at || !holds(region.within, *at) || goes_past(in, i, region.is_file())) {
                 continue;
             }
             const auto place = in.syntax.at(*at, *at + length);
@@ -237,11 +244,18 @@ private:
                 continue;
             }
             const auto member = far_.member_at(in.file, in.facts, *at);
+            if (member && member->of_package) {
+                continue; // that is nearer than the symbol, and stays what is meant
+            }
             if (member && !inside(region.within, member->within)) {
                 if (member->within == region.within) { // two bases of one type have it
                     add_far(in, *member);
                 }
                 continue;
+            }
+            if (uses == kUsesTold) {
+                in.more = true;
+                return;
             }
             auto& one = in.found.try_emplace(now ? now->at : *at, false).first->second;
             one = one || (region.proven && (!now || now->one) &&
@@ -301,7 +315,7 @@ private:
         const auto length = static_cast<std::uint32_t>(name_.size());
         for (std::uint32_t i = 0; i < in.facts.refs.size(); ++i) {
             const auto at = used_at(in, i);
-            if (!at || !holds(within, *at)) {
+            if (!at || !holds(within, *at) || goes_past(in, i, false)) {
                 continue;
             }
             const auto place = in.syntax.at(*at, *at + length);
@@ -364,8 +378,10 @@ private:
                        ? !runs
                        : runs && context != RefContext::write;
         }
-        if (analysis::extract::named_by_arity(language)) {
-            return runs && takes_what_is_passed(in, ref);
+        if (analysis::extract::named_by_arity(language)) { // `length([1])` is no `length/2`
+            const auto passed = context == RefContext::call ? in.facts.refs.passed(ref)
+                                                            : std::optional<std::uint8_t>(0);
+            return (runs || kind_ == DefKind::macro) && (!passed || can_take_any(*passed));
         }
         if (of_a_type || (context == RefContext::decorate && language != "python")) {
             return !runs;
@@ -374,15 +390,17 @@ private:
                                              : !runs || context != RefContext::write;
     }
 
-    /// `length([1])` is no `length/2`; also true where one of the two is not told.
-    bool takes_what_is_passed(const File& in, std::uint32_t ref) const {
-        const auto takes = subject_.facts->arguments_of(subject_.def);
-        const auto passed = in.facts.refs.passed(ref);
-        if (in.facts.refs.context[ref] != RefContext::call) {
-            return takes.starts_with('0'); // a variable, or a call of nothing
-        }
-        return !passed || takes.empty() || takes.find('-') != std::string_view::npos ||
-               takes == std::to_string(*passed);
+    bool can_take_any(unsigned passed) const {
+        return std::ranges::any_of(all_, [&](const DefinedIn& of) { return can_take(of, passed); });
+    }
+
+    /// Whether call `ref` passes what the symbol does not take, and so goes on to what it meant:
+    /// Kotlin looks farther out then, and in C++ all at the top of a file are overloads.
+    bool goes_past(const File& in, std::uint32_t ref, bool top) const {
+        const auto passed = in.facts.language == "kotlin" || (in.facts.language == "cpp" && top)
+                                ? in.facts.arity->passes(ref)
+                                : std::nullopt;
+        return passed && analysis::extract::callable(kind_) && !can_take_any(*passed);
     }
 
     const IndexSnapshot& snap_;
@@ -392,6 +410,7 @@ private:
     std::string_view old_name_;
     std::uint32_t length_ = 0;
     DefinedIn subject_;
+    std::vector<DefinedIn> all_; // that, its other declarations, and what is renamed with it
     DefKind kind_ = DefKind::function;
 };
 
@@ -427,7 +446,7 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
     for (auto& [file, regions] : names.regions()) {
         files[file].regions = std::move(regions);
     }
-    const Search search(snap, node, name, scan, names);
+    const Search search(snap, nodes, name, scan, names);
     bool late = false;
     for (const auto& [file, asked] : files) {
         const auto& record = *snap.files()[file];
@@ -437,11 +456,13 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
         const bool may = analysis::extract::may_have(record.extracted->beside().words, name);
         const bool enough = out.declared.size() >= kUsesTold;
         if (asked.begins.empty() && (!may || enough)) {
+            out.more = out.more || may;
             continue;
         }
         late = late || search.expired();
         // Of a file that nobody has the time to open, the words that it was indexed with.
-        const bool read = late ? !may : search.read(file, asked, out);
+        const bool read = late ? !may && !search.is_seen_unwritten(file, asked, {})
+                               : search.read(file, asked, out);
         if (!read) {
             out.unread.push_back(file);
         }

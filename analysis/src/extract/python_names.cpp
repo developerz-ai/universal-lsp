@@ -348,10 +348,13 @@ std::uint32_t class_seen_from(const FileFacts& facts, std::uint32_t at, std::uin
     // In the order of the text, and none in another: the last above it, if that is in the class.
     const auto& at_text = facts.literals.range;
     const auto begin = [](const Range& r) { return r.bytes.begin; };
-    auto k = std::ranges::upper_bound(at_text, at, {}, begin) - at_text.begin();
     const auto from = facts.defs.range[def].bytes.begin;
-    while (at != kNone && k-- > 0 && at_text[static_cast<std::size_t>(k)].bytes.begin >= from) {
-        const auto row = static_cast<std::size_t>(k);
+    auto row = at == kNone
+                   ? 0U
+                   : static_cast<std::size_t>(std::ranges::upper_bound(at_text, at, {}, begin) -
+                                              at_text.begin());
+    while (row > 0 && at_text[row - 1].bytes.begin >= from) {
+        --row;
         if (facts.str(facts.literals.label[row]) == kPastClass) {
             return at < at_text[row].bytes.end ? kNone : def;
         }

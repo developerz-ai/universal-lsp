@@ -41,11 +41,12 @@ struct NewName {
 };
 
 /// What `name` makes of the definition `row`, which stands by its name at `places`, as do its uses
-/// and what is renamed with it; nullopt for a name like any other. Reads the file of `row` as it
+/// and what is renamed with it; nothing for a name like any other. One alone where it may not be
+/// meant, else all: who means the one has not said so of the next. Reads the file of `row` as it
 /// would be, and for what Python makes of a private name the files that may write that.
-std::optional<NewName> new_name(const IndexSnapshot& snap, analysis::index::Row row,
-                                std::string_view name, std::span<const SitePlace> places,
-                                const NameScan& scan);
+std::vector<NewName> new_name(const IndexSnapshot& snap, analysis::index::Row row,
+                              std::string_view name, std::span<const SitePlace> places,
+                              const NameScan& scan);
 
 } // namespace ulsp::indexer
 

@@ -771,7 +771,8 @@ by `rename` and by an editor:
 A word of the language, a constructor's name and one that a use of Go or Python no longer sees are final.
 For the others `keep` says that it is meant, with the line of the definition, for somebody may want `label`
 to be the `toString` of its type, or with the lines that are listed (`_Till__open`, and Dart's, whose `part`
-sees it). An editor has no `keep`, and refuses.
+sees it). A name may say two of these, `__len__` for a method that code calls `_Till__open`: each is told,
+and kept, by itself. An editor has no `keep`, and refuses.
 
 **The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
 too ``:
@@ -781,14 +782,17 @@ too ``:
   import in sight of a place where the new name is written, `fetch(fetch)`
   (`engine/src/index/taken_names.hpp`); a member that a type around that place has from what it is built on,
   `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
-  namespace has (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
+  namespace has, and in Java and Kotlin what the file's own package has, which is nearer than an
+  `import till.*`, all of it whether that file writes the name or not (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
   same type, or of one that is proven to be above or below it, which would override or be overridden; what
   another file of the same package has in Go, Java, Kotlin, Scala and C#; and a member of the type that an
   extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
   the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
   own beside a `load` that becomes `fetch`: see below. Choose another name, or rename that one first.
   `allow_heuristic` is about guesses and does not pass it, nor does `keep` of a file or a directory. Its own
-  line does, `keep: ["main.py:4"]`: it says that this is meant.
+  line does, `keep: ["main.py:4"]`, as each line of these two lists does: it says that this is meant. A use
+  of the symbol on that very line then stays as it is too, as everywhere with `keep`, and is listed. Of
+  more than 60 uses in one place the answer says that there are more, and no `keep` passes those.
 - **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
   of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
   another directory: a project has the examples and the tests of several programs, and most of these are no
@@ -801,7 +805,9 @@ the other places that open its namespace; the files of its package in Go, Java, 
 file of Ruby for what stands at the top of one; who imports it by name; and who takes all that a file has,
 `from till import *`, `import till.*`, `#include "till.h"`, `using Till;`. A use in a class with a base that
 is not indexed, or in a block of Kotlin or Ruby, may be a member of that: it is one that `may stand beside
-it`. A file that uses the name nowhere says nothing, and nothing is told of it.
+it`. A call that passes a number of arguments that the definition does not take goes on to what it meant,
+and nothing is told of it: in Elixir and Erlang, where `length/1` and `length/2` are two functions, in
+Kotlin, and in C++ at the top of a file.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
 Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).

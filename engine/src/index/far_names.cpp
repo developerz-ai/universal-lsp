@@ -43,6 +43,12 @@ bool hides_by_name(std::string_view language) {
     return speech(language) == speech("c") || one_of(language, {"java", "csharp", "scala"});
 }
 
+/// Whether what other files of its package have at their top is nearer to a file than what it takes
+/// from another package by a star. In Scala it is farther.
+bool packages_win(std::string_view language) {
+    return one_of(language, {"java", "kotlin"});
+}
+
 /// Whether an import that binds no name takes all that the file has, or the namespace.
 bool takes_all(std::string_view language) {
     return speech(language) == speech("c") ||
@@ -105,11 +111,21 @@ FarNames::FarNames(const IndexSnapshot& snap, std::span<const std::uint32_t> nod
         }
     }
     for (const Row row : snap.exact(name)) {
-        const Row in = t.name(row) == name && snap.row_node(row) != kNoIndex
-                           ? container_of(snap, row)
-                           : SymbolTable::kNoRow;
-        if (in != SymbolTable::kNoRow &&
-            speech(t.language(row)) == speech(t.language(rows_.front()))) {
+        if (t.name(row) != name || snap.row_node(row) == kNoIndex ||
+            speech(t.language(row)) != speech(t.language(rows_.front()))) {
+            continue;
+        }
+        const Row in = container_of(snap, row);
+        const auto& defs = facts_of(row).defs;
+        const auto def = snap.row_def(row);
+        if (in == SymbolTable::kNoRow) {
+            const bool shut = defs.visibility[def] == Visibility::file ||
+                              defs.visibility[def] == Visibility::private_; // `private fun`
+            if (defs.parent[def] == analysis::extract::kNone && !shut &&
+                (defs.modifiers[def] & modifier::receiver) == 0 && packages_win(t.language(row))) {
+                tops_.push_back(row);
+            }
+        } else {
             named_[scopes_.key(in)].push_back(
                 {row, in, names_type(facts_of(in).defs.kind[snap.row_def(in)])});
         }
@@ -160,7 +176,7 @@ std::optional<FarNames::Member> FarNames::in_scope(const TypeScopes::Around& sco
         const bool hides =
             side == SideBySide::hidden || (!own && hides_by_name(t.language(each.row)));
         if (side != SideBySide::apart && (!out || (proven && hides && !out->one))) {
-            out = Member{each.row, scope.within, proven && hides};
+            out = Member{.row = each.row, .within = scope.within, .one = proven && hides};
         }
     };
     const auto visibility = [&](Row row) {
@@ -203,7 +219,7 @@ std::optional<FarNames::Member> FarNames::in_scope(const TypeScopes::Around& sco
 
 std::optional<FarNames::Member> FarNames::member_at(std::uint32_t file, const FileFacts& facts,
                                                     std::uint32_t at) {
-    if (named_.empty()) {
+    if (named_.empty() && tops_.empty()) {
         return std::nullopt;
     }
     const bool members = implicit_self(facts.language);
@@ -212,6 +228,30 @@ std::optional<FarNames::Member> FarNames::member_at(std::uint32_t file, const Fi
         auto found = in_scope(scope, file, at, members, own);
         if (found || own) {
             return found;
+        }
+    }
+    return in_package(file, facts);
+}
+
+std::optional<FarNames::Member> FarNames::in_package(std::uint32_t file, const FileFacts& facts) {
+    const auto& t = snap_.symbols();
+    const auto beside = [&](Row row) {
+        return facts_of(row).package == facts.package &&
+               directory_of(t.path(row)) == directory_of(snap_.files()[file]->path);
+    };
+    if (tops_.empty() || !packages_win(facts.language) || beside(rows_.front())) {
+        return std::nullopt; // of its own package index/taken_beside.hpp tells
+    }
+    for (const Row row : tops_) {
+        const auto side = side_by_side(defined(rows_.front()), defined(row));
+        // No code of Java calls a function of Kotlin by its bare name.
+        const bool seen = t.language(row) == facts.language ||
+                          names_type(facts_of(row).defs.kind[snap_.row_def(row)]);
+        if (seen && snap_.row_file(row) != file && beside(row) && side != SideBySide::apart) {
+            return Member{.row = row,
+                          .within = kWhole,
+                          .one = side == SideBySide::hidden,
+                          .of_package = true};
         }
     }
     return std::nullopt;

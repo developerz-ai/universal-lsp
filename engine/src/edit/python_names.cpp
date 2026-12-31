@@ -18,24 +18,25 @@ PythonNames::PythonNames(const analysis::extract::FileFacts& facts, std::string_
     const auto& im = facts.imports;
     for (std::uint32_t row = 0; row < im.size(); ++row) {
         const auto spec = facts.str(im.spec[row]);
-        const auto module =
+        const auto found =
             python_path(spec.starts_with('.') ? path : std::string_view{},
                         spec.starts_with('.') ? std::string(spec) : "." + std::string(spec));
-        if (!module) {
+        if (!found) {
             continue;
         }
+        const std::string& module = *found;
         for (auto k = im.first_bound[row]; k < im.first_bound[row] + im.bound_count[row]; ++k) {
             const auto name = facts.str(im.bound_names[k]);
             const auto taken = facts.str(im.exported_names[k]);
             if (!taken.empty()) { // `from app import core as c`
-                packages_.emplace_back(name, module->empty() ? std::string(taken)
-                                                             : *module + "/" + std::string(taken));
+                packages_.emplace_back(name, module.empty() ? std::string(taken)
+                                                            : module + "/" + std::string(taken));
             } else if (const auto first = name.substr(0, name.find('.'));
                        spec == first || spec.starts_with(std::string(first) + ".")) {
                 packages_.emplace_back(first, first);
-                loaded_.push_back(*module);
+                loaded_.push_back(module);
             } else { // `import app.core as c`
-                packages_.emplace_back(name, *module);
+                packages_.emplace_back(name, module);
             }
         }
     }

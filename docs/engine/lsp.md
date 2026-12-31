@@ -327,6 +327,10 @@ typed a moment ago is renamed as any other, from its definition or from a use. A
 open text no longer has, or has by another name, is not left behind while its uses are written: that is
 refused.
 
+A parameter is renamed with the calls that name it, in the buffers and in the files, by whatever name
+the function has there: `from .m import area as ar` in a package makes each `ar(w=2)` a call of it.
+Ruby's `area(w:)`, which hands on the variable of that name, becomes `area(width: w)`.
+
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 a site whose text is no longer the old name, a place asked at that means another of the name (one

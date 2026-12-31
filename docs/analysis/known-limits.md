@@ -849,6 +849,8 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **Ruby: a label in quotes**, `area('w': 1)`, where the parameter `w:` is renamed. Of `area(w: 1)`,
+  `area(:w => 1)` and `area(w:)` each is written or asked about.
 - **C#: `new { till.Level }`** makes a member called `Level`. A rename writes `new { till.Drawer }`,
   and who reads the member finds none. `new { Level }` keeps its own, as `new { Level = Drawer }`.
 - **C#: `[Shop.Audit]`**, an attribute by its short name behind its namespace. `[Audit]` is renamed, and

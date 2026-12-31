@@ -23,7 +23,7 @@ foreach(suite contract header_language locals navigation syntax positions increm
 endforeach()
 target_sources(engine_lsp_locals_test PRIVATE
     lsp_label_rename_test.cpp lsp_local_rename_test.cpp lsp_type_constant_rename_test.cpp
-    lsp_type_rename_test.cpp)
+    lsp_type_rename_test.cpp lsp_unsaved_labels_test.cpp)
 target_sources(engine_lsp_navigation_test PRIVATE
     lsp_block_heads_test.cpp lsp_completion_scope_test.cpp lsp_constructor_test.cpp
     lsp_file_rename_test.cpp lsp_fixed_name_test.cpp

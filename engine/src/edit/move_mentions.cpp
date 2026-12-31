@@ -2,6 +2,7 @@
 // build file lists, a page links to.
 #include "edit/made_paths.hpp"
 #include "edit/move_leads.hpp"
+#include "edit/move_subjects.hpp"
 #include "edit/python_names.hpp"
 #include "edit/text_places.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -16,63 +17,6 @@
 
 namespace ulsp::edit::detail {
 namespace {
-
-std::string_view without_ending(std::string_view path) {
-    const auto name = name_of(path);
-    const auto dot = name.rfind('.');
-    return dot == std::string_view::npos || dot == 0
-               ? path
-               : path.substr(0, path.size() - name.size() + dot);
-}
-
-/// `path` below the directory that its language reads a module's name from, as far as its own
-/// says: `app/till` for `src/app/till`, and in Lua for `lua/app/till` and `kit.nvim/lua/app/till`.
-std::string_view module_below(std::string_view path, bool lua) {
-    if (lua) {
-        const auto at = ("/" + std::string(path)).rfind("/lua/");
-        if (at != std::string::npos) {
-            return path.substr(at + 4);
-        }
-    }
-    return path.starts_with("src/") ? path.substr(4) : path;
-}
-
-std::string dotted(std::string_view path) {
-    std::string out(path);
-    std::ranges::replace(out, '/', '.');
-    return out;
-}
-
-/// One thing that moves, by the names it has.
-struct Subject {
-    enum class Module : std::uint8_t { none, python, lua };
-
-    bool file = true; // else a directory
-    std::string path; // where it is now
-    std::string bare; // without its ending; `src/till` of `src/till/index.ts` too
-    std::string word; // what every mention of it has
-    Module of = Module::none;
-    /// `app.till`; one word for a directory alone: "till" is any word, and "app.till" of app/ is
-    /// not.
-    std::string module;
-};
-
-Subject subject_of(const std::string& path, bool file, Subject::Module of) {
-    Subject out{file, path, std::string(file ? without_ending(path) : path), {}, of, {}};
-    const auto stem = name_of(out.bare);
-    if (file &&
-        (stem == "index" || stem == "__init__" || (stem == "init" && of == Subject::Module::lua))) {
-        out.bare = out.bare.substr(0, out.bare.rfind('/')); // of the root: as it is
-    }
-    out.word = name_of(out.bare);
-    if (of != Subject::Module::none) {
-        out.module = dotted(module_below(out.bare, of == Subject::Module::lua));
-        if (file && out.module.find('.') == std::string::npos) {
-            out.module.clear();
-        }
-    }
-    return out;
-}
 
 bool is_quote(char c) {
     return c == '"' || c == '\'' || c == '`';
@@ -99,13 +43,27 @@ std::string_view given_next(std::string_view behind) {
     };
     behind.remove_prefix(1);
     skip(", \t\r\n");
-    constexpr std::string_view named = "package=";
-    behind.remove_prefix(behind.starts_with(named) ? named.size() : 0);
+    constexpr std::string_view named = "package";
+    if (behind.starts_with(named)) {
+        behind.remove_prefix(named.size());
+        skip("= \t");
+    }
     if (behind.empty() || !is_quote(behind.front())) {
         return {};
     }
     const auto end = behind.find(behind.front(), 1);
     return end == std::string_view::npos ? std::string_view{} : behind.substr(1, end - 1);
+}
+
+/// Whether the string whose quote ends `before` is what a function takes a module by its name from:
+/// `till` is any word elsewhere.
+bool is_loaded(std::string_view before) {
+    before.remove_suffix(std::min<std::size_t>(before.size(), 1));
+    before = before.substr(0, before.find_last_not_of(" \t\r\n") + 1); // npos + 1 is 0
+    return std::ranges::any_of(std::initializer_list<std::string_view>{"import_module(",
+                                                                       "__import__(", "run_module(",
+                                                                       "patch("},
+                               [&](std::string_view call) { return before.ends_with(call); });
 }
 
 /// `File.expand_path("../src/till", __FILE__)`: the string is a path from the file itself.
@@ -171,6 +129,9 @@ private:
     bool read_for(const Subject& subject, const SearchedFile& file, const Of& of,
                   std::set<std::uint32_t>& told) {
         const auto text = file.text;
+        if (!subject.only_below.empty() && !file.path.starts_with(subject.only_below + "/")) {
+            return true;
+        }
         LineAt line(text);
         auto next = text.find(subject.word);
         while (next != std::string_view::npos) {
@@ -231,8 +192,13 @@ private:
                    (of.names().say(token, subject.bare) ||
                     of.names().say(token, module_below(subject.bare, false)));
         }
+        if (subject.file && subject.of == Subject::Module::python && in_quotes &&
+            is_of(token, subject.module) && is_loaded(text.substr(0, begin))) {
+            return true;
+        }
         return says(token, of.path, subject, in_quotes, text.substr(end)) ||
-               (facts != nullptr && imports(token, of.path, *facts, subject));
+               (facts != nullptr && subject.only_below.empty() &&
+                imports(token, of.path, *facts, subject));
     }
 
     /// Whether `token` of the file at `path` is a way to say `subject`; `behind` is the text that
@@ -280,8 +246,9 @@ private:
         if (!is_of(name, subject.module)) {
             return false;
         }
-        if (subject.module.find('.') != std::string::npos) {
-            return true;
+        const bool parted = subject.module.find('.') != std::string::npos;
+        if (subject.file || parted) {
+            return parted;
         }
         const auto rest = name.substr(std::min(subject.module.size() + 1, name.size()));
         const auto below = subject.path + "/" + std::string(rest.substr(0, rest.find('.')));
@@ -395,27 +362,6 @@ private:
     MovePlan& plan_;
 };
 
-/// What a name with dots in it, of the file or directory at `path`, is.
-Subject::Module module_of(const indexer::IndexSnapshot& snap, std::string_view path, bool file) {
-    const auto by_ending = [](std::string_view each) {
-        return each.ends_with(".py")    ? Subject::Module::python
-               : each.ends_with(".lua") ? Subject::Module::lua
-                                        : Subject::Module::none;
-    };
-    if (file) {
-        return by_ending(path);
-    }
-    const auto in_it = std::string(path) + "/";
-    for (const auto& each : snap.files()) {
-        if (each->path.starts_with(in_it)) {
-            if (const auto of = by_ending(each->path); of != Subject::Module::none) {
-                return of;
-            }
-        }
-    }
-    return Subject::Module::none;
-}
-
 } // namespace
 
 void tell_links(const std::vector<WorkspaceLink>& links, const MoveRequest& request,
@@ -439,23 +385,11 @@ void find_mentions(
     const std::vector<WorkspaceLink>& links, const MoveRequest& request,
     const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
     const std::function<bool()>& expired, MovePlan& plan) {
-    std::vector<Subject> subjects;
-    for (const auto& move : request.moves) {
-        const bool file = snap.file_index(move.from).has_value();
-        subjects.push_back(subject_of(move.from, file, module_of(snap, move.from, file)));
-        if (file && move.from.ends_with(".scss") && name_of(move.from).starts_with('_')) {
-            auto partial = subjects.back(); // which is said without its `_`
-            partial.word.erase(0, 1);
-            partial.bare.erase(partial.bare.size() - name_of(partial.bare).size(), 1);
-            subjects.push_back(std::move(partial));
-        }
-    }
-    const auto shortest = std::ranges::min_element(
-        subjects, {}, [](const Subject& each) { return each.word.size(); });
-    if (shortest == subjects.end()) {
+    auto subjects = subjects_of(snap, request.moves);
+    if (subjects.empty()) {
         return; // nothing moves
     }
-    plan.mention_word = shortest->word;
+    plan.mention_word = subjects.front().word;
     Search search(layouts, links, std::move(subjects), request.mentions, expired, plan);
     const auto files = snap.files();
     auto edited = plan.files.begin(); // by file, as those are
@@ -473,7 +407,11 @@ void find_mentions(
             try {
                 const auto text =
                     workspace::read_text_beneath(root, core::path_from_utf8(file.path));
-                searched = !text || search.read({file.path, *text, &facts(f)}, written);
+                if (text) {
+                    searched = search.read({file.path, *text, &facts(f)}, written);
+                } else { // it is gone, or behind a link by now
+                    ++plan.unsearched;
+                }
             } catch (const core::Error&) { // it cannot be read, which is told as one not searched
                 ++plan.unsearched;
             }

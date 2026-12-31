@@ -21,7 +21,7 @@ struct WorkspaceLinks {
     std::vector<WorkspaceLink> all; // those that lead to something of the workspace
     /// The directories that a write was staged in.
     std::vector<std::string> stagings;
-    bool unread = false; // the time was up before every directory was looked at
+    bool unread = false; // the time was up before the last directory, or one cannot be read
 };
 
 /// Not those in node_modules: whoever fills it makes them again.

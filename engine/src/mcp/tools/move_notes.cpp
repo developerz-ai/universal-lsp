@@ -122,7 +122,7 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
                 core::counted(plan.unsearched, "file") + " not searched\n");
     }
     if (plan.links_unread) {
-        out.say("the search for symbolic links to it stopped early\n");
+        out.say("not every directory was searched for symbolic links to it\n");
     }
     out.say(
         "not searched for it: ignored files, binary ones (UTF-16 is to git), files over 4 MiB, and "

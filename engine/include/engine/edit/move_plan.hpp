@@ -118,7 +118,7 @@ struct MovePlan {
     std::string mention_word;
     /// Files that no index reads and that have its name in them, with the reason as `code`.
     std::vector<PathMention> not_read;
-    /// Files not searched for them when the time was up.
+    /// Files not searched for them: the time was up, or their text was not to be had.
     std::size_t unsearched = 0;
     /// Not every directory was looked at for symbolic links to what moves, and for these: the
     /// directories that a write was staged in, of a call at work or of one that was stopped.

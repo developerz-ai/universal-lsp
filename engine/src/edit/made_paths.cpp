@@ -50,8 +50,19 @@ std::size_t closes(std::string_view rest) {
         }
         return end;
     }
-    const auto end = rest.find(rest.starts_with("%(") ? ")s" : "}");
-    return end == std::string_view::npos ? end : end + (rest.starts_with("%(") ? 2 : 1);
+    if (rest.starts_with("%(")) {
+        const auto end = rest.find(")s");
+        return end == std::string_view::npos ? end : end + 2;
+    }
+    std::size_t open = 0; // `${pick({name: key})}`
+    for (auto at = rest.find_first_of("{}"); at != std::string_view::npos;
+         at = rest.find_first_of("{}", at + 1)) {
+        open = rest[at] == '{' ? open + 1 : open - 1;
+        if (open == 0) {
+            return at + 1;
+        }
+    }
+    return std::string_view::npos;
 }
 
 } // namespace

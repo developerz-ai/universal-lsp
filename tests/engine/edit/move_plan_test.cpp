@@ -3,6 +3,7 @@
 #include "engine/edit/move_plan.hpp"
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -73,6 +74,26 @@ TEST_F(MovePlanLinks, AreNotAllReadWhenTheTimeIsUp) {
     const auto out = plan([&] { return ++asked == links; }); // the links are read first
     EXPECT_TRUE(out.links_unread);
     EXPECT_EQ(out.unsearched, 0U) << "every file had its turn";
+}
+
+// A directory that nobody may read may have one, and those beside it are found all the same.
+TEST_F(MovePlanLinks, AreNotAllReadWhereADirectoryIsShut) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root reads any";
+    }
+    const auto shut = repo() / "a_shut";
+    fs::create_directories(shut);
+    fs::permissions(shut, fs::perms::none);
+    const auto out = plan({});
+    fs::permissions(shut, fs::perms::owner_all);
+    EXPECT_TRUE(out.links_unread);
+    EXPECT_EQ(out.more_mentions, links - named);
+}
+
+// What it said there may be elsewhere now.
+TEST_F(MovePlanLinks, AFileThatIsGoneIsCountedAsNotSearched) {
+    ASSERT_TRUE(fs::remove(repo() / "go/main.go"));
+    EXPECT_EQ(plan({}).unsearched, 1U);
 }
 
 } // namespace

@@ -1008,7 +1008,7 @@ rename to src/desk/till.ts
   its own if others stay, in the order that they had (of `lamp, till, bell` that makes three: Python loads
   them in this order, and the last of two with one name has it); `import app.till` with each `app.till.`
   below it. **C and C++** includes, and the
-  `__has_include` that asks for one with the same words, **Ruby**
+  `__has_include` of a directive that asks for one with the same words, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is
   `__DIR__ . "/../dep.php"`, for PHP looks for `../dep.php` where the program was started), **Lua**
   `require` wherever it stands and `pcall(require, "app.till")`, **Sass** (a module keeps its name with
@@ -1026,7 +1026,8 @@ rename to src/desk/till.ts
 - **What names the path and is no import** is listed and not changed: `jest.mock("./till")`,
   `patch("app.till.open")`, `import_module(".till", __package__)` or with `"app"`, Lua's
   `package.loaded["app.till"]`, `File.expand_path("../src/till", __FILE__)`, a list in `CMakeLists.txt`, a
-  page, a symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`). In Python code also
+  page, a symbolic link to it (`- pkg/till.ts  a symbolic link to ../src/till.ts`; an answer says if not
+  every directory could be searched for those). `./index.ts` is looked for below its own directory. In Python code also
   `app.till.open()` below an `import app` or `from app import core as c` with `c.till`. The first 20 have
   their line, the others are named by path and line; where there are too many for that, the last are a
   number, and the word that a text search finds them by.
@@ -1038,7 +1039,8 @@ rename to src/desk/till.ts
   (`f"app.{name}"`, `"app." .. name`). What stands behind has to fit, as `.js` does. Not read: a path that is
   given in parts (`path.join(dir, "src", name)`, `os.path.join("app", "till.py")`), one whose directory is a
   variable's, `**`, `getattr(app, "till")`, `__import__("app").till`, `pkgutil`, and the name of a module in
-  the root (`"till.open"` for `till.py`).
+  the root (`"till.open"` for `till.py`) but where `import_module`, `__import__`, `run_module` or `patch`
+  takes it: one word is any word elsewhere.
 - **An import that goes through a symbolic link** to a directory (`./shared/till`, where `shared` leads to
   `common`) stops the move of `common/till.ts`: no index follows a link, so nothing could check a new text.
   Not seen: a link in `node_modules`, and one that an alias leads through.
@@ -1093,6 +1095,8 @@ Refused, with the reason and nothing written:
 - an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`), or
   that would find another by it: a package `desk/` before `desk.py`, and a `core.py` before all that is in
   a `core/` without an `__init__.py`;
+- `import app.till` whose uses have a comment in the name (`app  # ours`, and `.till` a line below): blanks
+  and line breaks there are written over, a comment is somebody's;
 - an import whose file, read again with its new text, would not parse or would lead elsewhere: with it
   each other that was to change in that file, for they are written together;
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
@@ -1149,7 +1153,8 @@ same call goes on from there.
   one runs, nobody else touches it. Without a `/proc` to read (some sandboxes) the number alone counts: if it
   is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
-  makes the answer a preview again.
+  makes the answer a preview again. So does a directory, an empty one too, and one that is at the new path by
+  then.
 - `git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
@@ -1162,6 +1167,9 @@ Not seen, and so to be looked at:
   with its directory, paths to what stays are not listed either;
 - a path with an escape of the language in it in a style, PHP, Ruby or Lua (`"./t\x69ll.rb"`): nothing
   says what it names;
+- that a new ending is of another language: `till.ts` with types in it is no `till.js`. The ending is asked
+  for by who calls, who takes the types out first;
+- that a `core.py` which comes beside a `core/` without an `__init__.py` hides what is in that from Python;
 - that git ignores the new place, where the index does not look, and that a script finds a module only
   because both stand in the workspace's root;
 - another process that moves the same files at that moment. Neither takes a file from the other: one of

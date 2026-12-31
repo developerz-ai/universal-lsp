@@ -315,6 +315,23 @@ TEST_F(ImportFilesTest, OfPythonAPackageHidesAModuleOfItsName) {
               (Paths{"app/__init__.py", "app/lamp.py", "app/till/__init__.py"}));
 }
 
+// And the file before a directory without an `__init__.py`. A file has no modules, only names.
+TEST_F(ImportFilesTest, OfPythonAModuleHidesADirectoryOfItsName) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"app.py", "app/lamp.py", "app/till.py", "app/till/open.py",
+                             "app/desk/open.py", "main.py"}) {
+        files.add(path);
+    }
+    EXPECT_EQ(named(files, "python", "main.py", "app", {"lamp"}), Paths{"app.py"});
+    EXPECT_EQ(named(files, "python", "main.py", "app.lamp"), Paths{});
+    EXPECT_EQ(named(files, "python", "app/lamp.py", ".till", {"open"}), Paths{"app/till.py"});
+    EXPECT_EQ(named(files, "python", "app/lamp.py", ".till.open"), Paths{});
+    // The dots of a relative import say the directory, whatever file is beside it.
+    EXPECT_EQ(named(files, "python", "app/lamp.py", ".", {"till"}), Paths{"app/till.py"});
+    EXPECT_EQ(named(files, "python", "app/desk/open.py", "..", {"till"}), Paths{"app/till.py"});
+    EXPECT_EQ(named(files, "python", "app/lamp.py", ".desk.open"), Paths{"app/desk/open.py"});
+}
+
 // Node refuses it, and what it says is plain all the same: a move follows it, and writes no other.
 TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
     ASSERT_TRUE(project_.set("p/package.json",

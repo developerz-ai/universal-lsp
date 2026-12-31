@@ -532,6 +532,11 @@ count as changed.
   of Python's library: `import json` in `far/json/read.py` is that one, though a program that is
   started in `far` gets the package. A folder that is a package itself is no start. A package in
   another folder is not found (`backend/app` from `jobs/run.py`).
+  - Where the root and `src/` both have the module the import may lead to either: `python -m app.use`
+    takes the one of the folder that it is started in. It is the root's for a file at the root, and
+    for one of the package there that the import speaks of.
+  - `shop.py` comes before a folder `shop/` without an `__init__.py`, and has no modules: beside it
+    `from shop import till` is a name of that file, and `shop.till` is nothing.
   - **The importer's own folder is a start where the file is run as a script**, or as a test beside
     no `__init__.py`. Whether it is, the files say, or else the import may lead to either place and
     what it gives is a guess (`PythonLead`), in the module that has it and for whoever takes it

@@ -1041,6 +1041,13 @@ just read by index. Then:
   for that: three tests of Django do, and `from app1.models import ..` has no edge there. In a folder
   without an `__init__.py` the file beside it is certain, but for a name of Python's library, a file
   with a relative import, and a module that the root has too. Pinned: `PythonRoots`.
+- **Python: a module that the root of the workspace has is the root's for a project inside it.** With
+  an `app/models.py` at the root and in `backend/`, `from app.models import Row` in
+  `backend/tests/test_row.py` is for certain the root's, also where the tests are started in `backend`.
+  To take both would make a guess of each such import where the tests are in a folder that is called
+  as the package is, `shop` in `tests`. Of 91,500 imports that the root of Django or of Home Assistant
+  answers none has the choice.
+  Pinned: `PythonRoots`, "the root's own comes first".
 - **Python: a name that two statements may give is a guess**, also where the one that is meant is
   plain to a reader: `try: from lib import run`, `except ImportError: def run()` where the library
   is never there, `if NEW: class Field` with an `else: from lib import Field`, and a value under a

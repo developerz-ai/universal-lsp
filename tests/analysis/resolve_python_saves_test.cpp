@@ -190,7 +190,18 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"src/tests/shop.py", kRun},
                     {"src/shop.py", kRun},
                     {"src/tests/use.py", "from shop import run\n" + kGo}},
-                   {{"src/tests/shop.py", ""}}}));
+                   {{"src/tests/shop.py", ""}}},
+        test::Save{"src has the module of the root too",
+                   {{"shop.py", kRun}, {"src/app/use.py", "from shop import run\n" + kGo}},
+                   {{"src/shop.py", kRun}}},
+        test::Save{"a file comes that Python takes before the folder",
+                   {{"shop/till.py", kRun}, {"use.py", "from shop.till import run\n" + kGo}},
+                   {{"shop.py", "LIMIT = 3\n"}}},
+        test::Save{"and the folder is a package from now on",
+                   {{"shop.py", "LIMIT = 3\n"},
+                    {"shop/till.py", kRun},
+                    {"use.py", "from shop.till import run\n" + kGo}},
+                   {{"shop/__init__.py", "LIMIT = 3\n"}}}));
 
 const std::string kTill = "class Till:\n    def open(self):\n        return 1\n\n\n";
 const std::string kGive = "def give() -> Till:\n    return KEPT[0]\n\n\n";

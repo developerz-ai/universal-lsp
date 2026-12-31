@@ -129,6 +129,8 @@ describe('alternativesOf', () => {
       ['^(a|b)(\\.|_NOT_BUILT$)', ['^(a)(\\.|_NOT_BUILT$)', '^(b)(\\.|_NOT_BUILT$)']],
       ['a(b(c|d)|e)', ['a(b(c|d))', 'a(e)']],
       ['a[|(]b\\|c|d', ['a[|(]b\\|c', 'd']],
+      // A `]` that comes first is one of the set.
+      ['[]|]a|b[^]|(]', ['[]|]a', 'b[^]|(]']],
       ['^engine_', ['^engine_']],
       // Repeated, the others may stand beside it; left out, it is not there.
       ['^(a|b)+$', ['^(a|b)*(a)(a|b)*$', '^(a|b)*(b)(a|b)*$']],

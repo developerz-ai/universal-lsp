@@ -22,15 +22,15 @@ describe('release manifests', () => {
     const out = join(work, 'out');
     const written = await renderManifests({ version: '1.2.3', sums, out });
     expect(written.map((p) => p.slice(out.length + 1)).sort()).toEqual([
-      'homebrew/ulsp.rb',
-      'mcp/server.json',
-      'scoop/ulsp.json',
-      'winget/DeveloperzAI.ulsp.installer.yaml',
-      'winget/DeveloperzAI.ulsp.locale.en-US.yaml',
-      'winget/DeveloperzAI.ulsp.yaml',
+      'DeveloperzAI.ulsp.installer.yaml',
+      'DeveloperzAI.ulsp.locale.en-US.yaml',
+      'DeveloperzAI.ulsp.yaml',
+      'server.json',
+      'ulsp.json',
+      'ulsp.rb',
     ]);
 
-    const formula = await Bun.file(join(out, 'homebrew/ulsp.rb')).text();
+    const formula = await Bun.file(join(out, 'ulsp.rb')).text();
     expect(formula).toContain('version "1.2.3"');
     for (const t of ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']) {
       const asset = `ulsp-${t}.tar.gz`;
@@ -40,7 +40,7 @@ describe('release manifests', () => {
     }
     expect(formula).toContain('bin.install "bin/ulsp"');
 
-    const scoop = await Bun.file(join(out, 'scoop/ulsp.json')).json();
+    const scoop = await Bun.file(join(out, 'ulsp.json')).json();
     expect(scoop.version).toBe('1.2.3');
     expect(scoop.architecture['64bit']).toEqual({
       url: 'https://github.com/developerz-ai/universal-lsp/releases/download/v1.2.3/ulsp-windows-x64.zip',
@@ -49,7 +49,7 @@ describe('release manifests', () => {
     });
 
     // The MCP registry takes a version only when the npm package names the same server.
-    const mcp = await Bun.file(join(out, 'mcp/server.json')).json();
+    const mcp = await Bun.file(join(out, 'server.json')).json();
     const npm = await Bun.file(join(REPO_ROOT, 'packages/npm/ulsp/package.json')).json();
     expect(mcp.name).toBe(npm.mcpName);
     expect(mcp.description.length).toBeLessThanOrEqual(100);
@@ -59,7 +59,7 @@ describe('release manifests', () => {
     ]);
 
     const installer = Bun.YAML.parse(
-      await Bun.file(join(out, 'winget/DeveloperzAI.ulsp.installer.yaml')).text(),
+      await Bun.file(join(out, 'DeveloperzAI.ulsp.installer.yaml')).text(),
     ) as { PackageVersion: string; Installers: Array<Record<string, string>> };
     expect(String(installer.PackageVersion)).toBe('1.2.3');
     expect(installer.Installers[0]?.InstallerSha256).toBe(hashOf('ulsp-windows-x64.zip'));

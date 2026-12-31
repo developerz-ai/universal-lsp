@@ -68,9 +68,9 @@ manage software; the channel decides how you update.
   another user gets "cannot create cache directory": `docker volume rm ulsp-cache`, it holds only an index.
 
 - **Scoop** and **winget** manifests are rendered per release over
-  `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
+  `ulsp-windows-x64.zip` and attached to the release, signed with it from 1.7.0 on; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
-  the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it as
+  the formula ([`packaging/homebrew/`](../../packaging/homebrew/ulsp.rb.tmpl)) and attaches it, signed, as
   `ulsp.rb`; `brew install developerz-ai/tap/ulsp` works once the tap exists, which fetches it from there
   ([releasing.md](releasing.md#what-only-the-owner-can-do)). A binary found in a Homebrew
   prefix is left to `brew upgrade`.

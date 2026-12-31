@@ -2,8 +2,8 @@
 /**
  * What deep.yml runs at a commit: a job for each group of scripts/lib/deep.ts, or nothing where a
  * run before this one was green on the same code. That is the usual case at a release: the deep
- * run is of main, and the tag is the release PR's commit on top of it, which changes versions and
- * prose. A run that was red, cancelled or is not over proves nothing, and all of it runs.
+ * run is of main, and the tag is the release PR's commit on top of it, which writes the version and
+ * the changelog. With anything else in between, all of it runs again (sameToDeepChecks). A run that was red, cancelled or is not over proves nothing, and all of it runs.
  *
  *   bun run scripts/release/deep-plan.ts --sha <commit>
  *

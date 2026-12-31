@@ -1,18 +1,20 @@
 #!/usr/bin/env bun
 /**
- * Package-manager manifests for one release, rendered from the signed SHA256SUMS.
+ * Package-manager manifests for one release, rendered from the sums of its archives. Each is a file
+ * of the release under its own name, and made before release.yml signs: so it is itself in the
+ * signed SHA256SUMS, and nobody can change a line of it on the release page unseen.
  *
- *   packaging/homebrew/ulsp.rb.tmpl        → <out>/homebrew/ulsp.rb
- *   packaging/scoop/ulsp.json.tmpl         → <out>/scoop/ulsp.json
- *   packaging/winget/<id>.*.yaml.tmpl      → <out>/winget/<id>.*.yaml
- *   packaging/mcp/server.json.tmpl         → <out>/mcp/server.json, for the MCP registry
+ *   packaging/homebrew/ulsp.rb.tmpl        → <out>/ulsp.rb
+ *   packaging/scoop/ulsp.json.tmpl         → <out>/ulsp.json
+ *   packaging/winget/<id>.*.yaml.tmpl      → <out>/<id>.*.yaml
+ *   packaging/mcp/server.json.tmpl         → <out>/server.json, for the MCP registry
  *
  * Two placeholders: `{{version}}` (X.Y.Z, no v) and `{{sha256:<asset>}}`, the
- * asset's line in SHA256SUMS. A sum the release lacks, or any `{{…}}` left after
+ * asset's line in the sums. A sum the release lacks, or any `{{…}}` left after
  * rendering, fails the run: a manifest with a wrong hash installs nothing, and
  * one with a literal placeholder is found by a user, not by us.
  *
- *   bun run scripts/release/manifests.ts --version 0.1.0 --sums dist/SHA256SUMS --out dist/manifests
+ *   bun run scripts/release/manifests.ts --version 0.1.0 --sums SHA256SUMS --out manifests
  */
 import { mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -76,16 +78,17 @@ export async function renderManifests(input: ManifestInput): Promise<string[]> {
   }
   const sums = parseSums(await Bun.file(input.sums).text());
   const written: string[] = [];
+  mkdirSync(input.out, { recursive: true });
   for (const dir of MANIFEST_DIRS) {
     const templates = readdirSync(join(root, 'packaging', dir)).filter((f) => f.endsWith('.tmpl'));
     if (templates.length === 0) throw new Error(`manifests: packaging/${dir} has no .tmpl files`);
-    mkdirSync(join(input.out, dir), { recursive: true });
     for (const file of templates) {
       const name = `packaging/${dir}/${file}`;
       const text = render(name, await Bun.file(join(root, name)).text(), input.version, sums);
       if (file.endsWith('.json.tmpl')) JSON.parse(text);
       if (file.endsWith('.yaml.tmpl')) Bun.YAML.parse(text);
-      const path = join(input.out, dir, file.slice(0, -'.tmpl'.length));
+      const path = join(input.out, file.slice(0, -'.tmpl'.length));
+      if (written.includes(path)) throw new Error(`manifests: two templates make ${path}`);
       await Bun.write(path, text);
       written.push(path);
     }

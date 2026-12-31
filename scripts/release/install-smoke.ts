@@ -132,33 +132,58 @@ interface UserPath {
   value: string;
 }
 
-const PATH_VALUE = ['HKCU\\Environment', '/v', 'Path'];
+const ENVIRONMENT = 'HKCU\\Environment';
+const PATH_VALUE = [ENVIRONMENT, '/v', 'Path'];
 
-/** What `reg query` prints of it; undefined where there is none. */
+/** Of what `reg query` prints of the key, the value; undefined where there is none. */
 export function parseUserPath(printed: string): UserPath | undefined {
   const [, kind, value] = /^ +Path +(REG_[A-Z_]+) *(.*?)\r?$/im.exec(printed) ?? [];
   return kind === undefined || value === undefined ? undefined : { kind, value };
 }
 
-const userPath = async () =>
-  parseUserPath((await run(['reg', 'query', ...PATH_VALUE], REPO_ROOT)).stdout);
+/**
+ * It asks for all of the key, which every user has: `reg query` of the value alone ends with 1 for a
+ * PATH that is not there and for one it could not read, and the second would then be deleted at the end.
+ */
+const userPath = async () => parseUserPath(await must(['reg', 'query', ENVIRONMENT]));
+
+/** Names the prefix in a PATH below, for the installer: a variable that Windows expands or does not. */
+const PREFIX_VARIABLE = 'ULSP_SMOKE_PREFIX';
+
+/** The PATHs that `-AddToPath` is tried on, and whether it has to add its directory to each. */
+const PATHS: ReadonlyArray<UserPath & { adds: boolean }> = [
+  // As Windows makes it: its %VAR% name another directory for whoever changes one, and are gone for
+  // good when they are written expanded.
+  { kind: 'REG_EXPAND_SZ', value: '%USERPROFILE%\\smoke;%SystemRoot%\\smoke', adds: true },
+  // The directory is there by another name; and in plain text, where nothing expands it, it is not.
+  { kind: 'REG_EXPAND_SZ', value: `%${PREFIX_VARIABLE}%\\bin`, adds: false },
+  { kind: 'REG_SZ', value: `%${PREFIX_VARIABLE}%\\bin`, adds: true },
+];
 
 /**
- * installFrom() with `-AddToPath`, on a PATH as Windows makes it: with %VAR% in it, which name
- * another directory for whoever changes one, and are gone for good when they are written expanded.
- * For a runner only: it changes the PATH of who runs it, and a kill leaves it so.
+ * installFrom() with `-AddToPath`, on each of PATHS. For a runner only: it changes the PATH of who
+ * runs it, and a kill leaves it so.
  */
-async function installOnPath(dist: string, prefix: string, version: string): Promise<string> {
+export async function installOnPath(
+  dist: string,
+  prefix: string,
+  version: string,
+): Promise<string> {
+  // Read first, and nothing is written when that fails: it is what the end puts back.
   const before = await userPath();
   const write = ({ kind, value }: UserPath) =>
     must(['reg', 'add', ...PATH_VALUE, '/t', kind, '/d', value, '/f']);
-  const had = '%USERPROFILE%\\smoke;%SystemRoot%\\smoke';
+  process.env[PREFIX_VARIABLE] = prefix;
   try {
-    await write({ kind: 'REG_EXPAND_SZ', value: had });
-    const binary = await installFrom(dist, prefix, version, ['-AddToPath']);
-    const now = await userPath();
-    if (now?.kind !== 'REG_EXPAND_SZ' || now.value !== `${had};${join(prefix, 'bin')}`)
-      throw new SmokeError(`-AddToPath made of the PATH ${had}: ${JSON.stringify(now)}`);
+    let binary = '';
+    for (const { kind, value, adds } of PATHS) {
+      await write({ kind, value });
+      binary = await installFrom(dist, prefix, version, ['-AddToPath']);
+      const now = await userPath();
+      const right = adds ? `${value};${join(prefix, 'bin')}` : value;
+      if (now?.kind !== kind || now.value !== right)
+        throw new SmokeError(`-AddToPath made of the ${kind} ${value}: ${JSON.stringify(now)}`);
+    }
     return binary;
   } finally {
     await (before ? write(before) : must(['reg', 'delete', ...PATH_VALUE, '/f']));

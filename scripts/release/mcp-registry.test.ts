@@ -10,25 +10,44 @@ const parsed = async (name: string) =>
   Bun.YAML.parse(await Bun.file(`${REPO_ROOT}/.github/workflows/${name}`).text());
 const workflow = (await parsed('mcp-registry.yml')) as {
   on: Record<string, unknown>;
-  jobs: { publish: { steps: Array<{ name?: string; run?: string }> } };
+  jobs: {
+    publish: { steps: Array<{ name?: string; run?: string; env?: Record<string, string> }> };
+  };
 };
-const script = workflow.jobs.publish.steps.find((step) => step.name === 'Publish')?.run ?? '';
+const step = workflow.jobs.publish.steps.find(({ name }) => name === 'Publish');
 
-/** The step at `tag`, when the release's server.json says `version`. */
-async function publish(tag: string, version: string, { publishExit = 0, pulled = false } = {}) {
+/**
+ * The step at `tag`, when the release's server.json says `version`. `made` is the one that was signed,
+ * and `signed` what minisign says that the signature is of.
+ */
+async function publish(
+  tag: string,
+  version: string,
+  {
+    publishExit = 0,
+    pulled = false,
+    made = `{"version":"${version}"}`,
+    signed = `ulsp ${tag} SHA256SUMS`,
+  } = {},
+) {
   using scratch = scratchDir('ulsp-mcp-registry-');
   const stub = async (name: string, body: string) => {
     await Bun.write(`${scratch.dir}/${name}`, `#!/bin/sh\n${body}\n`);
     chmodSync(`${scratch.dir}/${name}`, 0o755);
   };
-  // `release download` writes where `--output` says, and nowhere else.
+  const sum = new Bun.CryptoHasher('sha256').update(made).digest('hex');
+  // `release download` writes where `--dir` says, and nowhere else.
   await stub(
     'gh',
     `echo "gh $1 $2 $3" >>"${scratch.dir}/calls"
 [ "$2" != view ] || { echo ${pulled}; exit 0; }
-while [ $# -gt 0 ]; do [ "$1" != --output ] || out=$2; shift; done
-printf '{"version":"${version}"}' >"$out"`,
+while [ $# -gt 0 ]; do [ "$1" != --dir ] || out=$2; shift; done
+mkdir -p "$out"
+printf '{"version":"${version}"}' >"$out/server.json"
+echo '${sum}  server.json' >"$out/SHA256SUMS"
+echo signature >"$out/SHA256SUMS.minisig"`,
   );
+  await stub('minisign', `echo '${signed}'`);
   // `publish` reads the file it is handed, its last argument.
   await stub(
     'mcp-publisher',
@@ -38,11 +57,12 @@ for file; do :; done
 cp "$file" "${scratch.dir}/published" || exit 9
 exit ${publishExit}`,
   );
-  const done = await run(['bash', '-e', '-c', script], scratch.dir, {
+  const done = await run(['bash', '-e', '-c', step?.run ?? 'exit 99'], scratch.dir, {
     ...process.env,
     PATH: `${scratch.dir}:${process.env.PATH}`,
     RUNNER_TEMP: scratch.dir,
     GITHUB_REPOSITORY: 'owner/repo',
+    MINISIGN_PUBKEY: step?.env?.MINISIGN_PUBKEY,
     TAG: tag,
   });
   const read = async (name: string) => {
@@ -94,6 +114,19 @@ describe('mcp-registry.yml', () => {
     const { code, calls } = await publish('v1.5.2', '1.5.1');
     expect(code).not.toBe(0);
     expect(calls).not.toContain('publisher');
+  });
+
+  it('publishes only what the release key signed: the entry says which npm package is ours', async () => {
+    for (const forged of [
+      { made: '{"version":"1.7.0","packages":["ours"]}' },
+      { signed: 'ulsp v1.6.0 SHA256SUMS' },
+    ]) {
+      const { code, calls } = await publish('v1.7.0', '1.7.0', forged);
+      expect({ forged, failed: code !== 0 }).toEqual({ forged, failed: true });
+      expect(calls).not.toContain('publisher');
+    }
+    const key = (await Bun.file(`${REPO_ROOT}/packaging/minisign.pub`).text()).split('\n')[1];
+    expect(step?.env?.MINISIGN_PUBKEY).toBe(key as string);
   });
 
   it('takes a stable engine tag only', async () => {

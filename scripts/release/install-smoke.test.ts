@@ -7,6 +7,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import {
   installFrom,
+  installOnPath,
   PACKAGES,
   PUBLISHED,
   parseUserPath,
@@ -77,9 +78,30 @@ describe('install-smoke.ts', () => {
       },
     );
     expect(parseUserPath(printed('    Path    REG_SZ    '))).toEqual({ kind: 'REG_SZ', value: '' });
-    expect(
-      parseUserPath('ERROR: The system was unable to find the specified key.'),
-    ).toBeUndefined();
+    const others =
+      '    TEMP    REG_EXPAND_SZ    %USERPROFILE%\\Temp\r\n    PathX    REG_SZ    C:\\x';
+    expect(parseUserPath(printed(others))).toBeUndefined();
+    expect(parseUserPath(printed(`${others}\r\n    PATH    REG_SZ    C:\\a`))?.value).toBe('C:\\a');
+  });
+
+  it('writes no PATH when it cannot read the one there is: it has to put that back', async () => {
+    using scratch = scratchDir('ulsp-install-smoke-test-');
+    const calls = join(scratch.dir, 'calls');
+    const reg = join(scratch.dir, 'reg');
+    await Bun.write(
+      reg,
+      `#!/bin/sh\necho "$1" >> '${calls}'\necho 'Access is denied.' >&2\nexit 1\n`,
+    );
+    chmodSync(reg, 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${scratch.dir}:${path}`;
+    try {
+      const done = installOnPath(scratch.dir, join(scratch.dir, 'prefix'), '1.2.3');
+      await expect(done).rejects.toThrow('Access is denied.');
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(await Bun.file(calls).text()).toBe('query\n');
   });
 
   it('installs packages in images pinned by digest', () => {

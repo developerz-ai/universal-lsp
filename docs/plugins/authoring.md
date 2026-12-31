@@ -411,7 +411,8 @@ plugin's query loads:
 - `@local.hoisted` on a name or pattern: what it binds is visible in the whole
   `@local.scope.function` around it, whatever block it is in: JavaScript's `var`. Names bound in a
   scope inside the pattern stay there. With no such scope around, the file has it.
-- `@local.outside` on a part of a scope that is read before it is entered: a default value.
+- `@local.outside` on a part of a scope that is read before it is entered: a default value, the
+  bases of a class. What the body of a class around it binds is seen from there.
 - `@local.leak` with a `from`/`to` scope: past the end of the leak the names are the scope's around
   too. Swift's `guard let`.
 - `@local.outer`, `@local.file` on a name: in this scope it is the enclosing scope's, or the file's.

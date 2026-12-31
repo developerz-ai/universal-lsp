@@ -52,3 +52,15 @@ def taken(‹ta›kinds, ‹tl›lib, ‹tm›deep):
     from ..deep import kinds as another
     import lib.deep as far, os.deep
     return ‹ta›kinds, ‹tl›lib, ‹tm›deep, other, another, far
+
+def berth(‹ba›size, ‹bb›kind):
+    class ‹bc›Box(‹ba›size):
+        ‹bd›size = 1
+        ‹be›kind = int
+        def close(self, ‹bf›n=‹bd›size, ‹bg›m: ‹be›kind = 3) -> ‹be›kind:
+            return ‹bf›n, ‹bg›m, ‹ba›size
+        every = [‹bi›x + ‹ba›size for ‹bi!›x in range(‹bd›size) if ‹bb›kind]
+        later = lambda self, ‹bl›n=‹bd›size: ‹bl›n + ‹ba›size
+        class Small(‹bd›size, metaclass=‹be›kind):
+            low = ‹ba›size
+    return ‹bc›Box, ‹bb›kind

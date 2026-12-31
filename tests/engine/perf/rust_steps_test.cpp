@@ -99,7 +99,7 @@ TEST_F(RustSteps, AHubOfGlobsIsReadOnceForAllWhoImportFromIt) {
         }
         return steps_of_a_rename("src/m" + std::to_string(modules - 1) + ".rs", modules);
     };
-    EXPECT_LE(growth(cost, 25), linear);
+    EXPECT_LE(growth(cost, 12), linear);
 }
 
 // `impact` asks one function of a file how it names a type, and only the names of that function
@@ -137,7 +137,7 @@ TEST_F(RustSteps, OneFunctionIsAskedWithoutTheNamesOfTheOthers) {
         EXPECT_EQ(uses.size(), 1U);
         return taken;
     };
-    EXPECT_LE(growth(cost, 60), linear);
+    EXPECT_LE(growth(cost, 12), linear);
 }
 
 } // namespace

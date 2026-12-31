@@ -10,10 +10,9 @@
 #include "analysis/resolve/python_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "word_table.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -24,22 +23,6 @@
 
 namespace ulsp::analysis::resolve {
 namespace {
-
-/// The words of `text`, which is asked once for every import of a file, of each file that a
-/// question looks at: they are searched by halves.
-template <std::size_t N>
-consteval std::array<std::string_view, N> words(std::string_view text) {
-    std::array<std::string_view, N> out;
-    for (auto& word : out) {
-        word = text.substr(0, text.find(' '));
-        text.remove_prefix(std::min(word.size() + 1, text.size()));
-    }
-    return out;
-}
-
-consteval std::size_t count(std::string_view text) {
-    return static_cast<std::size_t>(std::ranges::count(text, ' ')) + 1;
-}
 
 /// The modules of Python's own library.
 constexpr std::string_view kLibraryText =
@@ -63,7 +46,7 @@ constexpr std::string_view kLibraryText =
     "tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing "
     "unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg "
     "winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo";
-constexpr auto kLibrary = words<count(kLibraryText)>(kLibraryText);
+constexpr auto kLibrary = word_table<word_count(kLibraryText)>(kLibraryText);
 static_assert(std::ranges::is_sorted(kLibrary), "searched by halves");
 
 /// Those that Python has before it looks for any file: built in, or read as it starts. No time.py
@@ -71,7 +54,7 @@ static_assert(std::ranges::is_sorted(kLibrary), "searched by halves");
 constexpr std::string_view kLoadedText =
     "abc atexit builtins codecs encodings errno faulthandler gc genericpath io itertools "
     "marshal os posix posixpath site stat sys time zipimport";
-constexpr auto kLoaded = words<count(kLoadedText)>(kLoadedText);
+constexpr auto kLoaded = word_table<word_count(kLoadedText)>(kLoadedText);
 static_assert(std::ranges::is_sorted(kLoaded), "searched by halves");
 
 } // namespace

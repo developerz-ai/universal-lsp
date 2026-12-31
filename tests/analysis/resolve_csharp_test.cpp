@@ -130,10 +130,12 @@ TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThat
     };
     const auto plain = of("");
     const auto aliased = of("  using A = C;\n");
+    const auto elsewhere = of("}\nnamespace Far {\n  using A = C;\n}\nnamespace App {\n");
     for (const std::string use :
          {"Given -calls[resolved]-> a.cs:A.Desk.Open", "Made -calls[resolved]-> a.cs:A.Desk.Open",
           "Named -calls[resolved]-> a.cs:A.Desk.Shut"}) {
         expect(plain, "u.cs:App.User." + use);
+        expect(elsewhere, "u.cs:App.User." + use);
         EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
     }
 }

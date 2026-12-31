@@ -118,9 +118,11 @@ bool system_header(std::string_view spec);
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name);
-/// An import of `file` gives the first name of `path` a meaning: `using A = B;`, of `A.Desk`.
-/// Another file that reads the path there waits for one.
-bool bound_by_import(Workspace& ws, FileId file, std::string_view path, FlatSet<Sid>& consulted);
+/// An import of `file` gives the first name of `path` a meaning in `enclosing`: `using A = B;`, of
+/// `A.Desk`. In C# not one of another namespace's body. Another file that reads the path there
+/// waits for one.
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uint32_t enclosing,
+                     FlatSet<Sid>& consulted);
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
                                           std::uint32_t row);

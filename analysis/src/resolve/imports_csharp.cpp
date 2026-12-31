@@ -88,7 +88,8 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
     }
 }
 
-bool bound_by_import(Workspace& ws, FileId file, std::string_view path, FlatSet<Sid>& consulted) {
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uint32_t enclosing,
+                     FlatSet<Sid>& consulted) {
     if (path.empty()) {
         return false;
     }
@@ -96,7 +97,12 @@ bool bound_by_import(Workspace& ws, FileId file, std::string_view path, FlatSet<
     if (file != ws.asking) { // else its own save asks again, and each new part of `Shop` need not
         consulted.insert(first);
     }
-    return !ws.records[file].imports_by_name.find(first).empty();
+    const auto& record = ws.records[file];
+    return std::ranges::any_of(record.imports_by_name.find(first), [&](std::uint32_t row) {
+        const auto scope =
+            record.import_scopes.empty() ? extract::kNone : record.import_scopes[row];
+        return scope == extract::kNone || encloses(record.surface(), scope, enclosing);
+    });
 }
 
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,

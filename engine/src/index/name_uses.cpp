@@ -102,7 +102,7 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     std::vector<std::pair<NameUses*, std::vector<std::string>>> exported;
     {
         const analysis::parse::TimeLimit limit(kNamesTime);
-        FileNames names(snap, file, held.view(), workspace, scan.stop);
+        FileNames names(snap, file, held.view(), workspace, scan);
         for (const auto& [symbol, subject, uses] : asking) {
             auto as = names.in_time(std::vector<std::string>{},
                                     [&] { return names.exported_as(*subject); });
@@ -130,7 +130,7 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
             continue;
         }
         const analysis::parse::TimeLimit limit(kNamesTime);
-        FileNames names(snap, importer, text.view(), workspace, scan.stop);
+        FileNames names(snap, importer, text.view(), workspace, scan);
         Lines lines(text.view());
         for (const auto& each : exported) {
             auto& aliases = each.first->aliases;

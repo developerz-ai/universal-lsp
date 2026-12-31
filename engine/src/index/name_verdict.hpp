@@ -49,10 +49,10 @@ class ModuleMeanings;
 
 class FileNames {
 public:
-    /// `text`: what the file holds now. When it is not what was indexed the
-    /// file is extracted again and its definitions matched by key.
+    /// `text`: what the file holds now. When it is not what was indexed its facts are those that
+    /// `scan.buffer_facts` has, or it is extracted again; its definitions are matched by key.
     FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
-              WorkspaceWords& words, std::stop_token stop);
+              WorkspaceWords& words, const NameScan& scan);
 
     /// What `judge` says of a place in this file; `unknown` when nothing is known of the
     /// file, whose extraction failed, or once its time is spent: what was read half way
@@ -137,6 +137,7 @@ private:
     using Reach = ScopeReach;
 
     void extract();
+    void match_rows(); // of a text that is not the indexed one
 
     /// Whether the text is what was indexed: its references are those that the index has.
     bool as_indexed() const { return content_ == snap_.files()[file_]->content; }

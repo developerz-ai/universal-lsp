@@ -15,9 +15,9 @@ using analysis::extract::kNone;
 using analysis::extract::RefContext;
 
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
-                     WorkspaceWords& words, std::stop_token stop)
+                     WorkspaceWords& words, const NameScan& scan)
     : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
-      stop_(std::move(stop)), files_(snap, file, words.root()) {
+      stop_(scan.stop), files_(snap, file, words.root()) {
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -37,7 +37,13 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
             rows_[snap.row_def(row)] = row;
         }
     } else {
-        extract();
+        facts_ = scan.buffer_facts ? scan.buffer_facts(record.path, content_) : nullptr;
+        if (facts_ == nullptr) {
+            extract();
+        }
+        if (facts_ != nullptr) {
+            match_rows();
+        }
     }
     if (facts_) { // else the time was up
         around_.emplace(facts_->defs);
@@ -84,6 +90,9 @@ void FileNames::extract() {
                               "none: the request was cancelled");
     }
     facts_ = std::make_shared<const FileFacts>(std::move(extracted.value()));
+}
+
+void FileNames::match_rows() {
     rows_.assign(facts_->defs.size(), kNoIndex);
     std::map<std::string, Row> indexed;
     for (const Row row : snap_.rows_of_file(file_)) {

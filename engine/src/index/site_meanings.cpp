@@ -51,7 +51,7 @@ public:
 
     FileNames& file() {
         if (!names_) {
-            names_.emplace(snap_, file_, text_, words_, scan_.stop);
+            names_.emplace(snap_, file_, text_, words_, scan_);
         }
         return *names_;
     }

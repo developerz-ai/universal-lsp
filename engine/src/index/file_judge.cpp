@@ -39,7 +39,7 @@ public:
         }
         FileNames& names =
             names_ ? *names_ // read only when a word is found
-                   : names_.emplace(j_.snap_, out_.file, text_, j_.workspace_, j_.scan_.stop);
+                   : names_.emplace(j_.snap_, out_.file, text_, j_.workspace_, j_.scan_);
         const auto proven = own_ ? names.in_time(std::optional<ProvenPlace>{},
                                                  [&] { return names.proven(name, begin); })
                                  : std::nullopt;

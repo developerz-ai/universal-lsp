@@ -299,6 +299,26 @@ TEST_F(LspSteps, AnUnsavedLineBesideADefinitionHasNobodyWhoUsesItReadAgain) {
     }
 }
 
+// What an open text declares is known. A jump from a name that the index proves nothing of, a
+// function of the C library that another file has one like, extracted the text again where it was
+// not saved: 150 ms for the 7,500 lines of Redis' server.c.
+TEST_F(LspSteps, AJumpInAnUnsavedTextExtractsItNoSecondTime) {
+    put("tide.c", "static int tide(int n) { return n; }\nint ebb(void) { return tide(1); }\n");
+    put("port.c", "int dock(void) { return tide(1); }\n" + lines(300, [](const auto& i) {
+                      return "int moor" + i + "(int n) { return n > " + i + " ? dock() : n; }";
+                  }));
+    start();
+    settle_index();
+    show("port.c");
+    const auto cost = [&](std::uint32_t line) {
+        return measured("textDocument/definition", at(uri("port.c"), line, 25)).second;
+    };
+    const auto saved = cost(0);
+    type("port.c", "// said");
+    // 28 times it is, for the definitions are found in the index again. It was 725 times.
+    EXPECT_LE(cost(1), 60 * saved);
+}
+
 // Each module that an unsaved text calls something of was read as a tree, for it writes the name
 // that is asked about, somewhere: in vscode's source who calls `Disposable` took 1.2 s with three
 // such texts, and 1 ms without. What a module declares itself is no other name of anything.

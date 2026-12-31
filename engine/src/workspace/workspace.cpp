@@ -204,7 +204,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (const auto* paths : {&batch.interactive, &batch.background}) {
         for (const std::string& path : *paths) {
             // A changed ignore file re-decides every path below it: rescan all.
-            full = full || path == ".gitignore" || path.ends_with("/.gitignore");
+            full = full || detail::names_ignore_file(path);
             if (!full) {
                 check_path(path, scan);
             }
@@ -422,6 +422,11 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
         const std::string* above = unlisted_above(each.path);
         return above != nullptr && *above != each.path; // what is wrong with that says it
     });
+    for (const WalkProblem& each : result.problems) {
+        if (detail::names_ignore_file(each.path)) { // nobody knows what its rules bring back
+            unread_.insert_or_assign(each.path, each.reason);
+        }
+    }
     for (WalkedFile& file : result.files) {
         scan.candidates.insert_or_assign(std::move(file.path), file.stat);
     }

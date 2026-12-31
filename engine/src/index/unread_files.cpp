@@ -118,6 +118,12 @@ source_unreadable(const workspace::Workspace& workspace,
                   const analysis::parse::LanguageRegistry& languages) {
     std::vector<UnreadFile> out;
     for (auto& [path, why] : workspace.unread()) {
+        if (const auto name = path.rfind('/') + 1;
+            path.compare(name, path.npos, ".gitignore") == 0) {
+            // It may bring back what a rule above it leaves out, so not all of its directory is
+            // known.
+            path = name == 0 ? "./" : path.substr(0, name);
+        }
         if (path.ends_with('/')) {
             out.push_back({std::move(path), std::move(why)});
         } else if (const auto* language =

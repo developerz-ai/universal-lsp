@@ -142,7 +142,10 @@ std::size_t Workspace::look_at_unwatched() {
         debouncer_.add(dir, watch::ChangeKind::subtree, watch::Priority::background);
     }
     for (const auto& [path, why] : unread_) {
-        if (!path.ends_with(".gitignore")) { // whose event is a walk of everything
+        if (detail::names_ignore_file(path)) { // it decides of what is in its directory again
+            debouncer_.add(path.substr(0, path.rfind('/') + 1), watch::ChangeKind::subtree,
+                           watch::Priority::background);
+        } else {
             debouncer_.add(path, watch::ChangeKind::path, watch::Priority::background);
         }
     }

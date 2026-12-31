@@ -28,18 +28,23 @@ protected:
     }
 
     void TearDown() override {
-        for (const char* path : {"app/big", "app/shut.custom"}) {
+        for (const char* path : {"app/big", kShut, kRules}) {
             std::error_code none;
             fs::permissions(repo() / path, fs::perms::owner_all, none);
         }
     }
 
     std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() override {
-        if (fs::exists(repo() / "app/shut.custom")) {
-            fs::permissions(repo() / "app/shut.custom", fs::perms::none);
+        for (const char* path : {kShut, kRules}) {
+            if (fs::exists(repo() / path)) {
+                fs::permissions(repo() / path, fs::perms::none);
+            }
         }
         return NameUses::index_to_ask();
     }
+
+    static constexpr const char* kShut = "app/shut.custom";
+    static constexpr const char* kRules = "app/gen/.gitignore";
 
     /// `line`, and more after it than an index takes of one file.
     static std::string too_large(const std::string& line) {
@@ -81,7 +86,7 @@ TEST_F(UnreadFiles, TheSettingsSayWhatIsSource) {
           {"app/till.py", "def total():\n    return 1\n"},
           {"app/uses.custom", too_large("total()")},
           {"notes/uses.py", too_large("total()")},
-          {"app/shut.custom", "total()\n"}});
+          {kShut, "total()\n"}});
     ASSERT_NE(snap_->status().too_large, nullptr);
     EXPECT_EQ(paths(*snap_->status().too_large), Paths{"app/uses.custom"});
     ASSERT_NE(snap_->status().unreadable, nullptr);
@@ -89,6 +94,19 @@ TEST_F(UnreadFiles, TheSettingsSayWhatIsSource) {
     const auto uses = scan("total");
     EXPECT_EQ(paths(uses.passed_over), Paths{"app/uses.custom"});
     EXPECT_EQ(paths(uses.unreadable), Paths{"app/shut.custom"});
+}
+
+// `!keep.gen.py` was not read, so the file it brings back was not in the index, and `total` had
+// "none found".
+TEST_F(UnreadFiles, WhereTheRulesOfADirectoryCannotBeReadItMayUseEveryName) {
+    load({{".gitignore", "*.gen.py\n"},
+          {kRules, "!keep.gen.py\n"},
+          {"app/gen/keep.gen.py", "from app.till import total\n\ntotal()\n"},
+          {"app/till.py", "def total():\n    return 1\n"}});
+    EXPECT_FALSE(snap_->file_index("app/gen/keep.gen.py").has_value());
+    ASSERT_NE(snap_->status().unreadable, nullptr);
+    EXPECT_EQ(paths(*snap_->status().unreadable), Paths{"app/gen/"});
+    EXPECT_EQ(paths(scan("total").unreadable), Paths{"app/gen/"});
 }
 
 } // namespace

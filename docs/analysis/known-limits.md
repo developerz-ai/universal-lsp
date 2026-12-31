@@ -899,17 +899,18 @@ just read by index. Then:
   `function`, which that call means; nothing is asked. Rename that name by hand.
 - <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
   gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
-  signature that takes a text, and by the number of arguments. An argument is told by how it is
-  written, or as a `string`, a `number`, a `boolean`, a list or a function by its type. A guess stays:
-  one of a named type (`find(row)` beside `find(at: Desk)`), or one that may be null, where another
-  signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
-  call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
-  and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signature that takes a text, one that takes `'a'` alone before it, and by the number of arguments. An
+  argument is told by how it is written, or as a `string`, a `number`, a `boolean`, a list or a
+  function by its type. A guess stays: one of a named type (`find(row)` beside `find(at: Desk)`), or
+  one that may be null, where another signature is left that gives something else; `find(on)` of `on?:
+  false` and `on?: boolean`; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not
+  as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
+  signatures and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
   signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
   tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
-  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is: until
-  the save the editor reads the names of the file from its text, as after an edit of an import. Pinned:
-  `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is:
+  until the save the editor reads the names of the file from its text, as after an edit of an import.
+  Pinned: `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps

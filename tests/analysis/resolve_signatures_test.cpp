@@ -155,6 +155,47 @@ INSTANTIATE_TEST_SUITE_P(
                           "export function find(at: any): any { return at; }",
                           "find(on).run();")));
 
+/// `reorderCandidates` of the compiler: a parameter that is one value and nothing else puts its
+/// signature before all that have none. Each row is what tsc 5.9.3 says of it.
+EdgeCase valued(const char* what, const std::string& wide, const std::string& one,
+                const std::string& passed, const std::string& to = "Desk",
+                const std::string& expected = "certain") {
+    return far(what,
+               "export declare function find(" + wide + "): Row;\nexport declare function find(" +
+                   one + "): Desk;",
+               "find(" + passed + ").run();", to, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OneValueFirst, SeveralSignatures,
+    ::testing::Values(
+        valued("a text", "at: string", "at: 'a'", "'a'"),
+        valued("and none of the one above", "at: string", "at: 'a'", "'a'", "Row", "none"),
+        valued("another text is that one's", "at: string", "at: 'a'", "'b'", "Row"),
+        valued("a number is told as one, not which", "at: any", "at: 1", "1", "Desk", "candidate"),
+        valued("one below zero too", "at: number", "at: -1", "-1", "Desk", "candidate"),
+        valued("`true`", "at: unknown", "at: true", "true"),
+        valued("in any place", "at: string, on?: boolean", "at: string, on?: false", "'a', false"),
+        valued("left out", "at: string, on?: boolean", "at: string, on?: false", "'a'"),
+        valued("one of two values is none", "at: string", "at: 'a' | 'b'", "'a'", "Row"),
+        // `null` is a value and `undefined` is not: which of them stands there is not told.
+        valued("`null`", "at: string, on?: string", "at: string, on?: null", "'a'", "Desk",
+               "candidate"),
+        valued("`undefined`", "at: string, on?: string", "at: string, on?: undefined", "'a'", "Row",
+               "candidate"),
+        far("of two with one, as they are written",
+            "export declare function find(at: string, of: 'x'): Desk;\n"
+            "export declare function find(at: 'a', of: string): Row;",
+            "find('a', 'x').run();", "Desk"),
+        far("a method",
+            "export class Shop { find(at: string): Row; find(at: 'a'): Desk;\n"
+            "  find(at: any): any { return at; } }\nexport const shop = new Shop();",
+            "shop.find('a').run();", "Desk"),
+        near("in the file",
+             "function find(at: string): Row;\nfunction find(at: 'a'): Desk;\n"
+             "function find(at: any): any {}",
+             "find('a').run();", "Desk")));
+
 const std::string kShop = "export class Shop {\n  find(at: string): Row;\n"
                           "  find(at: number): Desk;\n  find(at: any): any { return at; }\n"
                           "  static find(at: string): Till;\n  static find(at: number): Desk;\n"
@@ -302,7 +343,15 @@ INSTANTIATE_TEST_SUITE_P(
                     {"use.ts", kUse}},
                    {{"find.ts", "import { Desk, Row } from './types';\n"
                                 "export declare function find(at: 'a'): Desk;\n"
-                                "export declare function find(at: string): Row;\n"}}}),
+                                "export declare function find(at: string): Row;\n"}}},
+        test::Save{"one_more_below",
+                   {{"types.ts", kTypes},
+                    {"find.ts", "import { Desk, Row } from './types';\n"
+                                "export declare function find(at: string): Row;\n"},
+                    {"use.ts", kUse}},
+                   {{"find.ts", "import { Desk, Row } from './types';\n"
+                                "export declare function find(at: string): Row;\n"
+                                "export declare function find(at: 'a'): Desk;\n"}}}),
     [](const auto& each) { return each.param.name; });
 
 } // namespace

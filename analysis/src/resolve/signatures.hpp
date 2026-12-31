@@ -1,14 +1,16 @@
 // What a call gives that may mean one of several functions of a name. First which of them can be
 // meant. In TypeScript the arguments say it: `pick('a')` means `pick(at: string): Row` and not
-// `pick(at: number): Desk`, the first that they fit in the order the signatures are written. What
-// is told of both is what is written (extract::kPasses, extract/typescript_accepts.hpp), so of each
-// it is known that it fits, that it does not, or neither, and only what is known decides. In the
-// other languages a hint does not say what its call passes: any of them, and what a class inherits
-// beside its own. Then what those give: one type, or nothing is told.
+// `pick(at: number): Desk`, the first that they fit in the order the signatures are written, but
+// that one with a `pick(at: 'a')` comes before all that have no such parameter. What is told of
+// both is what is written (extract::kPasses, extract/typescript_accepts.hpp), so of each it is
+// known that it fits, that it does not, or neither, and only what is known decides. In the other
+// languages a hint does not say what its call passes: any of them, and what a class inherits beside
+// its own. Then what those give: one type, or nothing is told.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_SIGNATURES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_SIGNATURES_HPP
 
 #include "outcome.hpp"
+#include "tri.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -49,8 +51,19 @@ private:
     /// The same with what their class has beside them, and without what the call cannot name.
     std::vector<SymRef> can_mean(std::span<const SymRef> targets,
                                  std::optional<std::string_view> passed, const TypeIn* on);
+
+    /// One that a call may mean: what it accepts, where that is told, and whether the compiler asks
+    /// it before those that are written above it.
+    struct Signature {
+        SymRef of;
+        std::optional<std::string_view> accepts;
+        Tri first = Tri::no;
+    };
+
+    /// `targets`, as they are written, in the order in which the compiler asks them.
+    std::vector<Signature> as_asked(std::span<const SymRef> targets) const;
     /// meant() for the arguments of one call, `'a';n`.
-    void of_one(std::span<const SymRef> targets, std::string_view passed, std::vector<SymRef>& out);
+    void of_one(std::span<const Signature> all, std::string_view passed, std::vector<SymRef>& out);
     /// TypeScript, JavaScript: `find: Finder` and `get find()` beside `find()`. What a call of it
     /// gives is not the type it has.
     bool holds_function(SymRef target) const;

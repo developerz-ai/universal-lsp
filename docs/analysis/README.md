@@ -371,15 +371,16 @@ count as changed.
   the resolver asks each: they have to say one type, or there is none. The body behind the
   signatures of an overloaded function has no say (`(:-)`), for no call sees it.
 - **Which of several TypeScript signatures a call means** (`resolve/signatures.cpp`): the first, as
-  they are written, that takes what is passed. What each accepts stands behind its list in
-  `Defs::parameters` (`extract/typescript_accepts.hpp`): `(-,)#'row'|n,?b` of
-  `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint (`extract::kPasses`):
-  `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)` what `on` takes
-  second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe: `no` leaves it
-  out, `yes` ends the search where all are of one body, and what is left has to give one type. To
-  Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may hold
-  both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is no
-  word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
+  they are written, that takes what is passed, but that the compiler asks one with a parameter that is
+  one value (`at: 'row'`, `on: true`, no union) before all that have none, wherever it stands. What
+  each accepts stands behind its list in `Defs::parameters` (`extract/typescript_accepts.hpp`):
+  `(-,)#'row'|n,?b` of `(at: 'row' | number, all?: boolean)`. What a call passes stands in its hint
+  (`extract::kPasses`): `Shop find;'row';t()` is what `shop.find('row', true)` gives, `on;'data';c1(1)`
+  what `on` takes second in `on('data', (row) => ..)`. Of each signature that says yes, no or maybe:
+  `no` leaves it out, `yes` ends the search where all are of one body, and what is left has to give one
+  type. To Tier 3 `find('row')` and `find(1)` have one type until all is solved, for one variable may
+  hold both; then each value's says by which calls it came (`types/called_types.hpp`). A text that is
+  no word (`"ulsp.toml"`) is only told as a text, `s`. A JavaScript file says nothing of its calls: its
   hints are `find()`, whatever is passed, and there each signature may be the one.
 - **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
   that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members

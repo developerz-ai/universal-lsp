@@ -179,6 +179,19 @@ TEST_F(EngineMcpUnseenWrite, APreviewIsKnownHoweverManyCameAfterIt) {
     EXPECT_EQ(slurp(repo() / "pkg/late.py"), late);
 }
 
+// Arguments have no order, and a flag that is not set says nothing.
+TEST_F(EngineMcpUnseenWrite, TheSameCallWrittenInAnotherWayIsTheSame) {
+    EXPECT_TRUE(answer("rename", kRename, false).starts_with("status: preview\n"));
+    const std::string late = "from pkg.store import open_store\n\nopen_store()\n";
+    unseen("pkg/late.py", late);
+    const auto refused = answer("rename",
+                                R"("new_name":"make_store","allow_heuristic":false,)"
+                                R"("handle":"open_store")",
+                                true);
+    EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
+    EXPECT_EQ(slurp(repo() / "pkg/late.py"), late);
+}
+
 // The refusal lists the uses and shows no diff: what it would have been is no preview.
 TEST_F(EngineMcpUnseenWrite, ARefusalWithoutADiffShowsNothing) {
     const auto preview = answer("edit_symbol", R"("handle":"open_store","op":"delete")", false);

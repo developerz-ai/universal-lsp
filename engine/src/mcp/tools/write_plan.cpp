@@ -302,6 +302,18 @@ std::string written_in(std::string_view path, std::string_view before,
     return out;
 }
 
+/// The call of `request` as every way to write it has it: in one order, without what is said beside
+/// it (the root it is in) and what holds anyway, a flag that is not set.
+static render::Call asked_for(const WriteRequest& request) {
+    auto out = request.again.without("apply").without("projectPath");
+    if (!request.keeps_edits) {
+        out = out.without("keep");
+    }
+    std::erase_if(out.arguments, [](const auto& each) { return each.second == "false"; });
+    std::ranges::sort(out.arguments);
+    return out;
+}
+
 std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
                                std::vector<std::string> writes) {
     using Preview = SessionState::Preview;
@@ -314,10 +326,8 @@ std::string_view to_show_first(const ToolEnv& env, const WriteRequest& request,
         all.append(each).append("\0\n", 2);
     }
     const auto shown = core::hash128(all);
-    const auto again = request.again.without("apply");
     const auto call =
-        core::hash128(core::path_to_utf8(env.root) + "\n" +
-                      render::to_string(request.keeps_edits ? again : again.without("keep")));
+        core::hash128(core::path_to_utf8(env.root) + "\n" + render::to_string(asked_for(request)));
     const auto known = env.session->preview_of(call, shown);
     if (request.apply && (known == Preview::none || known == Preview::same)) {
         return {};

@@ -153,6 +153,27 @@ TEST_F(EngineMcpWrite, AWriteThatFailsMidwayPutsBackWhatItWrote) {
     EXPECT_EQ(slurp(repo() / "pkg/store.py"), request.files[1].before);
 }
 
+// The caller sends the call again once the disk is right, and by then it may be another plan.
+TEST_F(EngineMcpWrite, AWriteThatFailedIsStillHeldAgainstItsPreview) {
+    ulsp::mcp::SessionState session;
+    auto env = env_of(*session_, repo());
+    env.session = &session;
+    auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    request.apply = false;
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "preview");
+    request.apply = true;
+    request.fault = [](const std::filesystem::path& path) {
+        throw ulsp::core::IoError("test", "cannot replace " + path.filename().string(), "injected");
+    };
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "error");
+    request.fault = {};
+    request.files[0].edits = {{0, 0, "# another\n"}};
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "refused");
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), request.files[0].before);
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "applied");
+}
+
 #if !defined(_WIN32)
 TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
     const auto request = two_files();

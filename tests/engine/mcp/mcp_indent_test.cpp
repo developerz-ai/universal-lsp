@@ -134,6 +134,13 @@ TEST_F(EngineMcpIndent, AStatementIsNotPutIntoTheFunctionBeforeIt) {
             one + "\nprint(one())\n" + "\n\none()\n");
 }
 
+TEST_F(EngineMcpIndent, NorIntoTheOneOverTheDefinitionItIsPutBefore) {
+    const std::string one = "def one():\n    return 1\n\n\n";
+    const std::string two = "def two():\n    return 2\n";
+    serve("app/b.py", one + two);
+    becomes(edit("two", "insert_before", "    print(1)\n"), one + "print(1)\n" + two);
+}
+
 TEST_F(EngineMcpIndent, AnIndentedTextBesideAFunctionOfTheModule) {
     const std::string one = "def one():\n    return 1\n";
     const std::string two = "\n\ndef two():\n    return 2\n";

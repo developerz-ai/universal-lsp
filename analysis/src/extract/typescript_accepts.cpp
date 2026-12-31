@@ -10,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <cstddef>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -217,21 +218,62 @@ private:
         return count - 1; // but for where it is declared
     }
 
+    /// How many parameters `...rest: [number, string?]` is, by its type: kAnyNumber of a list, and
+    /// none where that stands somewhere else.
+    static std::optional<int> rest_of(TSNode type, std::string_view source, int depth = 0) {
+        while (type_of(type) == "type_annotation" || type_of(type) == "parenthesized_type" ||
+               type_of(type) == "readonly_type") {
+            type = first_child(type);
+        }
+        const auto kind = type_of(type);
+        const auto name = kind == "generic_type" ? field(type, "name") : type;
+        const auto named = parse::node_text(name, source);
+        if (kind.empty() || kind == "array_type" || named == "any" || named == "Array" ||
+            named == "ReadonlyArray") {
+            return kAnyNumber;
+        }
+        if (kind != "tuple_type" || depth == kDeepest) {
+            return std::nullopt;
+        }
+        int count = 0;
+        for (const TSNode each : parse::named_children(type)) {
+            if (ts_node_is_extra(each)) {
+                continue;
+            }
+            const bool bare = type_of(each) == "rest_type"; // `...Row[]`, else `...all: Row[]`
+            if (!bare && type_of(field(each, "name")) != "rest_pattern") {
+                ++count;
+                continue;
+            }
+            const auto more =
+                rest_of(bare ? first_child(each) : field(each, "type"), source, depth + 1);
+            if (!more) {
+                return std::nullopt;
+            }
+            count = std::min(count + *more, kAnyNumber);
+        }
+        return count;
+    }
+
     /// `c2` of `(row: Row, at: number) => void`, which any function takes the place of that has no
-    /// more parameters and says no type of them; `c` where what it returns has to fit too.
+    /// more parameters and says no type of them; `c` where what it returns has to fit too, or where
+    /// it does not say how many it has.
     static std::string function(TSNode type, std::string_view source) {
         constexpr std::array<std::string_view, 3> kAnything{"void", "any", "unknown"};
         const auto gives = parse::node_text(field(type, "return_type"), source);
         if (std::ranges::find(kAnything, gives) == kAnything.end()) {
             return "c";
         }
-        std::size_t count = 0;
+        int count = 0;
         for (const TSNode each : parse::named_children(field(type, "parameters"))) {
             const auto pattern = type_of(field(each, "pattern"));
-            if (pattern == "rest_pattern") {
-                return "c" + std::to_string(kAnyNumber);
+            const bool one = type_of(each).ends_with("_parameter") && pattern != "this";
+            const auto more = pattern == "rest_pattern" ? rest_of(field(each, "type"), source)
+                                                        : std::optional(one ? 1 : 0);
+            if (!more) {
+                return "c";
             }
-            count += type_of(each).ends_with("_parameter") && pattern != "this" ? 1U : 0U;
+            count = std::min(count + *more, kAnyNumber);
         }
         return "c" + std::to_string(count);
     }

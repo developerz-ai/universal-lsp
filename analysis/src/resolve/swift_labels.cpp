@@ -24,20 +24,37 @@ struct Labelled {
     bool value = false; // which cannot stand there: a list, a number
     bool first = false; // of `Int...`: without it there are none behind it
     bool many = false;  // the ones behind it
+
+    /// A parameter of one argument, which has to be given where it has no default.
+    bool alone() const { return !first && !many; }
 };
 
 struct Takes {
     std::vector<Labelled> arguments;
-    std::size_t parameters = 0;
 
     /// Behind the parameter that starts at `i`, when no argument is given to it.
     std::size_t past(std::size_t i) const { return i + (arguments[i].first ? 2 : 1); }
+
+    /// Of its parameters of one argument, those without a default. `least` (Arity) has them, and
+    /// where some take any number all of these but one.
+    std::size_t needed(std::size_t least) const {
+        const auto open = static_cast<std::size_t>(
+            std::ranges::count_if(arguments, [](const Labelled& each) { return each.first; }));
+        const auto more = open == 0 ? 0 : open - 1;
+        return least - std::min(least, more);
+    }
+
+    /// And how many a call may leave out.
+    std::size_t defaults(std::size_t least) const {
+        const auto all =
+            static_cast<std::size_t>(std::ranges::count_if(arguments, &Labelled::alone));
+        return all - std::min(all, needed(least));
+    }
 };
 
 Takes labelled(std::string_view parameters) {
     Takes out;
     for (auto list = parameters.substr(1, parameters.size() - 2); !list.empty();) {
-        ++out.parameters;
         const auto one = take_type(list);
         const bool block = one.find("->") != std::string_view::npos;
         const bool several = one.ends_with("...");
@@ -112,6 +129,7 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         return own == call.labels;
     }
     std::size_t at = 0;
+    std::size_t given = 0;                 // to a parameter that is no list
     for (const auto label : call.labels) { // one that is left out has a default
         while (at < all.size() && all[at].label != label) {
             at = takes.past(at);
@@ -119,6 +137,7 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         if (at >= all.size()) {
             return false;
         }
+        given += all[at].alone() ? 1U : 0U;
         at += all[at].many ? 0U : 1U;
     }
     at += at < all.size() && all[at].many ? 1U : 0U;
@@ -129,10 +148,11 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
         if (at >= all.size()) {
             return false;
         }
+        given += all[at].alone() ? 1U : 0U;
         ++at;
     }
     const auto counts = counts_of(there, def);
-    return !counts || counts->least <= call.labels.size() + call.blocks.size();
+    return !counts || takes.needed(counts->least) <= given;
 }
 
 bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
@@ -142,29 +162,52 @@ bool one_call_fits(const FileRecord& a, std::uint32_t own, const FileRecord& b,
     if (mine.empty() || its.empty()) {
         return true; // not told
     }
+    const auto counts = counts_of(a, own);
+    const auto other_counts = counts_of(b, other);
+    if (!counts || !other_counts) {
+        return true;
+    }
     const auto left = labelled(mine);
     const auto right = labelled(its);
-    // The most arguments that both take, of those from these two on: a list has no more than 512
-    // bytes (extract::detail::parameters_of).
-    std::vector<std::vector<std::size_t>> most(
-        left.arguments.size() + 1, std::vector<std::size_t>(right.arguments.size() + 1));
-    for (auto i = left.arguments.size(); i-- > 0;) {
-        for (auto j = right.arguments.size(); j-- > 0;) {
-            const auto& l = left.arguments[i];
-            const auto& r = right.arguments[j];
-            most[i][j] = std::max(most[left.past(i)][j], most[i][right.past(j)]);
-            if (l.label == r.label || (l.block && r.block)) {
-                const auto& next = most[l.many && !r.many ? i : i + 1];
-                most[i][j] = std::max(most[i][j], 1 + next[r.many && !l.many ? j : j + 1]);
+    const auto lefts = left.arguments.size();
+    const auto rights = right.arguments.size();
+    const auto lacks = left.defaults(counts->least);
+    constexpr std::size_t kMostSteps = 1U << 16U; // as many parameters nobody writes
+    if ((lefts + 1) * (rights + 1) * (lacks + 1) > kMostSteps) {
+        return true;
+    }
+    // Of the arguments from `i` and `j` on: how many of the right ones have to be left out at
+    // least, where no more than `k` of the left ones are.
+    const auto never = rights + 1;
+    std::vector<std::size_t> table((lefts + 1) * (rights + 1) * (lacks + 1), never);
+    const auto fewest = [&](std::size_t i, std::size_t j, std::size_t k) -> std::size_t& {
+        return table[(((i * (rights + 1)) + j) * (lacks + 1)) + k];
+    };
+    for (auto i = lefts + 1; i-- > 0;) {
+        for (auto j = rights + 1; j-- > 0;) {
+            for (std::size_t k = 0; k <= lacks; ++k) {
+                auto least = i == lefts && j == rights ? 0 : never;
+                if (i < lefts) {
+                    const std::size_t out = left.arguments[i].alone() ? 1 : 0;
+                    least = k < out ? least : std::min(least, fewest(left.past(i), j, k - out));
+                }
+                if (j < rights) {
+                    const std::size_t out = right.arguments[j].alone() ? 1 : 0;
+                    least = std::min(least, out + fewest(i, right.past(j), k));
+                }
+                if (i < lefts && j < rights) {
+                    const auto& l = left.arguments[i];
+                    const auto& r = right.arguments[j];
+                    if (l.label == r.label || (l.block && r.block)) {
+                        least = std::min(least, fewest(l.many && !r.many ? i : i + 1,
+                                                       r.many && !l.many ? j : j + 1, k));
+                    }
+                }
+                fewest(i, j, k) = least;
             }
         }
     }
-    const auto needs = [](const FileRecord& of, std::uint32_t def, std::size_t all) {
-        const auto counts = counts_of(of, def);
-        return counts ? std::size_t{counts->least} : all;
-    };
-    return most[0][0] >=
-           std::max(needs(a, own, left.parameters), needs(b, other, right.parameters));
+    return fewest(0, 0, lacks) <= right.defaults(other_counts->least);
 }
 
 } // namespace ulsp::analysis::resolve

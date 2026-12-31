@@ -117,6 +117,21 @@ Tri left_out(std::string_view type) {
     return out;
 }
 
+/// Whether the compiler asks a signature that accepts `accepts` before those that are written above
+/// it: one whose parameter is a value and nothing else, `'row'`, `1`, `true` or `null` (its
+/// reorderCandidates). `null` is not told from `undefined`, for which it does not.
+Tri asked_first(std::string_view accepts) {
+    auto out = Tri::no;
+    while (!accepts.empty()) {
+        auto type = cut(accepts, ',');
+        type.remove_prefix(type.starts_with('?') ? 1 : 0);
+        const bool text = type.starts_with('\'') && type.find('|') == std::string_view::npos;
+        const bool value = text || type == "=" || type == "t" || type == "f";
+        out = tri_max(out, value ? Tri::yes : type == "u" ? Tri::maybe : Tri::no);
+    }
+    return out;
+}
+
 /// Whether a signature that accepts `accepts` takes the arguments `passed`.
 Tri fits(std::string_view accepts, std::string_view passed) {
     auto out = Tri::yes;
@@ -148,26 +163,39 @@ Tri fits(std::string_view accepts, std::string_view passed) {
 
 } // namespace
 
-void Signatures::of_one(std::span<const SymRef> targets, std::string_view passed,
+std::vector<Signatures::Signature> Signatures::as_asked(std::span<const SymRef> targets) const {
+    std::vector<Signature> out;
+    for (const auto target : targets) {
+        const auto said = in_.rec(target.file).surface().called_with(target.def);
+        const auto behind = said.find(extract::kAccepts);
+        const auto accepts = behind == std::string_view::npos
+                                 ? std::nullopt
+                                 : std::optional(said.substr(behind + 1));
+        out.push_back({target, accepts, accepts ? asked_first(*accepts) : Tri::maybe});
+    }
+    std::ranges::stable_partition(out, [](const Signature& s) { return s.first == Tri::yes; });
+    return out;
+}
+
+void Signatures::of_one(std::span<const Signature> all, std::string_view passed,
                         std::vector<SymRef>& out) {
-    const auto body = [&](SymRef t) {
-        return std::pair(t.file, in_.rec(t.file).surface().defs.parent[t.def]);
+    const auto body = [&](const Signature& s) {
+        return std::pair(s.of.file, in_.rec(s.of.file).surface().defs.parent[s.of.def]);
     };
     // Of two interfaces of one name the later one's come first.
     const bool in_order =
-        std::ranges::all_of(targets, [&](SymRef t) { return body(t) == body(targets.front()); });
-    for (const auto target : targets) {
+        std::ranges::all_of(all, [&](const Signature& s) { return body(s) == body(all.front()); });
+    bool ended = false;
+    for (const auto& each : all) {
+        if (ended && each.first != Tri::maybe) {
+            continue; // the compiler asks no further
+        }
         in_.ws_.candidates_examined.step(); // of every way that a file calls it
-        const auto said = in_.rec(target.file).surface().called_with(target.def);
-        const auto behind = said.find(extract::kAccepts);
-        const auto fit =
-            behind == std::string_view::npos ? Tri::maybe : fits(said.substr(behind + 1), passed);
-        if (fit != Tri::no && std::ranges::find(out, target) == out.end()) {
-            out.push_back(target);
+        const auto fit = each.accepts ? fits(*each.accepts, passed) : Tri::maybe;
+        if (fit != Tri::no && std::ranges::find(out, each.of) == out.end()) {
+            out.push_back(each.of);
         }
-        if (fit == Tri::yes && in_order) {
-            return; // the compiler asks no further
-        }
+        ended = ended || (fit == Tri::yes && in_order);
     }
 }
 
@@ -189,9 +217,10 @@ std::vector<SymRef> Signatures::meant(std::span<const SymRef> targets,
         return seen;
     }
     std::vector<SymRef> out;
+    const auto all = as_asked(seen);
     auto rest = *passed;
     do {
-        of_one(seen, cut(rest, extract::kOrPasses), out);
+        of_one(all, cut(rest, extract::kOrPasses), out);
     } while (!rest.empty());
     return out;
 }

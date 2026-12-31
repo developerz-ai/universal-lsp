@@ -243,11 +243,11 @@ private:
             const auto text = plain_text(parse::node_text(node, source_));
             return text.empty() ? "''" : text;
         }
-        return kind == "number"                        ? "="
-               : kind == "true"                        ? "t"
-               : kind == "false"                       ? "f"
-               : kind == "null" || kind == "undefined" ? "u"
-                                                       : ".";
+        return kind == "number" || kind == "unary_expression" ? "=" // `-1` too
+               : kind == "true"                               ? "t"
+               : kind == "false"                              ? "f"
+               : kind == "null" || kind == "undefined"        ? "u"
+                                                              : ".";
     }
 
     std::string_view source_;

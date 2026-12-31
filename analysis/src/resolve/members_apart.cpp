@@ -104,7 +104,8 @@ std::vector<SymRef> Lookup::above(SymRef owner, std::string_view name,
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     const BaseOrder order(*this, owner);
     if (o.language == "scala") {
-        return order.linear(name, context, false, {}).value_or(std::vector<SymRef>{});
+        return order.linear(name, context, false, {}, BaseOrder::For::super)
+            .value_or(std::vector<SymRef>{});
     }
     const auto parents = order.rows(BaseOrder::For::super);
     bool hidden = false;

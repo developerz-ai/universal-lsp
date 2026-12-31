@@ -155,7 +155,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     } else if (accessor == "set") {
         (void)slot(solver_, klass, member, is_static); // a member, its type the getter's
     } else {
-        const bool several = script() && solver_.klass(klass).several.contains(member);
+        const bool several = script() && solver_.klass(klass).has_several(member, is_static);
         equal(slot(solver_, klass, member, is_static), several ? store_.unknown() : f, name,
               "class.method");
     }
@@ -168,7 +168,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
                 solver_.klass(klass).several.insert(member);
             }
         }
-        if (!last_arity_.known && script()) {
+        if (!last_arity_.known && script() && !is_static) {
             solver_.klass(klass).uncounted.insert(member);
         }
     }

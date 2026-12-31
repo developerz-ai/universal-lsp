@@ -4,6 +4,7 @@
 #include "overloads.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
 #include <utility>
 
@@ -92,40 +93,116 @@ bool BaseOrder::asks(BaseRow row, const std::vector<SymRef>& members) const {
            o.base(row).mixin == Mixin::included && unwritten(members);
 }
 
-void BaseOrder::add(SymRef cls, int depth, FlatSet<std::uint64_t>& seen, Line& out) const {
+BaseRef BaseOrder::named(const Line::Gone& gone) const {
+    return in_.rec(gone.of.file).base(gone.row);
+}
+
+bool BaseOrder::add(SymRef cls, int depth, FlatMap<std::uint64_t, bool>& seen, Line& out) const {
     const auto& o = in_.rec(cls.file);
     Lookup there(in_.ws_, cls.file, o.surface(), in_.consulted_, in_.stems_);
+    bool open = false;
     for (const auto row : o.bases.find(cls.def)) {
         const auto base = there.proven_base(row);
         if (!base || depth >= kDeepestBase) {
-            out.open = true;
-        } else if (seen.insert(std::uint64_t{base->file} << 32U | base->def).second) {
-            in_.ws_.candidates_examined.step(); // a class asked
-            add(*base, depth + 1, seen, out);
-            out.classes.push_back(*base);
+            open = true;
+            const auto name = o.base(row).name; // one it has further up keeps that place
+            if (std::ranges::none_of(out.gone,
+                                     [&](const auto& g) { return named(g).name == name; })) {
+                out.gone.push_back({.of = cls, .row = row, .front = out.classes.size()});
+            }
+            continue;
         }
+        const auto key = std::uint64_t{base->file} << 32U | base->def;
+        if (const auto [known, fresh] = seen.try_emplace(key, false); !fresh) {
+            open = open || known->second;
+            continue;
+        }
+        in_.ws_.candidates_examined.step(); // a class asked
+        const bool above = add(*base, depth + 1, seen, out);
+        seen[key] = above;
+        open = open || above;
+        out.classes.push_back({.is = *base, .open = above});
     }
+    return open;
 }
 
 BaseOrder::Line BaseOrder::line() const {
     // `class A extends B with C`: A, then what C is built on, then what B is, each class where it
     // comes last. So the other way round each comes first, below all that are built on it.
     Line out;
-    FlatSet<std::uint64_t> seen{std::uint64_t{owner_.file} << 32U | owner_.def};
+    FlatMap<std::uint64_t, bool> seen;
+    seen.emplace(std::uint64_t{owner_.file} << 32U | owner_.def, false);
     add(owner_, 0, seen, out);
     std::ranges::reverse(out.classes);
     return out;
 }
 
+Tri BaseOrder::built_on_library(std::string_view suffix) const {
+    const auto [classes, gone] = line();
+    if (std::ranges::any_of(gone, [&](const auto& g) { return named(g).name.ends_with(suffix); })) {
+        return Tri::yes;
+    }
+    const auto in_parts = [&](SymRef cls) {
+        return (in_.rec(cls.file).surface().defs.modifiers[cls.def] & extract::modifier::partial) !=
+               0;
+    };
+    const bool more = !gone.empty() || in_parts(owner_) ||
+                      std::ranges::any_of(classes, in_parts, &Line::Class::is);
+    return more ? Tri::maybe : Tri::no;
+}
+
+bool BaseOrder::all_override(const std::vector<SymRef>& members) const {
+    return std::ranges::all_of(members, [&](SymRef member) {
+        return (in_.rec(member.file).surface().defs.modifiers[member.def] &
+                extract::modifier::override_) != 0;
+    });
+}
+
+// `class Row extends Till with Stash`: Scala lets a trait have a member that Till has too where it
+// says `override`, so where both are built on a class that has it. A library's is built on nothing
+// that is here, and out of its reach is what a class here was the first to have. Of the rest what
+// `super` asks for counts alone, which is what such traits are for: `super.stop()` with an `Actor`
+// above both. A bare use is taken for Till's own. In Spark that is right in each of 4,660, nearly
+// all of them `test("..")` under a trait of scalatest that has no such method.
+bool BaseOrder::hidden(const Line& line, std::size_t at, const std::vector<SymRef>& members,
+                       std::string_view name, RefContext context, For what) const {
+    const auto in_front = [&](const Line::Gone& gone) {
+        return at + gone.front >= line.classes.size();
+    };
+    const auto may_be_here = [&](const Line::Gone& gone) { // several are called so
+        const auto& of = in_.rec(gone.of.file);
+        const auto base = named(gone);
+        if (in_.ws_.names.by_name(in_.consult(base.name)).empty()) {
+            return false;
+        }
+        Lookup there(in_.ws_, gone.of.file, of.surface(), in_.consulted_, in_.stems_);
+        there.at_ = base.begin;
+        return base.receiver.empty() &&
+               there.types_named(base.name, of.surface().defs.parent[gone.of.def]).found();
+    };
+    if (std::ranges::any_of(
+            line.gone, [&](const auto& gone) { return in_front(gone) && may_be_here(gone); })) {
+        return true;
+    }
+    if (what != For::super || !line.classes[at].open || std::ranges::none_of(line.gone, in_front) ||
+        !all_override(members)) {
+        return false;
+    }
+    const auto further = BaseOrder(in_, line.classes[at].is).line();
+    return std::ranges::all_of(further.classes, [&](const Line::Class& cls) {
+        return all_override(in_.direct_members(cls.is, name, context, false));
+    });
+}
+
 std::optional<std::vector<SymRef>> BaseOrder::linear(std::string_view name, RefContext context,
-                                                     bool static_only,
-                                                     std::vector<SymRef> refused) const {
+                                                     bool static_only, std::vector<SymRef> refused,
+                                                     For what) const {
     const Overloads overloads(in_);
     const auto& o = in_.rec(owner_.file);
-    const auto [classes, open] = line();
+    const auto all = line();
     std::vector<SymRef> asked_for;
-    for (const auto cls : classes) {
-        auto members = in_.direct_members(cls, name, context, static_only);
+    for (std::size_t at = 0; at < all.classes.size(); ++at) {
+        auto members = in_.direct_members(all.classes[at].is, name, context, static_only);
         std::erase_if(members, [&](SymRef member) {
             return !inherits_jvm(o, in_.rec(member.file), member.def);
         });
@@ -139,7 +216,13 @@ std::optional<std::vector<SymRef>> BaseOrder::linear(std::string_view name, RefC
             continue;
         }
         if (!unwritten(members)) {
-            return overloads.above(refused, std::move(members));
+            const bool doubt = hidden(all, at, members, name, context, what);
+            auto found = overloads.above(refused, std::move(members));
+            if (doubt) {
+                in_.ws_.behind = std::move(found);
+                return std::nullopt;
+            }
+            return found;
         }
         if (asked_for.empty()) {
             asked_for = std::move(members);
@@ -148,7 +231,7 @@ std::optional<std::vector<SymRef>> BaseOrder::linear(std::string_view name, RefC
     if (!asked_for.empty()) {
         return overloads.above(refused, std::move(asked_for));
     }
-    if (open) {
+    if (!all.gone.empty()) {
         auto own = overloads.past_library(std::move(refused));
         return own.empty() ? std::nullopt : std::optional(std::move(own));
     }

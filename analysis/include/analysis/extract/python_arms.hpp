@@ -1,5 +1,6 @@
 // The arms of the `if` and `try` statements at the top of a Python module. One arm of an `if` runs
-// and the others do not, so what code in it finds by a name that another arm binds as well is told.
+// and the others do not, and so it is with the `except`s and the `else` of a `try`, whose first arm
+// ran before any of them: what code in one finds by a name that another binds as well is told.
 #ifndef ULSP_ANALYSIS_EXTRACT_PYTHON_ARMS_HPP
 #define ULSP_ANALYSIS_EXTRACT_PYTHON_ARMS_HPP
 

@@ -185,8 +185,10 @@ the behaviour changes, so that change updates it and this page.
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
 - **PHP: `$user->posts` is a guess of the method `posts()`** but on what is built on Laravel's Eloquent
   `Model`, by its whole name, here or in the library, and in its collections: their `__get` runs the
-  method of the name, and what another does no declaration says. In a trait it is one always, for a
-  class that uses it may declare the property. Pinned: `PhpMagic`.
+  method of the name. A class or a trait here that stands in front of it with a `__get` of its own
+  makes it a guess, also where that calls `parent::__get($name)`: what one does no declaration says. In
+  a trait `$this->posts` is one always, for a class that uses it may declare the property. Not seen is
+  the `__get` of a library's trait (`use Lib\Magic;`). Pinned: `PhpMagic`.
 - **Swift: two methods whose labels are the same are told apart by nothing.** `big.open("x")` is a
   guess where `Big` has `open(_: Int)` and its base, or an extension, `open(_: String)`: types are not
   compared. So is a call that leaves out what only one of the two has a default for, and one of a
@@ -287,9 +289,12 @@ suite that pins it.
   `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
   64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
 - **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
-  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an interface
-  has its name, `declare const Row: { new (): Row }`, that interface is the base, by convention: the
-  type's `new` is not read. Pinned: `DeclaredConstants`.
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an
+  interface has its name, `declare const Row: { new (): Row }`, that interface is the base, by
+  convention: the type's `new` is not read. Of 2,735 such constants in vscode, bun and TypeScript's own
+  tests and library 2,707 make what is called so; the others are what a test is about, `Array` and
+  bun's `CString`, which makes a `string`. A constant of a plain type, `const Row: number`, makes
+  nothing. Pinned: `DeclaredConstants`.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.
@@ -705,6 +710,13 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   the `:` is the class and which an interface is not read, so `shut()` in `class Till : Gone(), Mix`
   is a guess at the `shut` of `Mix` also where `Gone` is an interface, and two of them would be an
   error. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
+- **Scala: a trait that is not in the index may have the member of a class here again**, and stands in
+  front of it. With `trait Act extends Actor { override def stop() }` and `class Till extends Act with
+  Stash`, `stop()` is a `Stash`'s where that overrides the `Actor`'s as well. What `super.stop()` finds
+  is a guess for it; a bare `stop()` is taken for the one of `Act`. In Spark 4,660 of 216,311 certain
+  uses are such ones, nearly all `test("..")` of a suite with a trait of scalatest that has no `test`,
+  and none of them is wrong; `super` asks for 81. A method that does not say `override` is taken for
+  one that no library has. Pinned: `BaseOrder`, `resolve_base_order_test.cpp`.
 - **C and C++: a value called as a class, whose type nothing says, is a guess at that class.**
   `auto box = open(); box.shut()` leads to the `shut` of a class `box`, which it may be. Where its
   type is told it is of that alone: `node *node`, `struct config { .. } config;`. In C the
@@ -908,17 +920,18 @@ just read by index. Then:
   `function`, which that call means; nothing is asked. Rename that name by hand.
 - <a id="typescript-several-signatures"></a>**TypeScript: what a function with several signatures
   gives, where what is written does not say which is meant.** `find('a').run()` goes by the first
-  signature that takes a text, and by the number of arguments. An argument is told by how it is
-  written, or as a `string`, a `number`, a `boolean`, a list or a function by its type. A guess stays:
-  one of a named type (`find(row)` beside `find(at: Desk)`), or one that may be null, where another
-  signature is left that gives something else; `find(on)` of `on?: false` and `on?: boolean`; a
-  call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call signatures
-  and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
+  signature that takes a text, one that takes `'a'` alone before it, and by the number of arguments. An
+  argument is told by how it is written, or as a `string`, a `number`, a `boolean`, a list or a
+  function by its type. A guess stays: one of a named type (`find(row)` beside `find(at: Desk)`), or
+  one that may be null, where another signature is left that gives something else; `find(on)` of `on?:
+  false` and `on?: boolean`; `find(1)` of `at: 1` and `at: number`, for a number is told as one and not
+  as which; a call with its own type arguments (`find<Row>()`) or a `...list`; a type with several call
+  signatures and no name for them (`interface Find { (at: string): Row; (at: number): Desk }`); and the
   signatures of two interfaces of one name, of which no order is known. In a JavaScript file no call
   tells what it passes. The call itself is a candidate of each signature. In a buffer that is not
-  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is: until
-  the save the editor reads the names of the file from its text, as after an edit of an import. Pinned:
-  `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
+  saved, an edit of a word that a call passes (`const one = find('row')`) is one of what `one` is:
+  until the save the editor reads the names of the file from its text, as after an edit of an import.
+  Pinned: `SeveralSignatures`, `SeveralSignaturesInJavaScript`, `KeptTypes`.
 - **TypeScript, JavaScript: a value beside another kind of value in a list.** After `[far(), row]`
   nothing knows `row.run()` where `row` is `const row = new Row()`, nor `this.row.run()` in any
   method of the class: a guess, by the name. A parameter or a variable whose type is written keeps

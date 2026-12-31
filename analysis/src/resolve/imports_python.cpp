@@ -12,6 +12,8 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -23,36 +25,59 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-bool listed(std::string_view names, std::string_view module) {
-    return names.find(" " + std::string(module) + " ") != std::string_view::npos;
+/// The words of `text`, which is asked once for every import of a file, of each file that a
+/// question looks at: they are searched by halves.
+template <std::size_t N>
+consteval std::array<std::string_view, N> words(std::string_view text) {
+    std::array<std::string_view, N> out;
+    for (auto& word : out) {
+        word = text.substr(0, text.find(' '));
+        text.remove_prefix(std::min(word.size() + 1, text.size()));
+    }
+    return out;
 }
+
+consteval std::size_t count(std::string_view text) {
+    return static_cast<std::size_t>(std::ranges::count(text, ' ')) + 1;
+}
+
+/// The modules of Python's own library.
+constexpr std::string_view kLibraryText =
+    "abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore atexit "
+    "audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb chunk "
+    "cmath cmd code codecs codeop collections colorsys compileall compression concurrent "
+    "configparser contextlib contextvars copy copyreg crypt csv ctypes curses dataclasses "
+    "datetime dbm decimal difflib dis distutils doctest email encodings ensurepip enum "
+    "errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib functools gc "
+    "genericpath getopt getpass gettext glob graphlib grp gzip hashlib heapq hmac html http "
+    "idlelib imaplib imghdr imp importlib inspect io ipaddress itertools json keyword "
+    "lib2to3 linecache locale logging lzma mailbox mailcap marshal math mimetypes mmap "
+    "modulefinder msilib msvcrt multiprocessing netrc nis nntplib nt ntpath nturl2path "
+    "numbers opcode operator optparse os ossaudiodev pathlib pdb pickle pickletools pipes "
+    "pkgutil platform plistlib poplib posix posixpath pprint profile profiling pstats pty "
+    "pwd py_compile pyclbr pydoc pydoc_data pyexpat queue quopri random re readline reprlib "
+    "resource rlcompleter runpy sched secrets select selectors shelve shlex shutil signal "
+    "site smtpd smtplib sndhdr socket socketserver spwd sqlite3 ssl stat statistics string "
+    "stringprep struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile "
+    "telnetlib tempfile termios test textwrap this threading time timeit tkinter token "
+    "tokenize tomllib trace traceback tracemalloc tty turtle turtledemo types typing "
+    "unicodedata unittest urllib uu uuid venv warnings wave weakref webbrowser winreg "
+    "winsound wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo";
+constexpr auto kLibrary = words<count(kLibraryText)>(kLibraryText);
+static_assert(std::ranges::is_sorted(kLibrary), "searched by halves");
+
+/// Those that Python has before it looks for any file: built in, or read as it starts. No time.py
+/// is ever what `import time` gives.
+constexpr std::string_view kLoadedText =
+    "abc atexit builtins codecs encodings errno faulthandler gc genericpath io itertools "
+    "marshal os posix posixpath site stat sys time zipimport";
+constexpr auto kLoaded = words<count(kLoadedText)>(kLoadedText);
+static_assert(std::ranges::is_sorted(kLoaded), "searched by halves");
 
 } // namespace
 
 bool of_the_library(std::string_view module) {
-    return listed(
-        " abc aifc annotationlib antigravity argparse array ast asynchat asyncio asyncore "
-        "atexit audioop base64 bdb binascii bisect builtins bz2 cProfile calendar cgi cgitb "
-        "chunk cmath cmd code codecs codeop collections colorsys compileall compression "
-        "concurrent configparser contextlib contextvars copy copyreg crypt csv ctypes curses "
-        "dataclasses datetime dbm decimal difflib dis distutils doctest email encodings "
-        "ensurepip enum errno faulthandler fcntl filecmp fileinput fnmatch fractions ftplib "
-        "functools gc genericpath getopt getpass gettext glob graphlib grp gzip hashlib "
-        "heapq hmac html http idlelib imaplib imghdr imp importlib inspect io ipaddress "
-        "itertools json keyword lib2to3 linecache locale logging lzma mailbox mailcap "
-        "marshal math mimetypes mmap modulefinder msilib msvcrt multiprocessing netrc nis "
-        "nntplib nt ntpath nturl2path numbers opcode operator optparse os ossaudiodev "
-        "pathlib pdb pickle pickletools pipes pkgutil platform plistlib poplib posix "
-        "posixpath pprint profile profiling pstats pty pwd py_compile pyclbr pydoc "
-        "pydoc_data pyexpat queue quopri random re readline reprlib resource rlcompleter "
-        "runpy sched secrets select selectors shelve shlex shutil signal site smtpd smtplib "
-        "sndhdr socket socketserver spwd sqlite3 ssl stat statistics string stringprep "
-        "struct subprocess sunau symtable sys sysconfig syslog tabnanny tarfile telnetlib "
-        "tempfile termios test textwrap this threading time timeit tkinter token tokenize "
-        "tomllib trace traceback tracemalloc tty turtle turtledemo types typing unicodedata "
-        "unittest urllib uu uuid venv warnings wave weakref webbrowser winreg winsound "
-        "wsgiref xdrlib xml xmlrpc zipapp zipfile zipimport zlib zoneinfo ",
-        module);
+    return std::ranges::binary_search(kLibrary, module);
 }
 
 namespace {
@@ -101,14 +126,6 @@ Files in(const Asked& asked, std::string_view folder) {
         std::erase(out, *asked.itself);
     }
     return out;
-}
-
-/// Python has it before it looks for any file: built in, or read as it starts. No time.py is ever
-/// what `import time` gives.
-bool before_any_file(std::string_view module) {
-    return listed(" abc atexit builtins codecs encodings errno faulthandler gc genericpath io "
-                  "itertools marshal os posix posixpath site stat sys time zipimport ",
-                  module);
 }
 
 bool is_package(const ModuleFileLookup& files, std::string_view dir) {
@@ -265,7 +282,7 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
         return out;
     }
     const auto first = r.spec.substr(0, r.spec.find('.'));
-    if (before_any_file(first)) {
+    if (std::ranges::binary_search(kLoaded, first)) {
         out.outside = true;
         return out;
     }
@@ -328,7 +345,7 @@ PythonLead python_lead(std::string_view importer, const extract::FileFacts& fact
 bool python_package(const extract::FileFacts& facts, std::string_view importer,
                     std::string_view name, const ModuleFileLookup& lookup,
                     const std::function<bool(std::string_view)>& folder) {
-    if (before_any_file(name)) {
+    if (std::ranges::binary_search(kLoaded, name)) {
         return false;
     }
     if (!python_lead(importer, facts, name, {}, lookup).places.empty()) {

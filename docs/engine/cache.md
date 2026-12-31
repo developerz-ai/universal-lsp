@@ -382,6 +382,10 @@ from META. A symlink, a non-directory or a directory owned by another uid is
 removed. A cache home that is itself a symlink or not ours is one warning and no
 sweep. The root's permission errors are never read as "gone".
 
+A last use in the future is of a clock that was wrong, and says nothing of when it was. The sweep sets
+it to its own time, or to the last use it knows of another version's cache of that workspace: neither
+of the two is then left behind until one of them is used again.
+
 **When.** Automatically at most once a day per user: the daemon at start and on a
 session arriving once a day has passed (an event, not a timer: at rest it still has
 nothing to wake for); every CLI verb after its answer (so its own cache was just

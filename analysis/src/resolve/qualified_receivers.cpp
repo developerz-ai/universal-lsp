@@ -110,7 +110,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     }
     // C#: `using A = B;` may be nearer than the namespace of `A.Desk`.
     const bool aliased =
-        self_.language == "csharp" && detail::bound_by_import(ws_, self_, receiver);
+        self_.language == "csharp" && detail::bound_by_import(ws_, file_, receiver, consulted_);
     // `joint`: between the receiver and the name.
     const auto in = [&](std::string_view joint) {
         std::string q;

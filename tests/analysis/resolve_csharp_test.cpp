@@ -1,4 +1,5 @@
 // C# namespaces (resolve/imports_csharp.cpp): which type a short name is.
+#include "one_save.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -134,6 +135,27 @@ TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThat
           "Named -calls[resolved]-> a.cs:A.Desk.Shut"}) {
         expect(plain, "u.cs:App.User." + use);
         EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
+    }
+}
+
+// The path stands in b.cs, and so does the alias that comes: u.cs, which asks through it, says
+// no word of either.
+TEST(CSharpNamespaces, AnAliasThatComesReachesWhoAskedThroughItsFile) {
+    const auto held = [](const std::string& alias) {
+        return "namespace App {\n" + alias +
+               "  public class Maker { public A.Inner.Desk Make() { return null; } }\n"
+               "  public class Till : A.Inner.Desk { }\n}\n";
+    };
+    const std::string desk = ".Inner { public class Desk { public void Open() {} } }\n";
+    for (const std::string use :
+         {"void Go(Maker maker) { maker.Make().Open(); }", "void Go(Till till) { till.Open(); }"}) {
+        const test::Save save{"an alias comes",
+                              {{"a.cs", "namespace A" + desk + "namespace C" + desk},
+                               {"b.cs", held("")},
+                               {"u.cs", "namespace App { class User { " + use + " } }\n"}},
+                              {{"b.cs", held("  using A = C;\n")}}};
+        test::leaves_what_a_fresh_graph_says(save, test::Start::extracted);
+        test::leaves_what_a_fresh_graph_says(save, test::Start::restored);
     }
 }
 

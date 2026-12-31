@@ -27,6 +27,7 @@ struct Row {
     /// kUnknownParameters when an `#if` or a C `f();` leaves them open.
     extract::CppTypes parameters;
     std::uint8_t least;
+    std::uint8_t most;
     std::uint8_t shape;
 };
 
@@ -183,6 +184,7 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
         return Row{.type = true,
                    .parameters = extract::kUnknownParameters + 1,
                    .least = 0,
+                   .most = 0,
                    .shape = written_out(facts, ref.def) ? shape::body : std::uint8_t{0}};
     }
     const auto& arity = *facts.arity;
@@ -194,19 +196,23 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
     return Row{.type = false,
                .parameters = arity.types(i),
                .least = arity.least[i],
+               .most = arity.most[i],
                .shape = arity.shape[i]};
 }
 
-/// Member::open. A name of C has one function, whatever that takes. Where C++ defines it, one
-/// that takes something is an overload, which a header read as C does not declare so.
+/// Member::open. A name of C has one function, whatever that takes, but `void setup();` declares
+/// none of `(int n, ...)`: that has a parameter in front, and an old `setup(n) int n; {}` says
+/// none. Where C++ defines it, one that takes something is an overload, which a header read as C
+/// does not declare so.
 bool left_open(Workspace& ws, SymRef ref, const Row& row) {
     const auto& record = ws.records[ref.file];
     const bool c = record.language == "c";
     if ((row.shape & shape::body) == 0) {
         return c && row.parameters == extract::kUnknownParameters && row.least == 0;
     }
+    const bool variadic = row.least > 0 && row.most == extract::kAnyArity;
     return extract::callable(record.surface().defs.kind[ref.def]) &&
-           (c || row.parameters == extract::cpp_no_parameters());
+           (c ? !variadic : row.parameters == extract::cpp_no_parameters());
 }
 
 } // namespace

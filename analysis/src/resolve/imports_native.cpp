@@ -388,7 +388,7 @@ std::string_view library_around(std::string_view path) {
 }
 
 /// The one workspace header `spec` can mean when no include directory is
-/// known (no compile_commands.json): `engine/core/error.hpp` for
+/// known (no compile command): `engine/core/error.hpp` for
 /// `lib/include/engine/core/error.hpp`, or a bare quoted `lib.h` for
 /// `lib/include/lib.h`. Two matches prove nothing, nor does one that may be the
 /// system's: a bare `<lib.h>`, or, outside of its own files, a library vendored here and
@@ -454,22 +454,19 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     if (!r.angled) {
         look_in(paths::dirname(r.importer));
     }
-    if (out.targets.empty()) {
-        for (const auto& dir : config.include_dirs_for(r.importer)) {
-            look_in(dir);
-            if (!out.targets.empty()) {
-                break;
-            }
-        }
+    const auto& dirs = config.include_dirs_for(r.importer);
+    for (auto dir = dirs.begin(); dir != dirs.end() && out.targets.empty(); ++dir) {
+        look_in(*dir);
     }
-    if (out.targets.empty()) {
+    // What no directory of a file's own compile command holds is not indexed.
+    if (out.targets.empty() && !config.compiled(r.importer)) {
         look_in("include");
         look_in("");
         if (r.angled) {
             // No compiler looks beside the file for `<till.h>`, but a build we do not read may name
             // that directory. It does not where the system has the header, `<math.h>` in neovim's
             // directory with a math.h, nor does a file mean itself.
-            if (out.targets.empty()) {
+            if (out.targets.empty() && dirs.empty()) {
                 look_in(paths::dirname(r.importer));
             }
             const bool systems = !out.targets.empty() && system_header(r.spec);
@@ -478,12 +475,10 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                 return path == r.importer || (systems && !path.starts_with("include/"));
             });
         }
-    }
-    // With a compile command, what no directory of it holds is not indexed.
-    if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
-        !system_header(r.spec)) {
-        if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
-            out.targets.push_back(*only);
+        if (out.targets.empty() && dirs.empty() && !system_header(r.spec)) {
+            if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
+                out.targets.push_back(*only);
+            }
         }
     }
     out.external = out.targets.empty();

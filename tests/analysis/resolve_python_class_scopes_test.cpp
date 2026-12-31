@@ -126,6 +126,19 @@ INSTANTIATE_TEST_SUITE_P(
         box("the type of a method that has its name",
             "    @property\n    def Row(self) -> Row:\n        return 1\n", "Box.Row", "lib.py:Row",
             "certain"),
+        // What a condition gives the class has no row, so neither it nor the module's is meant for
+        // certain.
+        box("a value under a condition",
+            "    if make():\n        Row = int\n\n    def go(self) -> Row:\n        return 1\n",
+            "Box.go", "a.py:Box.Row", "none"),
+        box("nor the module's then",
+            "    if make():\n        Row = int\n\n    def go(self) -> Row:\n        return 1\n",
+            "Box.go", "lib.py:Row", "none"),
+        // Known limit, and wrong where the condition does not hold.
+        box("a class under a condition",
+            "    if make():\n        class Row:\n            pass\n\n"
+            "    def go(self) -> Row:\n        return 1\n",
+            "Box.go", "a.py:Box.Row", "certain"),
         // The first `def wide` and the one of the setter are one property.
         box("a property that is told more",
             "    @property\n    def wide(self):\n        return 1\n\n    @wide.setter\n"

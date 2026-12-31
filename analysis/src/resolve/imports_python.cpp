@@ -90,21 +90,42 @@ std::optional<FileId> module_at(const ModuleFileLookup& files, const std::string
     return package ? package : files(path + ".py");
 }
 
-/// The files that `from <base> import <members>` may mean, `base` as a path.
-Files at(const ModuleFileLookup& files, const std::string& base,
+/// Whether `module` below `root` is out of reach, as `shop.till` is where shop.py is a file: Python
+/// takes that before a folder shop/ without an `__init__.py`, and no module is in it.
+bool cut_off(const ModuleFileLookup& files, std::string_view root, std::string_view module) {
+    for (auto end = module.find('/'); end != std::string_view::npos;
+         end = module.find('/', end + 1)) {
+        std::string path(root);
+        path += path.empty() ? "" : "/";
+        path += module.substr(0, end);
+        if (files(path + ".py") && !files(path + "/__init__.py")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The files that `from <module> import <members>` may mean below `root`, both as paths. No
+/// `module`: `root` is what the dots of a relative import say, and that is a folder.
+Files at(const ModuleFileLookup& files, std::string_view root, std::string_view module,
          std::span<const std::string_view> members) {
     Files out;
-    add(module_at(files, base), out);
-    for (const auto name : members) {
-        add(module_at(files, (base.empty() ? "" : base + "/") + std::string(name)), out);
+    const auto base = paths::join(root, module);
+    if (!base) {
+        return out;
     }
-    return out;
+    const auto package = files(*base + "/__init__.py");
+    const auto file = package || module.empty() ? std::nullopt : files(*base + ".py");
+    add(package ? package : file, out);
+    for (const auto name : file ? std::span<const std::string_view>{} : members) {
+        add(module_at(files, (base->empty() ? "" : *base + "/") + std::string(name)), out);
+    }
+    return out.empty() || !cut_off(files, root, module) ? out : Files{};
 }
 
 /// Those of the module where `folder` is a root of sys.path.
 Files in(const Asked& asked, std::string_view folder) {
-    const auto base = paths::join(folder, asked.module);
-    auto out = base ? at(asked.files, *base, asked.request.bound) : Files{};
+    auto out = at(asked.files, folder, asked.module, asked.request.bound);
     if (asked.itself) {
         std::erase(out, *asked.itself);
     }
@@ -258,9 +279,7 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
             }
             own = paths::dirname(own);
         }
-        if (const auto base = paths::join(own, module)) {
-            place(at(files, *base, r.bound));
-        }
+        place(at(files, own, module, r.bound));
         out.outside = out.places.empty();
         return out;
     }
@@ -284,23 +303,24 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     if (here == Own::yes) {
         place(beside);
     }
-    Files root; // the first that has it, as on sys.path
-    for (const std::string_view folder : {"", "src"}) {
-        root = root.empty() && (folder.empty() || folder != own) ? in(asked, folder) : root;
-    }
+    // Of the root and `src` the one that the program is started in comes first on sys.path. That is
+    // the root for a file in it, or one of the package there that the import speaks of.
+    auto root = in(asked, "");
+    const bool at_root = own.empty() || (r.importer.starts_with(first) &&
+                                         r.importer.substr(first.size()).starts_with('/'));
+    auto src = own == "src" || (at_root && !root.empty()) ? Files{} : in(asked, "src");
     const bool library = of_the_library(first);
-    if (here != Own::yes && root.empty() && !library && !alone) {
+    if (here != Own::yes && root.empty() && src.empty() && !library && !alone) {
         // `import json` in far/json/read.py is the library's, run as a script or from the root.
         // That a folder above is a root as well nothing here says.
         root = above(asked);
     }
-    // In a package it means the module of a root, if one has it: nobody gives a file of the package
-    // that name for a script to find first.
-    if (here == Own::perhaps && (library || root.empty())) {
+    if (here == Own::perhaps) { // `python shop/main.py` finds shop/tool.py before any other
         place(std::move(beside));
-        out.outside = true;
+        out.outside = library || (root.empty() && src.empty());
     }
     place(std::move(root));
+    place(std::move(src));
     out.outside = out.outside || out.places.empty();
     if (alone && r.facts != nullptr) {
         watch_packages(r);

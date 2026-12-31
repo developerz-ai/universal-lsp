@@ -30,7 +30,7 @@ return {
   -- @use "theme/colors" names theme/colors.scss or theme/colors/_index.scss,
   -- from the importing file's directory. The partial spelling,
   -- theme/_colors.scss, puts `_` before the last path segment: no `suffixes`
-  -- entry says that, and the engine looks for one where these name nothing
+  -- entry says that, and the engine looks for one before it takes an index
   -- (analysis/src/resolve/imports_sass.cpp). `sass:math` is built in and names
   -- no file.
   imports = {

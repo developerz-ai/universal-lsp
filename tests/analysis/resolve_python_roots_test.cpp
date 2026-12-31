@@ -255,6 +255,25 @@ INSTANTIATE_TEST_SUITE_P(
         library("one that it starts with, at the root", "where.py",
                 "import os\n\n\ndef go():\n    os.get()\n", {"os.py"}, "os.py:get", "none")));
 
+/// `tool.get()` in shop/main.py, which has `imports`, with a tool.py in the package and at the
+/// root.
+EdgeCase two_tools(const char* what, const std::string& imports, const std::string& to,
+                   const std::string& expected) {
+    return library(what, "shop/main.py", imports + "\n\ndef go():\n    tool.get()\n",
+                   {"tool.py", "shop/tool.py", "shop/const.py", "shop/__init__.py"}, to + ":get",
+                   expected);
+}
+
+// `python shop/main.py` takes the one of the package, `python -m shop.main` the root's.
+INSTANTIATE_TEST_SUITE_P(
+    ThePackageAndTheRootHaveIt, PythonRoots,
+    ::testing::Values(two_tools("the package's", "import tool\n", "shop/tool.py", "candidate"),
+                      two_tools("the root's", "import tool\n", "tool.py", "candidate"),
+                      two_tools("no script speaks of its package",
+                                "import tool\nfrom . import const\n", "tool.py", "certain"),
+                      two_tools("and has not the one beside it",
+                                "import tool\nfrom . import const\n", "shop/tool.py", "none")));
+
 const std::string kFrom = "from shop import get\n\n\ndef go():\n    get()\n";
 
 /// `get()` of src/tests/test_go.py, beside a shop.py, with a package `shop` in src.
@@ -271,7 +290,8 @@ EdgeCase two_shops(const char* what, const std::string& to, const std::string& e
 }
 
 // `python src/tests/test_go.py` and pytest take the one beside it, `python -m tests.test_go` in src
-// the package.
+// the package. Where the first on the path has no `get`, Python ends with an ImportError: the call
+// that is ever made is one of the other's.
 INSTANTIATE_TEST_SUITE_P(
     TwoRootsHaveIt, PythonRoots,
     ::testing::Values(two_shops("the one beside it", "src/tests/shop.py", "candidate"),
@@ -279,7 +299,70 @@ INSTANTIATE_TEST_SUITE_P(
                       two_shops("the only one that has the name", "src/shop/__init__.py", "certain",
                                 "LIMIT = 3\n"),
                       two_shops("the only one beside it that has it", "src/tests/shop.py",
-                                "certain", "def get():\n    return 1\n", "LIMIT = 3\n")));
+                                "certain", "def get():\n    return 1\n", "LIMIT = 3\n"),
+                      EdgeCase{"but where the file has another for that error",
+                               {{"src/shop/__init__.py", "def get():\n    return 2\n"},
+                                {"src/tests/shop.py", "LIMIT = 3\n"},
+                                {"src/tests/test_go.py",
+                                 "try:\n    from shop import get\nexcept ImportError:\n"
+                                 "    def get():\n        return 3\n\n\ndef go():\n    get()\n"}},
+                               "src/tests/test_go.py:go",
+                               "src/shop/__init__.py:get",
+                               "candidate"}));
+
+/// `get()` of `importer`, with a shop.py at the root, where `root` stands, and one in src.
+EdgeCase root_and_src(const char* what, const std::string& importer, const std::string& to,
+                      const std::string& expected,
+                      const std::string& root = "def get():\n    return 1\n") {
+    return {what,
+            {{"shop.py", root}, {"src/shop.py", "def get():\n    return 2\n"}, {importer, kFrom}},
+            importer + ":go",
+            to + ":get",
+            expected};
+}
+
+// `python -m app.use` in src takes the one there. Started at the root, with src on the path as
+// well, it is the root's.
+INSTANTIATE_TEST_SUITE_P(
+    RootAndSrcHaveIt, PythonRoots,
+    ::testing::Values(
+        root_and_src("the root's, from src", "src/app/use.py", "shop.py", "candidate"),
+        root_and_src("the one of src, from there", "src/app/use.py", "src/shop.py", "candidate"),
+        root_and_src("from beside both", "tests/test_go.py", "shop.py", "candidate"),
+        root_and_src("from the root, which comes first then", "use.py", "shop.py", "certain"),
+        root_and_src("the only one that has the name", "src/app/use.py", "src/shop.py", "certain",
+                     "LIMIT = 3\n"),
+        EdgeCase{
+            "the package that the file is of",
+            {{"shop/till.py", kRow},
+             {"src/shop/till.py", kRow},
+             {"shop/desk/use.py", "from shop.till import Row\n\n\ndef go():\n    Row().run()\n"}},
+            "shop/desk/use.py:go",
+            "shop/till.py:Row.run",
+            "certain"}));
+
+/// `get()` that main.py takes from shop/till.py, with these files besides, each with a `get` too.
+EdgeCase below_shop(const char* what, const std::vector<std::string>& besides,
+                    const std::string& expected) {
+    const std::string get = "def get():\n    return 1\n";
+    EdgeCase out{what,
+                 {{"shop/till.py", get},
+                  {"main.py", "from shop.till import get\n\n\ndef go():\n    get()\n"}},
+                 "main.py:go",
+                 "shop/till.py:get",
+                 expected};
+    for (const auto& path : besides) {
+        out.files[path] = get;
+    }
+    return out;
+}
+
+// Python takes shop.py before a folder that says of itself no package, and `shop.till` is an error.
+INSTANTIATE_TEST_SUITE_P(AFileAndAFolderOfOneName, PythonRoots,
+                         ::testing::Values(below_shop("the folder alone", {}, "certain"),
+                                           below_shop("the file comes first", {"shop.py"}, "none"),
+                                           below_shop("but not before a package",
+                                                      {"shop.py", "shop/__init__.py"}, "certain")));
 
 /// Two projects of one workspace, each with a package `app`, asked from `from` about the one of
 /// `of`.

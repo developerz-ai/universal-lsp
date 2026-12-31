@@ -118,9 +118,11 @@ bool system_header(std::string_view spec);
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name);
-/// An import of `file` gives the first name of `path` a meaning: `using A = B;`, of `A.Desk`.
-/// Another file that reads the path there waits for one.
-bool bound_by_import(Workspace& ws, FileId file, std::string_view path, FlatSet<Sid>& consulted);
+/// An import of `file` gives the first name of `path` a meaning in `enclosing`: `using A = B;`, of
+/// `A.Desk`. In C# not one of another namespace's body. Another file that reads the path there
+/// waits for one.
+bool bound_by_import(Workspace& ws, FileId file, std::string_view path, std::uint32_t enclosing,
+                     FlatSet<Sid>& consulted);
 /// `using Acme.Shapes;`: the files declaring in that namespace.
 ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
                                           std::uint32_t row);
@@ -198,7 +200,8 @@ inline std::string_view php_qualified(std::string_view name) {
 ImportResolution resolve_php_use(const ImportRequest& r, Workspace& ws);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
-/// `found`, or for a Sass module that is nowhere else the partial `_colors.scss`.
+/// Of `found`, what the plugin's table has for a Sass module, the one that Sass takes, or what the
+/// table cannot say: the partial `_colors.scss`, and a directory's index.scss.
 ImportResolution or_partial(ImportResolution found, const ImportRequest& r, const FileSet& files);
 } // namespace detail
 

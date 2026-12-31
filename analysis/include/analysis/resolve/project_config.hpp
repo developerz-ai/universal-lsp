@@ -182,6 +182,9 @@ public:
     /// every one is tried for every include that names no file otherwise.
     const std::vector<std::string>& include_dirs_for(std::string_view file) const;
 
+    /// Whether a compile command of its own says all of them.
+    bool compiled(std::string_view file) const { return own_include_dirs(file) != nullptr; }
+
     static constexpr std::size_t max_include_dirs = 1024;
 
 private:
@@ -194,6 +197,7 @@ private:
     /// directory; nullopt outside the workspace, "" for its root.
     std::optional<std::string> workspace_dir(std::string_view dir, std::string_view path) const;
     CompileDb read_compile_db(std::string_view dir, yyjson_val* root) const;
+    const std::vector<std::string>* own_include_dirs(std::string_view file) const;
     void merge_include_dirs();
 
     std::string root_;

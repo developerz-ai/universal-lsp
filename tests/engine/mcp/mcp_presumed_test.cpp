@@ -117,7 +117,8 @@ TEST_F(EngineMcpPresumed, ANameTooCommonForAGuessPython) {
 // Counter-example: the function says nothing of a till, and the type of its value has no `shut`.
 TEST_F(EngineMcpPresumed, AValueThatNobodyChecksIsTold) {
     spit(repo() / "till.py",
-         "class Till:\n    def shut(self):\n        return 1\n" +
+         "class Till:\n    def shut(self):\n        return 1\n\n    def own(self):\n        return "
+         "3\n" +
              many("\n\nclass Box", ":\n    def shut(self):\n        return 2\n"));
     spit(repo() / "door.py", "class Named:\n    pass\n\n\ndef a(n: Named):\n    n.shut()\n");
     start();

@@ -89,9 +89,10 @@ protected:
 
     /// Renames `handle` and expects every one of `texts` in the file `path` after it.
     void renames(const std::string& handle,
-                 const std::vector<std::pair<std::string, std::string>>& texts) {
-        const auto r =
-            call("rename", R"({"handle":")" + handle + R"(","new_name":"Fresh","apply":true})");
+                 const std::vector<std::pair<std::string, std::string>>& texts,
+                 const std::string& now_called = "Fresh") {
+        const auto r = call("rename", R"({"handle":")" + handle + R"(","new_name":")" + now_called +
+                                          R"(","apply":true})");
         EXPECT_TRUE(has(r, "status: applied")) << r.text;
         for (const auto& [path, text] : texts) {
             const auto now = slurp(repo() / path);
@@ -151,20 +152,23 @@ TEST_F(EngineMcpVerdicts, ImpactOfAllOverloadsIsProvenAndSaysWhy) {
 }
 
 // A file that hands a name on uses it: `export { open } from './a'` does not compile once `a`
-// calls it otherwise.
+// calls it otherwise. Two of one file get two names: one that is taken there is refused.
 TEST_F(EngineMcpVerdicts, ARenameWritesWhatHandsTheNameOn) {
     renames("gate/a.ts:open", {{"gate/index.ts", "export { Fresh as start } from './a';"}});
-    renames("gate/a.ts:Gate", {{"gate/index.ts", "export { Fresh, type Id } from './a';"},
-                               {"gate/again.ts", "export { Fresh } from './index';"},
-                               {"gate/user.ts", "import { Fresh } from './again';\nnew Fresh()"},
-                               {"gate/other.ts", "export { Gate } from 'elsewhere';"}});
-    renames("gate/a.ts:Id", {{"gate/index.ts", "export { Fresh, type Fresh } from './a';"}});
+    renames("gate/a.ts:Gate",
+            {{"gate/index.ts", "export { Door, type Id } from './a';"},
+             {"gate/again.ts", "export { Door } from './index';"},
+             {"gate/user.ts", "import { Door } from './again';\nnew Door()"},
+             {"gate/other.ts", "export { Gate } from 'elsewhere';"}},
+            "Door");
+    renames("gate/a.ts:Id", {{"gate/index.ts", "export { Door, type Key } from './a';"}}, "Key");
     renames("shop/a.py:fetch", {{"shop/__init__.py", "from .a import Fresh, Shop as Store\n"
                                                      "__all__ = ['Fresh', 'Store']\n"},
                                 {"shop/use.py", "from shop import Fresh\n"}});
-    renames("shop/a.py:Shop", {{"shop/__init__.py", "from .a import Fresh, Fresh as Store\n"}});
-    renames("Bolt", {{"bolts/src/lib.rs", "pub use a::{Fresh, Nut};"}});
-    renames("Wing", {{"bolts/src/lib.rs", "pub use a::Fresh as Flap;"}});
+    renames("shop/a.py:Shop", {{"shop/__init__.py", "from .a import Fresh, Booth as Store\n"}},
+            "Booth");
+    renames("Bolt", {{"bolts/src/lib.rs", "pub use a::{Pin, Nut};"}}, "Pin");
+    renames("Wing", {{"bolts/src/lib.rs", "pub use a::Vane as Flap;"}}, "Vane");
 }
 
 // `a::{b::Bolt}` is `b`'s, and `export { shut as open }` gives a name of its own.

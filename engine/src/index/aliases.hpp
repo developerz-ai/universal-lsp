@@ -57,6 +57,8 @@ public:
     }
 
 private:
+    using Files = std::vector<std::uint32_t>;
+
     /// What the imports of a file bind.
     struct Imports {
         struct Taken {
@@ -66,9 +68,10 @@ private:
 
         std::unordered_map<std::string_view, std::vector<Taken>> bound; // by the name in the file
         std::vector<std::uint32_t> passing; // the statements `export * from './till'`
-        std::vector<std::uint32_t> from;    // the files
+        Files from;                         // all that it imports
         std::optional<NamedFiles> files;    // named_by()'s, and what it said of each statement
-        std::map<std::uint32_t, std::vector<std::uint32_t>> named;
+        std::map<std::uint32_t, std::optional<Files>> named;
+        std::optional<Files> passed; // passed_on()
     };
 
     /// A file of Elixir, and by the whole name of a module what a statement may call that: the last
@@ -81,20 +84,24 @@ private:
     };
 
     Imports& imports_of(std::uint32_t file);
-    /// The files that `statement` of `file` names; all that the file imports where nobody says.
-    const std::vector<std::uint32_t>& named_by(std::uint32_t file, Imports& imports,
-                                               std::uint32_t statement);
+    /// The files that `statement` of `file` names; nothing where nobody says, and it may be any
+    /// that the file imports.
+    const std::optional<Files>& named_by(std::uint32_t file, Imports& imports,
+                                         std::uint32_t statement);
+    /// The files that `file` hands all on of, each once, however many statements say so: each name
+    /// that is asked about is looked for in every one.
+    const Files& passed_on(std::uint32_t file, Imports& imports);
     const Names& module_names(std::uint32_t file, const analysis::extract::FileFacts& facts,
                               std::uint32_t ref);
     const Names& names(std::uint32_t file, std::string_view name, int hops);
     /// The files of what `source` uses beside `target` that is called the same.
-    const std::vector<std::uint32_t>& beside(analysis::index::Row target, std::uint32_t source);
+    const Files& beside(analysis::index::Row target, std::uint32_t source);
 
     const IndexSnapshot& snap_;
     std::unordered_map<std::uint32_t, Imports> imports_;
     std::map<std::tuple<std::uint32_t, int, std::string_view>, Names> names_;
     std::map<std::uint32_t, Modules> modules_;
-    std::map<std::pair<analysis::index::Row, std::uint32_t>, std::vector<std::uint32_t>> beside_;
+    std::map<std::pair<analysis::index::Row, std::uint32_t>, Files> beside_;
 };
 
 } // namespace ulsp::indexer

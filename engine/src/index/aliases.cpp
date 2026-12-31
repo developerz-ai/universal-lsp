@@ -8,8 +8,8 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <iterator>
 #include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 
@@ -31,7 +31,7 @@ bool Aliases::at(Row target, std::uint32_t file, const FileFacts& facts, std::ui
     return of(file, facts, ref).contains(name);
 }
 
-const std::vector<std::uint32_t>& Aliases::beside(Row target, std::uint32_t source) {
+const Aliases::Files& Aliases::beside(Row target, std::uint32_t source) {
     const auto [known, fresh] = beside_.try_emplace({target, source});
     auto& files = known->second;
     if (!fresh) {
@@ -138,21 +138,24 @@ Aliases::Imports& Aliases::imports_of(std::uint32_t file) {
     return out;
 }
 
-const std::vector<std::uint32_t>& Aliases::named_by(std::uint32_t file, Imports& imports,
-                                                    std::uint32_t statement) {
+const std::optional<Aliases::Files>& Aliases::named_by(std::uint32_t file, Imports& imports,
+                                                       std::uint32_t statement) {
     const auto [known, fresh] = imports.named.try_emplace(statement);
     auto& out = known->second;
     if (!fresh) {
         return out;
     }
+    if (!imports.files) {
+        static const std::filesystem::path unasked; // of() reads the paths of a project there
+        imports.files.emplace(snap_, file, unasked);
+    }
     const auto& facts = snap_.files()[file]->extracted->surface();
     const auto& rows = facts.imports;
     const auto spec = facts.str(rows.spec[statement]);
     const bool script = is_script(facts.language);
-    if (script && !spec.starts_with('.')) { // by the paths of its project, which an edge went by
-        std::ranges::copy_if(imports.from, std::back_inserter(out), [&](std::uint32_t each) {
-            return spec_names(spec, snap_.files()[each]->path);
-        });
+    Files files;
+    if (script && !spec.starts_with('.')) { // by those paths, which an edge went by
+        files = imports.files->called_like(spec);
     } else {
         std::vector<std::string_view> members; // `from app import io` may name a file by one
         for (std::uint32_t k = 0; k < rows.bound_count[statement]; ++k) {
@@ -161,19 +164,40 @@ const std::vector<std::uint32_t>& Aliases::named_by(std::uint32_t file, Imports&
                 members.push_back(taken);
             }
         }
-        if (!imports.files) {
-            static const std::filesystem::path unasked; // what is named so is in no project's paths
-            imports.files.emplace(snap_, file, unasked);
-        }
-        out = imports.files->of(spec, members);
+        files = imports.files->of(spec, members);
         if (script || facts.language == "python") {
-            return out; // none: it is not here
+            out = std::move(files); // none: it is not here
+            return out;
         }
     }
-    if (out.empty()) {
-        out = imports.from;
+    if (!files.empty()) {
+        out = std::move(files);
     }
     return out;
+}
+
+const Aliases::Files& Aliases::passed_on(std::uint32_t file, Imports& imports) {
+    if (imports.passed) {
+        return *imports.passed;
+    }
+    Files out;
+    const std::string_view language = snap_.files()[file]->language();
+    if (is_script(language) || language == "python") {
+        for (const auto statement : imports.passing) {
+            const auto& files = named_by(file, imports, statement);
+            if (!files) {
+                out = imports.from;
+                break;
+            }
+            out.insert(out.end(), files->begin(), files->end());
+        }
+    } else if (!imports.passing.empty()) { // Rust's `pub use till::*`: nobody says of one
+        out = imports.from;
+    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
+    return imports.passed.emplace(std::move(out));
 }
 
 const Aliases::Names& Aliases::names(std::uint32_t file, std::string_view name, int hops) {
@@ -190,8 +214,8 @@ const Aliases::Names& Aliases::names(std::uint32_t file, std::string_view name, 
         return out;
     }
     Imports& imports = imports_of(file);
-    const auto handed_on = [&](std::string_view called, std::uint32_t statement) {
-        for (const auto from : named_by(file, imports, statement)) {
+    const auto look_in = [&](const Files& files, std::string_view called) {
+        for (const auto from : files) {
             const Names& there = names(from, called, hops - 1);
             out.insert(there.begin(), there.end());
         }
@@ -199,12 +223,11 @@ const Aliases::Names& Aliases::names(std::uint32_t file, std::string_view name, 
     if (const auto bound = imports.bound.find(name); bound != imports.bound.end()) {
         for (const auto& [called, statement] : bound->second) {
             out.insert(called);
-            handed_on(called, statement);
+            const auto& files = named_by(file, imports, statement);
+            look_in(files ? *files : imports.from, called);
         }
     }
-    for (const auto statement : imports.passing) {
-        handed_on(name, statement);
-    }
+    look_in(passed_on(file, imports), name);
     return out;
 }
 

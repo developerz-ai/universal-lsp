@@ -1,15 +1,14 @@
 // Python's imports of a moved module. The name of a module is its path below a directory that
 // Python searches, and which directories those are no file says: an import that is found below
 // one is only ever written as another path below the same.
-#include "analysis/parse/local_names.hpp"
-#include "analysis/parse/parser_pool.hpp"
-#include "edit/move_spelling.hpp"
+#include "edit/move_leads.hpp"
 #include "edit/python_items.hpp"
+#include "edit/python_letters.hpp"
 #include "edit/python_roots.hpp"
 #include "edit/python_statement.hpp"
+#include "edit/python_uses.hpp"
 
 #include <algorithm>
-#include <set>
 
 namespace ulsp::edit::detail {
 namespace {
@@ -37,9 +36,9 @@ class PythonImport {
 public:
     PythonImport(const analysis::extract::FileFacts& facts, std::uint32_t row,
                  std::string_view text, std::string_view importer, std::string_view after,
-                 const Layouts& layouts)
+                 const Layouts& layouts, PythonUses& uses)
         : facts_(facts), text_(text), importer_(importer), importer_after_(after),
-          layouts_(layouts), spec_(facts.str(facts.imports.spec[row])),
+          layouts_(layouts), uses_(uses), spec_(facts.str(facts.imports.spec[row])),
           range_(facts.imports.range[row].bytes),
           taken_(analysis::resolve::taken_names(facts, row)),
           statement_(StatementReader(text, facts.imports.range[row].bytes).read()) {}
@@ -80,18 +79,15 @@ private:
         return !path.empty() && files.has(module) ? module : std::string{};
     }
 
-    /// The files that an absolute `spec` names.
-    std::vector<std::string> named(std::string_view spec,
-                                   std::span<const std::string_view> taken) const {
-        auto files = layouts_.before.named({.language = "python",
-                                            .importer = importer_,
-                                            .spec = spec,
-                                            .taken = taken,
-                                            .facts = &facts_});
-        if (is_own_name(spec, importer_)) {
-            std::erase(files, importer_);
-        }
-        return files;
+    /// Where an absolute `spec` leads.
+    Lead lead(std::string_view spec, std::span<const std::string_view> taken) const {
+        return Leads::lead(layouts_.before,
+                           {.language = "python",
+                            .importer = importer_,
+                            .spec = spec,
+                            .taken = taken,
+                            .facts = &facts_},
+                           ImportStyle::python, false);
     }
 
     /// Where the module of the statement is, and below which directory its name is read.
@@ -110,9 +106,16 @@ private:
             base_ = under(dir, rest);
             return true;
         }
-        const auto files = named(spec_, taken_);
-        if (python_roots(files, spec_, taken_).size() > 1) {
-            out_.why = "it may be of " + files.front() + " or of " + files.back() +
+        const auto was = lead(spec_, taken_);
+        const auto& files = was.files;
+        const auto first = spec_.substr(0, spec_.find('.'));
+        const bool two = python_roots(files, spec_, taken_).size() > 1;
+        if (two || was.perhaps) {
+            out_.why = "it may be of " + files.front() + " or of " +
+                       (two ? files.back()
+                        : analysis::resolve::of_pythons_library(first)
+                            ? "Python's own `" + std::string(first) + "`"
+                            : "a `" + std::string(first) + "` that is not here") +
                        ", by where the program is started";
             return false;
         }
@@ -132,10 +135,9 @@ private:
         return root.empty() || root == "src" ||
                std::ranges::any_of(facts_.imports.spec, [&](const auto& ref) {
                    const auto spec = facts_.str(ref);
-                   const auto roots = spec.starts_with('.')
-                                          ? std::vector<std::string>{}
-                                          : python_roots(named(spec, {}), spec, {});
-                   return roots.size() == 1 &&
+                   const auto found = spec.starts_with('.') ? Lead{} : lead(spec, {});
+                   const auto roots = python_roots(found.files, spec, {});
+                   return roots.size() == 1 && !found.perhaps &&
                           (roots.front() == root || now(roots.front()) == root);
                });
     }
@@ -149,6 +151,11 @@ private:
 
     /// Whether an import can write `path`, a part of a module's; else `why` has it.
     bool can_say(std::string_view path) {
+        if (may_be_respelled(path)) {
+            out_.why = "`" + std::string(path) +
+                       "` may be another name to Python, which reads one in its normal form (NFKC)";
+            return false;
+        }
         if (importable(path)) {
             return true;
         }
@@ -247,6 +254,20 @@ private:
         return false;
     }
 
+    /// Whether `from app import desk` is the module `path`, app/desk, after the move: a `desk` that
+    /// app/__init__.py binds to something else is taken before it. Else `why` has it.
+    bool is_given(std::string_view path) {
+        const auto package = under(directory_of(path), "__init__.py");
+        const auto name = name_of(path);
+        const auto old = path_before(layouts_.moves, package);
+        if (!layouts_.after.has(package) || !package_gives(layouts_, old, name)) {
+            return true;
+        }
+        out_.why = package + " has a `" + std::string(name) +
+                   "` of its own, which an import would take before the module";
+        return false;
+    }
+
     /// `from app import lamp, till`: each name is taken from where its file goes.
     void from() {
         const auto file = file_of(layouts_.before, base_);
@@ -263,7 +284,7 @@ private:
                                  : file_of(layouts_.before, under(base_, name));
             const auto is = module_path(now(was));
             const bool stays = was.empty() || is == under(base, name);
-            if (!stays && (!can_say(name_of(is)) || !is_found(was))) {
+            if (!stays && (!can_say(name_of(is)) || !is_found(was) || !is_given(is))) {
                 return;
             }
             const auto its = stays ? base : std::string(directory_of(is));
@@ -319,104 +340,7 @@ private:
             replace(statement_.module, to + " as " + std::string(spec_));
         } else {
             replace(statement_.module, to);
-            rename_uses(to);
-        }
-    }
-
-    /// Where the dotted `name` ends that the code at `at` says, whole: around its dots Python takes
-    /// blanks, line breaks and comments (`app . till`). nullopt: it says another.
-    std::optional<std::size_t> end_of(std::size_t at, std::string_view name) const {
-        const auto to_next = [&] {
-            while (at < text_.size() &&
-                   std::string_view(" \t\r\n\f\\#").find(text_[at]) != std::string_view::npos) {
-                at = text_[at] == '#' ? std::min(text_.find('\n', at), text_.size()) : at + 1;
-            }
-        };
-        while (true) {
-            const auto part = name.substr(0, name.find('.'));
-            const auto end = at + part.size();
-            if (!text_.substr(at).starts_with(part) ||
-                (end < text_.size() && name_char(text_[end]))) {
-                return std::nullopt;
-            }
-            if (part.size() == name.size()) {
-                return end;
-            }
-            name.remove_prefix(part.size() + 1);
-            at = end;
-            to_next();
-            if (at == text_.size() || text_[at] != '.') {
-                return std::nullopt;
-            }
-            ++at;
-            to_next();
-        }
-    }
-
-    /// Every `app.till` that is this import's is written as `to`. The rest of what the code says
-    /// of `app` still has to find it.
-    void rename_uses(const std::string& to) {
-        const auto* language = layouts_.languages.find("python");
-        const auto query = language == nullptr ? nullptr : language->names_query();
-        if (query == nullptr) {
-            out_.why = "its uses are not told apart";
-            return;
-        }
-        auto tree = analysis::parse::parse({language->ts_language(), text_, nullptr, {}}, {});
-        if (!tree) {
-            out_.why = "its uses are not told apart";
-            return;
-        }
-        analysis::parse::RunResult result;
-        const auto names = analysis::parse::LocalNames::build(
-            *query, ts_tree_root_node(tree.value().get()), text_,
-            {.match_limit = 0xFFFF, .stop = {}, .locals = nullptr}, result);
-        const auto* own = names.at(statement_.module.begin);
-        if (own == nullptr || result.exceeded_match_limit) {
-            out_.why = "its uses are not told apart";
-            return;
-        }
-        const auto first = spec_.substr(0, spec_.find('.'));
-        const bool same_first = to.substr(0, to.find('.')) == first;
-        const auto& im = facts_.imports;
-        std::vector<std::string_view> others;        // that `import app.lamp` gives `app` too
-        std::set<std::uint32_t> held{own->variable}; // each variable that holds that `app`
-        for (std::uint32_t i = 0; i < im.size(); ++i) {
-            const auto other = facts_.str(im.spec[i]);
-            const auto read = StatementReader(text_, im.range[i].bytes).read();
-            if (read.from || read.renamed || other == spec_ || // which says its own uses
-                other.substr(0, other.find('.')) != first) {
-                continue;
-            }
-            others.push_back(other);
-            if (const auto* name = names.at(read.module.begin)) {
-                held.insert(name->variable);
-            }
-        }
-        for (const auto& use : names.uses()) {
-            const auto at = use.position;
-            const bool imports = std::ranges::any_of(im.range, [&](const auto& range) {
-                return range.bytes.begin <= at && at < range.bytes.end;
-            });
-            if (!held.contains(use.variable) || use.name != first || imports) {
-                continue;
-            }
-            const bool here = use.variable == own->variable;
-            const bool another = std::ranges::any_of(others, [&](std::string_view other) {
-                return other.size() > spec_.size() && end_of(at, other);
-            });
-            const auto end = another ? std::nullopt : end_of(at, spec_);
-            if (end && (here || same_first)) {
-                const Span whole{at, static_cast<std::uint32_t>(*end)};
-                if (said(whole).find('#') != std::string_view::npos) {
-                    out_.why = "`" + std::string(spec_) + "` is used with a comment in its name";
-                    return;
-                }
-                out_.edits.push_back({whole.begin, whole.end, to});
-            } else if (end || (here && (use.write || (others.empty() && !same_first)))) {
-                out_.why = "`" + std::string(first) + "` is used here for more than this module";
-                return;
-            }
+            out_.why = uses_.rename(statement_.module.begin, spec_, to, out_.edits);
         }
     }
 
@@ -425,6 +349,7 @@ private:
     std::string_view importer_;
     std::string_view importer_after_;
     const Layouts& layouts_;
+    PythonUses& uses_;
     std::string_view spec_;
     Span range_;
     std::vector<std::string_view> taken_;
@@ -439,8 +364,8 @@ private:
 
 PythonEdit python_edit(const analysis::extract::FileFacts& facts, std::uint32_t row,
                        std::string_view text, std::string_view importer, std::string_view after,
-                       const Layouts& layouts) {
-    return PythonImport(facts, row, text, importer, after, layouts).run();
+                       const Layouts& layouts, PythonUses& uses) {
+    return PythonImport(facts, row, text, importer, after, layouts, uses).run();
 }
 
 } // namespace ulsp::edit::detail

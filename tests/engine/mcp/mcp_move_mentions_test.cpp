@@ -286,6 +286,18 @@ TEST_F(EngineMcpMoveLinked, ALinkToTheFileThatMoves) {
     EXPECT_NE(r.text.find("- till.ts  a symbolic link to "), std::string::npos) << r.text;
 }
 
+// `pivot/..` is where `pivot` leads to and one up, sub/, and not the directory that it is in.
+TEST_F(EngineMcpMoveLinked, ALinkThatGoesUpFromWhereAnotherLeads) {
+    write_only({{"sub/clock.ts", kScript}, {"sub/inner/a.ts", "export {};\n"}});
+    ulsp::test::fs::create_directory_symlink("sub/inner", repo() / "pivot");
+    ulsp::test::fs::create_symlink("pivot/../clock.ts", repo() / "time.ts");
+    start();
+    const auto r = move("sub/clock.ts", "sub/watch.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_NE(r.text.find("- time.ts  a symbolic link to pivot/../clock.ts\n"), std::string::npos)
+        << r.text;
+}
+
 // As many as are followed, and not one less.
 TEST_F(EngineMcpMoveLinked, AnImportThroughLinksThatLeadToLinks) {
     write_only({{"common/till.ts", kScript}, {"main.ts", "import { K } from './l1/till';\n"}});

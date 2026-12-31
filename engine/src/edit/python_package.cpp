@@ -19,11 +19,13 @@ bool package_gives(const Layouts& layouts, std::string_view file, std::string_vi
     const auto& imports = facts->imports;
     const auto takes_the_module = [&](std::uint32_t row, std::uint32_t bound) {
         const auto called = facts->str(imports.exported_names[bound]);
-        const auto from = layouts.before.named({.language = "python",
-                                                .importer = file,
-                                                .spec = facts->str(imports.spec[row]),
-                                                .taken = {},
-                                                .facts = facts});
+        const auto from = layouts.before
+                              .named({.language = "python",
+                                      .importer = file,
+                                      .spec = facts->str(imports.spec[row]),
+                                      .taken = {},
+                                      .facts = facts})
+                              .files;
         return (called.empty() || called == name) &&
                std::ranges::find(from, file) != from.end(); // from the package itself
     };

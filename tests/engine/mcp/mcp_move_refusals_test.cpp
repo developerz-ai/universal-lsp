@@ -166,6 +166,29 @@ TEST_F(EngineMcpMoveRefusals, AGoFileThatWouldBeInOtherBuilds) {
     }
 }
 
+// The go command gives the compiler the files of a package in the order of their names, and in that
+// order it runs what they initialize.
+TEST_F(EngineMcpMoveRefusals, AGoFileWhoseInitChangesPlacesIsTold) {
+    const std::string init = "package shop\n\nfunc init() { Open() }\n";
+    begin({{"shop/m.go", init},
+           {"shop/z.go", init},
+           {"shop/b.go", "package shop\n\nfunc Open() {}\n\ntype T int\n\nfunc (T) init() {}\n"},
+           {"shop/k_test.go", init}});
+    for (const auto& [to, told] : std::vector<std::pair<std::string, std::string>>{
+             {"shop/a.go",
+              "what changes with the new name, whatever imports it (1):\n- the `init` of "
+              "shop/a.go will run before that of shop/m.go, and runs after it now"},
+             {"shop/n.go", ""}}) {
+        const auto r = move("shop/z.go", to);
+        EXPECT_TRUE(r.text.starts_with("status: preview\n")) << r.text;
+        EXPECT_EQ(r.text.find("what changes with the new name") == std::string::npos, told.empty())
+            << r.text;
+        EXPECT_NE(r.text.find(told), std::string::npos) << r.text;
+    }
+    const auto without = move("shop/b.go", "shop/x.go");
+    EXPECT_EQ(without.text.find("what changes"), std::string::npos) << without.text;
+}
+
 // The one import is listed, and `keep` says that it is edited in the same change.
 TEST_F(EngineMcpMoveRefusals, AnImportThatNoSpellingKeeps) {
     begin({{"packages/ui/package.json",

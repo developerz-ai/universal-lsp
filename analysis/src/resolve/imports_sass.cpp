@@ -1,7 +1,9 @@
 // Sass: `@use "theme/colors"` is theme/colors.scss or theme/_colors.scss, a partial, which most
 // sheets that are used are. Where neither is there it is what theme/colors/ has as an index:
 // _index.scss or index.scss. The plugin's table says the first of each. Where both of a pair are
-// there Sass says that it is not clear which, and takes none.
+// there Sass says that it is not clear which, and takes none. A name with its ending,
+// `colors.scss`, is of a file or of its partial, and never of a directory (Dart Sass's
+// resolveImportPath).
 #include "imports.hpp"
 #include "paths.hpp"
 
@@ -16,13 +18,14 @@ ImportResolution or_partial(ImportResolution found, const ImportRequest& r, cons
     if (name.empty() || name.starts_with('_') || name.starts_with('.')) {
         return found;
     }
+    const bool ended = name.ends_with(".scss") || name.ends_with(".sass");
     // By the table a file is before the index of a directory.
     auto index = std::exchange(found.targets, {});
-    if (!index.empty() && paths::basename(files.path(index.front())) != "_index.scss") {
+    if (!ended && !index.empty() && paths::basename(files.path(index.front())) != "_index.scss") {
         found.targets.push_back(index.front());
     }
     const std::string dir(paths::dirname(r.spec));
-    const auto partial = "_" + std::string(name) + (name.ends_with(".scss") ? "" : ".scss");
+    const auto partial = "_" + std::string(name) + (ended ? "" : ".scss");
     if (r.named_stems != nullptr) {
         r.named_stems->emplace_back(paths::stem(partial)); // no stem of the spec has the `_`
     }
@@ -31,8 +34,11 @@ ImportResolution or_partial(ImportResolution found, const ImportRequest& r, cons
             add_if(files, *at, found.targets);
         }
     };
+    if (ended) {
+        look(std::string(r.spec));
+    }
     look(dir.empty() ? partial : dir + "/" + partial);
-    if (found.targets.empty()) {
+    if (found.targets.empty() && !ended) {
         found.targets = std::move(index);
         look(std::string(r.spec) + "/index.scss");
     }

@@ -50,7 +50,7 @@ void ImportFiles::read_autoload(std::string_view path, const extract::FileFacts&
     }
 }
 
-std::vector<std::string> ImportFiles::named(const ImportText& text) const {
+NamedFiles ImportFiles::named(const ImportText& text) const {
     const auto found = resolve_import({.language = text.language,
                                        .importer = text.importer,
                                        .spec = text.spec,
@@ -59,12 +59,12 @@ std::vector<std::string> ImportFiles::named(const ImportText& text) const {
                                        .relative = text.relative,
                                        .facts = text.facts},
                                       *ws_);
-    std::vector<std::string> out;
-    out.reserve(found.targets.size());
+    NamedFiles out{.files = {}, .perhaps = found.perhaps && !found.targets.empty()};
+    out.files.reserve(found.targets.size());
     for (const auto file : found.targets) {
-        out.emplace_back(ws_->files.path(file));
+        out.files.emplace_back(ws_->files.path(file));
     }
-    std::ranges::sort(out);
+    std::ranges::sort(out.files);
     return out;
 }
 

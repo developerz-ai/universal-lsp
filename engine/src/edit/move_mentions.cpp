@@ -344,11 +344,13 @@ private:
         if (import_style(facts.language) != ImportStyle::script) {
             return false;
         }
-        const auto files = layouts_.before.named({.language = import_language(facts.language),
-                                                  .importer = path,
-                                                  .spec = token,
-                                                  .taken = {},
-                                                  .facts = &facts});
+        const auto files = layouts_.before
+                               .named({.language = import_language(facts.language),
+                                       .importer = path,
+                                       .spec = token,
+                                       .taken = {},
+                                       .facts = &facts})
+                               .files;
         return std::ranges::find(files, subject.path) != files.end();
     }
 

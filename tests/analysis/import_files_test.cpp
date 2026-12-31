@@ -61,6 +61,18 @@ TEST(SassPartials, AnIndexOfTheDirectoryIsLast) {
     }
 }
 
+// With its ending the name is a file's or a partial's, and a directory called so is none of it.
+TEST(SassPartials, ANameWithItsEndingIsNoDirectory) {
+    for (const std::string index : {"index.scss", "_index.scss"}) {
+        const Files sheets{{"main.scss", "@use \"colors.scss\";\n"},
+                           {"colors.scss/" + index, "$red: red;\n"}};
+        EXPECT_EQ(edges(sheets).find("main.scss -imports["), std::string::npos) << edges(sheets);
+        auto partial = sheets;
+        partial["_colors.scss"] = "$red: red;\n";
+        EXPECT_EQ(edges(partial), "main.scss -imports[resolved]-> _colors.scss\n");
+    }
+}
+
 // The import says no `_`: what waits for the partial has to be told by its name.
 TEST(SassPartials, APartialThatComesLater) {
     graph::CodeGraph g(parse::LanguageRegistry::builtin());
@@ -230,11 +242,13 @@ protected:
                        std::string_view importer, std::string_view spec,
                        const std::vector<std::string_view>& taken = {}) {
         const extract::FileFacts none;
-        return files.named({.language = language,
-                            .importer = importer,
-                            .spec = spec,
-                            .taken = taken,
-                            .facts = &none});
+        return files
+            .named({.language = language,
+                    .importer = importer,
+                    .spec = spec,
+                    .taken = taken,
+                    .facts = &none})
+            .files;
     }
 
     resolve::ProjectConfig project_{"/w"};
@@ -327,6 +341,33 @@ TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {
               (Paths{"app/__init__.py", "app/till.py"}));
 }
 
+// One file may be all that is here, and another thing what is meant.
+TEST_F(ImportFilesTest, OfWhatIsNotClearAreAGuess) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"tools/json.py", "tools/till.py", "colors.scss", "_colors.scss",
+                             "_lamps.scss", "tools/run.py"}) {
+        files.add(path);
+    }
+    const extract::FileFacts none;
+    const auto found = [&](std::string_view language, std::string_view importer,
+                           std::string_view spec) {
+        return files.named({.language = language,
+                            .importer = importer,
+                            .spec = spec,
+                            .taken = {},
+                            .facts = &none});
+    };
+    const auto json = found("python", "tools/run.py", "json");
+    EXPECT_EQ(json.files, Paths{"tools/json.py"});
+    EXPECT_TRUE(json.perhaps);
+    EXPECT_FALSE(found("python", "tools/run.py", "till").perhaps);
+    EXPECT_FALSE(found("python", "tools/run.py", "requests").perhaps) << "there is nothing";
+    const auto colors = found("scss", "main.scss", "colors");
+    EXPECT_EQ(colors.files, (Paths{"_colors.scss", "colors.scss"}));
+    EXPECT_TRUE(colors.perhaps);
+    EXPECT_FALSE(found("scss", "main.scss", "lamps").perhaps);
+}
+
 // Python looks for the directory first, so beside a package it never gets to the file.
 TEST_F(ImportFilesTest, OfPythonAPackageHidesAModuleOfItsName) {
     resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
@@ -377,12 +418,14 @@ Paths included(const resolve::ProjectConfig& project, std::string_view importer,
         files.add(path);
     }
     const extract::FileFacts none;
-    return files.named({.language = "c",
-                        .importer = importer,
-                        .spec = spec,
-                        .taken = {},
-                        .angled = angled,
-                        .facts = &none});
+    return files
+        .named({.language = "c",
+                .importer = importer,
+                .spec = spec,
+                .taken = {},
+                .angled = angled,
+                .facts = &none})
+        .files;
 }
 
 // No compiler looks beside the file for `<till.h>`: the build names a directory, or the system has

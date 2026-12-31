@@ -21,8 +21,13 @@ struct Lead {
     std::vector<std::string> files; // sorted
     /// None of them: the path it says all the same, of a file that is not indexed.
     std::string at;
+    /// NamedFiles::perhaps: `files` are what it may be.
+    bool perhaps = false;
 
-    friend bool operator==(const Lead&, const Lead&) = default;
+    /// They lead to one place, for certain or not.
+    friend bool operator==(const Lead& a, const Lead& b) {
+        return a.files == b.files && a.at == b.at;
+    }
 
     bool none() const { return files.empty() && at.empty(); }
 };
@@ -77,15 +82,18 @@ private:
     /// What moves and whose path ends with `path`, a whole one or without an ending.
     const Named* ending_in(std::string_view path) const;
     bool known_package(const std::string& name, std::string_view importer) const;
+    bool asked_for(const std::string& name, std::string_view importer) const;
     bool installed(const std::string& name, std::string_view directory) const;
     Fit script(std::string_view spec, std::string_view importer, std::string& what) const;
     Fit python(const analysis::resolve::ImportText& text, const Lead& was, std::string& what) const;
     Fit path(const analysis::resolve::ImportText& text, ImportStyle style, std::string& what) const;
 
     const std::filesystem::path& root_;
-    std::multimap<std::string, Named, std::less<>> names_;   // by the last part
-    std::vector<const std::string*> packages_;               // the texts of package.json files
-    mutable std::optional<std::set<std::string>> asked_for_; // the packages that those ask for
+    std::multimap<std::string, Named, std::less<>> names_; // by the last part
+    /// The texts of the package.json files, each by its directory.
+    std::map<std::string, const std::string*, std::less<>> packages_;
+    /// The packages that each of those asks for, once somebody wants to know.
+    mutable std::map<std::string_view, std::set<std::string>> asked_for_;
     /// Whether a directory, or one above it, has a package in its node_modules: by the two.
     mutable std::map<std::pair<std::string, std::string>, bool> installed_;
 };

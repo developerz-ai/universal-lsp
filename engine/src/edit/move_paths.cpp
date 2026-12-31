@@ -57,6 +57,11 @@ std::optional<std::string_view> below(std::string_view path, std::string_view di
     return path.substr(dir.size() + 1);
 }
 
+/// Sass's `theme/_colors.scss` for `theme/colors.scss`.
+std::string partial_of(std::string path) {
+    return path.insert(path.size() - name_of(path).size(), 1, '_');
+}
+
 void add(std::vector<std::string>& out, std::string spec) {
     if (!spec.empty() && std::ranges::find(out, spec) == out.end()) {
         out.push_back(std::move(spec));
@@ -89,6 +94,15 @@ bool is_own_name(std::string_view spec, std::string_view importer) noexcept {
 bool is_url(std::string_view language) noexcept {
     return import_style(language) == ImportStyle::script || language == "html" ||
            language == "css" || language == "scss";
+}
+
+std::string path_before(const std::vector<PathMove>& moves, std::string_view path) {
+    for (const auto& move : moves) {
+        if (auto old = path_after({{move.to, move.from}}, path); old != path) {
+            return old;
+        }
+    }
+    return std::string(path);
 }
 
 std::optional<std::string> joined(std::string_view dir, std::string_view path) {
@@ -231,7 +245,9 @@ std::vector<std::string> path_spellings(const StaleImport& import, const Layouts
             }
             const auto path = relative ? relative_to(root, import.now) : std::string(*rest);
             auto suffixes = resolver.suffixes;
-            if (suffixes.empty() || (old_path && *old_path == import.target)) {
+            const bool partial = import.was.language == "scss" && old_path &&
+                                 import.target == partial_of(*old_path); // of `theme/colors.scss`
+            if (suffixes.empty() || partial || (old_path && *old_path == import.target)) {
                 suffixes.insert(suffixes.begin(), ""); // the file's whole name was written
             }
             for (const auto& suffix : suffixes) {

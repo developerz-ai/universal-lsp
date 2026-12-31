@@ -14,6 +14,39 @@ namespace {
 
 namespace fs = std::filesystem;
 
+/// The path that a link in the directory `at` says by `target`, without a `..`. That goes up from
+/// where the link before it leads to, and not from the link: `pivot/../clock.ts` is in sub/ where
+/// `pivot` leads to sub/inner. `ec`: a link on the way leads nowhere, or cannot be read.
+fs::path without_ways_back(fs::path at, const fs::path& target, const fs::path& root,
+                           std::error_code& ec) {
+    if (target.is_absolute()) {
+        at = target.root_path();
+    }
+    for (const auto& part : target.relative_path()) {
+        if (part.empty() || part == ".") {
+            continue;
+        }
+        if (part != "..") {
+            at /= part;
+            continue;
+        }
+        std::error_code none; // what is not there is no link
+        if (fs::is_symlink(at, none)) {
+            at = fs::canonical(at, ec);
+            const auto real_root = ec ? fs::path{} : fs::canonical(root, ec);
+            if (ec) {
+                return {};
+            }
+            const auto below = at.lexically_relative(real_root);
+            if (!below.empty() && *below.begin() != "..") {
+                at = below == "." ? root : root / below; // as the rest of the workspace is said
+            }
+        }
+        at = at.parent_path();
+    }
+    return at.lexically_normal();
+}
+
 /// Adds to `out` what `entry`, somewhere below `root`, is. True: a directory to look into.
 bool read_entry(const fs::directory_entry& entry, const fs::path& root, WorkspaceLinks& out) {
     std::error_code ec;
@@ -34,13 +67,13 @@ bool read_entry(const fs::directory_entry& entry, const fs::path& root, Workspac
         return false;
     }
     const auto target = fs::read_symlink(entry.path(), ec);
+    const auto leads = ec ? fs::path{}
+                          : without_ways_back(entry.path().parent_path(), target, root, ec)
+                                .lexically_relative(root);
     if (ec) {
         out.unread = out.unread || ec != std::errc::no_such_file_or_directory;
         return false;
     }
-    // An absolute target stands for itself.
-    const auto leads =
-        (entry.path().parent_path() / target).lexically_normal().lexically_relative(root);
     auto to = core::path_to_utf8(leads);
     while (to.ends_with('/')) { // `../common/`
         to.pop_back();

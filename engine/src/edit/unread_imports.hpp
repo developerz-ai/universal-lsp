@@ -32,8 +32,10 @@ private:
     std::vector<std::string> names_;     // of each path that moves
     std::vector<std::string> new_names_; // of the same, once it has
     bool directory_ = false;             // one of them is a directory
-    /// The first word of what each file that moves is called by an import.
+    /// The first word of what each file of a directory that moves is called by an import.
     std::set<std::string, std::less<>> words_;
+    /// The same of every file that moves, by its own name: `index` for `src/index.h`.
+    std::set<std::string, std::less<>> paths_;
 };
 
 } // namespace ulsp::edit::detail

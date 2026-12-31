@@ -210,19 +210,25 @@ private:
     std::vector<Symbol> walk(const Symbol& type, const auto& next, Types& out) {
         std::vector<Symbol> all;
         std::vector<std::pair<Symbol, Fit>> open{{type, Fit::same}};
-        std::set<EndKey> seen{key_of(type)};
+        Types seen{{key_of(type), Fit::same}}; // by the surest of the ways that lead there
         while (!open.empty()) {
             const auto [from, sure] = std::move(open.back());
             open.pop_back();
             for (Symbol& each : next(service_, from, stop_)) {
                 const auto fit = weaker(sure, each.certain ? Fit::same : Fit::perhaps);
-                if (seen.insert(key_of(each)).second) {
-                    out.emplace(key_of(each), fit);
-                    all.push_back(each);
-                    open.emplace_back(std::move(each), fit);
+                const auto [known, fresh] = seen.try_emplace(key_of(each), fit);
+                if (!fresh && known->second <= fit) {
+                    continue;
                 }
+                known->second = fit;
+                if (fresh) {
+                    all.push_back(each);
+                }
+                open.emplace_back(std::move(each), fit);
             }
         }
+        seen.erase(key_of(type));
+        out.merge(seen);
         return all;
     }
 

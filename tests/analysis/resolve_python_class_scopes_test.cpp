@@ -88,6 +88,8 @@ INSTANTIATE_TEST_SUITE_P(
              "Box.all"},
             {"what the first `for` gives a value", "    all = [k for size.side in \"ab\"]\n",
              "Box.all"},
+            {"one of several that it does", "    all = [k for size.side, n in pairs]\n", "Box.all"},
+            {"one in brackets", "    all = [k for k, (n, *size[0]) in pairs]\n", "Box.all"},
             {"one in the first iterable", "    all = [k for k in [size for _ in \"a\"]]\n",
              "Box.all"},
             {"a class in it", "    class Lid:\n        high = size\n", "Box.Lid.high"},

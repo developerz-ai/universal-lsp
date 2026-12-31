@@ -48,8 +48,8 @@ public:
     /// `from` does, and says of which that is sure.
     void leave(std::vector<TopBinding>& all, std::uint32_t from) const;
 
-    /// All that leave() may say of `all`, in an order, for the code at the places `from` and, in
-    /// `by`, what each is called: other words where it says something else.
+    /// All that leave() may say of `all`, as in_order() has them, in an order, for the code at the
+    /// places `from` and, in `by`, what each is called: other words where it says something else.
     std::string words(std::span<const TopBinding> all, std::span<const std::uint32_t> from,
                       std::span<const std::string> by) const;
 

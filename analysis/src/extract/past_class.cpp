@@ -48,6 +48,23 @@ std::vector<std::uint32_t> bodies(const parse::LocalsIndex& locals, std::string_
     return out;
 }
 
+/// What the target of a `for` reads: `till` of `till.side, n`. A plain name is its own.
+void read_by_target(TSNode target, std::vector<TSNode>& past) {
+    std::vector<TSNode> open{target};
+    while (!open.empty()) {
+        const auto node = open.back();
+        open.pop_back();
+        const auto type = type_of(node);
+        if (type == "attribute" || type == "subscript") {
+            past.push_back(node);
+        } else if (type == "pattern_list" || type.ends_with("_pattern")) {
+            for (const TSNode part : parse::named_children(node)) {
+                open.push_back(part);
+            }
+        }
+    }
+}
+
 /// What of `node`, which is read in a class's body, is, last first: each to be looked through too.
 void read_there(TSNode node, std::vector<TSNode>& open, std::vector<TSNode>& past) {
     const auto type = type_of(node);
@@ -57,10 +74,8 @@ void read_there(TSNode node, std::vector<TSNode>& open, std::vector<TSNode>& pas
         for (const TSNode part : parse::named_children(node)) {
             const bool enters = type_of(part) == "for_in_clause" && std::exchange(first, false);
             (enters ? open : past).push_back(enters ? field(part, "right") : part);
-            // `for till.side in ..` reads `till` once it is entered. A plain name is its own.
-            const auto target = enters ? field(part, "left") : TSNode{};
-            if (type_of(target) == "attribute" || type_of(target) == "subscript") {
-                past.push_back(target);
+            if (enters) { // but for its target, which is filled once it is entered
+                read_by_target(field(part, "left"), past);
             }
         }
         return;

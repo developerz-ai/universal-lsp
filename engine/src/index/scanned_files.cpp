@@ -19,7 +19,7 @@ std::vector<UnreadFile> unreadable_for(const IndexSnapshot& snap, const Pass& pa
     std::vector<UnreadFile> out;
     if (const auto& all = snap.status().unreadable; all != nullptr && !pass.abroad) {
         std::ranges::copy_if(*all, std::back_inserter(out), [&](const UnreadFile& each) {
-            return each.path.ends_with('/') || reads(each.language, pass);
+            return each.language.empty() || reads(each.language, pass);
         });
     }
     return out;

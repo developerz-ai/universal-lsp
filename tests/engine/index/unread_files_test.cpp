@@ -28,14 +28,14 @@ protected:
     }
 
     void TearDown() override {
-        for (const char* path : {"app/big", kShut, kRules}) {
+        for (const char* path : {"app/big", kShut, kRules, kScript, kPipfile}) {
             std::error_code none;
             fs::permissions(repo() / path, fs::perms::owner_all, none);
         }
     }
 
     std::unique_ptr<indexer::WorkspaceIndex> index_to_ask() override {
-        for (const char* path : {kShut, kRules}) {
+        for (const char* path : {kShut, kRules, kScript, kPipfile}) {
             if (fs::exists(repo() / path)) {
                 fs::permissions(repo() / path, fs::perms::none);
             }
@@ -45,6 +45,8 @@ protected:
 
     static constexpr const char* kShut = "app/shut.custom";
     static constexpr const char* kRules = "app/gen/.gitignore";
+    static constexpr const char* kScript = "bin/deploy";
+    static constexpr const char* kPipfile = "Pipfile";
 
     /// `line`, and more after it than an index takes of one file.
     static std::string too_large(const std::string& line) {
@@ -94,6 +96,18 @@ TEST_F(UnreadFiles, TheSettingsSayWhatIsSource) {
     const auto uses = scan("total");
     EXPECT_EQ(paths(uses.passed_over), Paths{"app/uses.custom"});
     EXPECT_EQ(paths(uses.unreadable), Paths{"app/shut.custom"});
+}
+
+// Its first line would say that it is Python, and nobody can read that: it was in no list, and
+// `total` had "none found". Of a Pipfile the name says that it is none.
+TEST_F(UnreadFiles, AScriptWithoutAnExtensionMayUseEveryName) {
+    load({{"app/till.py", "def total():\n    return 1\n"},
+          {kScript, "#!/usr/bin/env python3\nfrom app.till import total\n\ntotal()\n"},
+          {kPipfile, "[packages]\n"}});
+    ASSERT_NE(snap_->status().unreadable, nullptr);
+    EXPECT_EQ(paths(*snap_->status().unreadable), Paths{kScript});
+    EXPECT_EQ(paths(scan("total").unreadable), Paths{kScript});
+    EXPECT_FALSE(scan("total").none());
 }
 
 // `!keep.gen.py` was not read, so the file it brings back was not in the index, and `total` had

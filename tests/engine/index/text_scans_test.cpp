@@ -51,6 +51,14 @@ TEST(CodeBefore, ABracketInAStringOpensNoCall) {
     EXPECT_EQ(receiver("javascript", "make('(').open();\n"), "?");
 }
 
+// A blank stands before a path from the root, and may stand in any other.
+TEST(CodeBefore, APathWithBlanksInItIsOne) {
+    EXPECT_EQ(receiver("cpp", "int f() { return ns :: till.open(); }\n"), "ns :: till");
+    EXPECT_EQ(receiver("cpp", "int f() { return ns ::desk::till.open(); }\n"), "ns ::desk::till");
+    EXPECT_EQ(receiver("cpp", "int f() { return ::ns::till.open(); }\n"), "ns::till");
+    EXPECT_EQ(receiver("ruby", "puts ::Shop::Till.open\n"), "Shop::Till");
+}
+
 class GivenIn : public IndexFixture {};
 
 TEST_F(GivenIn, IsTheWholeNameOnBothSides) {

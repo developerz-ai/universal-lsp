@@ -80,7 +80,7 @@ bool Brought::by(std::uint32_t file, std::uint32_t import, const GoneName& name)
     if (says_whole_names(language)) {
         return says_whole(spec, name);
     }
-    if (names_file(language, spec, name)) {
+    if (names_file(file, facts, import, name)) {
         return true;
     }
     if (outside(language, spec)) {
@@ -91,13 +91,15 @@ bool Brought::by(std::uint32_t file, std::uint32_t import, const GoneName& name)
            std::ranges::any_of(files, [&](std::uint32_t to) { return hands_on(to, name); });
 }
 
-/// Whether `spec` ends in what an import calls the file that had it, or its directory where
-/// that is the package.
-bool Brought::names_file(std::string_view language, std::string_view spec,
-                         const GoneName& name) const {
-    const auto* rules = snap_.languages().find(language);
+/// Whether statement `import` of `file` ends in what an import calls the file that had it, or its
+/// directory where that is the package. Not where the rules of the language say that it named
+/// another of that name: `from .till import alpha` in mall/ is not of shop/till.py.
+bool Brought::names_file(std::uint32_t file, const FileFacts& facts, std::uint32_t import,
+                         const GoneName& name) {
+    const auto spec = facts.str(facts.imports.spec[import]);
+    const auto* rules = snap_.languages().find(facts.language);
     const bool packages = rules != nullptr && rules->rules().receivers.directory_package;
-    return std::ranges::any_of(
+    const bool called = std::ranges::any_of(
         std::array<std::string_view, 2>{name.told.path, name.since}, [&](auto path) {
             const auto directory = directory_of(path);
             return !path.empty() &&
@@ -106,6 +108,13 @@ bool Brought::names_file(std::string_view language, std::string_view spec,
                      spec_names(spec,
                                 std::string(directory.substr(0, directory.size() - 1)) + ".x")));
         });
+    if (!called) {
+        return false;
+    }
+    const auto before = named(file).before(spec, members(facts, import), name.told.path);
+    return !before || before->empty() || std::ranges::any_of(*before, [&](std::uint32_t to) {
+        return to == kNoIndex || name.was_in(snap_.files()[to]->path);
+    });
 }
 
 /// Whether `file` may give out what the file of `name` had: it is that one, or imports it, or
@@ -125,11 +134,11 @@ bool Brought::hands_on(std::uint32_t file, const GoneName& name) {
         if (record.is_config() || defines(at, name.name)) {
             continue;
         }
-        const auto& imports = record.extracted->surface();
-        if (std::ranges::any_of(imports.imports.spec, [&](const auto& spec) {
-                return names_file(record.language(), imports.str(spec), name);
-            })) {
-            return true;
+        const auto& facts = record.extracted->surface();
+        for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+            if (names_file(at, facts, i, name)) {
+                return true;
+            }
         }
         for (const auto next : named(at).all()) {
             if (seen.insert(next).second) {

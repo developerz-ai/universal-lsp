@@ -148,6 +148,25 @@ TEST_F(CliGone, AFixtureIsAskedForByAParameterOfItsName) {
     EXPECT_EQ(still_written(diff), Paths{"store tests/test_till.py:1"});
 }
 
+// pytest looks for it in the folder of the test and in those above, and takes the nearest.
+TEST_F(CliGone, AFixtureIsGoneFromTheTestsThatWereHandedIt) {
+    const std::string fixture = "import pytest\n\n\n@pytest.fixture\ndef ";
+    index({{"tests/shop/conftest.py", fixture + "drawer():\n    return 1\n"},
+           {"tests/shop/far/test_far.py", "def test_f(store):\n    assert store\n"},
+           {"tests/shop/test_marked.py", "import pytest\n\n\n@pytest.mark.usefixtures(\"store\")\n"
+                                         "def test_m():\n    assert 1\n"},
+           {"tests/shop/test_own.py", "import pytest\n\n\n"
+                                      "@pytest.mark.parametrize(\"store\", [1])\n"
+                                      "def test_o(store):\n    assert store\n"},
+           {"tests/mall/conftest.py", fixture + "store():\n    return 2\n"},
+           {"tests/mall/test_receipt.py", "def test_r(store):\n    assert store\n"},
+           {"tests/desk/test_desk.py", "def test_d(store):\n    assert store\n"}});
+    EXPECT_EQ(still_written("--- a/tests/shop/conftest.py\n+++ b/tests/shop/conftest.py\n"
+                            "@@ -4,3 +4,3 @@\n @pytest.fixture\n-def store():\n+def drawer():\n"
+                            "     return 1\n"),
+              (Paths{"store tests/shop/far/test_far.py:1", "store tests/shop/test_marked.py:4"}));
+}
+
 // Every definition of it is still there, and none where the imports say.
 TEST_F(CliGone, OfAMovedFileAllIsGoneFromWhereItWas) {
     index({{"app/__init__.py", ""},
@@ -189,6 +208,27 @@ TEST_F(CliGone, AnImportGivesItAnotherName) {
     const std::string moved = "diff --git a/app/till.ts b/app/desk.ts\nsimilarity index 100%\n"
                               "rename from app/till.ts\nrename to app/desk.ts\n";
     EXPECT_EQ(still_written(moved), (Paths{"alpha a.ts:1", "alpha c.ts:1"}));
+}
+
+// Both folders have a till, and each file means the one beside it.
+TEST_F(CliGone, AFileOfTheSameNameElsewhereIsAnotherOne) {
+    const std::string takes = "from .till import delta\n\n\ndef near():\n    return delta(1)\n";
+    index({{"app/__init__.py", ""},
+           {"app/till.py", kPython},
+           {"app/use.py", takes},
+           {"mall/__init__.py", "from .till import delta\n"},
+           {"mall/till.py", "def delta(x):\n    return 0\n"},
+           {"mall/use.py", takes},
+           {"tests/test_mall.py", "from mall import delta\n\n\ndef test_m():\n    delta(1)\n"}});
+    EXPECT_EQ(still_written(kPythonDiff), (Paths{"delta app/use.py:1", "delta app/use.py:5"}));
+    const std::string other = "import { alpha as other } from './till';\nother();\n";
+    index({{"app/desk.ts", "export function alpha() { return 1; }\n"},
+           {"app/use.ts", other},
+           {"mall/till.ts", "export function alpha() { return 2; }\n"},
+           {"mall/use.ts", other}});
+    const std::string moved = "diff --git a/app/till.ts b/app/desk.ts\nsimilarity index 100%\n"
+                              "rename from app/till.ts\nrename to app/desk.ts\n";
+    EXPECT_EQ(still_written(moved), Paths{"alpha app/use.ts:1"});
 }
 
 TEST_F(CliGone, OfADeletedFileTheDiffHasTheText) {

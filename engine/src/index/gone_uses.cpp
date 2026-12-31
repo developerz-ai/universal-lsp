@@ -60,6 +60,9 @@ public:
         if (!import && proven(name, ref)) {
             return false;
         }
+        if (facts_.str(refs.receiver[ref]).starts_with(analysis::extract::kProvided)) {
+            return name.provider && handed(name, ref); // `def test_total(store)`
+        }
         return refs.receiver[ref].length != 0 && !import ? behind(name, ref)
                                                          : bare(name, ref, import);
     }
@@ -74,6 +77,16 @@ private:
             return std::ranges::find(name.beside, snap_.graph().canonical(node)) !=
                    name.beside.end();
         });
+    }
+
+    /// Whether a test framework gave `ref` what the file of `name` had: a `conftest.py` has it for
+    /// its own folder and those below, and for who imports it. Of any other file nobody says for
+    /// whom.
+    bool handed(const GoneName& name, std::uint32_t ref) {
+        const auto folder = directory_of(name.told.path);
+        const auto& shared = language_->rules().provider_files;
+        return std::ranges::find(shared, name.told.path.substr(folder.size())) == shared.end() ||
+               record_.path.starts_with(folder) || brings(binding(name.name, ref), name);
     }
 
     /// The statements that bind `name` where `ref` is, or take what is called so.
@@ -310,11 +323,6 @@ std::vector<std::uint32_t> standing(const IndexSnapshot& snap, const GoneName& n
     return out;
 }
 
-/// Whether a test framework calls `def`, and gives it what its parameters are called.
-bool is_given(const FileFacts& facts, std::uint32_t def) {
-    return std::ranges::find(facts.tests.def, def) != facts.tests.def.end();
-}
-
 } // namespace
 
 bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
@@ -383,17 +391,6 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
                         brought.by(file, i, *name)) {
                         add(*name, kNone, facts.imports.range[i].start_line);
                     }
-                }
-            }
-        }
-        for (std::uint32_t p = 0; p < facts.params.size(); ++p) { // `def test_total(store)`
-            const auto found = called.find(facts.str(facts.params.name[p]));
-            const auto owner = facts.params.owner[p];
-            for (std::size_t n = 0; found != called.end() && n < found->second.size(); ++n) {
-                GoneName& name = *found->second[n];
-                if (name.provider && speech(name.language) == speech(record.language()) &&
-                    is_given(facts, owner)) {
-                    add(name, owner, facts.defs.name_range[owner].start_line);
                 }
             }
         }

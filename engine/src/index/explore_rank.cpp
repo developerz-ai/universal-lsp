@@ -276,10 +276,12 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
             }
         }
     };
+    // What no symbol is called may stand in any of the files, however many they are: those that are
+    // not read for it are `unsearched`.
+    const bool few = files.size() <= max_files_shown;
     if (!files.empty() && resolved_terms.empty() &&
         std::ranges::all_of(files, [&](auto file) { return snap.rows_of_file(file).empty(); })) {
-        if ((out.question || !out.unmatched.empty()) && files.size() <= max_files_shown &&
-            read_text(out.files)) {
+        if (((out.question && few) || !out.unmatched.empty()) && read_text(out.files)) {
             say_where_written();
             for (const QueryTerm& term : out.terms) {
                 if (const auto at = text->said_at(term.text)) {
@@ -294,8 +296,8 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, const std::filesystem
                                    [&](Row r) { return files.contains(snap.row_file(r)); });
     });
     std::vector<FileAnswers::Answer> answers;
-    if (!files.empty() && files.size() <= max_files_shown &&
-        (out.question || !defined_there || !out.unmatched.empty()) && read_text(out.files)) {
+    if (!files.empty() && ((few && (out.question || !defined_there)) || !out.unmatched.empty()) &&
+        read_text(out.files)) {
         answers = text->best(max_file_answers);
     }
     if (!answers.empty()) { // two words of the question that make a name somewhere else

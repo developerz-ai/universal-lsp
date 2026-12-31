@@ -111,13 +111,17 @@ std::string most_tests(const indexer::AffectedTests& tests) {
            " test files are selected";
 }
 
-std::string too_large(const std::vector<std::string>& files) {
+std::string too_large(const indexer::AffectedTests& tests) {
+    const auto& files = tests.too_large;
     if (files.empty()) {
         return {};
     }
     const bool one = files.size() == 1;
-    return some_of(files) + (one ? " is" : " are") + " over the size limit of the index and " +
-           (one ? "writes" : "write") +
+    const auto over = some_of(files) + (one ? " is" : " are") + " over the size limit of the index";
+    if (tests.all) {
+        return over + ": a test that is there is not listed";
+    }
+    return over + " and " + (one ? "writes" : "write") +
            " the name of something the change reaches: a test that is there, or behind it, is not "
            "listed";
 }

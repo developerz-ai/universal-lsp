@@ -122,7 +122,7 @@ private:
         }
         auto out = not_kept(*all, asked_.keep);
         std::erase_if(out, [&](const indexer::UnreadFile& each) {
-            return !each.path.ends_with('/') && !edit::imports_files(each.language);
+            return !each.language.empty() && !edit::imports_files(each.language);
         });
         return out;
     }

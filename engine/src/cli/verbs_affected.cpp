@@ -210,7 +210,7 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
-    if (const auto large = render::too_large(tests.too_large); !large.empty()) {
+    if (const auto large = render::too_large(tests); !large.empty()) {
         misses(large);
     }
     if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {

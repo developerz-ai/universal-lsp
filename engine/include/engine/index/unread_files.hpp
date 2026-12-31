@@ -40,7 +40,8 @@ std::string why_unread(const FileRecord& record);
 struct UnreadFile {
     std::string path;
     std::string reason;
-    /// That the index would read it in; "" for a directory, and for one that is no source.
+    /// That the index would read it in; "" for one that is no source, and where nobody knows: of a
+    /// directory that cannot be read, and of a file whose text alone would say it.
     std::string language{};
 
     friend bool operator==(const UnreadFile&, const UnreadFile&) = default;

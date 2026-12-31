@@ -85,12 +85,21 @@ public:
     Asked(const IndexSnapshot& snap, const std::filesystem::path& root)
         : snap_(snap), root_(root) {}
 
-    /// `text` as the index spells it, where that has such a file and writes it otherwise.
+    /// `text` as the index spells it, where that has such a file, or files in such a directory, and
+    /// writes it otherwise. A directory ends in its slash: `app` alone is a name.
     std::optional<std::string> spelled(std::string_view text) const {
         std::string with_slashes(text);
         std::ranges::replace(with_slashes, '\\', '/');
         auto below = path_below(root_, with_slashes);
-        return below && *below != text && snap_.file_index(*below) ? below : std::nullopt;
+        if (!below || below->empty() || *below == text) {
+            return std::nullopt;
+        }
+        if (snap_.file_index(*below)) {
+            return below;
+        }
+        const bool directory = has_files(snap_, *below);
+        *below += '/';
+        return directory && *below != text ? below : std::nullopt;
     }
 
     /// Whether there is a file or a directory at `text`.

@@ -266,6 +266,30 @@ TEST_F(EngineMcpNamedFile, WhatWasNotReadForTheQuestionIsNamed) {
     EXPECT_FALSE(has(explore("app/b.py needle_word"), "ext not searched")) << "alone it is";
 }
 
+// Of more than eight files none was read, and that a comment has it nobody said.
+TEST_F(EngineMcpNamedFile, ADirectoryOfManyFilesIsSearchedForWhatNothingIsCalled) {
+    std::string rest;
+    while (rest.size() < (std::size_t{2} << 20)) {
+        rest += "# " + std::string(77, 'x') + "\n";
+    }
+    for (int i = 0; i < 9; ++i) {
+        const auto n = std::to_string(i);
+        const std::string text = "\n\ndef open_" + n + "():\n    return " + n + "\n";
+        spit(repo() / ("app/m" + n + ".py"), (i == 8 ? "# needle_word" : "") + text);
+        spit(repo() / ("long/m" + n + ".py"), text + (i == 0 ? rest : ""));
+    }
+    start();
+    for (const std::string query : {"app/ needle_word", "where does app/ say needle_word"}) {
+        const auto r = explore(query);
+        EXPECT_TRUE(has(r, "needle_word\" (written at app/m8.py:1)")) << r.text;
+        EXPECT_FALSE(has(r, "no exact match")) << r.text;
+    }
+    EXPECT_TRUE(
+        has(explore("long/ needle_word"),
+            "\nText not searched: `long/m1.py` (the files before it are all that one answer "
+            "reads), `long/m2.py`"));
+}
+
 // The lines of a file that was edited since are not those the index knows.
 TEST_F(EngineMcpNamedFile, AFileThatChangedSinceIsNotSearchedAndNamed) {
     spit(repo() / "app/a.py", "def first():\n    return 'needle_word'\n");

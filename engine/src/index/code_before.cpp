@@ -103,6 +103,17 @@ Accessor CodeBefore::accessor(std::size_t at) const {
     return out.kind == Accessor::Kind::none || in_prose(out.begin, at) ? Accessor{} : out;
 }
 
+bool CodeBefore::from_root(std::size_t at) const {
+    if (tree_ == nullptr) {
+        return true;
+    }
+    const auto from = static_cast<std::uint32_t>(at);
+    const TSNode sign =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree_->tree.get()), from, from + 2);
+    return ts_node_is_null(sign) || std::string_view(ts_node_type(sign)) != "::" ||
+           ts_node_is_null(ts_node_prev_sibling(sign));
+}
+
 std::string_view CodeBefore::receiver(std::size_t at) const {
     const std::size_t end = this->end(at);
     std::size_t begin = end;
@@ -123,7 +134,7 @@ std::string_view CodeBefore::receiver(std::size_t at) const {
         const bool apart =
             begin != inner.begin &&
             text_.substr(begin, inner.begin - begin).find('\n') == std::string_view::npos;
-        if (begin == 0 || (apart && inner.kind == Accessor::Kind::path)) {
+        if (begin == 0 || (apart && inner.kind == Accessor::Kind::path && from_root(inner.begin))) {
             return text_.substr(word, end - word); // `::a.b`, `return ::a::b`: from the root
         }
     }

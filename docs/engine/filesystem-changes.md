@@ -110,7 +110,8 @@ What this does not cover:
   name away are refused, for what is in there may use it: `keep` with that path passes them, and
   `exclude` leaves it out (`unlisted_test.cpp`, `mcp_unreadable_test.cpp`). A root that cannot be
   opened, with nothing known of it, is an error. A directory whose `.gitignore` cannot be read is one
-  of these: a `!keep.py` in there brings back what a rule above leaves out. Open: a file that
+  of these: a `!keep.py` in there brings back what a rule above leaves out. So is a file without an
+  extension: that `deploy` is a script its first line says. Open: a file that
   `ulsp.toml` excludes since stays in the index while a file beside it cannot be looked at, until that
   is over.
 - **A change made by another machine** on a network mount, or behind a container's: the kernel here

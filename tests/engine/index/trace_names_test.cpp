@@ -50,6 +50,23 @@ TEST_F(TraceNames, AMethodOfRubysOwnIsWhereItIsCalled) {
               (Frames{{"open", Named::there}, {"open", Named::there}}));
 }
 
+// Of two methods on one line the frame of the first has the place of the second's too.
+TEST_F(TraceNames, TwoMethodsOfRubyOnOneLineAreTwo) {
+    EXPECT_EQ(frames("till.rb", "def b; raise; end; def a; b; end\na\n",
+                     "till.rb:1:in `b'\ntill.rb:1:in `a'\n"),
+              (Frames{{"b", Named::there}, {"a", Named::there}}));
+}
+
+// `#open` is another method than `open`. A frame may call either without the mark.
+TEST_F(TraceNames, APrivateMethodOfAScriptIsNotThePublicOneOfItsName) {
+    const std::string text = "class Desk {\n  open() { return this.#open(); }\n"
+                             "  #open() { throw 1; }\n}\n";
+    EXPECT_EQ(frames("desk.ts", text, "    at Desk.#open (desk.ts:2:12)\n"),
+              (Frames{{"Desk.#open", Named::elsewhere}}));
+    EXPECT_EQ(frames("desk.ts", text, "    at Desk.open (desk.ts:3:14)\n"),
+              (Frames{{"Desk.#open", Named::there}}));
+}
+
 // `get_Total` is what .NET calls the getter of a property, and a name that a method may have.
 TEST_F(TraceNames, AnAccessorsNameIsAMethodsWhereThereIsOne) {
     const std::string method = "class Till\n{\n    int Total() { return 1; }\n"

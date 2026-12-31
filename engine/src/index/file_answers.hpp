@@ -9,6 +9,7 @@
 
 #include "engine/index/explore_rank.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "index/asked_text.hpp"
 
 #include <compare>
 #include <cstddef>
@@ -22,20 +23,6 @@
 #include <vector>
 
 namespace ulsp::indexer {
-
-/// What to look for in a text.
-struct AskedText {
-    /// As it is typed, whole words: `incomingCalls`, `tokio-rt-worker`, and what is in quotes.
-    std::vector<std::string> exact;
-    /// The plain words of a question, as stems (analysis::search::stem).
-    std::vector<std::string> words;
-    /// Of a question: what `exact` has and no text does is asked for by the words in it.
-    bool question = false;
-};
-
-/// What `query` asks beside the files it names; `called`: what it calls those, as its terms have
-/// it (QueryTerm::text).
-AskedText asked_text(std::string_view query, std::span<const std::string> called, bool question);
 
 class FileAnswers {
 public:
@@ -94,8 +81,8 @@ private:
 
     std::vector<Text> read(const IndexSnapshot& snap, const std::filesystem::path& root,
                            std::span<const std::uint32_t> files);
-    void find_exact(std::span<const Text> texts);
-    void find_words(std::span<const Text> texts);
+    void find_exact(const analysis::index::SymbolTable& t, std::span<const Text> texts);
+    void find_words(const analysis::index::SymbolTable& t, std::span<const Text> texts);
     void weigh(const IndexSnapshot& snap, std::size_t definitions);
 
     AskedText asked_;

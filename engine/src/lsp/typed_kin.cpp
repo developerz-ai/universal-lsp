@@ -65,6 +65,11 @@ public:
                                return !led_files(service_, member.symbol, snap_, stop_).empty();
                            });
         }
+        if (!members_.empty() && members_.front().language() == "rust" &&
+            RustTraits::lead_elsewhere(unsaved_documents(service_, folder_, *snap_, "rust"), *snap_,
+                                       stop_)) {
+            ask_paths();
+        }
         const bool fresh = std::ranges::any_of(
             members_, [](const Def& member) { return member.symbol.row == kNoRow; });
         if (fresh || !candidates_.empty() || typed_bases_) {
@@ -85,6 +90,38 @@ private:
         std::set<EndKey> beside;   // what else one of `below` is built on
         std::set<Row> indexed;     // indexed_line()
     };
+
+    /// Rust: whose trait an `impl` is of says a path, which leads elsewhere since a `use` was typed
+    /// in its file or in another. What it says of two that the index has is not what that has said:
+    /// a rename by either would leave one behind, or take one along that is another trait's.
+    void ask_paths() {
+        const std::vector<Def> family = members_;
+        const auto goes_along = [&](const Def& other) {
+            return std::ranges::any_of(family, [&](const Def& each) {
+                return each.symbol.row != kNoRow && traits_.implements(each, other) != Fit::another;
+            });
+        };
+        for (const Def& each : family) {
+            if (family.size() > 1 && each.symbol.row != kNoRow && RustTraits::in_an_impl(each) &&
+                !goes_along(each)) {
+                out_.perhaps.push_back(each.symbol);
+            }
+        }
+        std::vector<Row> rows;
+        for_same_name_rows(*snap_, name_, "rust", [&](Row row) {
+            rows.push_back(row);
+            return true;
+        });
+        for (const Row row : rows) {
+            const Symbol symbol = symbol_for_row(service_, folder_, snap_, row, true, stop_);
+            auto def = known_.contains(key_of(symbol))
+                           ? std::nullopt
+                           : def_of(service_, places_, snap_, symbol, stop_);
+            if (def && goes_along(*def)) {
+                take(std::move(*def), Fit::perhaps);
+            }
+        }
+    }
 
     /// The definitions of the name in the documents that the index has not, but for what a function
     /// has for itself, and whether one of them says other bases of its types than were indexed: one

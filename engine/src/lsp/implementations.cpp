@@ -169,7 +169,9 @@ private:
             return;
         }
         RustTraits traits(service_, method_.folder, snap_, stop_);
-        for (const auto& document : unsaved_documents(service_, method_.folder, *snap_, "rust")) {
+        const auto documents = unsaved_documents(service_, method_.folder, *snap_, "rust");
+        led_elsewhere_ = RustTraits::lead_elsewhere(documents, *snap_, stop_);
+        for (const auto& document : documents) {
             const Asked ask = asked_of(service_, method_.folder, snap_, document, stop_);
             for (const auto d : document.view->declared(stop_).called(method_.name)) {
                 Symbol each = ask.symbol(d, true, method_.name);
@@ -182,6 +184,34 @@ private:
                 }
             }
         }
+        if (led_elsewhere_) {
+            add_impls_of_the_index(traits, documents);
+        }
+    }
+
+    /// Those of files that nobody touched, whose path leads through a `use` that was. No text is
+    /// read for them: the facts say all of it.
+    void add_impls_of_the_index(RustTraits& traits, const std::vector<Unsaved>& documents) {
+        for_same_name_rows(*snap_, method_.name, "rust", [&](Row row) {
+            const auto file = snap_->row_file(row);
+            const auto& record = *snap_->files()[file];
+            if (shown_otherwise(documents, file) ||
+                record.extracted->facts().receiver_of(snap_->row_def(row)).empty()) {
+                return !stop_.stop_requested();
+            }
+            Symbol each = symbol_for_row(service_, method_.folder, snap_, row, true, stop_);
+            Def its;
+            its.symbol = each;
+            its.facts = each.view ? &each.view->facts(stop_) : &record.extracted->facts();
+            its.def = each.view ? each.def : snap_->row_def(row);
+            its.path = record.path;
+            const auto fit = base_ ? traits.implements(*base_, its) : Fit::another;
+            if (fit != Fit::another) {
+                each.certain = fit == Fit::same;
+                found_.push_back(std::move(each));
+            }
+            return !stop_.stop_requested();
+        });
     }
 
     /// Whether the method makes an object of its type: no other type has that one.
@@ -236,13 +266,17 @@ private:
     }
 
     /// Whether what the index says of the two is said of what they are now. Which trait the `Load`
-    /// of an `impl Load for Store` is no method says: another line of the text does, a `use`.
+    /// of an `impl Load for Store` is no method says: another line of the text does, a `use`, or
+    /// one of another file that this leads through.
     bool told(const Symbol& other) const {
-        const bool by_its_text =
-            base_ && base_->language() == "rust" && other.row != kNoRow && other.view != nullptr;
+        const bool by_a_path = base_ && base_->language() == "rust" && other.row != kNoRow;
+        const auto changed = [&] {
+            return other.view != nullptr &&
+                   other.view->content() !=
+                       other.snap->files()[other.snap->row_file(other.row)]->content;
+        };
         return as_indexed(method_, stop_) && as_indexed(other, stop_) &&
-               !(by_its_text && other.view->content() !=
-                                    other.snap->files()[other.snap->row_file(other.row)]->content);
+               !(by_a_path && (led_elsewhere_ || changed()));
     }
 
     Service& service_;
@@ -252,6 +286,7 @@ private:
     indexer::SnapshotPtr snap_;
     std::optional<Def> base_;
     bool through_;                 // the method overrides one in turn
+    bool led_elsewhere_ = false;   // RustTraits::lead_elsewhere()
     std::map<EndKey, bool> types_; // whether it has the method, or one between it and the owner
     std::set<EndKey> direct_;      // those that a way leads to on which none between has it
     std::vector<Symbol> found_;

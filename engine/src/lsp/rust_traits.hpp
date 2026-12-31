@@ -7,6 +7,7 @@
 #include "lsp/alike_defs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/files_now.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <map>
 #include <memory>
@@ -32,6 +33,12 @@ public:
 
     /// Whether `of` stands in the `impl` of a trait.
     static bool in_an_impl(const Def& of);
+
+    /// Whether one of `documents` has other `use`s than its file had when it was indexed: the path
+    /// of an `impl` in a file that nobody touched may lead through them, `impl api::Load for
+    /// Store`.
+    static bool lead_elsewhere(const std::vector<Unsaved>& documents,
+                               const indexer::IndexSnapshot& snap, const std::stop_token& stop);
 
 private:
     class Paths;

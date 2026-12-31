@@ -118,6 +118,25 @@ TEST_F(LspUnsavedKin, AnOverloadImplementsNothing) {
     EXPECT_EQ(implementations(step), Places{spot("quay/Mine.java", "step")});
 }
 
+// Another package does not see `void step(int a)` of a class, and has one of its own by the name.
+TEST_F(LspUnsavedKin, AMethodOfAnotherPackageOverridesNoneThatIsItsPackages) {
+    create("cove/Far.java", "package cove;\nimport quay.Base;\nclass Far extends Base {\n"
+                            "  public void step(int a) {}\n}\n");
+    EXPECT_EQ(implementations(spot("quay/Base.java", "step")),
+              Places{spot("quay/Own.java", "step")});
+    edit("quay/Base.java", "  void step", "  protected void step");
+    EXPECT_EQ(implementations(spot("quay/Base.java", "step")),
+              (Places{spot("cove/Far.java", "step"), spot("quay/Own.java", "step")}));
+}
+
+// An interface may ask for a `static` one, which hides none of it.
+TEST_F(LspUnsavedKin, AStaticMethodIsWhatAnInterfaceOfCsharpAsksFor) {
+    create("cove/Tide.cs", "namespace Cove;\npublic interface ITide {\n"
+                           "  static abstract void Run();\n}\npublic class Ebb : ITide {\n"
+                           "  public static void Run() { }\n}\n");
+    EXPECT_EQ(implementations(spot("cove/Tide.cs", "Run")), Places{spot("cove/Tide.cs", "Run", 1)});
+}
+
 // C# wants the word: without it the method is the class's own.
 TEST_F(LspUnsavedKin, AMethodThatHidesOneImplementsNothing) {
     const auto dock = spot("cove/Port.cs", "Dock");
@@ -161,12 +180,19 @@ TEST_F(LspUnsavedKin, ABaseIsAsSureAsTheSurestWayToIt) {
 class LspUnsavedTraits : public LspUnsavedKin {
 protected:
     void SetUp() override {
-        show({{"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
-              {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\n"},
-              {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
-              {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
-              {"rust/src/store.rs", "use crate::a::Load;\npub struct Store;\n"
-                                    "impl Load for Store {\n    fn load(&self) -> u8 { 1 }\n}\n"}});
+        show(
+            {{"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
+             {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\npub mod api;\n"
+                                 "pub mod hold;\n"},
+             {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"
+                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"},
+             {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"
+                               "pub trait Stow {\n    fn stow(&self) -> u8;\n}\n"},
+             {"rust/src/api.rs", "pub use crate::a::Stow;\n"},
+             {"rust/src/hold.rs", "use crate::api;\npub struct Hold;\n"
+                                  "impl api::Stow for Hold {\n    fn stow(&self) -> u8 { 1 }\n}\n"},
+             {"rust/src/store.rs", "use crate::a::Load;\npub struct Store;\n"
+                                   "impl Load for Store {\n    fn load(&self) -> u8 { 1 }\n}\n"}});
     }
 };
 
@@ -179,6 +205,24 @@ TEST_F(LspUnsavedTraits, AMethodIsOfTheTraitThatIsUsedNow) {
     edit("rust/src/store.rs", "crate::a", "crate::b");
     EXPECT_EQ(implementations(a), Places{});
     EXPECT_EQ(implementations(b), Places{spot("rust/src/store.rs", "load")});
+}
+
+// The file with the `impl` is as it was: another one says by now what its path leads to.
+TEST_F(LspUnsavedTraits, AMethodIsOfTheTraitThatAnotherFileHandsOnNow) {
+    const auto a = spot("rust/src/a.rs", "stow");
+    const auto b = spot("rust/src/b.rs", "stow");
+    const auto own = spot("rust/src/hold.rs", "stow");
+    EXPECT_EQ(implementations(a), Places{own});
+    edit("rust/src/api.rs", "pub use", "// said\npub use");
+    EXPECT_EQ(implementations(a), Places{own});
+    edit("rust/src/api.rs", "crate::a", "crate::b");
+    EXPECT_EQ(implementations(a), Places{});
+    EXPECT_EQ(implementations(b), Places{own});
+    // The index has the other two together still: no rename writes what is of neither by now.
+    for (const auto& from : {a, b}) {
+        EXPECT_EQ(renamed(from), std::nullopt);
+        EXPECT_NE(refusal(from).find("rust/src/hold.rs:4"), std::string::npos) << refusal(from);
+    }
 }
 
 } // namespace

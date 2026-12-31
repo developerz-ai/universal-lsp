@@ -79,12 +79,10 @@ public:
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
-        if (own_alone(other)) {
-            return std::nullopt;
-        }
-        if (const auto base = above_.find(node); base != above_.end()) {
+        if (const auto base = above_.find(node); base != above_.end() && !own_alone(other)) {
             return judged(base->second.first, other, Where::above, base->second.second);
         }
+        // A private one below hides it all the same, or is taken for one that overrides it.
         std::optional<TakenBeside> out;
         for (const auto& [base, proven] : scopes_.above(node)) {
             const auto own = own_.find(base);

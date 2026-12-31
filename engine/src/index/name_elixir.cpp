@@ -88,7 +88,8 @@ ModuleMeanings& FileNames::modules() const {
 
 namespace {
 
-/// The number behind a key, 1 of `: 1`. `behind`: the text from the end of its name on.
+/// The number behind a key, 1 of `: 1`; nothing for one that is written another way, `0x2`.
+/// `behind`: the text from the end of its name on.
 std::optional<unsigned> number_of_key(std::string_view behind) {
     const auto value =
         behind.starts_with(':') ? behind.find_first_not_of(" \t\r\n", 1) : std::string_view::npos;
@@ -98,7 +99,17 @@ std::optional<unsigned> number_of_key(std::string_view behind) {
     unsigned out = 0;
     const auto [read, error] =
         std::from_chars(behind.data() + value, behind.data() + behind.size(), out);
-    return error == std::errc() ? std::optional(out) : std::nullopt;
+    const bool whole = read == behind.data() + behind.size() || !name_byte(*read);
+    return error == std::errc() && whole ? std::optional(out) : std::nullopt;
+}
+
+/// Where what is quoted from `at` on ends, the quote itself: `"a,b"`, `'a\'b'`.
+std::size_t end_of_quoted(std::string_view text, std::size_t at) {
+    const char quote = text[at++];
+    while (at < text.size() && text[at] != quote) {
+        at += text[at] == '\\' ? 2U : 1U;
+    }
+    return std::min(at, text.size());
 }
 
 /// How many types a typespec writes for the arguments of a function, whose name `behind` follows:
@@ -119,8 +130,9 @@ std::optional<unsigned> types_written(std::string_view behind) {
         i += binary ? 1U : 0U;
         if (c == '#') { // up to the end of the line
             i = std::min(behind.find('\n', i), behind.size());
-        } else if (c == '"') {
-            i = std::min(behind.find('"', i + 1), behind.size());
+        } else if (c == '"' || c == '\'') {
+            i = end_of_quoted(behind, i);
+            any = true;
         } else if (c == '(' || c == '[' || c == '{' || c == '<') {
             any = any || depth != 0;
             ++depth;
@@ -146,8 +158,10 @@ std::string_view names_functions(std::string_view text, std::size_t at) {
     for (auto rest = text.substr(0, at);;) {
         const auto begin = rest.rfind('\n') + 1; // npos + 1 is 0
         const auto line = rest.substr(std::min(rest.find_first_not_of(" \t", begin), rest.size()));
-        const auto word = std::ranges::find_if(
-            words, [&](std::string_view each) { return line.starts_with(each); });
+        const auto word = std::ranges::find_if(words, [&](std::string_view each) {
+            return line.starts_with(each) &&
+                   (line.size() == each.size() || !name_byte(line[each.size()]));
+        });
         if (word != words.end()) {
             return *word;
         }

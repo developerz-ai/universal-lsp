@@ -381,6 +381,13 @@ const std::vector<TakenFar>& of_what_wins() {
          "T",
          {{"a.kt", "class Till\n\nfun <T> put(t: T, i: Till) {}\n"}},
          {"a.kt:3  fun <T> put(t: T, i: Till) {}"}},
+        // A word of a comment is none that the receiver names.
+        {"TypeParameterOfAReceiverGo",
+         "till/a.go:Till",
+         "Ghost",
+         {{"till/a.go", "package till\n\ntype Till struct{}\n\ntype Box[T any] struct{ t T }\n\n"
+                        "func (b Box[/* Ghost */ T]) Put(i Till) {}\n"}},
+         {}},
         {"TypeParameterOfAnotherFunctionRust",
          "src/lib.rs:Till",
          "T",

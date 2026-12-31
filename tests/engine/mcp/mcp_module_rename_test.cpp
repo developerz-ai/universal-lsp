@@ -223,6 +223,16 @@ TEST_F(EngineMcpModuleRename, IsRefusedWhereTheNameIsBoundTwice) {
               "  alias Shop.Other.Till\n  def far, do: Till.open(2)\nend\n");
 }
 
+/// `scope "/", Shop do` says what goes before a name where it is Phoenix's.
+TEST_F(EngineMcpModuleRename, IsRefusedWhereTheScopeMayBeAnotherMacro) {
+    expect_refused("Shop.Desk.One",
+                   {{"kit.ex", "defmodule Kit do\n  defmacro scope(_path, _module, do: block), "
+                               "do: block\nend\n"},
+                    {"web.ex", "defmodule Web do\n  import Kit\n\n  scope \"/\", Shop.Desk do\n"
+                               "    get(\"/\", Till, :open)\n  end\nend\n"}},
+                   {"web.ex:5  get(\"/\", Till, :open)"});
+}
+
 /// The alias would then bind a name that means something else there.
 TEST_F(EngineMcpModuleRename, IsRefusedWhereTheNewNameIsTaken) {
     expect_refused("Shop.Desk.One",

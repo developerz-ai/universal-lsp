@@ -148,6 +148,13 @@ const std::vector<NewName>& cases() {
          {{"till/a.go", "package till\n\nfunc Open() int { return 1 }\n"},
           {"till/b.go", "package till\n\nfunc run() int { return Open() }\n"}},
          ""},
+        // Of underscores alone, it gives no member a name of its own.
+        {"PrivateOfAClassWithoutLettersPython",
+         "a.py:___.secret",
+         "__hidden",
+         {{"a.py", "class ___:\n    def secret(self):\n        return 1\n\n\n"
+                   "print(___().secret())\n"}},
+         ""},
         {"PrivateAndUsedInsidePython",
          "a.py:A.secret",
          "__hidden",

@@ -40,6 +40,12 @@ bool is_mangled(std::string_view name) {
            name.find_first_not_of('_') != std::string_view::npos;
 }
 
+/// Whether class `type` gives `__load` a name of its own: one that is called by underscores alone
+/// does not.
+bool mangles(std::string_view type) {
+    return type.find_first_not_of('_') != std::string_view::npos;
+}
+
 /// How code outside of class `type` writes what that calls `name`.
 std::string mangled(std::string_view type, std::string_view name) {
     type.remove_prefix(std::min(type.find_first_not_of('_'), type.size()));
@@ -152,16 +158,17 @@ std::optional<NewName> shut_in_a_class(const IndexSnapshot& snap, Row row, std::
     }
     const Row type = type_of_member(snap, row);
     const TypeScopes scopes(snap);
-    const auto own = type == SymbolTable::kNoRow ? std::string() : scopes.key(type);
+    const auto own =
+        type == SymbolTable::kNoRow || !mangles(t.name(type)) ? std::string() : scopes.key(type);
     auto uses = uses_where(snap, places, t.name(row).size(), scan, [&](const SitePlace& place) {
         const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
         const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
-        return (in == around.end() ? std::string() : in->key) != own;
+        return (in == around.end() || !mangles(t.name(in->row)) ? std::string() : in->key) != own;
     });
     if (uses.empty()) {
         return std::nullopt;
     }
-    return NewName{.why = type == SymbolTable::kNoRow
+    return NewName{.why = own.empty()
                               ? "is another name in every class, `_Till" + std::string(name) +
                                     "`, and one uses it"
                               : "is `" + mangled(t.name(type), name) + "` to all but the code of " +
@@ -175,7 +182,8 @@ std::optional<NewName> left_by_long_name(const IndexSnapshot& snap, Row row, con
     const auto& t = snap.symbols();
     const auto old = t.name(row);
     const Row type = type_of_member(snap, row);
-    if (t.language(row) != "python" || type == SymbolTable::kNoRow || !is_mangled(old)) {
+    if (t.language(row) != "python" || type == SymbolTable::kNoRow || !is_mangled(old) ||
+        !mangles(t.name(type))) {
         return std::nullopt;
     }
     const auto written = mangled(t.name(type), old);

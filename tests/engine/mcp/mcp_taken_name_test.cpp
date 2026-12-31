@@ -130,6 +130,13 @@ const std::vector<Taken>& cases() {
           {"b.py", "from a import Till\n\n\nclass Low(Till):\n    def fetch(self):\n"
                    "        return 2\n"}},
          {"b.py:5  method Low.fetch, which would override this one"}},
+        // `t.fetch()` of a Low is no longer allowed then.
+        {"PrivateMethodBelowCpp",
+         "a.cpp",
+         {{"a.cpp", "struct Till {\n  int load() { return 1; }\n};\nstruct Low : Till {\n"
+                    "private:\n  int fetch() { return 2; }\n};\n"
+                    "int go(Low t) { return t.load(); }\n"}},
+         {"a.cpp:6  method Low::fetch, which would override this one"}},
         {"FunctionOfThePackageGo",
          "till/a.go",
          {{"till/a.go", "package till\n\nfunc load() int { return 1 }\n"},

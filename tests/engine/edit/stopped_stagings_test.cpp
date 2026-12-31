@@ -27,6 +27,7 @@ namespace fs = std::filesystem;
 using ulsp::edit::FileMove;
 using ulsp::edit::move_files;
 using ulsp::edit::Replacement;
+using ulsp::test::aside_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 using ulsp::test::TempDir;
@@ -106,7 +107,7 @@ TEST_F(EngineStoppedStagings, WhatMayBeTheOnlyCopyIsKnownWithoutRemovingAnything
     const auto save = staging_name('w', kOld, kNew, "main.ts");
     const auto replaced = staging_name('w', kOld, kNew + "\n", "main.ts");
     const auto placed = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
-    const auto aside = staging_name('o', "x", "x", "gone.ts");
+    const auto aside = aside_name("x", "x", "gone.ts", "lib/gone.ts");
     dir_.write(save + "/main.ts", "saved\n");
     dir_.write(replaced + "/main.ts", kOld);
     dir_.write("lib/util.ts", *move.after);
@@ -278,7 +279,7 @@ TEST_F(EngineStoppedStagings, AnotherProcessThatGotTheNumberOfTheOneThatWasKille
 // It gave up, and was killed as it took the new file back. The move is still to be made.
 TEST_F(EngineStoppedStagings, ANewFileThatWasBeingTakenBack) {
     const FileMove move = util().front();
-    const auto aside = "lib/" + staging_name('o', *move.after, *move.before, "util.ts");
+    const auto aside = "lib/" + aside_name(*move.after, *move.before, "util.ts", "../util.ts");
     dir_.write(aside + "/util.ts", *move.after);
     const auto resumed = ulsp::edit::finish_move(dir_.path(), move.from, move.to);
     EXPECT_EQ(resumed.finished, 0U);
@@ -290,6 +291,30 @@ TEST_F(EngineStoppedStagings, ANewFileThatWasBeingTakenBack) {
     EXPECT_EQ(ulsp::edit::finish_move(dir_.path(), move.from, move.to).back,
               std::vector<fs::path>{move.to});
     EXPECT_EQ(slurp(move.to), "somebody wrote to it\n");
+}
+
+// It was killed with the old file out of its place, and then that is asked to go somewhere else,
+// where a file of somebody's has the text, or is one more name of it. The old one did not go there.
+TEST_F(EngineStoppedStagings, AnOldFileGoesForNoOtherFileThanItsNewOne) {
+    const std::string text = "import './log'\n";
+    fs::create_directories(at("desk"));
+    for (const bool one_file : {false, true}) {
+        const auto aside = aside_name(text, text, "util.ts", "lib/util.ts");
+        fs::create_directories(at(aside));
+        fs::rename(at("util.ts"), at(aside + "/util.ts"));
+        if (one_file) {
+            fs::create_hard_link(at(aside + "/util.ts"), at("desk/util.ts"));
+        } else {
+            dir_.write("desk/util.ts", text);
+        }
+        const auto other = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("desk/util.ts"));
+        EXPECT_EQ(other.finished, 0U);
+        EXPECT_EQ(other.back, std::vector<fs::path>{at("util.ts")});
+        EXPECT_EQ(slurp(at("util.ts")), text);
+        EXPECT_EQ(slurp(at("desk/util.ts")), text);
+        EXPECT_FALSE(fs::exists(at(aside)));
+        fs::remove(at("desk/util.ts"));
+    }
 }
 
 // One that a process has out of its place right now is not taken from it.

@@ -301,6 +301,17 @@ TEST_F(EngineMoveOpenFiles, KilledBeforeTheImporterIsWritten) {
     EXPECT_EQ(slurp(at("lib/dev.log")), "one\n");
 }
 
+// Then the same file is asked to go elsewhere, where somebody has one with the text of the new one.
+TEST_F(EngineMoveOpenFiles, KilledWithTheOldNameOutOfItsPlaceAndThenMovedElsewhere) {
+    killed_at(dir_.path(), util(), main(), at("util.ts"));
+    EXPECT_FALSE(fs::exists(at("util.ts")));
+    dir_.write("desk/util.ts", "import '../log'\n");
+    const auto resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("desk/util.ts"));
+    EXPECT_EQ(resumed.finished, 0U);
+    EXPECT_EQ(resumed.back, std::vector<fs::path>{at("util.ts")});
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+}
+
 TEST_F(EngineMoveOpenFiles, KilledWithTheOldNameOutOfItsPlace) {
     killed_at(dir_.path(), log(), {}, at("dev.log"));
     EXPECT_FALSE(fs::exists(at("dev.log")));

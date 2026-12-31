@@ -235,9 +235,9 @@ TakenAway take_away(const fs::path& root, const FileText& old, const FileText& k
                     const ReplaceFault& fault, const std::function<void()>& proven) {
     using Left = MoveOutcome::Left;
     try {
-        AsideFile aside(
-            root, old.path,
-            staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""), old.path));
+        AsideFile aside(root, old.path,
+                        staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""),
+                                    old.path, kept.path));
         if (const auto refused = aside.take(wait)) {
             if (!is_there(old.path)) {
                 return {{}, true};

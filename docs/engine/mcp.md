@@ -1133,7 +1133,8 @@ same call goes on from there.
   else the old one goes back, and the answer lists it under `still there` with the reason. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
   or the next move of the file, removes it. Who deletes the old file by hand removes it too. Of a process
-  killed at that moment the same call finishes the file or puts it back. A script whose declarations
+  killed at that moment the same call finishes the file or puts it back, and one to another place puts it
+  back: a file with the same text there is not its new one. A script whose declarations
   could not follow it is an error that names them, not `applied`.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),

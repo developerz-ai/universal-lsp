@@ -14,6 +14,7 @@
 namespace {
 
 namespace fs = std::filesystem;
+using ulsp::test::aside_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 
@@ -73,7 +74,7 @@ TEST_F(EngineMcpMoveStopped, WhileTheOldFilesGo) {
 
 TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlace) {
     const std::string text = "export const a = 1\n";
-    const auto aside = "src/" + staging_name('o', text, text, "a.ts") + "/a.ts";
+    const auto aside = "src/" + aside_name(text, text, "a.ts", "../lib/a.ts") + "/a.ts";
     write_only({{"src/b.ts", "export const b = 1\n"}, {"lib/a.ts", text}, {aside, text}});
     start();
     const auto r = move("src/a.ts", "lib/a.ts", kApply, 1);
@@ -96,7 +97,8 @@ TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlace) {
 TEST_F(EngineMcpMoveStopped, WithTheDeclarationsAtTheirOldPlace) {
     const std::string script = "export const till = 1;\n";
     const std::string types = "export const till: number;\n";
-    const auto aside = "src/" + staging_name('o', script, script, "till.js") + "/till.js";
+    const auto aside =
+        "src/" + aside_name(script, script, "till.js", "../lib/till.js") + "/till.js";
     write_only({{aside, script}, {"src/till.d.ts", types}, {"lib/till.js", script}});
     link("src/till.d.ts", "lib/till.d.ts");
     start();
@@ -221,7 +223,7 @@ TEST_F(EngineMcpMoveStopped, WhatItHasPutThereIsInTheWay) {
 // Nor is a file gone that such a call has out of its place.
 TEST_F(EngineMcpMoveStopped, APreviewSaysWhereAnOldFileIs) {
     const std::string text = "export const a = 1\n";
-    const auto aside = "src/" + staging_name('o', text, text, "a.ts");
+    const auto aside = "src/" + aside_name(text, text, "a.ts", "../lib/a.ts");
     write_only({{"src/b.ts", "export const b = 1\n"}, {aside + "/a.ts", text}});
     start();
     const auto told = "\n- " + aside + "/  the file of it belongs to src/a.ts\n";

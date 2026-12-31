@@ -121,15 +121,15 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 `F` goes to `T`, and `I` imports it. `n`, `w` and `o` are the directories `.ulsp-tmp-n…`, `-w…` and
 `-o…`, each beside the file that it is of.
 
-| Killed while                 | On the disk                                                               | The next same call                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for nobody else ever had them; begins anew                               |
-| the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                 |
-| the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one          |
-| the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is the same file or both texts are those of `o`; else puts `F` back |
-| all is done                  | `T`, `I` new; directories with nothing in them                            | removes them                                                                           |
-| it takes back what it did    | `F`; some `I` old again, the new text in `w`; `T`, or `T` in `o`          | lets `T` go, for `F` is there with the text of `o`; begins anew                        |
-| a file without a second name | `T` and no `F`; nobody imports it                                         | finds the rest of its directory, and goes on with that                                 |
+| Killed while                 | On the disk                                                               | The next same call                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for nobody else ever had them; begins anew                                   |
+| the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                     |
+| the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one              |
+| the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is where `o` says, and is `F` or both texts are its; else puts `F` back |
+| all is done                  | `T`, `I` new; directories with nothing in them                            | removes them                                                                               |
+| it takes back what it did    | `F`; some `I` old again, the new text in `w`; `T`, or `T` in `o`          | lets `T` go, for `F` is there with the text of `o`; begins anew                            |
+| a file without a second name | `T` and no `F`; nobody imports it                                         | finds the rest of its directory, and goes on with that                                     |
 
 So at each step every import finds a file, and each text that a user wrote has a name in the
 workspace or in a directory that the next call puts back.
@@ -143,7 +143,8 @@ and gets that of the file once it is whole. A version knew it by its bytes, as w
 with, and so an old file that a longer text was to replace went as a part of that. All else
 stays, and the answer names it: one without a record (from before 1.7), one whose file was deleted or
 saved since, one with something else in it. What a later step needs as a proof is kept: `n` while `T` is
-there, `o` until it is put back or proven. A move that could not take an old name away (Windows, a file that
+there, `o` until it is put back or proven. `o` says for which `T` it is, by the way there from `F`: asked to go
+elsewhere after the kill, `F` comes back, though a file with the same text may be there. A move that could not take an old name away (Windows, a file that
 somebody has open), or stopped with importers that could not go back or a new file that could not be taken
 back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before
 anything is written where the system tells it: of a directory that is read-only, on Linux and macOS.

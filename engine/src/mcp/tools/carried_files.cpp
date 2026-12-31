@@ -86,7 +86,11 @@ bool carry_directory(const ToolEnv& env, CarriedFiles& out, render::Frame& f) {
                              "move the directories beside it, or it by itself");
             return false;
         }
-        bytes += each->file_size(ec);
+        const auto size = each->file_size(ec);
+        if (ec) {
+            break; // gone since it was listed: no number, and the next step would clear the error
+        }
+        bytes += size;
         const auto file = env.snap->file_index(path);
         out.files.push_back({path, file.value_or(indexer::kNoIndex)});
         if (out.files.size() > most_files || bytes > most_bytes) {

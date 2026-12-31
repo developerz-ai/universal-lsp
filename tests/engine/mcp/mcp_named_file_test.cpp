@@ -221,10 +221,11 @@ TEST_F(EngineMcpNamedFile, AFileThatChangedSinceIsNotSearchedAndNamed) {
     spit(repo() / "app/a.py", "def first():\n    return 'needle_word'\n");
     start();
     auto& host = session_->workspace("");
+    const auto before = host.latest(); // the watcher may be quick
     spit(repo() / "app/a.py", "def first():\n    return 1\n\n\nLAST = 'needle_word'\n");
     const ulsp::mcp::ToolEnv env{
-        host.latest(), repo(), ulsp::mcp::Deadline(harness_.clock, ulsp::mcp::default_deadline),
-        nullptr,       &host,  {}};
+        before,  repo(), ulsp::mcp::Deadline(harness_.clock, ulsp::mcp::default_deadline),
+        nullptr, &host,  {}};
     ulsp::mcp::ExploreParams asked;
     asked.query = "app/a.py needle_word";
     const auto f = ulsp::mcp::explore(env, asked);

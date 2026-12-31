@@ -2,6 +2,7 @@
 // the file, or one that it imports. Each of them is one of the two, and none is neither: a
 // declarator whose module no import knows (`import(`./${name}`)`, `require(path)`) once lost its
 // names.
+#include "project.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -69,6 +70,19 @@ TEST_P(DestructuredModules, GiveEachNameToTheFileOrToAnImport) {
          }) {
         EXPECT_EQ(names(text), wanted) << text;
     }
+}
+
+// `Pane` is the module's. What another file's class of that name makes is looked at all the same,
+// by a name that nothing here spells: where a rule does not note one, a debug build throws, and a
+// save of the other file would leave this one as it was (resolve/table_reads.hpp).
+TEST_P(DestructuredModules, AskForAnotherFilesConstructorByItsName) {
+    const std::string ending = GetParam() == "javascript" ? ".js"
+                               : GetParam() == "tsx"      ? ".tsx"
+                                                          : ".ts";
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    EXPECT_NO_THROW(test::load(g, {{"pane" + ending, "export class Pane { constructor(o) {} }\n"},
+                                   {"use" + ending, "const { Pane } = require('electron');\n"
+                                                    "new Pane({ width: 1 });\n"}}));
 }
 
 // `N.fs` of another function is a member of the namespace, whatever gives it.

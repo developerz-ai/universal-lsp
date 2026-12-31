@@ -111,6 +111,39 @@ TEST_F(FileAnswersTest, AStatementOverADefinitionIsNotOfIt) {
     EXPECT_EQ(names(answers("marked_word").best(5)), Words{"rest"});
 }
 
+// Not every line that begins with a bracket or an `@` is an attribute.
+TEST_F(FileAnswersTest, AStatementWithTheSignOfAnotherLanguagesAttributeIsNoAttribute) {
+    struct Case {
+        const char* path;
+        const char* text;
+    };
+
+    for (const auto& [path, text] :
+         {Case{"server.py", "[0]\nprint('loose_word')\ndef shut():\n    return 1\n"},
+          Case{"server.py", "-1\nprint('loose_word')\ndef shut():\n    return 1\n"},
+          Case{"server.rb", "@count = 1\nputs 'loose_word'\ndef shut\n  1\nend\n"}}) {
+        SCOPED_TRACE(text);
+        spit(repo() / path, text);
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+        const std::vector<std::uint32_t> files{*snap_->file_index(path)};
+        const FileAnswers loose(*snap_, repo(), files, asked_text("loose_word", kNoFile, true));
+        EXPECT_TRUE(loose.best(5).empty());
+        EXPECT_TRUE(loose.first("loose_word"));
+    }
+}
+
+TEST_F(FileAnswersTest, OfTwoDefinitionsOnOneLineTheOneThatHasItAnswers) {
+    spit(repo() / "server.cpp", "int first() { return 0; } int second() { return needle(); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const std::vector<std::uint32_t> files{*snap_->file_index("server.cpp")};
+    for (const bool question : {false, true}) { // as it is typed, and by its stem
+        const FileAnswers text(*snap_, repo(), files, asked_text("needle", kNoFile, question));
+        EXPECT_EQ(names(text.best(5)), Words{"second"});
+    }
+}
+
 // What stands in no definition is said by the file all the same.
 TEST_F(FileAnswersTest, AWordOutsideOfEveryDefinitionIsSaid) {
     spit(repo() / "server.py", "print('robots')\n");

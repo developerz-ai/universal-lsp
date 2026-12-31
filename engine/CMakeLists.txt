@@ -373,6 +373,7 @@ add_library(ulsp_index
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
     src/index/explore_walk.cpp
+    src/index/asked_text.cpp
     src/index/file_answers.cpp
     src/index/twin_files.cpp
     src/index/unified_diff.cpp

@@ -9,11 +9,11 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "index/asked_words.hpp"
-#include "index/explore_terms.hpp"
 #include "index/innermost_rows.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <ranges>
 #include <set>
 #include <system_error>
@@ -29,26 +29,6 @@ using analysis::search::split_identifier;
 using analysis::search::stem;
 
 constexpr std::size_t most_read = std::size_t{2} << 20;
-
-void add(std::vector<std::string>& to, std::string what) {
-    if (!what.empty() && std::ranges::find(to, what) == to.end()) {
-        to.push_back(std::move(what));
-    }
-}
-
-void add_stems(std::vector<std::string>& to, std::string_view text) {
-    for (const auto& word : split_identifier(text)) {
-        if (word.size() > 1 && !is_filler(word)) {
-            add(to, stem(word));
-        }
-    }
-}
-
-/// `tokio-rt-worker`, `callHierarchy/incomingCalls`, `app.timeout`: no word of a sentence.
-bool joined_by_a_mark(std::string_view token) {
-    const auto mark = token.find_first_of("-_/.:$@#");
-    return mark != std::string_view::npos && mark != 0 && mark + 1 < token.size();
-}
 
 /// What a definition is in the answer: a local, and what is in one, is told of as the function it
 /// is in; a namespace, which holds a whole file, is nobody's answer.
@@ -75,7 +55,25 @@ enum class Over : std::uint8_t {
     code,      // a statement of its own
 };
 
-Over over(std::string_view code, std::uint32_t begin, const analysis::extract::ProseMap& prose) {
+/// Whether `code` is an attribute of what stands under it. In another language the same sign begins
+/// a statement: `[0]` of Python, `@count = 1` of Ruby.
+bool marks(std::string_view code, std::string_view language) {
+    const auto one_of = [&](std::initializer_list<std::string_view> those) {
+        return std::ranges::find(those, language) != those.end();
+    };
+    if (code.starts_with('@')) {
+        return !one_of({"ruby", "erb", "css", "scss", "objc", "perl", "php", "powershell", "sql"});
+    }
+    if (code.starts_with("[[")) {
+        return one_of({"c", "cpp"});
+    }
+    return (code.starts_with('[') && one_of({"csharp", "powershell"})) ||
+           (code.starts_with("#[") && one_of({"rust", "php"})) ||
+           ((code.starts_with("-spec") || code.starts_with("-doc")) && language == "erlang");
+}
+
+Over over(std::string_view code, std::uint32_t begin, const analysis::extract::ProseMap& prose,
+          std::string_view language) {
     using analysis::extract::name_byte;
     const auto word =
         static_cast<std::uint32_t>(std::ranges::find_if(code, name_byte) - code.begin());
@@ -88,9 +86,7 @@ Over over(std::string_view code, std::uint32_t begin, const analysis::extract::P
     if (!prose.known() || kind == analysis::extract::ProseKind::comment || (!kind && opens)) {
         return Over::comment;
     }
-    const bool mark = code.starts_with('@') || code.starts_with("#[") || code.starts_with('[') ||
-                      code.starts_with('-'); // `-spec` of Erlang
-    return mark ? Over::attribute : Over::code;
+    return marks(code, language) ? Over::attribute : Over::code;
 }
 
 } // namespace
@@ -102,6 +98,7 @@ struct FileAnswers::Text {
     std::vector<std::uint32_t> starts; // of each line
     std::vector<Row> whose;            // by line; kNoIndex: no definition's
     std::vector<bool> above;           // the line is a comment or an attribute over it
+    InnermostRows innermost;
 
     std::string_view line(std::size_t at) const {
         const auto end = at + 1 < starts.size() ? starts[at + 1] : held.view().size();
@@ -112,56 +109,19 @@ struct FileAnswers::Text {
         return static_cast<std::size_t>(std::ranges::upper_bound(starts, byte) - starts.begin()) -
                1;
     }
-};
 
-AskedText asked_text(std::string_view query, std::span<const std::string> called, bool question) {
-    constexpr std::size_t longest_phrase = 200;
-    AskedText out;
-    out.question = question;
-    for (const char quote : {'"', '`'}) {
-        for (auto from = query.find(quote); from != std::string_view::npos;) {
-            const auto to = query.find(quote, from + 1);
-            if (to == std::string_view::npos) {
-                break;
-            }
-            const auto phrase = query.substr(from + 1, to - from - 1);
-            if (phrase.find(' ') != std::string_view::npos && phrase.size() <= longest_phrase) {
-                add(out.exact, std::string(phrase));
-            }
-            from = query.find(quote, to + 1);
+    /// The definition that has what stands at `byte` of line `at`: several may stand on one. That
+    /// of the line has what is in none, and the words before it, `export`.
+    Row owner(const analysis::index::SymbolTable& t, std::size_t at, std::uint32_t byte) const {
+        const Row of_line = whose[at];
+        if (above[at] || (of_line != kNoIndex && byte < t.start_byte[of_line])) {
+            return of_line;
         }
+        const Row own =
+            told_as(t, innermost.at(byte).value_or(analysis::index::SymbolTable::kNoRow));
+        return own == kNoIndex ? of_line : own;
     }
-    constexpr std::string_view spaces = " \t\r\n";
-    constexpr std::string_view around = "\"'`.,;:!?()[]{}<>";
-    while (!query.empty()) {
-        auto token = query.substr(0, query.find_first_of(spaces));
-        query.remove_prefix(std::min(token.size() + 1, query.size()));
-        while (token.starts_with("./")) {
-            token.remove_prefix(2);
-        }
-        const auto begin = token.find_first_not_of(around);
-        if (begin == std::string_view::npos) {
-            continue;
-        }
-        token = token.substr(begin, token.find_last_not_of(around) - begin + 1);
-        if (const auto path = path_part(token);
-            std::ranges::find(called, path) != called.end()) { // `a.py:open` asks for `open`
-            token.remove_prefix(std::min(path.size() + 1, token.size()));
-            token = token.find_first_not_of("0123456789:-") == std::string_view::npos
-                        ? std::string_view{}
-                        : token;
-        }
-        if (token.size() < 2 || is_filler(token)) {
-            continue;
-        }
-        if (!question || written_as_code(token) || joined_by_a_mark(token)) {
-            add(out.exact, std::string(token));
-        } else {
-            add_stems(out.words, token);
-        }
-    }
-    return out;
-}
+};
 
 FileAnswers::FileAnswers(const IndexSnapshot& snap, const std::filesystem::path& root,
                          std::span<const std::uint32_t> files, AskedText asked)
@@ -172,13 +132,13 @@ FileAnswers::FileAnswers(const IndexSnapshot& snap, const std::filesystem::path&
         definitions.insert(text.whose.begin(), text.whose.end());
     }
     definitions.erase(kNoIndex);
-    find_exact(texts);
+    find_exact(snap.symbols(), texts);
     for (std::size_t w = 0; asked_.question && w < asked_.exact.size(); ++w) {
         if (!first_[w]) {
             add_stems(asked_.words, asked_.exact[w]);
         }
     }
-    find_words(texts);
+    find_words(snap.symbols(), texts);
     weigh(snap, definitions.size());
 }
 
@@ -247,14 +207,13 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
             unsearched_.push_back({.file = file, .changed = true});
             continue;
         }
-        Text text{file, std::move(held.value()), {0}, {}, {}};
+        Text text{file, std::move(held.value()), {0}, {}, {}, InnermostRows(snap, file)};
         const auto view = text.held.view();
         bytes += view.size();
         for (auto at = view.find('\n'); at != view.npos && at + 1 < view.size();
              at = view.find('\n', at + 1)) {
             text.starts.push_back(static_cast<std::uint32_t>(at + 1));
         }
-        const InnermostRows innermost(snap, file);
         const auto prose = record.extracted->prose();
         const std::size_t lines = text.starts.size();
         const FirstOnLine first(snap, file, lines);
@@ -273,7 +232,7 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
             const auto begin = text.starts[line] + static_cast<std::uint32_t>(code);
             auto row = first.behind_words(view, line, begin);
             if (row == analysis::index::SymbolTable::kNoRow) {
-                row = innermost.at(begin).value_or(analysis::index::SymbolTable::kNoRow);
+                row = text.innermost.at(begin).value_or(analysis::index::SymbolTable::kNoRow);
             }
             const Row whose = told_as(t, row);
             text.whose[line] = whose;
@@ -282,7 +241,8 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
                 told = line;
             } else if (under == kNoIndex || whose != told_as(t, t.parent[under])) {
                 under = kNoIndex;
-            } else if (const auto what = over(text.line(line).substr(code), begin, prose);
+            } else if (const auto what =
+                           over(text.line(line).substr(code), begin, prose, record.language());
                        what != Over::code) {
                 const auto end = what == Over::attribute ? told : line + 1;
                 std::fill(text.whose.begin() + static_cast<std::ptrdiff_t>(line),
@@ -297,7 +257,7 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
     return out;
 }
 
-void FileAnswers::find_exact(std::span<const Text> texts) {
+void FileAnswers::find_exact(const analysis::index::SymbolTable& t, std::span<const Text> texts) {
     const std::vector<std::string_view> names(asked_.exact.begin(), asked_.exact.end());
     if (names.empty()) {
         return;
@@ -311,14 +271,14 @@ void FileAnswers::find_exact(std::span<const Text> texts) {
                 !first || (first->file == text.file && number < first->line)) {
                 first = Place{text.file, number};
             }
-            if (text.whose[line] != kNoIndex) {
-                hits_.push_back({text.whose[line], number, word, text.above[line]});
+            if (const Row row = text.owner(t, line, begin); row != kNoIndex) {
+                hits_.push_back({row, number, word, text.above[line]});
             }
         }));
     }
 }
 
-void FileAnswers::find_words(std::span<const Text> texts) {
+void FileAnswers::find_words(const analysis::index::SymbolTable& t, std::span<const Text> texts) {
     said_.assign(asked_.words.size(), std::nullopt);
     std::unordered_map<std::string_view, std::size_t> asked;
     for (std::size_t w = 0; w < asked_.words.size(); ++w) {
@@ -352,13 +312,19 @@ void FileAnswers::find_words(std::span<const Text> texts) {
                 if (i == begin) {
                     continue;
                 }
-                for (const auto word : words_in(code.substr(begin, i - begin))) {
+                const auto& words = words_in(code.substr(begin, i - begin));
+                const Row row =
+                    words.empty()
+                        ? kNoIndex
+                        : text.owner(t, line,
+                                     text.starts[line] + static_cast<std::uint32_t>(begin));
+                for (const auto word : words) {
                     if (auto& said = said_[word - asked_.exact.size()]; !said) {
                         said = Place{text.file, static_cast<std::uint32_t>(line + 1)};
                     }
-                    if (text.whose[line] != kNoIndex) {
-                        hits_.push_back({text.whose[line], static_cast<std::uint32_t>(line + 1),
-                                         word, text.above[line]});
+                    if (row != kNoIndex) {
+                        hits_.push_back(
+                            {row, static_cast<std::uint32_t>(line + 1), word, text.above[line]});
                     }
                 }
             }

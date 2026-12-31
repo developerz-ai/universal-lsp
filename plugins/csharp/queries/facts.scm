@@ -190,7 +190,7 @@
 (argument name: (identifier) @reference.skip)
 (tuple_element name: (identifier) @reference.skip)
 (tuple_expression (argument name: (identifier) @reference.skip))
-(anonymous_object_creation_expression (identifier) @reference.skip . "=")
+(anonymous_object_creation_expression (identifier) @reference.skip . (comment)* . "=")
 (labeled_statement . (identifier) @reference.skip)
 (goto_statement (identifier) @reference.skip)
 (destructor_declaration name: (identifier) @reference.skip)

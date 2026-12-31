@@ -71,6 +71,17 @@ inline std::optional<FileId> file_id(const fs::path& path) {
     return none || unknown ? std::nullopt : std::optional(out);
 }
 
+/// The same with its size and when it was last written; nullopt, with the last error set: none.
+inline std::optional<Held> held_at(const fs::path& path) {
+    const auto info = information(path);
+    if (!info) {
+        return std::nullopt;
+    }
+    const auto id = file_id(path).value_or(FileId{});
+    return Held{id[1], id[2], std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
+                info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
+}
+
 /// Whether another name than `path` leads to the file too.
 inline bool has_other_name(const fs::path& path) {
     const auto info = information(path);
@@ -359,13 +370,11 @@ public:
     bool has_staged_access() const { return true; }
 
     Held held() const {
-        const auto info = information(held_);
-        if (!info) {
+        const auto held = held_at(held_);
+        if (!held) {
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
-        const auto id = file_id(held_).value_or(FileId{});
-        return {id[1], id[2], std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
-                info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
+        return *held;
     }
 
     void keep() noexcept {

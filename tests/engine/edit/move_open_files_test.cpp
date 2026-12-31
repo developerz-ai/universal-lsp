@@ -151,6 +151,32 @@ TEST_F(EngineMoveOpenFiles, AStopNamesTheNewFileThatItLeaves) {
     EXPECT_EQ(out.left[0].why, "it was saved since");
 }
 
+// The same by a file of his own that says the same: it has a mode and names that this one had not.
+// Whether the text of the new file is planned or it is the old one by a second name.
+TEST_F(EngineMoveOpenFiles, AStopLeavesAnotherFileWithTheSameTextAtTheNewPlace) {
+    for (const auto& moves : {util(), log()}) {
+        const auto& now = moves.front().to;
+        const auto text = moves.front().text().value_or("");
+        dir_.write("main.ts", "import './util'\n");
+        bool saved = false;
+        const auto out = move_files(dir_.path(), moves, main(), {}, [&](const fs::path& path) {
+            if (path == at("main.ts") && !std::exchange(saved, true)) {
+                ulsp::test::save_by_rename(now, text);
+                fs::create_hard_link(now, at("mine"));
+                std::ofstream(path, std::ios::binary) << "saved";
+            }
+        });
+        EXPECT_FALSE(out.moved);
+        ASSERT_TRUE(fs::exists(now)) << "it was not ours to remove";
+        EXPECT_TRUE(fs::equivalent(now, at("mine")));
+        EXPECT_TRUE(fs::exists(moves.front().from));
+        ASSERT_EQ(out.left.size(), 1U);
+        EXPECT_EQ(out.left[0].path, now);
+        EXPECT_EQ(out.left[0].why, "it is another file by now, with the same text");
+        fs::remove(at("mine"));
+    }
+}
+
 TEST_F(EngineMoveOpenFiles, ItsOtherNamesAndItsTimeStay) {
     fs::create_hard_link(at("dev.log"), at("other.log"));
     const auto written = fs::last_write_time(at("dev.log")) - std::chrono::hours(1);

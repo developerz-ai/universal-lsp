@@ -87,6 +87,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   inode, on Windows volume and file id), or another one, of this move, with the planned text. Else the
   old one goes back and the answer says so: somebody saved over it by a rename, and that save is what
   is new. A path proves nothing: `lib -> src` makes `lib/till.ts` the file that is about to go.
+  A move that is taken back asks more of the new file: it has to be the one that was put there, by device,
+  inode, size and time. One of somebody's own with the same text has a mode and names of its own, and stays.
   Two spellings of one entry (`Till.ts`, `till.ts`) are renamed instead, a name at a time, and the
   name is read back.
 - **A file at the new path with the planned text is in the way**, unless it is one more name of the old

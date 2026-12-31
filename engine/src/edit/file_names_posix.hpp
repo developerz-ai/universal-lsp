@@ -36,6 +36,24 @@ inline std::optional<FileId> file_id(const fs::path& path) {
     return FileId{static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
 }
 
+/// The same with its size and when it was last written.
+inline Held held_of(const struct stat& info) {
+#if defined(__APPLE__)
+    const timespec written = info.st_mtimespec;
+#else
+    const timespec written = info.st_mtim;
+#endif
+    return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
+            static_cast<std::uint64_t>(info.st_size), static_cast<std::uint64_t>(written.tv_sec),
+            static_cast<std::uint64_t>(written.tv_nsec)};
+}
+
+inline std::optional<Held> held_at(const fs::path& path) {
+    struct stat info {};
+
+    return ::lstat(path.c_str(), &info) == 0 ? std::optional(held_of(info)) : std::nullopt;
+}
+
 /// Whether another name than `path` leads to the file too.
 inline bool has_other_name(const fs::path& path) {
     struct stat info {};

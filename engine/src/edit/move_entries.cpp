@@ -47,6 +47,9 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     if (!text || (old.text && *text != *old.text)) {
         return "it was saved since";
     }
+    if (old.only && held_at(aside) != old.only) {
+        return "it is another file by now, with the same text";
+    }
     const auto other = another_file(root, kept.path, aside);
     if (!other || *other != kept.text.value_or(*text)) {
         return core::path_beneath(root, kept.path) +

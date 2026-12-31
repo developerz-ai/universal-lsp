@@ -94,11 +94,17 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
     // Of a module of Elixir each place was read for that already (rename_modules.hpp).
     const bool told =
         snap.symbols().language(row) == "elixir" && analysis::extract::owns_members(kind);
-    auto found = indexer::taken_names(
-        snap, nodes.front(), told ? std::span<const indexer::SitePlace>{} : places, name, scan);
+    auto found = indexer::taken_names(snap, nodes.front(),
+                                      told ? std::span<const indexer::SitePlace>{} : places, name,
+                                      scan, nodes.subspan(1));
+    auto others = indexer::taken_beside(snap, nodes, name);
+    std::erase_if(found.elsewhere, [&](const TakenBeside& each) {
+        return std::ranges::find(others, each.row, &TakenBeside::row) != others.end();
+    });
+    others.insert(others.end(), found.elsewhere.begin(), found.elsewhere.end());
     std::vector<NameUse> hidden;
     std::vector<NameUse> beside;
-    for (const auto& each : indexer::taken_beside(snap, nodes, name)) {
+    for (const auto& each : others) {
         (each.one ? hidden : beside).push_back(as_use(snap, each));
     }
     add(snap, found.declared, std::move(hidden));

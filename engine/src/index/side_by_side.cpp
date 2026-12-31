@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::indexer {
@@ -86,6 +87,20 @@ bool take_alike(const DefinedIn& a, const DefinedIn& b) {
     return !said.empty() && said == b.facts->parameters_of(b.def);
 }
 
+/// `(int)` of `(Till,int)`: what C#'s extension is called with.
+std::string without_first(std::string_view types) {
+    int depth = 0;
+    for (std::size_t i = 1; i < types.size(); ++i) {
+        const char c = types[i];
+        if (depth == 0 && (c == ',' || c == ')')) {
+            return "(" + std::string(types.substr(c == ',' ? i + 1 : i));
+        }
+        depth += std::string_view("<([").find(c) != std::string_view::npos ? 1 : 0;
+        depth -= std::string_view(">)]").find(c) != std::string_view::npos ? 1 : 0;
+    }
+    return std::string(types);
+}
+
 } // namespace
 
 SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
@@ -117,6 +132,23 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
     const bool traits = a.facts->receiver_of(a.def) != b.facts->receiver_of(b.def); // of Rust
     return !traits && (!overloads(language) || take_alike(a, b)) ? SideBySide::hidden
                                                                  : SideBySide::perhaps;
+}
+
+SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {
+    const auto kind = member.facts->defs.kind[member.def];
+    if (names_type(kind)) {
+        return SideBySide::apart;
+    }
+    const bool runs = callable(extension.facts->defs.kind[extension.def]);
+    if (runs != callable(kind)) {
+        return SideBySide::perhaps; // a property that may hold a function
+    }
+    const auto takes = extension.facts->parameters_of(extension.def);
+    const bool alike =
+        extension.facts->language == "csharp"
+            ? !takes.empty() && without_first(takes) == member.facts->parameters_of(member.def)
+            : take_alike(extension, member);
+    return !runs || alike ? SideBySide::hidden : SideBySide::perhaps;
 }
 
 } // namespace ulsp::indexer

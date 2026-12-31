@@ -390,10 +390,13 @@ add_library(ulsp_index
     src/index/short_names.cpp
     src/index/taken_names.cpp
     src/index/taken_beside.cpp
+    src/index/far_names.cpp
+    src/index/type_scopes.cpp
     src/index/declared_names.cpp
     src/index/side_by_side.cpp
     src/index/asked_arity.cpp
     src/index/base_names.cpp
+    src/index/called_variables.cpp
     src/index/callers.cpp
     src/index/contracts.cpp
     src/index/own_blocks.cpp
@@ -443,6 +446,7 @@ add_library(ulsp_index
     src/index/named_files.cpp
     src/index/script_exports.cpp
     src/index/added_definitions.cpp
+    src/index/name_type_parameters.cpp
     src/index/name_types.cpp
     src/index/name_owners.cpp
     src/index/name_elixir.cpp

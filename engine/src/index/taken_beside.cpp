@@ -3,14 +3,15 @@
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/graph/vocabulary.hpp"
-#include "index/base_names.hpp"
 #include "index/name_subject.hpp"
 #include "index/side_by_side.hpp"
+#include "index/type_scopes.hpp"
 #include "index/workspace_words.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -28,12 +29,6 @@ bool one_of(std::string_view language, const std::array<std::string_view, N>& la
     return std::ranges::find(languages, language) != languages.end();
 }
 
-/// What a file of a directory has at its top, every other one of its package there sees.
-bool shares_packages(std::string_view language) {
-    constexpr std::array<std::string_view, 5> those{"go", "java", "kotlin", "scala", "csharp"};
-    return one_of(language, those);
-}
-
 /// A type is known by its whole name in all of a program.
 bool shares_types(std::string_view language) {
     constexpr std::array<std::string_view, 8> those{"ruby",   "elixir", "php",    "java",
@@ -41,24 +36,24 @@ bool shares_types(std::string_view language) {
     return one_of(language, those);
 }
 
-std::string_view directory_of(std::string_view path) {
-    return path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
-}
-
 class Beside {
 public:
-    explicit Beside(const IndexSnapshot& snap) : snap_(snap), t_(snap.symbols()) {}
+    Beside(const IndexSnapshot& snap, std::string_view name)
+        : snap_(snap), t_(snap.symbols()), name_(name), scopes_(snap) {}
 
     /// Adds `row`, one that is renamed.
     void rename(Row row) {
-        const Row type = type_of_member(snap_, row);
+        for (const auto node : extended_by(row)) {
+            extensions_.try_emplace(node, row);
+        }
+        const Row type = type_that_has(row);
         if (type == SymbolTable::kNoRow) {
             free_.push_back(row);
             return;
         }
         const auto node = canonical(type);
         if (own_.try_emplace(node, row).second && !own_alone(row)) {
-            for (const auto& [base, proven] : above(node)) {
+            for (const auto& [base, proven] : scopes_.above(node)) {
                 auto& known = above_.try_emplace(base, row, proven).first->second;
                 known.second = known.second || proven;
             }
@@ -66,12 +61,20 @@ public:
     }
 
     /// Where `other` stands to those, by its name one of them from then on.
-    std::optional<TakenBeside> look(Row other) const {
-        const Row type = type_of_member(snap_, other);
+    std::optional<TakenBeside> look(Row other) {
+        for (const auto node : extended_by(other)) {
+            if (const auto member = beside_extension(node, other, true)) {
+                return member;
+            }
+        }
+        const Row type = type_that_has(other);
         if (type == SymbolTable::kNoRow) {
             return look_outside(other);
         }
         const auto node = canonical(type);
+        if (const auto extension = beside_extension(node, other, false)) {
+            return extension;
+        }
         if (const auto own = own_.find(node); own != own_.end()) {
             return judged(own->second, other, Where::there, true);
         }
@@ -82,7 +85,7 @@ public:
             return judged(base->second.first, other, Where::above, base->second.second);
         }
         std::optional<TakenBeside> out;
-        for (const auto& [base, proven] : above(node)) {
+        for (const auto& [base, proven] : scopes_.above(node)) {
             const auto own = own_.find(base);
             if (own != own_.end() && !own_alone(own->second) && (!out || proven)) {
                 out = judged(own->second, other, Where::below, proven);
@@ -92,6 +95,73 @@ public:
     }
 
 private:
+    /// The type that has `row` as a member; none has Kotlin's `fun Till.load()` at the top of a
+    /// file.
+    Row type_that_has(Row row) const {
+        return !extended_by(row).empty() && t_.parent[row] == SymbolTable::kNoRow
+                   ? SymbolTable::kNoRow
+                   : type_of_member(snap_, row);
+    }
+
+    /// The types that extension `row` is written for: those of the name that it has of its
+    /// receiver, where a member of one always wins. None for any other.
+    std::vector<std::uint32_t> extended_by(Row row) const {
+        constexpr std::array<std::string_view, 2> those{"kotlin", "csharp"};
+        const auto of = defined(row);
+        const auto called = of.facts->receiver_of(of.def);
+        std::vector<std::uint32_t> out;
+        if (called.empty() || !one_of(t_.language(row), those) ||
+            (of.facts->defs.modifiers[of.def] & analysis::extract::modifier::receiver) == 0) {
+            return out;
+        }
+        for (const Row type : snap_.exact(called)) {
+            if (t_.name(type) == called && snap_.row_node(type) != kNoIndex &&
+                analysis::graph::names_type(t_.kind[type]) &&
+                speech(t_.language(type)) == speech(t_.language(row))) {
+                out.push_back(canonical(type));
+            }
+        }
+        return out;
+    }
+
+    /// Whether one of two types is the other or built on it, and whether that is proven; nothing
+    /// where they are not related.
+    std::optional<bool> related(std::uint32_t one, std::uint32_t other) {
+        if (one == other) {
+            return true;
+        }
+        for (const auto& [below, above] : {std::pair(one, other), std::pair(other, one)}) {
+            const auto& bases = scopes_.above(below);
+            if (const auto base = bases.find(above); base != bases.end()) {
+                return base->second;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// `other`, which is an extension of type `node` or a member of it, beside the one of the other
+    /// kind that is renamed, of that type or a related one.
+    std::optional<TakenBeside> beside_extension(std::uint32_t node, Row other, bool extends) {
+        std::optional<TakenBeside> out;
+        for (const auto& [type, row] : extends ? own_ : extensions_) {
+            const Row member = extends ? row : other;
+            const Row extension = extends ? other : row;
+            const auto of = defined(member);
+            const auto proven = related(type, node);
+            if (!proven || of.facts->defs.visibility[of.def] ==
+                               analysis::extract::Visibility::private_) { // not to its callers
+                continue;
+            }
+            const auto side = beside_a_member(defined(extension), of);
+            const bool one =
+                *proven && side == SideBySide::hidden && extended_by(extension).size() == 1;
+            if (side != SideBySide::apart && (!out || (one && !out->one))) {
+                out = TakenBeside{.row = other, .one = one};
+            }
+        }
+        return out;
+    }
+
     std::uint32_t canonical(Row row) const { return snap_.graph().canonical(snap_.row_node(row)); }
 
     DefinedIn defined(Row row) const {
@@ -178,56 +248,23 @@ private:
                    : std::nullopt;
     }
 
-    /// No type that is built on its own has it: a private one of Java, Python's `__load`.
+    /// No type that is built on its own has it by the new name: a private one of Java, Python's
+    /// `__load`.
     bool own_alone(Row row) const {
         constexpr std::array<std::string_view, 4> also{"php", "cpp", "swift", "scala"};
         const auto language = t_.language(row);
-        const auto name = t_.name(row);
         const auto of = defined(row);
-        return (language == "python" && name.starts_with("__") && !name.ends_with("__")) ||
+        return (language == "python" && name_.starts_with("__") && !name_.ends_with("__")) ||
                (of.facts->defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
                 (enforces_private(language) || one_of(language, also)));
     }
 
-    /// The types that `node` is built on, and whether it is proven to be; not where no more is
-    /// known than what an alias or a name may stand for (BaseNames).
-    std::map<std::uint32_t, bool> above(std::uint32_t node) const {
-        using analysis::graph::EdgeKind;
-        const auto& g = snap_.graph();
-        std::map<std::uint32_t, bool> out;
-        std::vector<std::uint32_t> open{node};
-        const auto walk = [&](bool proven, const auto& bases_of) {
-            constexpr std::size_t most = 64;
-            while (!open.empty() && out.size() < most) {
-                const auto at = open.back();
-                open.pop_back();
-                for (const auto base : bases_of(at)) {
-                    const auto its = g.canonical(base);
-                    if (its != node && out.try_emplace(its, proven).second) {
-                        open.push_back(its);
-                    }
-                }
-            }
-        };
-        walk(true, [&](std::uint32_t at) {
-            std::vector<std::uint32_t> bases;
-            for (const QueryEdge& e : g.entity_out(at)) {
-                if (e.kind == EdgeKind::extends || e.kind == EdgeKind::implements) {
-                    bases.push_back(e.node);
-                }
-            }
-            return bases;
-        });
-        open.assign(1, node);
-        std::ranges::transform(out, std::back_inserter(open),
-                               [](const auto& b) { return b.first; });
-        walk(false, [&](std::uint32_t at) { return snap_.base_names().of(snap_, at); });
-        return out;
-    }
-
     const IndexSnapshot& snap_;
     const SymbolTable& t_;
-    std::map<std::uint32_t, Row> own_; // by the type that has it
+    std::string_view name_;
+    TypeScopes scopes_;
+    std::map<std::uint32_t, Row> own_;        // by the type that has it
+    std::map<std::uint32_t, Row> extensions_; // by the type each is written for
     /// By a type that one of those is built on, and whether that is proven.
     std::map<std::uint32_t, std::pair<Row, bool>> above_;
     std::vector<Row> free_; // in no type
@@ -246,7 +283,7 @@ std::vector<TakenBeside> taken_beside(const IndexSnapshot& snap,
     if (named.empty()) {
         return out;
     }
-    Beside beside(snap);
+    Beside beside(snap, name);
     for (const auto node : nodes) {
         for (const auto twin : snap.graph().entity(node)) {
             beside.rename(snap.graph().ref(twin).row);

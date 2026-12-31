@@ -725,21 +725,34 @@ services`, `extension` of Swift and Scala) is a question on every value whose ty
 the type it is written on: where that is a library's, on each value of a library's type.
 
 **The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
-too ``, in every language by one rule:
+too ``:
 
 - **`and one of them hides the other`: `apply` is refused**, for a call would mean something else from then
-  on, and no compiler has to say so. It is a parameter, a variable, a definition or an import in sight of
-  a place where the new name is written, `fetch(fetch)`; what uses the name where nothing of the file
-  declares it, `fetch("/till")` of the browser's own beside a `load` that becomes `fetch`; a second
-  `export { fetch } from './b'` (`engine/src/index/taken_names.hpp`); a member of the same type, or of one
-  that is proven to be above or below it, which would override or be overridden; and what another file of
-  the same package has in Go, Java, Kotlin, Scala and C# (`engine/src/index/taken_beside.hpp`). Choose
-  another name, or rename that one first. `allow_heuristic` is about guesses and does not pass it, nor does
-  `keep` of a file or a directory. Its own line does, `keep: ["main.py:4"]`: it says that this is meant.
+  on, and no compiler has to say so. It is a parameter, a variable, a type parameter, a definition or an
+  import in sight of a place where the new name is written, `fetch(fetch)`
+  (`engine/src/index/taken_names.hpp`); a member that a type around that place has from what it is built on,
+  `load()` in a `class Till : Base()` whose `Base` has a `fetch`, or that another place which opens the
+  namespace has (`engine/src/index/far_names.hpp`); a second `export { fetch } from './b'`; a member of the
+  same type, or of one that is proven to be above or below it, which would override or be overridden; what
+  another file of the same package has in Go, Java, Kotlin, Scala and C#; and a member of the type that an
+  extension of Kotlin or C# is written for, which always wins (`engine/src/index/taken_beside.hpp`). And
+  the other way round what uses the name with nothing that declares it, `fetch("/till")` of the browser's
+  own beside a `load` that becomes `fetch`: see below. Choose another name, or rename that one first.
+  `allow_heuristic` is about guesses and does not pass it, nor does `keep` of a file or a directory. Its own
+  line does, `keep: ["main.py:4"]`: it says that this is meant.
 - **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
   of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
   another directory: a project has the examples and the tests of several programs, and most of these are no
   collision. Read them.
+
+A name that the language or a library gives, `len`, `puts`, `Integer`, `maxOf`, has no definition here: that
+the code uses it is what tells of it, in all code that sees the renamed definition by its bare name. That is
+its file, or the scope that has it; the types that are built on its own, where a bare name may be a member;
+the other places that open its namespace; the files of its package in Go, Java, Kotlin, Scala and C#; every
+file of Ruby for what stands at the top of one; who imports it by name; and who takes all that a file has,
+`from till import *`, `import till.*`, `#include "till.h"`, `using Till;`. A use in a class with a base that
+is not indexed, or in a block of Kotlin or Ruby, may be a member of that: it is one that `may stand beside
+it`. A file that uses the name nowhere says nothing, and nothing is told of it.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
 Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).

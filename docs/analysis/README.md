@@ -558,8 +558,9 @@ count as changed.
   - Of the arms of an `if` one runs, and of the `except`s and the `else` of a `try`: code in one finds
     nothing that another binds, and what its own arm binds in a statement of its own is as sure as at
     the top (`extract::PythonArms`, rows of `FileFacts::literals`). The first arm of a `try` runs with
-    any of the others: what it bound may stand when an `except` runs, and an `except` may bind it again. Who asks for the base of a class in an arm waits for which arm that
-    is (`Statements::read_in_arms`).
+    any of the others: what it bound may stand when an `except` runs, and an `except` may bind it
+    again. The `else` runs once that arm is at its end, and has what it binds for certain. Who asks
+    for the base of a class in an arm waits for which arm that is (`Statements::read_in_arms`).
   - A function runs once the module is read, so all of the module's statements count for it, as for
     another file. Code at the top, in the body of a class or in the head of a function finds what
     stands above it. A base is looked up where it stands. An annotation is so too before Python

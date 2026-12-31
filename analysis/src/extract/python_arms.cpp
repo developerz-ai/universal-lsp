@@ -67,6 +67,14 @@ bool PythonArms::plain(const TopBinding& by) const {
     return by.end != 0 && by.end != kNone && by.column == (arm == kNone ? 0 : arms_[arm].column);
 }
 
+bool PythonArms::done_before(const TopBinding& by, std::uint32_t at) const {
+    const auto its = inner(by.begin);
+    const auto other = parts(at, by.begin);
+    return its != kNone && its == parts(by.begin, at) && arms_[its].label == kTryArm &&
+           other != kNone && arms_[other].label == kElseArm &&
+           arms_[other].statement == arms_[its].statement;
+}
+
 std::uint32_t PythonArms::from(std::uint32_t at) const {
     const auto arm = inner(at);
     if (arm == kNone || tried(at)) {
@@ -86,9 +94,11 @@ bool PythonArms::apart(std::uint32_t one, std::uint32_t other) const {
 void PythonArms::leave(std::vector<TopBinding>& all, std::uint32_t from) const {
     std::erase_if(all, [&](const TopBinding& by) { return apart(by.begin, from); });
     for (auto& by : all) {
-        if (parts(by.begin, from) == kNone) { // else it is as unsure as from anywhere
+        if (parts(by.begin, from) == kNone) {
             by.sure = plain(by) && (!tried(by.begin) || by.end <= from);
-        }
+        } else if (done_before(by, from)) {
+            by.sure = plain(by);
+        } // else it is as unsure as from anywhere
     }
 }
 

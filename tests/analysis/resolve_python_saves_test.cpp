@@ -305,6 +305,11 @@ INSTANTIATE_TEST_SUITE_P(
                               "if NEW:\n" + kNewTill + kMake + "if OLD:\n" + kOldTill,
                               "if NEW:\n" + kNewTill + kMake + "else:\n    if OLD:\n    " +
                                   kOldTill),
+                    in_an_arm("a class is moved to where the `try` is at its end",
+                              kOldTill.substr(4) + "try:\n" + kNewTill + "except ImportError:\n" +
+                                  kBox + "else:\n    LIMIT = 3\n",
+                              kOldTill.substr(4) + "try:\n" + kNewTill +
+                                  "except ImportError:\n    pass\nelse:\n" + kBox),
                     in_an_arm("a class is taken out of it",
                               "if NEW:\n" + kNewTill + kBox + "else:\n" + kOldTill,
                               "if NEW:\n" + kNewTill + "else:\n" + kOldTill +

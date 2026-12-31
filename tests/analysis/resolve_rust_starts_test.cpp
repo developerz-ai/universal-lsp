@@ -163,6 +163,20 @@ INSTANTIATE_TEST_SUITE_P(
         crate("the crate itself", "extern crate self as kit;\npub fn far() {}\n", "kit::far();",
               "kit", "none")));
 
+// The library and the program of a package share a module, and each calls another crate `kit`.
+TEST(RustCratesName, IsEitherWhereTwoCratesOfAPackageDiffer) {
+    const auto far = [](const std::string& in_main) {
+        auto files = crates("extern crate kit;\n", "fn run() { kit::far(); }\n");
+        files["Cargo.toml"] += "remote = \"1\"\n";
+        files["src/main.rs"] = in_main + "mod user;\nfn main() {}\n";
+        return test::edge({"", files, "src/user.rs:run", "kit/src/lib.rs:far", ""});
+    };
+    EXPECT_EQ(far("extern crate kit;\n"), "certain");
+    EXPECT_EQ(far("extern crate remote as kit;\n"), "candidate") << "one that is not here";
+    EXPECT_EQ(far("extern crate unsaid as kit;\n"), "candidate") << "nor in the manifest";
+    EXPECT_EQ(far(kAsKit), "candidate");
+}
+
 // A block beside the `use` has a module of the crate's name, which nothing outside of it sees.
 TEST(RustCratesName, IsNotHiddenByABlockBeside) {
     auto asked = crate("", "", "{ mod kit {} } use kit::far; far();", "kit", "certain");

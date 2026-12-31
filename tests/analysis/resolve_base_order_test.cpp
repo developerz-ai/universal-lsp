@@ -158,6 +158,10 @@ INSTANTIATE_TEST_SUITE_P(
              "class Till extends Low with Ask { void go() { shut(); } }",
              "Low"),
         dart("super's", "class Till extends Low with Mix { void go() { super.shut(); } }", "Mix"),
+        dart("what a mixin is `on` is no base of it, which would go before the class",
+             "mixin On on Low {}\nclass Mid extends Low { void shut() {} }\n"
+             "class Till extends Mid with On { void go() { shut(); } }",
+             "Mid"),
         dart("the class's before an interface's",
              "class Till extends Low implements Mix { void go() { shut(); } }", "Low"),
         dart("a mixin's before a class that is not here",

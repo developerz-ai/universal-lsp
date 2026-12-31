@@ -25,7 +25,7 @@ async function publish(
   version: string,
   {
     publishExit = 0,
-    pulled = false,
+    pulled = false as boolean | 'meanwhile',
     made = `{"version":"${version}"}`,
     signed = `ulsp ${tag} SHA256SUMS`,
   } = {},
@@ -40,7 +40,7 @@ async function publish(
   await stub(
     'gh',
     `echo "gh $1 $2 $3" >>"${scratch.dir}/calls"
-[ "$2" != view ] || { echo ${pulled}; exit 0; }
+[ "$2" != view ] || { [ -e "$RUNNER_TEMP/release" ] && echo ${pulled !== false} || echo ${pulled === true}; exit 0; }
 while [ $# -gt 0 ]; do [ "$1" != --dir ] || out=$2; shift; done
 mkdir -p "$out"
 printf '{"version":"${version}"}' >"$out/server.json"
@@ -95,6 +95,7 @@ describe('mcp-registry.yml', () => {
       'gh release view v1.5.2',
       'gh release download v1.5.2',
       'publisher login github-oidc',
+      'gh release view v1.5.2',
       expect.stringMatching(/^publisher publish --skip-existing --retry-timeout 20m \//),
     ]);
     expect(JSON.parse(published)).toEqual({ version: '1.5.2' });
@@ -108,6 +109,12 @@ describe('mcp-registry.yml', () => {
     const { code, calls } = await publish('v1.5.2', '1.5.2', { pulled: true });
     expect(code).not.toBe(0);
     expect(calls).not.toContain('publisher');
+  });
+
+  it('nor one that was pulled while its files were fetched: a listing cannot be taken back', async () => {
+    const { code, calls } = await publish('v1.5.2', '1.5.2', { pulled: 'meanwhile' });
+    expect(code).not.toBe(0);
+    expect(calls).not.toContain('publisher publish');
   });
 
   it('publishes no version but the tag', async () => {

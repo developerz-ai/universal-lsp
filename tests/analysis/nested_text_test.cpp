@@ -123,6 +123,17 @@ constexpr std::array kExpressions{
     R"js(a ? /"/ : /'/)js",
     R"js(a / b + "'" / 2)js",
     R"js(a[0] / 2 + `'` / 3)js",
+    // a word that waits for a value, and one that is none
+    R"js((() => { return /`/.test(a); })())js",
+    R"js(`${(() => { return /`/.test(a); })()}`)js",
+    R"js((() => { return /["}]/.test(a); })())js",
+    R"js(typeof /'/ + `${typeof /'/}`)js",
+    R"js(returned / b + "'" / 2)js",
+    R"js(a.in / b + "'" / 2)js",
+    // TypeScript's `a!` is a value
+    R"js(a! / b + "'" / 2)js",
+    R"js(`${a! / b}'${a[0]! / b}`)js",
+    R"js(!/'/.test(a))js",
     // one in another
     R"js(`a${`b${`c`}`}`)js",
     R"js(`${`'`} "`)js",

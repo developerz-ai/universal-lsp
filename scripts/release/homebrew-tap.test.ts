@@ -46,6 +46,8 @@ interface Release {
   listed?: boolean;
   /** What minisign says that the signature is of. */
   signed?: string;
+  /** The latest release once its files were fetched, by default the same. */
+  then?: string;
 }
 
 /** Runs the workflow's script against `release`, over a tap that holds `before`. */
@@ -80,7 +82,7 @@ async function following(release: Release, before?: string) {
   for (const [name, body] of [
     [
       'gh',
-      `case "$1 $2" in "release view") echo '${tag}' ;; "release download") cp -r '${dir}/assets' release ;; esac`,
+      `case "$1 $2" in "release view") [ -e '${dir}/work/release' ] && echo '${release.then ?? tag}' || echo '${tag}' ;; "release download") cp -r '${dir}/assets' release ;; esac`,
     ],
     ['minisign', `echo '${release.signed ?? `ulsp ${tag} SHA256SUMS`}'`],
   ] as const) {
@@ -113,6 +115,11 @@ describe('the workflow of the Homebrew tap', () => {
       expect(done.log).toEqual(['ulsp 1.7.0', 'first']);
       expect(done.calls).toContain('release view --repo developerz-ai/universal-lsp');
     }
+  });
+
+  it('offers no release that was pulled while its files were fetched', async () => {
+    const done = await following({ then: 'v1.6.0' }, formulaOf('1.6.0'));
+    expect(done).toMatchObject({ code: 0, log: ['first'], formula: formulaOf('1.6.0') });
   });
 
   it('commits nothing, and fetches nothing, for a release it has', async () => {

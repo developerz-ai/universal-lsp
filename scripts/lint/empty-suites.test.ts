@@ -48,6 +48,9 @@ describe('empty-suites', () => {
     );
     expect(noneOnWindows('#if !defined(_WIN32)\n#else\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if defined(_WIN32)\nTEST(A, B) {}\n#endif\n')).toBe(false);
+    for (const windows of ['#ifdef _WIN32', '#if defined(_WIN32)', '#if defined(_WIN32) || X'])
+      expect(noneOnWindows(`${windows}\n#else\nTEST(A, B) {}\n#endif\n`)).toBe(true);
+    expect(noneOnWindows('#if defined(_WIN32) && X\n#else\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows('#if !defined(_WIN32) || X\nTEST(A, B) {}\n#endif\n')).toBe(false);
     expect(noneOnWindows(`#if !defined(_WIN32)\n#include <a>\n#endif\n${EVERYWHERE}`)).toBe(false);
     expect(noneOnWindows('int main() {}\n'), 'a file without a test is not asked').toBe(false);

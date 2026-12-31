@@ -27,6 +27,17 @@ describe('the names that tests begin with', () => {
       'tests/late/CMakeLists.txt': 'ulsp_add_test(late_test SOURCES b_test.cpp)\n',
     });
     const names = suiteNames(sourceTree(root));
+    // Which branch runs is not known: the suite of the first one was refused.
+    const branches = await fixture({
+      'CMakeLists.txt':
+        'if(X)\n  set(suite a_test)\nelse()\n  set(suite b_test)\nendif()\n' +
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: CMake's variable
+        'ulsp_add_test(${suite} SOURCES a.cpp)\n',
+    });
+    expect(suiteNames(sourceTree(branches.root)).map(({ name }) => name)).toEqual([
+      'a_test',
+      'b_test',
+    ]);
     expect(names).toEqual([
       { name: 'engine_mcp_tools_test', goesOn: 'tests' },
       { name: 'engine_mcp_write_test', goesOn: 'tests' },

@@ -29,10 +29,37 @@ function(_ulsp_replace_range from to after)
     set(_nested_source "${_head}${after}${_tail}" PARENT_SCOPE)
 endfunction()
 
-# A `/` behind a value divides, and behind what waits for one it opens a regex. Without its end on the
-# line it was none.
+# A `/` behind a value divides, and behind what waits for one it opens a regex: a sign, or a word as
+# `return`. Without its end on the line it was none.
 set(_regex [=[
+// What stands last is a character, or a word: LAST_WORD and a number that its letters make, and
+// LAST_ENDED once there is white space behind it.
+enum { LAST_WORD = 1 << 30, LAST_ENDED = 1 << 29 };
+
+static inline int32_t with_letter(int32_t word, int32_t c) {
+    return LAST_WORD | (int32_t)(((uint32_t)word * 31u + (uint32_t)c) & (LAST_ENDED - 1u));
+}
+
+static inline bool waits_for_value(int32_t word) {
+    static const char *const words[] = {"await", "case",   "delete", "do",     "else",
+                                        "in",    "new",    "of",     "return", "instanceof",
+                                        "throw", "typeof", "void",   "yield"};
+    for (unsigned i = 0; i < sizeof words / sizeof *words; ++i) {
+        int32_t made = 0;
+        for (const char *c = words[i]; *c; ++c) {
+            made = with_letter(made & (LAST_ENDED - 1), *c);
+        }
+        if (made == (word & ~LAST_ENDED)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static inline bool opens_regex(int32_t last) {
+    if (last & LAST_WORD) {
+        return waits_for_value(last);
+    }
     switch (last) {
         case 0: case '(': case ',': case '=': case ':': case '[': case '!': case '&': case '|':
         case '?': case '{': case ';':
@@ -42,9 +69,21 @@ static inline bool opens_regex(int32_t last) {
     }
 }
 
-// What stands last once `c` does: no white space, and of `=>` the `=`.
+// What stands last once `c` does: no white space, of `=>` the `=`, and of TypeScript's `a!` the `a`.
 static inline int32_t last_with(int32_t last, int32_t c) {
-    return iswspace(c) || (c == '>' && last == '=') ? last : c;
+    if (iswspace(c)) {
+        return last & LAST_WORD ? last | LAST_ENDED : last;
+    }
+    bool value = last & LAST_WORD ? !waits_for_value(last) : last == ')' || last == ']';
+    if ((c == '>' && last == '=') || (c == '!' && value)) {
+        return last;
+    }
+    if (c == '_' || c == '$' || c > 127 || iswalnum(c)) {
+        bool goes_on = (last & LAST_WORD) && !(last & LAST_ENDED);
+        // `a.in` is no word of the language.
+        return with_letter(goes_on ? last & (LAST_ENDED - 1) : last == '.', c);
+    }
+    return c;
 }
 
 static inline void scan_regex(TSLexer *lexer) {

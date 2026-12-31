@@ -24,17 +24,25 @@ const TEST = /^\s*(?:TYPED_)?TEST(?:_F|_P)?\(/;
 
 /** Whether `text` has tests, and none that Windows compiles. */
 export function noneOnWindows(text: string): boolean {
-  /** Of each `#if` that is open: whether Windows passes over what it is at. */
-  const over: boolean[] = [];
+  /** Of each `#if` that is open: whether Windows passes over what it is at, and over its `#else`. */
+  const over: Array<{ here: boolean; behind: boolean }> = [];
   let any = false;
   for (const line of text.split('\n')) {
     const [, word, rest = ''] = DIRECTIVE.exec(line) ?? [];
     if (word === 'endif') over.pop();
-    else if (word === 'else' || word === 'elif') over.splice(-1, 1, false);
-    else if (word === 'ifndef') over.push(/^\s*_WIN32\b/.test(rest));
-    else if (word !== undefined) over.push(/^\s*!\s*defined\s*\(?\s*_WIN32\b(?!.*\|\|)/.test(rest));
+    else if (word === 'else' || word === 'elif') {
+      const behind = over.at(-1)?.behind === true;
+      over.splice(-1, 1, { here: behind, behind });
+    } else if (word === 'ifdef' || word === 'ifndef') {
+      const windows = /^\s*_WIN32\b/.test(rest);
+      over.push({ here: windows && word === 'ifndef', behind: windows && word === 'ifdef' });
+    } else if (word !== undefined)
+      over.push({
+        here: /^\s*!\s*defined\s*\(?\s*_WIN32\b(?!.*\|\|)/.test(rest),
+        behind: /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)(?!.*&&)/.test(rest),
+      });
     else if (TEST.test(line)) {
-      if (!over.includes(true)) return false;
+      if (!over.some(({ here }) => here)) return false;
       any = true;
     }
   }

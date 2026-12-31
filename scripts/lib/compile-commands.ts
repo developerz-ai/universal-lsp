@@ -42,15 +42,21 @@ export function shellWords(command: string): string[] {
 /**
  * A `command` as a program on Windows splits it (CommandLineToArgvW): only `"` quotes, and a
  * backslash is itself, unless a `"` follows: `\\"` is a backslash and a quote, `\"` a plain `"`.
+ * So is `""` in quotes.
  */
 export function windowsWords(command: string): string[] {
   const words: string[] = [];
   let word: string | null = null;
   let quoted = false;
-  for (const [part, slashes = '', quote] of command.matchAll(/(\\*)(")|\\+|[^\\"]/g)) {
-    if (quote !== undefined) {
+  let paired = false; // the second of `""` in quotes
+  for (const { 0: part, 1: slashes = '', 2: quote, index } of command.matchAll(
+    /(\\*)(")|\\+|[^\\"]/g,
+  )) {
+    if (paired) paired = false;
+    else if (quote !== undefined) {
       word = (word ?? '') + '\\'.repeat(slashes.length >> 1);
-      if (slashes.length % 2 === 1) word += '"';
+      paired = slashes.length % 2 === 0 && quoted && command[index + part.length] === '"';
+      if (slashes.length % 2 === 1 || paired) word += '"';
       else quoted = !quoted;
     } else if (!quoted && /[ \t\n]/.test(part)) {
       if (word !== null) words.push(word);

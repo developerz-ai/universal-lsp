@@ -70,5 +70,10 @@ jobs:
           git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit --quiet -m "ulsp ${tag#v}"
+          # Pulled since it was asked for, it is offered to nobody.
+          if [ "$(gh release view --repo "$FROM" --json tagName --jq .tagName)" != "$tag" ]; then
+            echo "::notice::${tag} is no longer the latest release: the next run follows"
+            exit 0
+          fi
           git push --quiet origin HEAD
           echo "::notice::Formula/ulsp.rb is ${tag} now"

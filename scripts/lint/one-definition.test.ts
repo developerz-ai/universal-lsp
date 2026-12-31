@@ -31,6 +31,19 @@ describe('one-definition', () => {
     expect(await with_(inside('int size(const Row& row, int n) {\n}\n', 'ulsp::edit'))).toEqual([]);
   });
 
+  it('keeps the type of a parameter without a name', async () => {
+    const with_ = (one: string, other: string) =>
+      flagged({
+        'engine/a.cpp': inside(`void put(${one}) {\n}\n`),
+        'engine/b.cpp': inside(`void put(${other}) {\n}\n`),
+      });
+    expect(await with_('const int', 'const long')).toEqual([]);
+    expect(await with_('const Row', 'const Till')).toEqual([]);
+    expect(await with_('unsigned long', 'unsigned int')).toEqual([]);
+    expect(await with_('struct Row', 'struct Row row')).toEqual(['engine/b.cpp:3']);
+    expect(await with_('unsigned', 'unsigned n')).toEqual(['engine/b.cpp:3']);
+  });
+
   it("lets a file have its own, and each platform's file the same", async () => {
     const own = `namespace ulsp::indexer {\nnamespace {\n\n${DIRECTORY}\n} // namespace\n} // namespace ulsp::indexer\n`;
     const all = inside(DIRECTORY);

@@ -42,6 +42,18 @@ describe('windowsWords', () => {
   });
 });
 
+it('takes two quotes in quotes for one on Windows, and outside of them for nothing', () => {
+  expect(windowsWords('cl /DNAME="a""b" x""y "" "a b""" """a b" z')).toEqual([
+    'cl',
+    '/DNAME=a"b',
+    'xy',
+    '',
+    'a b"',
+    '"a b',
+    'z',
+  ]);
+});
+
 describe('argvOf', () => {
   it('takes `arguments` as they are, else splits `command`', () => {
     expect(argvOf({ directory: '/b', file: 'a', arguments: ['cc', 'a b'], command: 'x' })).toEqual([

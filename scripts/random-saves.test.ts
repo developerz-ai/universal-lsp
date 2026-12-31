@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { randomSaves, SHARDS } from './random-saves.ts';
@@ -59,6 +60,12 @@ describe('the random saves of the deep run', () => {
 
   it('refuses a program whose tests took no seed more: it would pass and prove nothing', async () => {
     expect((await against(0, -1)).code).toBe(1);
+  });
+
+  it('refuses more parts than there are shards: one would run nothing, and be green', async () => {
+    const script = `${REPO_ROOT}/scripts/random-saves.ts`;
+    const { code, stderr } = await run(['bun', script, '--part', '1/17'], REPO_ROOT);
+    expect({ code, stderr }).toEqual({ code: 2, stderr: expect.stringContaining('16 shards') });
   });
 
   it('asks for a suite that the build has', async () => {

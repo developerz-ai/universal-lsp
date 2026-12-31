@@ -12,7 +12,7 @@
  */
 import { existsSync } from 'node:fs';
 
-import { cli } from './lib/cli.ts';
+import { cli, usageExit } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { RANDOM_SAVES } from './lib/deep.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -76,6 +76,11 @@ if (import.meta.main) {
     valued: ['--part'],
   });
   const part = partArg(values['--part'], usage);
+  if (part.total > SHARDS)
+    usageExit(
+      `--part ${values['--part']}: there are ${SHARDS} shards, so a part would have none`,
+      usage,
+    );
   if (!existsSync(`${REPO_ROOT}/${PROGRAM}`)) {
     fail(`${PROGRAM} is not built. Fix: cmake --build --preset dev --target ${RANDOM_SAVES}`);
     process.exit(2);

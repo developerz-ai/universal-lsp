@@ -20,6 +20,19 @@ const PLATFORM = /(?:_(?:posix|unix|linux|mac|win)|\/(?:inotify|fsevents|rdcw))\
 const PART =
   /^namespace ([\w:]*) ?\{$|^\} \/\/ namespace.*$|^(?!\s|static\b|template\b|friend\b|return\b)(?:[^\n;{}()=#/]*[\s&*>])?([A-Za-z_]\w*)\(((?:[^(){};]|\([^()]*\))*)\)\s*(?:noexcept\s*)?\{/gm;
 
+/** What ends a type: no name of a parameter. */
+const OF_A_TYPE =
+  /^(?:const|volatile|void|bool|char|char8_t|short|int|long|float|double|signed|unsigned|auto)$/;
+/** What a type begins with, and is none alone. */
+const NO_TYPE = /^(?:(?:const|volatile|struct|class|enum|typename)\s*)*$/;
+
+/** `const Row& row` → `const Row&`, and `const Row`, which has no name, as it is. */
+function unnamed(parameter: string): string {
+  const [name = ''] = /(?<=[\s&*>])\w+$/.exec(parameter) ?? [];
+  const type = parameter.slice(0, parameter.length - name.length);
+  return OF_A_TYPE.test(name) || NO_TYPE.test(type) ? parameter : type;
+}
+
 /** `std::string_view path, int n = 3` → `std::string_view,int`. */
 function types(parameters: string): string {
   const parts: string[] = [''];
@@ -32,7 +45,7 @@ function types(parameters: string): string {
   }
   return parts
     .map((part) => part.replace(/=.*$/s, '').replace(/\/\*.*?\*\//gs, ''))
-    .map((part) => part.trim().replace(/(?<=[\s&*>])\w+$/, ''))
+    .map((part) => unnamed(part.trim()))
     .map((part) =>
       part
         .replace(/\s+/g, ' ')

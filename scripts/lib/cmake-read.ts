@@ -93,7 +93,12 @@ export function commandsOf(text: string): Command[] {
     // Empty in one branch, and maybe not in the other.
     else if (name === 'set' && isEmpty(rest) && branches > 0)
       values.set(first, isEmpty(values.get(first)) ? undefined : values.get(first));
-    else if (name === 'set') values.set(first, rest);
+    // Of two branches one runs, and which one is not known: it holds what either gives it.
+    else if (name === 'set')
+      values.set(
+        first,
+        branches > 0 ? [...new Set([...(values.get(first) ?? []), ...rest])] : rest,
+      );
     else if (name === 'list' && first === 'APPEND') {
       const [list = '', ...more] = rest;
       values.set(list, [...(values.get(list) ?? []), ...more]);

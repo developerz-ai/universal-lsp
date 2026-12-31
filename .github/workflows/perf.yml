@@ -86,6 +86,7 @@ jobs:
       # median, as warnings; the gate below is what fails.
       - name: Trend against earlier releases
         if: github.event_name != 'pull_request'
+        continue-on-error: true # it asks GitHub, and says so in red where that does not answer
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

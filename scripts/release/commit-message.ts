@@ -118,7 +118,7 @@ export function mentions(title: string, body: string): string[] {
     const after = at < 0 ? [] : lines.slice(at);
     const end = after.findIndex((line, i) => i > 0 && /^[\w-]+: /.test(line));
     for (const line of after.slice(0, end < 0 ? undefined : end))
-      said.push({ line, text: line.replace(/`[^`]*`/g, '') });
+      said.push({ line, text: line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '') });
     return said.flatMap(({ line, text }) => {
       const names = linked(text);
       if (names.length === 0) return [];

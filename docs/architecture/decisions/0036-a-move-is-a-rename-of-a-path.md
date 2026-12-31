@@ -50,6 +50,12 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   last thing, without replacing: `renameat2(RENAME_NOREPLACE)`, `renameatx_np(RENAME_EXCL)`,
   `MoveFileExW`. For a moment the importers are ahead of it then. A file system that knows none of these
   gets a look and a plain rename. Between two file systems it is a copy, and the answer says so.
+- **Windows lets nobody take a name of a file away that a process has open**, unless that shares it.
+  Refusing the move for that would let a log that is written to stop a directory, so both names stay, of
+  one file, and are told. It is waited for once for a second, not for each file. Without links there is
+  no second name to fall back on, so there it is asked before anybody is written. Which file a name is
+  of, 128 bits say there (`FILE_ID_INFO`): on ReFS 64 are not enough, and a number that stands for "not
+  known" is taken for none.
 - **An old file goes in one place, by a proof that is made without it** (`take_away` in
   `engine/src/edit/move_entries.cpp`). It is taken into a `.ulsp-tmp-*` directory first. With it out of
   its place the new name is read: reached by directories alone, and the same file still (device and

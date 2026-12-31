@@ -177,8 +177,9 @@ public:
         if (begins("diff --git ")) {
             goes_on_ = true;
             changed_ = false;
-        } else if (begins("--- ") || begins("+++ ") || begins("old mode ")) {
-            goes_on_ = true;
+        } else if (begins("--- ") || begins("+++ ") || begins("old mode ") ||
+                   begins("new file mode ") || begins("deleted file mode ")) {
+            goes_on_ = true; // of a file that came or went, an empty one too, git says its `index`
         } else if (begins(similar)) {
             changed_ = line.substr(similar.size()) != "100%";
             goes_on_ = true;
@@ -186,9 +187,8 @@ public:
             goes_on_ = changed_;
         } else if (begins(index)) {
             goes_on_ = !of_an_empty_file(line.substr(index.size()));
-        } else if (begins("new mode ") || begins("new file mode ") ||
-                   begins("deleted file mode ") || begins("Binary files ") ||
-                   begins("GIT binary patch") || begins("@@")) {
+        } else if (begins("new mode ") || begins("Binary files ") || begins("GIT binary patch") ||
+                   begins("@@")) {
             goes_on_ = false;
         }
     }

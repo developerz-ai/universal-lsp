@@ -102,7 +102,8 @@ TEST(UnifiedDiff, AHeadThatNoHunkFollowsIsCut) {
              git + "index 1a2b3c4..5d6e7f8 100644\n--- a/x\n", git + "--- a/x\n", git + "--- a/x",
              git + "index 1a2b3c4..5d6e7f8 100644\n--- a/x\n+++ b/x\n", kHead, "--- a/x\n",
              "diff --git a/y b/x\nsimilarity index 90%\nrename from y\nrename to x\n",
-             git + "new file mode 100644\nindex 0000000..5d6e7f8\n"}) {
+             git + "new file mode 100644\nindex 0000000..5d6e7f8\n", git + "new file mode 100644\n",
+             git + "deleted file mode 100644\n"}) {
         for (const std::string& before :
              {std::string(), std::string("--- a/w\n+++ b/w\n@@ -1 +1 @@\n-a\n+b\n")}) {
             const std::string text = before + head;
@@ -242,6 +243,12 @@ TEST(DiffLines, ThatWereOnlyTakenOutAreKnownByTheOldSide) {
     const std::string hunk = "@@ -3 +2,0 @@\n-gone\n";
     EXPECT_EQ(changed(hunk, "a\nb\ngone\nc\n"), (Ranges{{3, 3}}));
     EXPECT_EQ(changed(hunk, "a\nb\nc\n"), (Ranges{{2, 3}})) << "the lines around the gap";
+    EXPECT_EQ(changed(hunk, "a\nb\nc\nd\ngone\n"), (Ranges{{2, 3}, {5, 5}}))
+        << "one more of it, or not applied and of old numbers";
+    EXPECT_EQ(changed(hunk, "a\nb\ngone\nd\ngone\n"), (Ranges{{3, 3}})) << "it is where it says";
+    EXPECT_EQ(changed(hunk + "@@ -9 +8 @@\n-was\n+gone\n", "a\nb\nc\nd\ne\nf\ng\ngone\n"),
+              (Ranges{{2, 3}, {8, 8}}))
+        << "a line that comes shows that it is applied";
 }
 
 TEST(DiffLines, ThatStandElsewhereAreFoundInTheirOnlyPlace) {

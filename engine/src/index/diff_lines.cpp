@@ -356,6 +356,16 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
     if (lines.has(diff, Side::after) && (says || !before)) {
         ChangedLines out = at_its_numbers(diff, Side::after);
         out.before = text_before(diff);
+        if (says) {
+            return out;
+        }
+        // Nothing shows that they were taken out. Where they stand in one other place, that is one
+        // more of the same, or the diff is not applied and has old numbers: both places changed.
+        for (const DiffHunk& hunk : diff.hunks) {
+            if (const auto place = lines.place_of(lines_of(hunk, Side::before)); place.only) {
+                add_changed(hunk, Side::before, place.first, out);
+            }
+        }
         return out;
     }
     if (before) {

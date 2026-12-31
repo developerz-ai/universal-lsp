@@ -60,15 +60,22 @@ TEST_F(MutationSafety, SwiftState) {
     const std::string head = "import SwiftUI\nstruct Panel {\n    @State var ";
     check({{"View.swift", head + "isOpen = false\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
           {{"View.swift", head + "isShown = false\n}\n"}}, false);
-    check({{"View.swift", head + "isOpen = false\n    var copy: Bool { $isOpen }\n}\n"}}, "isOpen",
-          "View.swift:3", "wrapped property");
+}
+
+TEST_F(MutationSafety, SwiftStateThatIsProjected) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @State var isOpen = false\n"
+                          "    var copy: Bool { $isOpen }\n}\n"}},
+          "isOpen", "View.swift:3", "wrapped property");
 }
 
 TEST_F(MutationSafety, SwiftBinding) {
     const std::string head = "import SwiftUI\nstruct Panel {\n    @Binding var ";
     check({{"View.swift", head + "isOpen: Bool\n}\n"}}, "isOpen", "View.swift:3", {}, "isShown",
           {{"View.swift", head + "isShown: Bool\n}\n"}}, false);
-    check({{"View.swift", head + "isOpen: Bool\n}\n"},
+}
+
+TEST_F(MutationSafety, SwiftBindingThatIsBacked) {
+    check({{"View.swift", "import SwiftUI\nstruct Panel {\n    @Binding var isOpen: Bool\n}\n"},
            {"Use.swift", "extension Panel { var copy: Bool { _isOpen.wrappedValue } }\n"}},
           "isOpen", "View.swift:3", "wrapped property");
 }
@@ -139,12 +146,14 @@ TEST_F(MutationSafety, OrdinaryCIsNotParsedForIt) {
     ASSERT_TRUE(snap);
     std::vector<indexer::MutationDefinition> family;
     for (const auto& rec : snap->files()) {
-        if (rec->path == "app.c") {
-            family.push_back({rec->extracted->facts(), 0, rec->path, text});
+        const auto& facts = rec->extracted->facts();
+        for (std::uint32_t def = 0; def < facts.defs.size(); ++def) {
+            if (facts.str(facts.defs.name[def]) == "fetch") {
+                family.push_back({facts, def, rec->path, text});
+            }
         }
     }
     ASSERT_EQ(family.size(), 1U);
-    ASSERT_EQ(family[0].facts.str(family[0].facts.defs.name[0]), "fetch");
     indexer::NameScan scan{.root = repo()};
     scan.most_parsed = 0;
     EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));

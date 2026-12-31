@@ -49,6 +49,9 @@ void refuse_unseen(Service& service, const Symbol& symbol, const std::vector<Sym
             definitions.push_back(typed);
         } else if (record != nullptr) {
             const auto& text = texts.emplace_back(scan, record->path);
+            if (text.shown()) {
+                continue; // the editor has the file, and no such definition in it
+            }
             if (core::hash128(text.view()) != record->content) {
                 refuse_for(symbol, indexer::MutationBlocker{"it changed since it was indexed, ask "
                                                             "again",

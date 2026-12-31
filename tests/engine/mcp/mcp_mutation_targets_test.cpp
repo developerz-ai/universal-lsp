@@ -98,8 +98,7 @@ TEST_F(MutationSafety, ObjcMessage) {
     check({{"Till.m", "@interface Till\n+ (int)open;\n@end\n"
                       "@implementation Till\n+ (int)open { return 1; }\n@end\n"
                       "int use(void) { return [Till open]; }\n"}},
-          "open", "Till.m:5", "Till.m:7", "renamed", {}, true, std::nullopt, {}, false, false,
-          false);
+          "open", "Till.m:5", "Till.m:7", "renamed", {}, true, std::nullopt, {}, false, false);
 }
 
 TEST_F(MutationSafety, GlobalAugmentation) {

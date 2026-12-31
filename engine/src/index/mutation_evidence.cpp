@@ -202,6 +202,11 @@ std::string_view node_hazard(const Evidence& e, TSNode node) {
         names_type(e.from.facts.defs.kind[e.from.def])) {
         return attribute(e, node);
     }
+    if (kind == "message_expression" && !e.owner.empty() &&
+        spelling(parse::field(node, "receiver"), e.text) == e.owner &&
+        spelling(parse::field(node, "method"), e.text) == e.name) {
+        return "Objective-C message goes by the name";
+    }
     if ((e.language == "typescript" || e.language == "tsx") && global_augmentation(e, node)) {
         return "global augmentation may declare another part of the symbol";
     }

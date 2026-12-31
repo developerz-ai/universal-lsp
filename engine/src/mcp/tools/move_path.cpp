@@ -9,6 +9,7 @@
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/carried_files.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/kept_edits.hpp"
 #include "mcp/tools/move_notes.hpp"
 #include "mcp/tools/stopped_move.hpp"
 
@@ -76,7 +77,7 @@ public:
                 open.push_back(&each);
             }
         }
-        const auto left = leave_kept();
+        const auto left = leave_kept(snap_, asked_.keep, plan_);
         request_.keeps_edits = left != 0;
         if (plan_.unread == 0 && pending == 0) {
             ask_of_what_stays();
@@ -113,23 +114,6 @@ public:
 private:
     bool keeps(const edit::OpenImport& each) const {
         return asked_.keep.covers(snap_.files()[each.file]->path, each.line);
-    }
-
-    /// Takes the edits out of the plan that are where `keep` names a place, and says how many.
-    std::size_t leave_kept() {
-        std::size_t left = 0;
-        if (asked_.keep.empty()) {
-            return left;
-        }
-        for (auto& each : plan_.files) {
-            const auto& path = snap_.files()[each.file]->path;
-            left += std::erase_if(each.edits, [&](const edit::TextEdit& e) {
-                const auto line = 1 + std::ranges::count(each.text.substr(0, e.begin), '\n');
-                return asked_.keep.covers(path, static_cast<std::uint32_t>(line));
-            });
-        }
-        std::erase_if(plan_.files, [](const auto& each) { return each.edits.empty(); });
-        return left;
     }
 
     /// An entry of `keep` may name what the answer lists and no move writes.

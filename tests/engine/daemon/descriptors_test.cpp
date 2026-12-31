@@ -80,19 +80,27 @@ TEST(DaemonDescriptors, LoadingEditingAndEvictingAWorkspaceReturnsEveryDescripto
 #endif
 
 #if defined(__linux__)
-// It had two for each core and one more for as long as it was loaded, and a daemon holds a
-// workspace for each worktree somebody works in.
-TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
-    const auto threads = [] {
-        return std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator());
-    };
-    const test::TempDir scratch;
-    const core::SystemClock wall;
+std::ptrdiff_t threads() {
+    return std::distance(fs::directory_iterator("/proc/self/task"), fs::directory_iterator());
+}
+
+session::RegistryOptions of_eight_threads(const test::TempDir& scratch, const core::Clock& wall) {
     session::RegistryOptions o;
     o.host.registry = &analysis::parse::LanguageRegistry::builtin();
     o.host.clock = &wall;
     o.host.cache_env.xdg_cache_home = (scratch.path() / "cache").string();
     o.host.threads = 8;
+    o.host.tick = 5ms;
+    return o;
+}
+
+// It had two for each core and one more for as long as it was loaded, and a daemon holds a
+// workspace for each worktree somebody works in.
+TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
+    const test::TempDir scratch;
+    const core::SystemClock wall;
+    auto o = of_eight_threads(scratch, wall);
+    o.host.rest_after = 50ms;
     session::WorkspaceRegistry registry(o);
     const fs::path repo = scratch.path() / "repo";
     test::make_chain_repo(repo, "alpha", 40);
@@ -111,6 +119,24 @@ TEST(DaemonDescriptors, AWorkspaceThatIsIndexedHasThreeThreads) {
     ASSERT_TRUE(saved);
     ASSERT_FALSE(indexer::resolve_symbol(*saved, "saved").empty());
     expect_three("after a save");
+}
+
+// They ended at the second quiet tick, so they began and ended with every save of an agent, and
+// what each left behind of the heap made the server grow by 3 to 8 MiB a minute (`bin/qa soak`).
+TEST(DaemonDescriptors, ThreadsDoNotEndBetweenTwoSaves) {
+    const test::TempDir scratch;
+    const core::SystemClock wall;
+    session::WorkspaceRegistry registry(of_eight_threads(scratch, wall));
+    const fs::path repo = scratch.path() / "repo";
+    test::make_chain_repo(repo, "alpha", 40);
+    const core::BackgroundPool first(1);
+    const auto before = threads();
+    const session::Lease lease = registry.acquire(repo);
+    ASSERT_TRUE(lease.host().settle({}, 60s).snapshot);
+    const auto indexed = threads();
+    ASSERT_GT(indexed, before + 3) << "forty files take more than one worker";
+    EXPECT_FALSE(test::wait_until([&] { return threads() < indexed; }, 500ms))
+        << "a hundred ticks and no ten seconds";
 }
 #endif
 

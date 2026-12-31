@@ -97,6 +97,10 @@ struct HostOptions {
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};
+    /// How long nobody asks for anything and nothing is indexed before the pools' threads end. Not
+    /// at the next tick: between two saves of an agent there are many, and each thread that ends
+    /// leaves the pages it shared with others' blocks behind (docs/engine/concurrency.md).
+    std::chrono::milliseconds rest_after{10'000};
     std::size_t first_chunk = 64;
     std::size_t max_chunk = 2048;
     /// At most this many pending files: a request integrates them all, no scan.
@@ -376,8 +380,8 @@ private:
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();
-    /// Ends the threads that both pools no longer need. Each tick, so none has to come at the
-    /// right moment.
+    /// Ends the threads that both pools no longer need. At each tick once it was quiet for
+    /// `rest_after`, so none has to come at the right moment.
     void rest_pools();
     /// Has the threads of both pools, and this one, give back the heap that replaced
     /// versions held, once enough were. Between requests, after `publish_status` let the

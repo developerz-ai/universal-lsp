@@ -10,6 +10,7 @@
 #include "session/host_impl.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <iterator>
 #include <utility>
@@ -132,6 +133,7 @@ bool WorkspaceHost::may_index(std::size_t pending) {
 void WorkspaceHost::run(const std::stop_token& stop) {
     const crash::ThreadScope thread("workspace host");
     stop_ = stop;
+    auto busy = std::chrono::steady_clock::now(); // when there was something to do last
     while (!stop.stop_requested()) {
         Task task;
         {
@@ -144,13 +146,16 @@ void WorkspaceHost::run(const std::stop_token& stop) {
             if (queue_.empty()) {
                 lock.unlock();
                 if (background_step()) {
+                    busy = std::chrono::steady_clock::now();
                     continue; // more may be waiting; requests are checked first
                 }
                 lock.lock();
                 queue_cv_.wait_for(lock, stop, options_.tick, [this] { return !queue_.empty(); });
                 if (queue_.empty()) {
                     lock.unlock();
-                    rest_pools(); // nobody asked for anything a whole tick long
+                    if (std::chrono::steady_clock::now() - busy >= options_.rest_after) {
+                        rest_pools();
+                    }
                     continue;
                 }
             }
@@ -158,6 +163,7 @@ void WorkspaceHost::run(const std::stop_token& stop) {
             queue_.pop_front();
         }
         task(stop);
+        busy = std::chrono::steady_clock::now();
     }
     // Requests still queued fail as cancelled; then the index checkpoints.
     std::deque<Task> left;

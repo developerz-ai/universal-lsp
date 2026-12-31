@@ -313,17 +313,18 @@ private:
     }
 
     /// A file that is written or moves with `file` and has the name of that in it, but for the
-    /// ending; empty: none, so no import that is read leads to it.
+    /// ending, before or after; empty: none, so no import that is read leads to it.
     std::string who_names(const fs::path& file) const {
         const auto name = core::path_to_utf8(file.filename());
         const auto stem = std::string_view(name).substr(0, name.find('.', 1));
+        const auto has = [&](std::string_view text) { return indexer::has_word(text, stem); };
         for (const auto& move : moves_) {
-            if (const auto& text = move.text(); text && indexer::has_word(*text, stem)) {
+            if ((move.before && has(*move.before)) || (move.after && has(*move.after))) {
                 return core::path_beneath(root_, move.from);
             }
         }
         for (const auto& edit : edits_) {
-            if (indexer::has_word(edit.after, stem)) {
+            if (has(edit.before) || has(edit.after)) {
                 return core::path_beneath(root_, edit.path);
             }
         }

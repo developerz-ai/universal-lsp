@@ -238,6 +238,20 @@ TEST_F(EngineBareDisk, WithoutSecondNamesALooseFileIsRenamedOrNotMoved) {
     });
     EXPECT_EQ(refused, true);
     expect_untouched();
+
+    // Killed before that one is written, it names the old file still, and not by its new name.
+    const auto by_another_name = where(Lacks::links, [&] {
+        const std::vector<FileMove> one{
+            {at("src/art.svg"), at("lib/icon.svg"), std::nullopt, std::nullopt}};
+        const std::vector<Replacement> main{
+            {at("app/main.ts"), "import '../src/art.svg'\n", "import '../lib/icon.svg'\n"}};
+        dir_.write("app/main.ts", main.front().before);
+        return is_refused(move_files(dir_.path(), one, main), "app/main.ts may import it",
+                          "move src/art.svg to lib/icon.svg by hand first");
+    });
+    EXPECT_EQ(by_another_name, true);
+    EXPECT_EQ(slurp(at("src/art.svg")), "<svg/>\n");
+    EXPECT_FALSE(fs::exists(at("lib")));
 }
 
 // A later importer cannot be written: what was renamed goes back to where it was.

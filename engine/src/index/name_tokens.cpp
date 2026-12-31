@@ -82,7 +82,7 @@ std::optional<NamePlace> in_a_quoted_type(QuotedTypes& quoted, TSNode node, std:
     const auto end = begin + static_cast<std::uint32_t>(name.size());
     while (!ts_node_is_null(node) && type_of(node) == "string_content") { // one may be in another
         const TSNode string = parent_of(node);
-        const TSNode type = QuotedTypes::expected(string, text) ? quoted.in(string) : TSNode{};
+        const TSNode type = quoted.expected(string) ? quoted.in(string) : TSNode{};
         node = ts_node_is_null(type) ? type : ts_node_descendant_for_byte_range(type, begin, end);
     }
     if (ts_node_is_null(node) || type_of(node) != "identifier" ||

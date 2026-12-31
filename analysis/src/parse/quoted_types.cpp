@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <optional>
 #include <stop_token>
 #include <utility>
@@ -16,6 +17,46 @@ namespace ulsp::analysis::parse {
 namespace {
 
 constexpr std::string_view kBefore = "_:"; // of `_: Till | None`
+constexpr std::string_view kLiteral = "Literal";
+constexpr std::string_view kAnnotated = "Annotated";
+
+bool part_of_a_name(char c) {
+    const auto byte = static_cast<unsigned char>(c);
+    return byte >= 0x80 || c == '_' || std::isalnum(byte) != 0;
+}
+
+struct Word {
+    std::string_view text;
+    std::size_t end = 0;
+};
+
+/// The one of `source` behind the blanks at `at`; none where there is no blank.
+Word word_behind(std::string_view source, std::size_t at) {
+    const auto begin = std::min(source.find_first_not_of(" \t\\\r\n", at), source.size());
+    auto end = begin;
+    while (begin != at && end < source.size() && part_of_a_name(source[end])) {
+        ++end;
+    }
+    return {.text = source.substr(begin, end - begin), .end = end};
+}
+
+/// Of `Literal as L`, wherever `source` has it, `L` -> `Literal`; so of `Annotated`.
+std::map<std::string_view, std::string_view> renamed_in(std::string_view source) {
+    std::map<std::string_view, std::string_view> out;
+    for (const auto what : {kLiteral, kAnnotated}) {
+        for (auto at = source.find(what); at != std::string_view::npos;
+             at = source.find(what, at + what.size())) {
+            const auto as = word_behind(source, at + what.size());
+            if (as.text != "as" || (at != 0 && part_of_a_name(source[at - 1]))) {
+                continue;
+            }
+            if (const auto name = word_behind(source, as.end).text; !name.empty()) {
+                out.emplace(name, what);
+            }
+        }
+    }
+    return out;
+}
 
 /// What stands in the quotes of `string`; nothing where something else is to do to read it.
 std::optional<TSNode> content_of(TSNode string, std::string_view source) {
@@ -66,7 +107,18 @@ bool of_a_type(std::string_view kind) {
 
 } // namespace
 
-std::uint32_t QuotedTypes::types_until(TSNode node, std::string_view source) {
+std::string_view QuotedTypes::meant(std::string_view name) {
+    if (name == kLiteral || name == kAnnotated) {
+        return name;
+    }
+    if (!renamed_) {
+        renamed_ = renamed_in(source_);
+    }
+    const auto found = renamed_->find(name);
+    return found == renamed_->end() ? name : found->second;
+}
+
+std::uint32_t QuotedTypes::types_until(TSNode node) {
     const auto kind = type_of(node);
     if (!of_a_type(kind)) {
         return ts_node_start_byte(node);
@@ -74,37 +126,37 @@ std::uint32_t QuotedTypes::types_until(TSNode node, std::string_view source) {
     if (kind != "generic_type" && kind != "subscript") {
         return ts_node_end_byte(node);
     }
-    auto name = node_text(ts_node_named_child(node, 0), source); // `list`, `typing.List`
-    name = name.substr(name.rfind('.') + 1);                     // the whole where there is no dot
-    if (name == "Literal") {
+    const auto written = node_text(ts_node_named_child(node, 0), source_);
+    const auto dot = written.rfind('.'); // `typing.List`
+    const auto name = dot == std::string_view::npos ? meant(written) : written.substr(dot + 1);
+    if (name == kLiteral) {
         return ts_node_start_byte(node);
     }
     const auto first = kind == "subscript" ? field(node, "subscript")
                                            : ts_node_named_child(ts_node_named_child(node, 1), 0);
-    return name == "Annotated" && !ts_node_is_null(first) ? ts_node_end_byte(first)
-                                                          : ts_node_end_byte(node);
+    return name == kAnnotated && !ts_node_is_null(first) ? ts_node_end_byte(first)
+                                                         : ts_node_end_byte(node);
 }
 
-bool QuotedTypes::expected(TSNode string, std::string_view source) {
+bool QuotedTypes::expected(TSNode string) {
     const auto at = ts_node_start_byte(string);
     bool typed = false;
+    auto begin = at; // of the whole type
     auto around = parent_of(string);
     for (; !ts_node_is_null(around) && of_a_type(type_of(around)); around = parent_of(around)) {
-        if (at >= types_until(around, source)) {
+        if (at >= types_until(around)) {
             return false;
         }
         typed = typed || type_of(around) == "type";
+        begin = ts_node_start_byte(around);
     }
-    // `type Kind = "Till"` is another name of a string, which nobody reads.
-    return typed && type_of(around) != "type_alias_statement";
+    // `type Kind = "Till"` is another name of a string, which nobody reads; `list["Till"]` there
+    // has a type.
+    return typed && (begin != at || type_of(around) != "type_alias_statement");
 }
 
 bool QuotedTypes::made(TSNode assignment, std::string_view source) {
     const auto name = node_text(field(assignment, "left"), source);
-    const auto part_of_a_name = [](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return byte >= 0x80 || c == '_' || std::isalnum(byte) != 0;
-    };
     return type_of(field(assignment, "left")) == "identifier" && !name.empty() &&
            !part_of_a_name(name.front());
 }

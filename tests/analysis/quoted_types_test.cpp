@@ -84,6 +84,10 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "x: Literal[\"Till\", \"Till\"]\n",
              "x: typing.Literal[\"Till\", \"Till\"]\n",
              "x: Annotated[int, \"Till\", \"Till\"]\n",
+             "from typing import Literal as L\nx: L[\"Till\", \"Till\"]\n",
+             "from typing import Literal as L\nx: 'L[\"Till\"] | None'\n",
+             "from typing import (\n    Any,\n    Annotated as Said,\n    Literal \\\n  as L,\n)\n"
+             "x: Said[int, \"Till\"]\ny: L[\"Till\"]\n",
              "x: \"a Till\"\n",
              "x: \"note: Till\"\n",
              "x: \"\"\n",
@@ -95,6 +99,14 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "type D = \"Till\"\n",
          }) {
         EXPECT_EQ(named(text).find("Till"), std::string::npos) << text;
+    }
+}
+
+/// `L` is a class of its own, whatever its name has in it.
+TEST(QuotedTypes, AreInWhatOnlyEndsAsALiteralDoes) {
+    for (const std::string_view of : {"OurLiteral as L", "LiteralList as L", "Literal, L"}) {
+        const auto text = "from lib import " + std::string(of) + "\nx: L[\"Till\"]\n";
+        EXPECT_NE(named(text).find("Till"), std::string::npos) << text;
     }
 }
 

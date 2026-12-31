@@ -1033,8 +1033,9 @@ just read by index. Then:
   read. Pinned: `PythonAnnotations`.
 - **Python: a type in quotes is read in an annotation alone.** `cast("Till", x)`, a `TypeVar` with
   `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
-  whose text has an escape or a prefix, or is written in two strings. Pinned: `QuotedTypes`,
-  `PythonQuoted`.
+  whose text has an escape or a prefix, or is written in two strings. What stands in `Literal[..]` is a
+  value, also where an import gives that another name (`Literal as L`); by `L = typing.Literal` it is
+  read as a type. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
 - **Python: an import of a module that is not there is a library's where nothing here is called as its
   first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
   told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no

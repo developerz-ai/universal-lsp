@@ -12,14 +12,17 @@
 namespace ulsp::indexer {
 
 struct ModuleFile {
-    std::uint32_t file = 0;
+    /// Nothing where none is indexed that `mod title;` may be: it may be there all the same,
+    /// written by a build or too large.
+    std::optional<std::uint32_t> file;
     /// Whether all that has to be renamed with the module is this one file: not where its own
-    /// modules lie in a folder that is called after it, nor where another `mod` declares it too.
+    /// modules lie in a folder that is called after it, nor where another `mod` declares it too,
+    /// by its name or by a `#[path]`.
     bool alone = false;
 };
 
-/// That of definition `row`; nothing where that is no `mod title;`, where a `#[path]` says which
-/// file it is, or where none is indexed.
+/// That of definition `row`; nothing where that is no `mod title;`, or where a `#[path]` says which
+/// file it is.
 std::optional<ModuleFile> module_file(const IndexSnapshot& snap, analysis::index::Row row);
 
 /// The path of `file` once its module is called `new_name`.

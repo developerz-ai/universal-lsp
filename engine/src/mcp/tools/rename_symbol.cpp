@@ -81,6 +81,7 @@ public:
         request.keeps_edits = std::ranges::any_of(kept_, is_proven);
         std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
+        own_ = own_file_after(snap_, row_, p_.new_name, p_.keep);
         if (!unread) {
             ask_of_what_stays();
             if (auto refused = refuse_idle(env_, request, p_.keep)) {
@@ -90,7 +91,7 @@ public:
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || !hidden_.empty() ||
-                             !taken_.reason.empty() || unread ||
+                             !taken_.reason.empty() || !own_.reason.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         notes += renamed_with_it(snap_, family_, proven_family_) +
                  outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
@@ -98,7 +99,7 @@ public:
         notes += otherwise_lines(snap_, otherwise_, p_.new_name) +
                  hidden_lines(snap_, hidden_, p_.new_name) +
                  whole_name_line(snap_, row_, p_.new_name);
-        notes += own_file_line(snap_, row_);
+        notes += own_.lines;
         if (!p_.allow_heuristic) {
             notes += open_site_lines(snap_, open);
         } else if (!open.empty()) {
@@ -125,13 +126,12 @@ public:
             return f;
         }
         request.notes = std::move(notes);
-        auto own = own_file_after(snap_, row_, p_.new_name);
         auto all = edits_of(open);
-        if (!own.to.empty() && all.try_emplace(own.file).second && !text_of(own.file, f)) {
+        if (!own_.to.empty() && all.try_emplace(own_.file).second && !text_of(own_.file, f)) {
             return f; // of a `mod title;` the file goes along that none of the edits may be in
         }
-        request.last = own.file;
-        request.last_to = std::move(own.to);
+        request.last = own_.file;
+        request.last_to = own_.to;
         request.fault = p_.fault;
         for (auto& [file, edits] : all) {
             request.files.push_back({file, texts_.at(file), std::move(edits)});
@@ -428,10 +428,8 @@ private:
             add(outside_reason(snap_, family_));
         }
         add(taken_.reason);
-        if (!out.empty()) {
-            return out;
-        }
-        return not_read_reason(snap_, uses_, p_.keep);
+        add(own_.reason);
+        return out.empty() ? not_read_reason(snap_, uses_, p_.keep) : out;
     }
 
     /// This call as a preview, naming the symbol by handle.
@@ -446,8 +444,8 @@ private:
         if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
-        if (!taken_.reason.empty()) {
-            return; // whatever else is said, another name is to be chosen first
+        if (!taken_.reason.empty() || !own_.reason.empty()) {
+            return; // whatever else is said, that is to be done first
         }
         if (accessors_.empty() && otherwise_.empty() && hidden_.empty()) { // `keep` alone passes
             const bool guess =
@@ -484,6 +482,7 @@ private:
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     std::vector<indexer::NameUse> hidden_;    // where the new name is something else
     TakenName taken_;
+    OwnFile own_;
     RenamedKeys keys_;
     std::ptrdiff_t proven_ = 0;
 };

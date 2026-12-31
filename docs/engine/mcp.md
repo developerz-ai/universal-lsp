@@ -717,8 +717,10 @@ autoloader finds by its file, a model of Rails or a class of PHP that its file i
 `rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
 
 **The file of a module of Rust goes along** in the same way: `mod title;` finds `title.rs` by its name
-(`engine/src/index/module_file.hpp`). Where more would have to move, `title/mod.rs` or a folder `title/`, or
-where another `mod` declares the same file, none does and the answer names it. An editor's rename moves no
+(`engine/src/index/module_file.hpp`). Where more would have to move, `title/mod.rs` or a folder `title/`, where another `mod`
+declares the same file, by its name or by a `#[path]`, or where its file is not indexed, `apply` is refused:
+nothing compiles before the rest is done too. The answer names the file, and the line of the definition in
+`keep` says that you do that: then the names are written and no file moves. An editor's rename moves no
 file and is refused for such a module. One with `#[path]` keeps its file. Each path that goes through the
 module is written, `title::text()`, `crate::title::Row`, for the tree of modules says which one it is.
 

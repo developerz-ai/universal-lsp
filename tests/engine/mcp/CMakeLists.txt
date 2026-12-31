@@ -45,9 +45,12 @@ set(_suites
     memory
     module_rename
     module_uses
+    move_closed
     move_disk
     move_doubt
+    move_mentions
     move_names
+    move_outcome
     move_paths
     move_python
     move_refusals
@@ -82,7 +85,6 @@ set(_suites
     type_rename
     unfinished
     unread_file
-    unreadable
     unsaid_owner
     unseen_write
     verdicts
@@ -93,6 +95,9 @@ set(_suites
     write_turns
     zero
 )
+if(NOT WIN32) # the modes of a directory
+    list(APPEND _suites unreadable)
+endif()
 foreach(suite IN LISTS _suites)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
@@ -104,6 +109,7 @@ endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_wide_rename_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_move_outcome_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_qualified_rename_test PRIVATE
     ${PROJECT_SOURCE_DIR}/engine/src)
 

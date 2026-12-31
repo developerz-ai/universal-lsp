@@ -630,8 +630,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
   name: such a call is a guess, as is one of a function that only another table of the name has.
   neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
-- **Luau: `require("./more")` that binds no name is no import**: `affected` does not go by it, and the
-  file it runs is not known to have run.
+- **Lua and Luau: a `require` that something else calls is no import.** `require("a")` is one wherever
+  a value may stand, and `pcall(require, "a")`, but not `xpcall(require, f, "a")`, `local r = require`
+  with `r("a")`, `package.loaded["a"]`, or a name that is put together (`require("app." .. name)`). Nor
+  is what the module gives known where no `local` has it: of `require("a").open()` and
+  `local ok, a = pcall(require, "a")` the file is imported, and `open()` is a guess. A move names each
+  such place that writes the module's name. Pinned: `LuaRequires`, `EngineMcpMoveTold`.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),

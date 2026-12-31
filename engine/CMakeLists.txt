@@ -321,7 +321,9 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
+    src/edit/closed_places.cpp
     src/edit/definition_guard.cpp
+    src/edit/made_paths.cpp
     src/edit/move_doubts.cpp
     src/edit/move_entries.cpp
     src/edit/move_files.cpp
@@ -335,7 +337,9 @@ add_library(ulsp_index
     src/edit/move_respell.cpp
     src/edit/move_script.cpp
     src/edit/python_items.cpp
+    src/edit/python_names.cpp
     src/edit/python_package.cpp
+    src/edit/python_roots.cpp
     src/edit/reindent.cpp
     src/edit/staging_record.cpp
     src/edit/stagings.cpp
@@ -344,6 +348,7 @@ add_library(ulsp_index
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/edit/unread_imports.cpp
+    src/edit/workspace_links.cpp
     src/index/affected.cpp
     src/index/affected_walk.cpp
     src/index/outside_tests.cpp
@@ -588,6 +593,7 @@ add_library(ulsp_index
     src/mcp/tools/kept_edits.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
+    src/mcp/tools/move_outcome.cpp
     src/mcp/tools/move_path.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp

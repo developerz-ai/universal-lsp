@@ -70,6 +70,25 @@ std::string_view to_escape(std::string_view spelling, std::string_view before,
     return {};
 }
 
+/// Where `text` asks for the header of `include` by the same words, `__has_include("till.h")`: with
+/// another answer the include below it is gone.
+std::vector<std::uint32_t> asked_for(std::string_view text, const ImportText& include) {
+    constexpr std::string_view word = "__has_include";
+    const auto spec =
+        (include.angled ? "<" : "\"") + std::string(include.spec) + (include.angled ? ">" : "\"");
+    std::vector<std::uint32_t> out;
+    for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+        auto rest = text.substr(at + word.size());
+        for (const std::string_view signs : {" \t", "(", " \t"}) {
+            rest.remove_prefix(std::min(rest.find_first_not_of(signs), rest.size()));
+        }
+        if (rest.starts_with(spec)) {
+            out.push_back(static_cast<std::uint32_t>(text.size() - rest.size() + 1));
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 /// The include directory that finds an import of C and moves itself: the build says it.
@@ -165,6 +184,11 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
         if (here && !from_here) { // before the quote: `"dep.php"` is `__DIR__ . "/../dep.php"`
             --edit.begin;
             edit.text.insert(0, std::string(kHere) + " . " + text[edit.begin]);
+        }
+        if (style == ImportStyle::include) {
+            for (const auto place : asked_for(text, was)) {
+                edits.push_back({place, place + (edit.end - edit.begin), edit.text});
+            }
         }
         edits.push_back(std::move(edit));
         const auto range = facts.imports.range[stale.row].bytes;

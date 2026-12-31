@@ -12,6 +12,7 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/kept_edits.hpp"
 #include "mcp/tools/move_notes.hpp"
+#include "mcp/tools/move_outcome.hpp"
 #include "mcp/tools/stopped_move.hpp"
 #include "mcp/tools/unreadable.hpp"
 
@@ -31,23 +32,15 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::size_t mentions_shown = 20;
+constexpr std::size_t mentions_named = 2000; // the rest is a number
 constexpr std::string_view may_import = "import it";
-
-std::string below_root(const ToolEnv& env, const fs::path& path) {
-    return core::path_beneath(env.root, path);
-}
-
-std::string listed(const std::string& what, std::size_t count, const auto& line) {
-    return count == 0 ? std::string{}
-                      : what + " (" + std::to_string(count) + "):\n" +
-                            first_of(count, [&](std::size_t i) { return "- " + line(i) + "\n"; });
-}
 
 class PathMove {
 public:
-    PathMove(const ToolEnv& env, const PathRename& asked, std::string from, std::string to)
-        : env_(env), snap_(*env.snap), asked_(asked), move_{std::move(from), std::move(to)} {
+    PathMove(const ToolEnv& env, const PathRename& asked, std::string from, std::string to,
+             LeftStagings& left)
+        : env_(env), snap_(*env.snap), asked_(asked), move_{std::move(from), std::move(to)},
+          left_(left) {
         request_.tool = "rename";
         request_.target = move_.from + " → " + move_.to;
         request_.apply = asked.apply;
@@ -154,7 +147,7 @@ private:
 
     bool plan(render::Frame& f) {
         edit::MoveRequest request{
-            .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_shown};
+            .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_named};
         for (const auto& each : carried_.files) {
             if (each.file == indexer::kNoIndex) {
                 request.beside.push_back(each.from);
@@ -168,6 +161,7 @@ private:
             .expired = [&] { return env_.deadline.passed(); },
             .enough_told = half_the_time(env_)};
         plan_ = edit::plan_move(snap_, env_.root, request, sources);
+        std::ranges::for_each(plan_.stagings, [&](const auto& path) { left_.add(path); });
         if (plan_.drifted) {
             return false; // `f` says so
         }
@@ -254,8 +248,12 @@ private:
         }
         if (!ways.empty()) {
             f = move_refused(ways.front().problem, ways.front().fix);
-            f.body += listed("in the way too", ways.size() - 1,
-                             [&](std::size_t i) { return ways[i + 1].problem; });
+            if (ways.size() > 1) {
+                f.body += "in the way too (" + std::to_string(ways.size() - 1) + "):\n" +
+                          first_of(ways.size() - 1, [&](std::size_t i) {
+                              return "- " + ways[i + 1].problem + "\n";
+                          });
+            }
             audit(env_, request_, "refused");
             return false;
         }
@@ -290,7 +288,7 @@ private:
             const auto done = edit::move_files(env_.root, moves, replacements, carried_.directories,
                                                request_.fault);
             if (!done.moved || done.failed) {
-                f = unfinished(done, paths, moves);
+                f = unfinished_move(env_.root, request_.target, done, moves, paths);
                 audit(env_, request_,
                       f.status + " written=" + std::to_string(done.written) + "/" +
                           std::to_string(paths.size()));
@@ -298,7 +296,7 @@ private:
             }
             f.status = "applied";
             f.summary = request_.target + ": " + what;
-            say_what_is_left(f, done, moves);
+            say_of_move(f, env_.root, done, moves);
             f.next.push_back({"settle", {}});
         }
         if (look != 0) {
@@ -331,81 +329,11 @@ private:
         return out;
     }
 
-    /// The old names that could not go; of a move that was not made, the new ones.
-    void say_what_stays(render::Frame& f, const edit::MoveOutcome& done) const {
-        if (!done.left.empty()) {
-            f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
-        }
-        f.body += listed("still there", done.left.size(), [&](std::size_t i) {
-            return below_root(env_, done.left[i].path) + "  " + done.left[i].why;
-        });
-    }
-
-    /// What a move that is made did not do as its plan says.
-    void say_what_is_left(render::Frame& f, const edit::MoveOutcome& done,
-                          const std::vector<edit::FileMove>& moves) const {
-        const auto list = [&](const std::string& what, std::size_t count, const auto& line) {
-            f.body += listed(what, count, line);
-        };
-        say_what_stays(f, done);
-        list("there before, with the text it was to have, and the old one is gone",
-             done.there.size(),
-             [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
-        list(
-            "copied, for it is on another file system there, or can have no second name: a process "
-            "that has the old one open goes on writing to that",
-            done.copied.size(),
-            [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
-        std::vector<fs::path> stagings;
-        stagings.reserve(plan_.stagings.size());
-        for (const auto& path : plan_.stagings) {
-            stagings.push_back(on_disk(path));
-        }
-        const auto stopped = edit::clear_stopped(env_.root, stagings);
-        list("left by a call that was stopped: look what is in it, then remove it", stopped.size(),
-             [&](std::size_t i) { return below_root(env_, stopped[i]) + "/"; });
-    }
-
-    /// An apply that did not get to its end, with what was and what was not done.
-    render::Frame unfinished(const edit::MoveOutcome& done, const std::vector<std::string>& paths,
-                             const std::vector<edit::FileMove>& moves) const {
-        render::Frame f;
-        if (const auto& failed = done.failed) {
-            f.status = "error";
-            f.summary = request_.target + ": stopped half way, and " +
-                        core::counted(done.stuck.size(), "file") +
-                        " could not be put back: " + failed->problem;
-            f.body = "cause: " + failed->problem + "\nfix: " + failed->fix +
-                     "\nretry: after the fix, settle, then the same call goes on from here; until "
-                     "then the old path and the new one are there, and every import finds one of "
-                     "them\nwritten, and not put back (" +
-                     std::to_string(done.stuck.size()) + "), every other file is as it was:\n" +
-                     first_of(done.stuck.size(), [&](std::size_t i) {
-                         const auto& each = done.stuck[i];
-                         return "- " +
-                                (each.file < moves.size() ? below_root(env_, moves[each.file].from)
-                                                          : paths[each.file - moves.size()]) +
-                                "  " + each.problem + "\n";
-                     });
-        } else {
-            const bool drifted =
-                std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);
-            f.status = drifted ? "refused" : "error";
-            f.summary = request_.target + ": nothing was written: " + done.blocked.front().problem;
-            f.body = first_of(done.blocked.size(), [&](std::size_t i) {
-                return "cause: " + done.blocked[i].problem + "\nfix: " + done.blocked[i].fix + "\n";
-            });
-            f.body += "retry: after the fix, same call\n";
-        }
-        say_what_stays(f, done);
-        f.next.push_back({"settle", {}});
-        return f;
-    }
-
     const ToolEnv& env_;
     const indexer::IndexSnapshot& snap_;
     const PathRename& asked_;
     edit::PathMove move_;
+    LeftStagings& left_;
     WriteRequest request_;
     CarriedFiles carried_;
     edit::MovePlan plan_;
@@ -415,8 +343,8 @@ private:
 } // namespace
 
 render::Frame move_path(const ToolEnv& env, const PathRename& asked, std::string from,
-                        std::string to) {
-    return PathMove(env, asked, std::move(from), std::move(to)).run();
+                        std::string to, LeftStagings& left) {
+    return PathMove(env, asked, std::move(from), std::move(to), left).run();
 }
 
 } // namespace ulsp::mcp::detail

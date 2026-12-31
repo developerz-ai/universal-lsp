@@ -91,8 +91,11 @@ private:
 
 class Leads {
 public:
-    Leads(const Layouts& layouts, const std::filesystem::path& root, const MovedNames& names)
-        : layouts_(layouts), root_(root), names_(names) {}
+    /// `links`: those that lead after the move to what they lead to now, and that may be filled in
+    /// later.
+    Leads(const Layouts& layouts, const std::filesystem::path& root, const MovedNames& names,
+          const std::vector<WorkspaceLink>& links)
+        : layouts_(layouts), root_(root), names_(names), links_(links) {}
 
     static analysis::resolve::ImportText text_of(const analysis::extract::FileFacts& facts,
                                                  std::uint32_t row, std::string_view importer,
@@ -120,14 +123,23 @@ private:
     std::string named_as_url(const analysis::resolve::ImportText& text, ImportStyle style,
                              const Lead& was) const;
     Lead expected(const Lead& was) const;
+    /// Whether what reads the text finds `is` by it as it found `was`: the resolver forgives more
+    /// than a compiler, and has more roots than a program. If not, `why` may have what stands
+    /// against any other text too.
     bool reads(const analysis::resolve::ImportText& text, const Lead& was, const Lead& is,
-               ImportStyle style) const;
+               ImportStyle style, std::string& why) const;
+    bool python_reads(const analysis::resolve::ImportText& text, const Lead& was, const Lead& is,
+                      std::string& why) const;
+    /// The file that moves and that `text` names through a symbolic link; empty: none.
+    std::string through_link(const analysis::resolve::ImportText& text, ImportStyle style) const;
     /// A script and the declarations beside it, of which one moves; empty: that is not so.
     std::string parted(const Lead& was) const;
 
     const Layouts& layouts_;
     const std::filesystem::path& root_;
     const MovedNames& names_;
+    const std::vector<WorkspaceLink>& links_;
+    mutable std::optional<bool> searches_src_; // asked once, and by few moves
 };
 
 } // namespace ulsp::edit::detail

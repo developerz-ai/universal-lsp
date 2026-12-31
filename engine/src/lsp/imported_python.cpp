@@ -221,8 +221,8 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     }
     Modules modules(service, ctx, view.facts(stop), stop);
     const auto spec = from ? module_of(view, statement) : std::string(text_of(view, path));
-    const auto files =
-        modules.own() ? modules.called(*modules.own(), spec) : std::vector<std::uint32_t>{};
+    const auto importer = modules.own();
+    const auto files = importer ? modules.called(*importer, spec) : std::vector<std::uint32_t>{};
     if (files.empty() || !modules.files().indexed(files.front())) {
         return out;
     }

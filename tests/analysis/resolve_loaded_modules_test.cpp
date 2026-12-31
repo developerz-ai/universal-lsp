@@ -42,6 +42,8 @@ INSTANTIATE_TEST_SUITE_P(
               " return new Pool().drain(); }\n",
               ":run", "Pool.drain"),
         loads("the module", "const m = await import('./boot');\nm.boot(1);\n", ""),
+        loads("the module, by a chunk's name",
+              "const m = await import(/* webpackChunkName: 'boot' */ './boot');\nm.boot(1);\n", ""),
         loads("the module, in a function",
               "async function run() { const m = await import('./boot'); m.boot(1); }\n", ":run"),
         loads("what the module makes",

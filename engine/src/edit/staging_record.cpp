@@ -2,8 +2,7 @@
 
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
-#include "file_names_posix.hpp"
-#include "staged_file_win.hpp"
+#include "process_start.hpp"
 #include "staged_swap.hpp"
 
 #include <array>
@@ -19,6 +18,7 @@ namespace {
 
 constexpr std::size_t digits_of_a_text = 16;
 constexpr std::size_t digits_of_a_name = 8; // Windows has no room for more in the path
+constexpr std::size_t digits_of_a_start = 8;
 
 std::string digits_of(std::string_view text) {
     std::array<char, digits_of_a_text> digits{};
@@ -30,6 +30,12 @@ std::string digits_of(std::string_view text) {
 
 std::string digits_of_name(const fs::path& name) {
     return digits_of(core::path_to_utf8(name)).substr(digits_of_a_text - digits_of_a_name);
+}
+
+/// Empty: it is not known.
+std::string digits_of_start(long process) {
+    const auto start = start_of(process);
+    return start.empty() ? start : digits_of(start).substr(digits_of_a_text - digits_of_a_start);
 }
 
 /// Takes `size` hexadecimal digits and their dash off `name`; empty: it does not begin so.
@@ -69,8 +75,10 @@ bool StagingRecord::names(const fs::path& file) const {
 
 std::string staging_tag(Staged what, std::string_view before, std::string_view after,
                         const fs::path& file) {
+    const auto start = digits_of_start(own_process());
     return static_cast<char>(what) + digits_of(before) + "-" + digits_of(after) + "-" +
-           digits_of_name(file.filename()) + "-p" + std::to_string(own_process()) + "-";
+           digits_of_name(file.filename()) + "-p" + std::to_string(own_process()) +
+           (start.empty() ? "" : ".") + start + "-";
 }
 
 std::optional<StagingRecord> record_of(const fs::path& staging) {
@@ -96,8 +104,16 @@ std::optional<StagingRecord> record_of(const fs::path& staging) {
         name.remove_prefix(1);
         const auto* const end = name.data() + name.size();
         const auto read = std::from_chars(name.data(), end, out.process);
-        const bool whole = read.ec == std::errc{} && read.ptr != end && *read.ptr == '-';
-        return whole && out.process > 0 ? std::optional(std::move(out)) : std::nullopt;
+        if (read.ec != std::errc{} || read.ptr == end || out.process <= 0) {
+            return std::nullopt;
+        }
+        const char next = *read.ptr;
+        name.remove_prefix(static_cast<std::size_t>(read.ptr - name.data()) + 1);
+        if (next == '.') {
+            out.start = take_digits(name, digits_of_a_start);
+        }
+        const bool whole = next == '-' || !out.start.empty();
+        return whole ? std::optional(std::move(out)) : std::nullopt;
     }
     return std::nullopt;
 }
@@ -116,7 +132,8 @@ InHand::~InHand() {
 
 bool at_work(const fs::path& staging, const StagingRecord& of) {
     if (of.process != own_process()) {
-        return runs(of.process);
+        const auto start = of.start.empty() ? std::string{} : digits_of_start(of.process);
+        return runs(of.process) && (start.empty() || start == of.start);
     }
     auto& names = in_hand();
     const std::scoped_lock lock(names.mutex);

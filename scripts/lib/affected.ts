@@ -50,6 +50,7 @@ export const MACOS_SOURCES = [
   'engine/src/daemon/spawn',
   'engine/src/edit/file_access_posix.hpp',
   'engine/src/edit/file_names_posix.hpp',
+  'engine/src/edit/process_start.hpp',
   'engine/src/edit/staged_file_posix.hpp',
   'engine/src/install/command.cpp',
   'engine/src/install/config_file.hpp',

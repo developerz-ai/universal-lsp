@@ -2,7 +2,8 @@
 // any of those (`overrides` edges). One of them renamed alone does not compile, or runs another.
 // So does an attribute or constant that a class and one built on it both give, and a method of an
 // enum that the body of a constant gives anew (index/name_kin.hpp), and a `defdelegate` of Elixir
-// with the function it calls (index/delegates.hpp).
+// with the function it calls (index/delegates.hpp), and a declaration of C with each code of it
+// (index/code_halves.hpp).
 //
 // A rename takes the whole family, and cannot where a base that is not indexed may declare the
 // method too: a library calls it by the name it has there.

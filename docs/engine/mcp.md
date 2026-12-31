@@ -681,7 +681,9 @@ A method is renamed with what it overrides and what overrides it (`overrides` ed
 answer lists as `renamed with it`. So is what an object has one of whichever of its classes gives it
 (`engine/src/index/name_kin.hpp`): an attribute, constant or class in the body of a Python class and of
 one built on it, or that `self.x = 1` makes there; a PHP property or constant that is not private; the
-method of an enum that the body of a Java or Kotlin constant gives anew. A base that is not indexed and may declare the method stops the
+method of an enum that the body of a Java or Kotlin constant gives anew; and in C and C++ the
+declaration of a header with each code of it that includes that header (`index/code_halves.hpp`),
+where two programs or platforms have one and so nothing joins them. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the

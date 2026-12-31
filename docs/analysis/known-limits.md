@@ -90,6 +90,10 @@ the behaviour changes, so that change updates it and this page.
   arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
   One in redis, neovim and godot together. Pinned:
   `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
+- **C and C++: a function that two programs have, by what no `#include` says.** Two bodies are joined
+  to no declaration, so `relations` and `impact` of the one in the header do not lead on to the code.
+  A rename takes the code whose file includes the header for certain (`EngineMcpCodeHalves`); one that
+  declares it for itself, or includes it by a name that two headers have, is left behind.
 - **C++: a `.h` is read as C until something in it can be nothing else** (`content_markers` in
   `plugins/cpp/plugin.lua`). `struct Till { int open(int n); };` alone is not: its method is a
   field of no known type, and a rename of `Till::open` asks about each use. `virtual int`, a

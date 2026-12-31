@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
+#include "index/code_halves.hpp"
 #include "index/contracts.hpp"
 #include "index/delegates.hpp"
 #include "index/name_kin.hpp"
@@ -249,6 +250,7 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         linked(g.entity_in(out.nodes[i], EdgeKind::overrides));
         linked(kin.of(out.nodes[i]));
         linked(delegates.of(out.nodes[i]));
+        linked(code_halves(snap, out.nodes[i]));
     }
     std::vector<Row> rows;
     rows.reserve(out.nodes.size());

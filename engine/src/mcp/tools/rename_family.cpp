@@ -49,7 +49,17 @@ std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::N
             return node_line(snap, family.nodes[from + i]);
         });
     };
-    return lines("renamed with it, one overrides the other", 1, proven) +
+    using analysis::graph::EdgeKind;
+    const auto& g = snap.graph();
+    const auto language = snap.symbols().language(g.ref(family.nodes.front()).row);
+    const bool overrides = (language != "c" && language != "cpp" && language != "elixir") ||
+                           std::ranges::any_of(family.nodes, [&](std::uint32_t node) {
+                               return !g.entity_out(node, EdgeKind::overrides).empty() ||
+                                      !g.entity_in(node, EdgeKind::overrides).empty();
+                           });
+    return lines(overrides ? "renamed with it, one overrides the other"
+                           : "renamed with it, one declares or calls the other by its name",
+                 1, proven) +
            lines("renamed with it and with all their uses, though not proven to be the same",
                  proven, family.nodes.size());
 }

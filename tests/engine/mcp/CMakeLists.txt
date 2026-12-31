@@ -22,6 +22,7 @@ set(_suites
     budget
     call_sites
     class_body_rename
+    code_halves
     conformance
     dedup
     edit_extent

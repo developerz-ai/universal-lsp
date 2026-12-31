@@ -41,6 +41,22 @@ TEST_F(LspPlainRename, OfAMethodOfAStructInAHeader) {
     goes_whole("cut");
 }
 
+// Each program has its own `cut(int)`, which is joined to no declaration then, and an overload.
+TEST_F(LspPlainRename, OfAFunctionThatTwoProgramsHave) {
+    const std::string header = "int cut(int n);\nint cut(int n, int m);\n";
+    const std::string code = "#include \"till.hpp\"\nint cut(int n) { return n; }\n"
+                             "int cut(int n, int m) { return n + m; }\n";
+    show({{"a/till.hpp", header},
+          {"a/till.cpp", code},
+          {"a/main.cpp", "#include \"till.hpp\"\nint main() { return cut(1); }\n"},
+          {"b/till.hpp", header},
+          {"b/till.cpp", code}});
+    const Places own{spot("a/main.cpp", "cut"), spot("a/till.cpp", "cut"),
+                     spot("a/till.hpp", "cut")};
+    EXPECT_EQ(renamed(own[1]), std::optional(own)) << refusal(own[1]);
+    EXPECT_EQ(renamed(own[2]), std::optional(own)) << refusal(own[2]);
+}
+
 TEST_F(LspPlainRename, OfAMethodOfRubyToAnotherQuestion) {
     show({{"lib/till.rb", "class Till\n  def cut?\n    true\n  end\n\n  def go\n"
                           "    cut? ? 1 : 2\n  end\nend\n\nTill.new.cut?\n"}});

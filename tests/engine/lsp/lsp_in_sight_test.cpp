@@ -232,8 +232,14 @@ TEST_F(LspInSight, OfTheClassIsNoMethodOfItsObjects) {
     create("bay/more.ts", "export class Buoy {\n  heel() { return 0; }\n}\n"
                           "export const go = () => Buoy.heel();\n"
                           "export enum Tide { Low }\nexport const at = Tide.Low;\n");
-    EXPECT_NE(hover(spot("bay/more.ts", "heel", 1)).find(guessed), std::string::npos);
-    EXPECT_EQ(hover(spot("bay/more.ts", "Low", 1)).find(guessed), std::string::npos);
+    const auto [file, row, column] = spot("bay/more.ts", "heel", 1);
+    EXPECT_EQ(definition(file, row, column), Places{});
+    const auto why = refusal(spot("bay/more.ts", "heel"));
+    EXPECT_NE(why.find("bay/more.ts:4"), std::string::npos) << why;
+    // What an enum has is the type's, though no `static` says so.
+    for (const auto& from : all_of("Low")) {
+        EXPECT_EQ(renamed(from), std::optional(all_of("Low"))) << refusal(from);
+    }
 }
 
 // The method of the class is no `dock()`: that is what the import brings.

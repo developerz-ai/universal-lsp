@@ -79,6 +79,9 @@ TEST_F(LspUnsavedMembers, TheOverloadsOfAFunctionThatAllGotAnotherName) {
             const auto place = spot("bay/chosen.ts", "pick", use);
             EXPECT_NE(std::ranges::find(found, place), found.end()) << i << " " << use;
         }
+        // It says `pick` there: no edit of `choose` is one of it.
+        const auto why = refusal(spot("bay/pick.ts", "choose", i));
+        EXPECT_NE(why.find("bay/chosen.ts"), std::string::npos) << i << " " << why;
     }
 }
 

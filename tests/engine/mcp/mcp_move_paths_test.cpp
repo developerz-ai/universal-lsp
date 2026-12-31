@@ -281,7 +281,7 @@ const MovedFiles kCases[] = {
      .back = false},
     {.test = "ASassIndexThatHasTwoNames",
      .from = "theme/_index.scss",
-     .to = "colors.scss",
+     .to = "./colors.scss",
      .files = {{"theme/_index.scss", "$red: red;\n"},
                {"a.scss", "@use \"theme/index\";\na { color: index.$red; }\n"},
                {"b.scss", "@use \"theme\";\na { color: theme.$red; }\n"}},

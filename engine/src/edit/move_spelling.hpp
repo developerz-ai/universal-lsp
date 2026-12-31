@@ -142,8 +142,10 @@ void tell_links(const std::vector<WorkspaceLink>& links, const MoveRequest& requ
 
 /// Whether the package whose `__init__.py` is `file` binds `name` to something of its own, which is
 /// taken from there, and no module is looked for. Not where it takes the module of that name
-/// itself: `from . import till` in app/__init__.py.
-bool package_gives(const Layouts& layouts, std::string_view file, std::string_view name);
+/// itself: `from . import till` in app/__init__.py. Nor where it takes what is at `module` now, a
+/// file that will be the module of that name: its import is written anew with the others.
+bool package_gives(const Layouts& layouts, std::string_view file, std::string_view name,
+                   std::string_view module = {});
 
 /// Python's: a statement may name several files, and what it binds is what the code below it
 /// says, so an edit is of the statement.

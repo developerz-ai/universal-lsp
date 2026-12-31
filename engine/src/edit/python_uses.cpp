@@ -37,6 +37,7 @@ void PythonUses::read() {
     if (result.exceeded_match_limit) {
         return;
     }
+    names_ = std::move(names);
     const auto& im = facts_.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
         const auto statement = StatementReader(text_, im.range[i].bytes).read();
@@ -44,22 +45,22 @@ void PythonUses::read() {
             continue;
         }
         const auto spec = facts_.str(im.spec[i]);
-        const auto* name = names.at(statement.module.begin);
+        const auto* name = names_->at(statement.module.begin);
         packages_[first_of(spec)].loaded.push_back(
             {spec, name == nullptr ? LocalNames::kNoVariable : name->variable,
              still_gives_its_first(spec)});
-        specs_.push_back(spec);
     }
-    std::ranges::sort(specs_);
+    for (auto& [first, package] : packages_) {
+        std::ranges::stable_sort(package.loaded, {}, &Loaded::spec);
+    }
     const ImportRanges imports(facts_);
-    for (const auto& use : names.uses()) {
+    for (const auto& use : names_->uses()) {
         const auto package = packages_.find(use.name);
         if (package != packages_.end() && !imports.hold(use.position)) {
             package->second.said.push_back(
-                {use.position, use.variable, use.write, modules_at(use.position, package->first)});
+                {use.position, use.variable, use.write, modules_at(package->second, use)});
         }
     }
-    names_ = std::move(names);
 }
 
 /// `import app.lamp` gives no `app` once lamp.py is in desk/. A moved `import app` is written as
@@ -89,24 +90,29 @@ bool PythonUses::still_gives_its_first(std::string_view spec) const {
 }
 
 /// Around the dots of a name Python takes blanks, line breaks and comments: `app . till`.
-std::vector<std::pair<std::string_view, std::size_t>>
-PythonUses::modules_at(std::size_t at, std::string_view first) const {
+std::vector<PythonUses::Module> PythonUses::modules_at(const Package& package,
+                                                       const LocalNames::Use& use) const {
+    const auto& loaded = package.loaded;
+    std::size_t at = use.end();
     const auto to_next = [&] {
         while (at < text_.size() &&
                std::string_view(" \t\r\n\f\\#").find(text_[at]) != std::string_view::npos) {
             at = text_[at] == '#' ? std::min(text_.find('\n', at), text_.size()) : at + 1;
         }
     };
-    std::vector<std::pair<std::string_view, std::size_t>> out;
-    std::string name(first);
-    at += first.size();
+    std::vector<Module> out;
+    std::string name(use.name);
     while (true) {
-        const auto spec = std::ranges::lower_bound(specs_, std::string_view(name));
-        if (spec == specs_.end() || !spec->starts_with(name)) {
+        auto by = std::ranges::lower_bound(loaded, std::string_view(name), {}, &Loaded::spec);
+        if (by == loaded.end() || !by->spec.starts_with(name)) {
             return out; // no import goes on like this
         }
-        if (*spec == name) {
-            out.emplace_back(*spec, at);
+        if (by->spec == name) {
+            Module said{by->spec, at};
+            for (; by != loaded.end() && by->spec == name && !said.here; ++by) {
+                said.here = is_behind(by->variable, use.variable);
+            }
+            out.push_back(said);
         }
         to_next();
         if (at == text_.size() || text_[at] != '.') {
@@ -167,14 +173,15 @@ std::string PythonUses::rename(std::uint32_t module, std::string_view spec, std:
         }
         const bool here = use.variable == own->variable;
         std::optional<std::size_t> end;
-        for (const auto& [said, its_end] : use.modules) { // the shortest first
-            const auto is_said = [&, name = said](const Loaded& other) {
-                return other.spec == name && is_behind(other.variable, use.variable);
-            };
-            if (said == spec) {
-                end = its_end;
-            } else if (said.size() > spec.size() && std::ranges::any_of(loaded, is_said)) {
-                end.reset(); // `app.till.desk`, which is another import's
+        bool another = false; // it says the module of another import, and is written with that
+        for (const auto& each : use.modules) {
+            if (each.spec == spec) {
+                end = each.end;
+            } else if (each.here) {
+                another = true;
+                if (each.spec.size() > spec.size()) {
+                    end.reset(); // `app.till.desk`
+                }
             }
         }
         if (end && (here || same_first)) {
@@ -182,7 +189,7 @@ std::string PythonUses::rename(std::uint32_t module, std::string_view spec, std:
                 return "`" + std::string(spec) + "` is used with a comment in its name";
             }
             edits.push_back({use.at, static_cast<std::uint32_t>(*end), std::string(to)});
-        } else if (end || (here && (use.write || (!kept && !same_first)))) {
+        } else if (end || (here && (use.write || (!kept && !another && !same_first)))) {
             return "`" + std::string(first) + "` is used here for more than this module";
         }
     }

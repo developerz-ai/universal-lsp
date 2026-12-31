@@ -254,13 +254,14 @@ private:
         return false;
     }
 
-    /// Whether `from app import desk` is the module `path`, app/desk, after the move: a `desk` that
-    /// app/__init__.py binds to something else is taken before it. Else `why` has it.
-    bool is_given(std::string_view path) {
+    /// Whether `from app import desk` is the module `path`, app/desk, after the move, which is
+    /// `file` now: a `desk` that app/__init__.py binds to something else is taken before it. Else
+    /// `why` has it.
+    bool is_given(std::string_view path, std::string_view file) {
         const auto package = under(directory_of(path), "__init__.py");
         const auto name = name_of(path);
         const auto old = path_before(layouts_.moves, package);
-        if (!layouts_.after.has(package) || !package_gives(layouts_, old, name)) {
+        if (!layouts_.after.has(package) || !package_gives(layouts_, old, name, file)) {
             return true;
         }
         out_.why = package + " has a `" + std::string(name) +
@@ -284,7 +285,7 @@ private:
                                  : file_of(layouts_.before, under(base_, name));
             const auto is = module_path(now(was));
             const bool stays = was.empty() || is == under(base, name);
-            if (!stays && (!can_say(name_of(is)) || !is_found(was) || !is_given(is))) {
+            if (!stays && (!can_say(name_of(is)) || !is_found(was) || !is_given(is, was))) {
                 return;
             }
             const auto its = stays ? base : std::string(directory_of(is));

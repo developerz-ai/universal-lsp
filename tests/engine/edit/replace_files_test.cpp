@@ -2,11 +2,14 @@
 // checked first, and a save made meanwhile by another program is never lost.
 #include "edit_files.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/edit/text_edit.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -42,10 +45,28 @@ TEST(EngineReplaceFiles, WritesThemAll) {
     EXPECT_EQ(entries(dir), 3);
 }
 
+// Windows makes no directory whose path is longer than 247 characters, and the staging one is
+// beside the file: what its name says for a crash may not keep the file from being edited.
+TEST(EngineReplaceFiles, AFileFarDown) {
+    const TempDir dir;
+    constexpr std::size_t length = 215; // of a directory, in which a file may still be called much
+    auto deep = dir.path();
+    while (deep.native().size() + 2 < length) {
+        deep /= std::string(std::min<std::size_t>(length - deep.native().size() - 1, 40), 'd');
+    }
+    fs::create_directories(deep);
+    const auto file = deep / "a.ts";
+    std::ofstream(file, std::ios::binary) << "old";
+    const auto out =
+        ulsp::edit::replace_files(std::vector<ulsp::edit::Replacement>{{file, "old", "new"}});
+    EXPECT_TRUE(out.blocked.empty()) << out.blocked[0].problem;
+    EXPECT_EQ(slurp(file), "new");
+}
+
 TEST(EngineReplaceFiles, EveryFileThatCannotBeReplacedIsNamedAndNoneIsWritten) {
     const TempDir dir;
     const auto files = three_files(dir);
-    std::ofstream(files[0].path) << "saved by an editor";
+    std::ofstream(files[0].path, std::ios::binary) << "saved by an editor";
     fs::remove(files[2].path);
     fs::create_directory(files[2].path);
     const auto out = ulsp::edit::replace_files(files);
@@ -77,7 +98,8 @@ TEST(EngineReplaceFiles, AFileThatIsReadOnlyIsNamedAndNoneIsWritten) {
     ASSERT_EQ(out.blocked.size(), 1U);
     EXPECT_EQ(out.blocked[0].file, 1U);
     EXPECT_FALSE(out.blocked[0].drifted);
-    EXPECT_NE(out.blocked[0].problem.find(files[1].path.string()), std::string::npos)
+    EXPECT_NE(out.blocked[0].problem.find(ulsp::core::path_to_utf8(files[1].path)),
+              std::string::npos)
         << out.blocked[0].problem;
     EXPECT_NE(out.blocked[0].fix.find("writable"), std::string::npos) << out.blocked[0].fix;
     EXPECT_EQ(out.written, 0U);
@@ -285,12 +307,12 @@ TEST(EngineReplaceFiles, ASaveSeenLateKeepsTheLinksOfTheFile) {
     fs::create_symlink("target", link);
     fs::create_hard_link(target, other);
     for (const auto& file : {link, target}) {
-        std::ofstream(target) << "old";
+        std::ofstream(target, std::ios::binary) << "old";
         const std::vector<ulsp::edit::Replacement> files{{file, "old", "new"}};
         const auto out =
             ulsp::edit::replace_files(files, [&, saved = false](const fs::path&) mutable {
                 if (!std::exchange(saved, true)) {
-                    std::ofstream(target) << "saved by an editor";
+                    std::ofstream(target, std::ios::binary) << "saved by an editor";
                 }
             });
         EXPECT_EQ(out.written, 0U);

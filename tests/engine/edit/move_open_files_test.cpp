@@ -1,6 +1,7 @@
 // edit::move_files and a file that others have: a process that writes to it, another name, a second
 // call of the same move. What does not change is not copied, so nothing of it is left behind.
 #include "edit_files.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 
 #include <gtest/gtest.h>
@@ -45,6 +46,24 @@ protected:
         return {{at("dev.log"), at("lib/dev.log"), "one\n", std::nullopt}};
     }
 
+    /// Nothing is planned on what is in it, as of a file that is not indexed.
+    std::vector<FileMove> written_to() const {
+        return {{at("dev.log"), at("lib/dev.log"), std::nullopt, std::nullopt}};
+    }
+
+#if defined(_WIN32)
+    /// A stream of C++ lets nobody take a name of its file away, nor does SQLite or Python. So
+    /// `old` stays, as one more name of the file at `now`, and is told.
+    void expect_held(const ulsp::edit::MoveOutcome& out, const std::string& old,
+                     const std::string& now) const {
+        ASSERT_EQ(out.left.size(), 1U);
+        EXPECT_EQ(out.left[0].path, at(old));
+        EXPECT_NE(out.left[0].why.find("the two names are one file"), std::string::npos)
+            << out.left[0].why;
+        EXPECT_TRUE(fs::equivalent(at(old), at(now)));
+    }
+#endif
+
     /// One whose text changes, and the file that names it.
     std::vector<FileMove> util() const {
         return {{at("util.ts"), at("lib/util.ts"), "import './log'\n", "import '../log'\n"}};
@@ -59,31 +78,74 @@ protected:
 
 // A database in WAL mode, a log: `mv` leaves the process with the file it has.
 TEST_F(EngineMoveOpenFiles, WhoHasItOpenGoesOnWritingToIt) {
-    std::ofstream process(at("dev.log"), std::ios::app);
-    const auto out = move_files(dir_.path(), log(), {});
+    std::ofstream process(at("dev.log"), std::ios::app | std::ios::binary);
+    const auto out = move_files(dir_.path(), written_to(), {});
     EXPECT_TRUE(out.moved);
-#if defined(_WIN32)
-    process.close(); // Windows lets nobody take the name of a file that is open so
-    static_cast<void>(move_files(dir_.path(), log(), {}));
-    process.open(at("lib/dev.log"), std::ios::app);
-#endif
     process << "two\n" << std::flush;
     EXPECT_EQ(slurp(at("lib/dev.log")), "one\ntwo\n");
+#if defined(_WIN32)
+    expect_held(out, "dev.log", "lib/dev.log");
+    process.close(); // and the same call ends it
+    EXPECT_TRUE(move_files(dir_.path(), written_to(), {}).left.empty());
+    EXPECT_EQ(slurp(at("lib/dev.log")), "one\ntwo\n");
+#endif
     EXPECT_FALSE(fs::exists(at("dev.log")));
 }
 
+// With both names there, and with the old one out of its place, where Windows lets it be.
 TEST_F(EngineMoveOpenFiles, WhatIsWrittenWhileItMovesIsInTheNewOne) {
-    std::ofstream process(at("dev.log"), std::ios::app);
-    const auto out = move_files(dir_.path(), log(), {}, {}, [&](const fs::path& path) {
-        if (path == at("dev.log")) {
-            process << "two\n" << std::flush;
+    std::ofstream process(at("dev.log"), std::ios::app | std::ios::binary);
+    const auto out = move_files(dir_.path(), written_to(), main(), {}, [&](const fs::path& path) {
+        if (path == at("main.ts") || path == at("dev.log")) {
+            process << (path == at("main.ts") ? "two\n" : "three\n") << std::flush;
         }
     });
-#if !defined(_WIN32)
+    EXPECT_TRUE(out.moved);
+#if defined(_WIN32)
+    expect_held(out, "dev.log", "lib/dev.log");
+    EXPECT_EQ(slurp(at("lib/dev.log")), "one\ntwo\n");
+#else
     EXPECT_TRUE(out.left.empty()) << out.left[0].why;
     EXPECT_FALSE(fs::exists(at("dev.log")));
+    EXPECT_EQ(slurp(at("lib/dev.log")), "one\ntwo\nthree\n");
 #endif
-    EXPECT_EQ(slurp(at("lib/dev.log")), "one\ntwo\n");
+}
+
+// The new name goes, or is told: it is no copy, and what is written meanwhile is in the old one.
+TEST_F(EngineMoveOpenFiles, AStopWhileAProcessHasItOpen) {
+    std::ofstream process(at("dev.log"), std::ios::app | std::ios::binary);
+    bool saved = false;
+    const auto out = move_files(dir_.path(), written_to(), main(), {}, [&](const fs::path& path) {
+        if (path == at("main.ts") && !std::exchange(saved, true)) {
+            std::ofstream(path, std::ios::binary) << "saved"; // so it is not written
+        }
+    });
+    EXPECT_FALSE(out.moved);
+    process << "two\n" << std::flush;
+    EXPECT_EQ(slurp(at("dev.log")), "one\ntwo\n");
+#if defined(_WIN32)
+    expect_held(out, "lib/dev.log", "dev.log");
+#else
+    EXPECT_TRUE(out.left.empty());
+    EXPECT_FALSE(fs::exists(at("lib")));
+#endif
+}
+
+// What was put at the new place is somebody's by now. It is not removed, and is not kept quiet.
+TEST_F(EngineMoveOpenFiles, AStopNamesTheNewFileThatItLeaves) {
+    bool saved = false;
+    const auto out = move_files(dir_.path(), util(), main(), {}, [&](const fs::path& path) {
+        if (path == at("main.ts") && !std::exchange(saved, true)) {
+            std::ofstream(at("lib/util.ts"), std::ios::binary) << "somebody's";
+            std::ofstream(path, std::ios::binary) << "saved";
+        }
+    });
+    EXPECT_FALSE(out.moved);
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+    EXPECT_EQ(slurp(at("lib/util.ts")), "somebody's");
+    ASSERT_EQ(out.left.size(), 1U);
+    EXPECT_EQ(out.left[0].path, at("lib/util.ts"));
+    EXPECT_EQ(out.left[0].why, "it was saved since");
 }
 
 TEST_F(EngineMoveOpenFiles, ItsOtherNamesAndItsTimeStay) {
@@ -122,7 +184,7 @@ TEST_F(EngineMoveOpenFiles, ASaveByRenameMeanwhileStays) {
 TEST_F(EngineMoveOpenFiles, WhatComesToTheNewPlaceMeanwhileStays) {
     const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
         if (path == at("lib/dev.log")) {
-            std::ofstream(path) << "somebody's";
+            std::ofstream(path, std::ios::binary) << "somebody's";
         }
     });
     EXPECT_FALSE(out.moved);
@@ -147,10 +209,11 @@ TEST_F(EngineMoveOpenFiles, AStopTakesTheNewNameBackAndNotTheFile) {
     bool saved = false;
     const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
         if (path == at("main.ts") && !std::exchange(saved, true)) {
-            std::ofstream(path) << "saved"; // so it is not written
+            std::ofstream(path, std::ios::binary) << "saved"; // so it is not written
         }
     });
     EXPECT_FALSE(out.moved);
+    EXPECT_TRUE(out.left.empty());
     EXPECT_EQ(slurp(at("main.ts")), "saved");
     EXPECT_EQ(slurp(at("dev.log")), "one\n");
     EXPECT_FALSE(fs::exists(at("lib")));
@@ -173,7 +236,8 @@ TEST_F(EngineMoveOpenFiles, AStopByAProgramThatNeverStopsSavingNamesTheCopyItKee
     const auto kept = ulsp::test::staged_beside(at("main.ts"));
     ASSERT_FALSE(kept.empty());
     EXPECT_EQ(slurp(kept / "main.ts"), std::to_string(saves));
-    EXPECT_NE(out.blocked[0].problem.find((kept / "main.ts").string()), std::string::npos)
+    EXPECT_NE(out.blocked[0].problem.find(ulsp::core::path_to_utf8(kept / "main.ts")),
+              std::string::npos)
         << out.blocked[0].problem;
 }
 #endif
@@ -236,7 +300,8 @@ TEST_F(EngineMoveOpenFiles, KilledWithTheOldNameOutOfItsPlace) {
     killed_at(dir_.path(), log(), {}, at("dev.log"));
     EXPECT_FALSE(fs::exists(at("dev.log")));
     EXPECT_EQ(slurp(at("lib/dev.log")), "one\n");
-    std::ofstream(at("lib/dev.log"), std::ios::app) << "two\n"; // the process goes on
+    std::ofstream(at("lib/dev.log"), std::ios::app | std::ios::binary)
+        << "two\n"; // the process goes on
 
     const auto resumed = ulsp::edit::finish_move(dir_.path(), at("dev.log"), at("lib/dev.log"));
     EXPECT_EQ(resumed.finished, 1U);

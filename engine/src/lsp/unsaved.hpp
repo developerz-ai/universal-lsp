@@ -106,6 +106,10 @@ void hold_to_text(Asked& ask, const Cursor& cursor, std::uint32_t source,
 /// in_sight.hpp says it.
 void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found);
 
+/// The same of a member that no guess is offered for, Python's `door.open`: what the text gives the
+/// value in front of it, and nothing where the document is the text that was indexed.
+void hold_to_value(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found);
+
 } // namespace ulsp::lsp::detail
 
 #endif // ULSP_ENGINE_SRC_LSP_UNSAVED_HPP

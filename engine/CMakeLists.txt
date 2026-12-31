@@ -507,6 +507,7 @@ add_library(ulsp_index
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
+    src/lsp/import_names.cpp
     src/lsp/imported.cpp
     src/lsp/in_sight.cpp
     src/lsp/included_files.cpp
@@ -523,6 +524,7 @@ add_library(ulsp_index
     src/lsp/navigation_methods.cpp
     src/lsp/other_folders.cpp
     src/lsp/owners.cpp
+    src/lsp/owners_imported.cpp
     src/lsp/patterns.cpp
     src/lsp/type_imports.cpp
     src/lsp/type_imports_jvm.cpp

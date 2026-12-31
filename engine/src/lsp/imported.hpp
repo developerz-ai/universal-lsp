@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <optional>
 #include <stop_token>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -17,12 +19,12 @@ namespace ulsp::lsp::detail {
 /// TypeScript and JavaScript, whose modules are files.
 bool script(std::string_view language);
 
-/// The file of the workspace that each import of the document is of, kNone where that is none:
+/// The path, in the folder, of what each import of the document is of, "" where that is not here:
 /// where a jump at the module goes. nullopt: in the document's language nothing here follows a
 /// module.
-std::optional<std::vector<std::uint32_t>> imported_files(Service& service, const Context& ctx,
-                                                         const DocView& view,
-                                                         const std::stop_token& stop);
+std::optional<std::vector<std::string>> imported_files(Service& service, const Context& ctx,
+                                                       const DocView& view,
+                                                       const std::stop_token& stop);
 
 /// At `"./till"` of an import, an export, `import("./till")` or `require("./till")` the file: none
 /// where the module is not of the workspace. nullopt: `offset` is in no such string.

@@ -25,10 +25,11 @@ std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::st
 std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
                                          std::string_view spec, const std::stop_token& stop);
 
-/// The same of each of `specs`; kNone where one is none of the snapshot's.
-std::vector<std::uint32_t> module_files(Service& service, const Context& ctx,
-                                        std::span<const std::string_view> specs,
-                                        const std::stop_token& stop);
+/// The path of each of `specs`, be it a file of the snapshot or a document that this has not; ""
+/// where one is neither.
+std::vector<std::string> module_files(Service& service, const Context& ctx,
+                                      std::span<const std::string_view> specs,
+                                      const std::stop_token& stop);
 
 struct Exported {
     std::vector<Symbol> targets;

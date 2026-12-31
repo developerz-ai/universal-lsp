@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <stop_token>
+#include <string>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -26,9 +27,10 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const Conte
                                                    const DocView& view, const Cursor& cursor,
                                                    const std::stop_token& stop);
 
-/// The file that each import of the document is of, kNone where that is none of the workspace: the
-/// module's, or of `from . import till` the one of `till`.
-std::vector<std::uint32_t> python_files(const Context& ctx, const FileFacts& facts);
+/// The path of the file that each import of the document is of, "" where that is none of the
+/// workspace: the module's, or of `from . import till` the one of `till`.
+std::vector<std::string> python_files(Service& service, const Context& ctx, const DocView& view,
+                                      const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

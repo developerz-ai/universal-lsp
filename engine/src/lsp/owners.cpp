@@ -1,14 +1,15 @@
 #include "lsp/owners.hpp"
 
+#include "engine/core/error.hpp"
 #include "engine/index/queries.hpp"
-#include "index/name_subject.hpp"
-#include "lsp/imported.hpp"
-#include "lsp/type_imports.hpp"
+#include "lsp/import_names.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <set>
 #include <span>
+#include <string>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -18,98 +19,8 @@ using analysis::extract::DefKind;
 using analysis::extract::UnseenNames;
 using analysis::graph::EdgeKind;
 
-constexpr std::string_view kSeparators = ".:\\";
-
 bool function_kind(DefKind kind) {
     return analysis::extract::callable(kind);
-}
-
-/// The last name of `path`, which loses it: `Store` of `shop::Store`.
-std::string_view take_last(std::string_view& path) {
-    const auto at = path.find_last_of(kSeparators); // npos + 1 is 0
-    const auto name = path.substr(at + 1);
-    path = at == std::string_view::npos ? std::string_view{} : path.substr(0, at);
-    while (!path.empty() && kSeparators.find(path.back()) != std::string_view::npos) {
-        path.remove_suffix(1);
-    }
-    return name;
-}
-
-std::string_view directory(std::string_view path) {
-    const auto slash = path.rfind('/');
-    return slash == std::string_view::npos ? std::string_view{} : path.substr(0, slash);
-}
-
-/// The name of a module's file, or of its directory where the file only stands for it.
-bool module_file(std::string_view path, std::string_view name) {
-    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
-    return file.substr(0, file.find('.')) == name ||
-           directory(path).substr(directory(path).rfind('/') + 1) == name;
-}
-
-/// Import `i` of `facts` that binds `name`, and what its module calls it (empty: the
-/// name is the module). nullopt: none does.
-struct Bound {
-    std::uint32_t import = 0;
-    std::string_view original;
-};
-
-std::optional<Bound> binding(const FileFacts& facts, std::string_view name) {
-    const auto& imports = facts.imports;
-    for (std::uint32_t i = 0; i < imports.spec.size(); ++i) {
-        for (auto b = imports.first_bound[i]; b < imports.first_bound[i] + imports.bound_count[i];
-             ++b) {
-            if (facts.str(imports.bound_names[b]) == name) {
-                const auto original = b < imports.exported_names.size()
-                                          ? facts.str(imports.exported_names[b])
-                                          : std::string_view{};
-                return Bound{i, original == analysis::extract::kWholeModule ? std::string_view{}
-                                                                            : original};
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-/// The imports of `facts` that bind `name`, one for each way of saying where it is from:
-/// `from fast import Till`, and further down `from slow import Till`. A jump tells which of them a
-/// place has (imported_python.cpp), and from the name alone nobody can. Rust's `use super::Till` in
-/// `mod tests` is the one above again.
-std::vector<std::uint32_t> givers(const FileFacts& facts, std::string_view name) {
-    const auto& imports = facts.imports;
-    std::set<std::pair<std::string_view, std::string_view>> known;
-    std::vector<std::uint32_t> out;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        for (auto b = imports.first_bound[i]; b < imports.first_bound[i] + imports.bound_count[i];
-             ++b) {
-            const auto original = b < imports.exported_names.size()
-                                      ? facts.str(imports.exported_names[b])
-                                      : std::string_view{};
-            if (facts.str(imports.bound_names[b]) == name &&
-                known.emplace(facts.str(imports.spec[i]), original).second) {
-                out.push_back(i);
-            }
-        }
-    }
-    if (facts.language == "rust" && out.size() > 1) {
-        out.resize(1);
-    }
-    return out;
-}
-
-/// Whether the text of the buffer `from` that was indexed takes `name` from where import `bound`
-/// of it does: the edges say what that is.
-bool stands(const indexer::IndexSnapshot& snap, const Source& from, std::string_view name,
-            const Bound& bound) {
-    if (!from.file || snap.files()[*from.file]->is_config()) {
-        return false;
-    }
-    const auto& record = *snap.files()[*from.file];
-    const FileFacts& indexed = record.extracted->surface();
-    const auto was = binding(indexed, name);
-    return was && was->original == bound.original &&
-           indexed.str(indexed.imports.spec[was->import]) ==
-               from.facts->str(from.facts->imports.spec[bound.import]);
 }
 
 } // namespace
@@ -178,41 +89,6 @@ std::optional<Declared> Owners::declared(const Symbol& symbol) {
     return Declared{{&symbol.view->facts(stop_), file, symbol.view}, symbol.def};
 }
 
-std::vector<Symbol> Owners::taken(const Source& from, std::uint32_t import, std::string_view name) {
-    const FileFacts& facts = *from.facts;
-    Context ctx = ctx_;
-    if (from.view != here_.view) {
-        if (!from.file) {
-            return {};
-        }
-        ctx.file = from.file;
-        ctx.relative = ctx_.snap->files()[*from.file]->path;
-    }
-    std::vector<Symbol> out;
-    if (indexer::says_whole_names(facts.language)) {
-        for (const Row row : indexer::named_whole(*ctx.snap, name, facts.language,
-                                                  facts.str(facts.imports.spec[import]))) {
-            out.push_back(symbol_for_row(service_, ctx.folder, ctx.snap, row, true, stop_));
-        }
-        return out;
-    }
-    // Where the statement writes the name; the module may be called so too.
-    const std::string_view text = from.view->text();
-    const auto range = facts.imports.range[import].bytes;
-    for (auto at = text.find(name, range.begin); at < range.end && out.empty();
-         at = text.find(name, at + 1)) {
-        const auto begin = static_cast<std::uint32_t>(at);
-        const Cursor cursor{Cursor::Kind::word,
-                            kNone,
-                            std::string(name),
-                            begin,
-                            begin + static_cast<std::uint32_t>(name.size()),
-                            kNone};
-        out = imported(service_, ctx, *from.view, cursor, stop_).value_or(std::vector<Symbol>{});
-    }
-    return out;
-}
-
 std::optional<Declared> Owners::around(const Source& in, std::uint32_t def) {
     while (def != kNone && !type_kind(in.facts->defs.kind[def])) {
         def = in.facts->defs.parent[def];
@@ -249,7 +125,20 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
     if (!ctx_.snap) {
         return std::nullopt;
     }
-    const auto bound = binding(facts, name);
+    if (name != path && rewritten(from)) {
+        const auto first = first_of(path);
+        if (auto its = behind_import(first, path, from, wanted)) {
+            return its;
+        }
+        const auto& names = facts.defs.name;
+        if (binding(facts, first) &&
+            (binding(facts, name) ||
+             std::ranges::any_of(names, [&](auto each) { return facts.str(each) == name; }))) {
+            return std::nullopt; // the edges may be of that one: a `Till` beside `shop.Till`
+        }
+    }
+    // Of a name that stands alone: `Till` of `shop.Till` is what `shop` has.
+    const auto bound = name == path ? binding(facts, name) : std::nullopt;
     // What each of `imports` takes, where that is one alone.
     const auto taken_by =
         [&, spelled = name](std::span<const std::uint32_t> imports) -> std::optional<Declared> {
@@ -328,7 +217,7 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
             return taken_by(std::span(&bound->import, 1));
         }
         // `shop.Till` behind `import * as shop`.
-        const auto first = path.substr(0, path.find_first_of(kSeparators));
+        const auto first = first_of(path);
         for (auto& each : first == path ? std::vector<Declared>{} : exported(first, from)) {
             if (each.name() == name && wanted(each.kind())) {
                 return std::move(each);
@@ -347,6 +236,9 @@ std::optional<Declared> Owners::function(std::string_view name, const Source& fr
 }
 
 std::vector<Declared> Owners::members(const Declared& owner) {
+    if (stop_.stop_requested()) { // whoever walks a line of types comes here for each
+        throw core::Cancelled("lsp::Owners::members", "stopped while types were read", "none");
+    }
     std::vector<Declared> out;
     const auto* language_rules = rules(owner.in);
     const std::string prefix = std::string(owner.qualified()) +
@@ -369,15 +261,24 @@ std::vector<Declared> Owners::members(const Declared& owner) {
                                                   : language_rules->receivers.unseen_names;
     const bool spread = language_rules != nullptr && (language_rules->receivers.directory_package ||
                                                       unseen == UnseenNames::namespace_);
-    if (!spread || !ctx_.snap || !owner.in.file) {
+    const auto there = spread && ctx_.snap ? written_in(owner.in) : std::nullopt;
+    if (!there) {
         return out;
     }
     const auto& files = ctx_.snap->files();
-    const auto package = directory(files[*owner.in.file]->path);
+    const auto package = directory_of(there->relative);
     for (std::uint32_t f = 0; f < files.size(); ++f) {
-        if (f != *owner.in.file && !files[f]->is_config() && directory(files[f]->path) == package &&
+        if (owner.in.file != f && !files[f]->is_config() &&
+            directory_of(files[f]->path) == package &&
             files[f]->extracted->summary().language == owner.in.facts->language) {
             add(source(f));
+        }
+    }
+    for (const auto& document : unsaved_documents(service_, ctx_.folder, *ctx_.snap)) {
+        const bool its_own = document.relative == there->relative;
+        if (!document.file && !its_own && directory_of(document.relative) == package &&
+            document.view->language()->id() == owner.in.facts->language) {
+            add({&document.view->facts(stop_), std::nullopt, document.view});
         }
     }
     return out;
@@ -416,62 +317,6 @@ Symbol Owners::symbol(const Declared& found) {
         return symbol_for_row(service_, ctx_.folder, ctx_.snap, row, true, stop_);
     }
     return {ctx_.folder, nullptr, kNoRow, in.view, found.def, true, std::string(found.name())};
-}
-
-std::vector<Declared> Owners::exported(std::string_view name, const Source& from) {
-    std::vector<Declared> out;
-    const auto bound = binding(*from.facts, name);
-    if (!bound || !bound->original.empty() || !ctx_.snap || !from.file) {
-        return out;
-    }
-    // The files that import reaches: `store.py`, `store/index.ts`, `store/*.go`.
-    const auto& snap = *ctx_.snap;
-    std::string_view spec = from.facts->str(from.facts->imports.spec[bound->import]);
-    const auto dot = spec.rfind('.');
-    if (const auto slash = spec.rfind('/');
-        slash != std::string_view::npos && dot != std::string_view::npos && dot > slash + 1) {
-        spec = spec.substr(0, dot); // `./store.js`
-    }
-    const auto module = spec.substr(spec.find_last_of("/.:\\") + 1); // npos + 1 is 0
-    std::set<std::uint32_t> files;
-    std::set<std::string_view> directories;
-    const auto given = rewritten(from) ? givers(*from.facts, name) : std::vector<std::uint32_t>{};
-    if (given.size() > 1 || (from.view != nullptr && !stands(snap, from, name, *bound))) {
-        for (const auto import : given) {
-            for (const Symbol& each : taken(from, import, name)) {
-                if (each.module != kNone) {
-                    files.insert(each.module);
-                    directories.insert(directory(snap.files()[each.module]->path));
-                }
-            }
-        }
-    } else {
-        for (const auto& edge : snap.graph().out(snap.file_node(*from.file))) {
-            const auto file = snap.graph().ref(edge.node).file;
-            const std::string_view path = snap.files()[file]->path;
-            if (edge.kind == EdgeKind::imports && indexer::certain(edge) &&
-                module_file(path, module)) {
-                files.insert(file);
-                directories.insert(directory(path));
-            }
-        }
-    }
-    const auto* language_rules = rules(from);
-    const bool package = language_rules != nullptr && language_rules->receivers.directory_package;
-    if (files.empty() || directories.size() > 1 || (files.size() > 1 && !package)) {
-        return out;
-    }
-    for (const auto file : files) {
-        const Source in = source(file);
-        for (std::uint32_t d = 0; d < in.facts->defs.size(); ++d) {
-            const auto kind = in.facts->defs.kind[d];
-            if (in.facts->defs.parent[d] == kNone && kind != DefKind::section &&
-                kind != DefKind::route && kind != DefKind::method) {
-                out.push_back({in, d});
-            }
-        }
-    }
-    return out;
 }
 
 } // namespace ulsp::lsp::detail

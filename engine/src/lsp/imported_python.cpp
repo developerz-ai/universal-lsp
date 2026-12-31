@@ -4,7 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/resolve/python_bound.hpp"
-#include "engine/index/python_files.hpp"
+#include "lsp/files_now.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -56,14 +56,24 @@ std::optional<std::uint32_t> module_at(const indexer::IndexSnapshot& snap,
     return std::nullopt;
 }
 
-/// The modules as an editor goes to them. No program runs a stub, and the index has no import at
-/// one; of a module that has nothing else here it is where a jump leads.
+/// The modules as an editor has them: what its open documents say, those with no file too, and of
+/// the rest what was indexed. No program runs a stub, and the index has no import at one; of a
+/// module that has nothing else here it is where a jump leads.
 class Modules final : public PythonModules {
 public:
-    Modules(const indexer::IndexSnapshot& snap, std::uint32_t own, const FileFacts& facts)
-        : snap_(snap), files_(snap, own, facts) {}
+    /// For the document of `ctx`, whose text says `facts`: it may be a copy of the one that is
+    /// open. All of them outlive this.
+    Modules(Service& service, const Context& ctx, const FileFacts& facts,
+            const std::stop_token& stop)
+        : files_(service, ctx, stop), own_(files_.at(ctx.relative)), facts_(facts) {}
 
-    const FileFacts* facts(std::uint32_t file) override { return files_.facts(file); }
+    /// The number of the document; nullopt: it was closed.
+    std::optional<std::uint32_t> own() const { return own_; }
+
+    const FileFacts* facts(std::uint32_t file) override {
+        const auto* its = file == own_ ? &facts_ : files_.facts(file);
+        return its != nullptr && its->language == "python" ? its : nullptr;
+    }
 
     std::string_view path(std::uint32_t file) override { return files_.path(file); }
 
@@ -71,13 +81,16 @@ public:
         if (const auto file = files_.at(path)) {
             return file;
         }
-        const auto file = module_at(snap_, std::string(module_path(path)));
-        return file && snap_.files()[*file]->path == std::string(path) + "i" ? file : std::nullopt;
+        const auto file = module_at(files_.snap(), std::string(module_path(path)));
+        return file && files_.path(*file) == std::string(path) + "i" ? file : std::nullopt;
     }
 
+    FilesNow& files() { return files_; }
+
 private:
-    const indexer::IndexSnapshot& snap_;
-    indexer::PythonFiles files_;
+    FilesNow files_;
+    std::optional<std::uint32_t> own_;
+    const FileFacts& facts_;
 };
 
 Symbol whole(const Context& ctx, std::uint32_t file) {
@@ -203,13 +216,14 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     }
     const Context ctx = context_of(service, view, stop);
     std::vector<Symbol> out;
-    if (!ctx.snap || !ctx.folder || !ctx.file) {
+    if (!ctx.snap || !ctx.folder) {
         return out;
     }
-    Modules modules(*ctx.snap, *ctx.file, view.facts(stop));
+    Modules modules(service, ctx, view.facts(stop), stop);
     const auto spec = from ? module_of(view, statement) : std::string(text_of(view, path));
-    const auto files = modules.called(*ctx.file, spec);
-    if (files.empty()) {
+    const auto files =
+        modules.own() ? modules.called(*modules.own(), spec) : std::vector<std::uint32_t>{};
+    if (files.empty() || !modules.files().indexed(files.front())) {
         return out;
     }
     const auto file = files.front();
@@ -224,26 +238,32 @@ std::optional<std::vector<Symbol>> python_module(Service& service, const DocView
     return out;
 }
 
-std::vector<std::uint32_t> python_files(const Context& ctx, const FileFacts& facts) {
+std::vector<std::string> python_files(Service& service, const Context& ctx, const DocView& view,
+                                      const std::stop_token& stop) {
+    const FileFacts& facts = view.facts(stop);
     const auto& imports = facts.imports;
-    std::vector<std::uint32_t> out(imports.size(), kNone);
-    if (!ctx.snap || !ctx.file) {
+    std::vector<std::string> out(imports.size());
+    if (!ctx.snap || !ctx.folder) {
         return out;
     }
-    Modules modules(*ctx.snap, *ctx.file, facts);
+    Modules modules(service, ctx, facts, stop);
+    const auto own = modules.own();
+    if (!own) {
+        return out;
+    }
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
         const auto spec = facts.str(imports.spec[i]);
         const bool package = spec.find_first_not_of('.') == std::string_view::npos;
         if (package && imports.bound_count[i] == 1) {
             const auto name = facts.str(imports.exported_names[imports.first_bound[i]]);
-            const auto its = python_taken(modules, *ctx.file, i, name);
+            const auto its = python_taken(modules, *own, i, name);
             if (its.defs.empty() && its.modules.size() == 1) {
-                out[i] = its.modules.front();
+                out[i] = modules.path(its.modules.front());
                 continue;
             }
         }
-        if (const auto files = modules.called(*ctx.file, spec); !files.empty()) {
-            out[i] = files.front();
+        if (const auto files = modules.called(*own, spec); !files.empty()) {
+            out[i] = modules.path(files.front());
         }
     }
     return out;
@@ -254,28 +274,33 @@ std::optional<std::vector<Symbol>> python_imported(Service& service, const Conte
                                                    const std::stop_token& stop) {
     const auto tree = view.tree();
     const auto name = tree ? name_at(tree, cursor.begin, cursor.end) : TSNode{};
-    if (ts_node_is_null(name) || !ctx.snap || !ctx.folder || !ctx.file) {
+    if (ts_node_is_null(name) || !ctx.snap || !ctx.folder) {
         return std::nullopt;
     }
     const FileFacts& facts = view.facts(stop);
-    Modules modules(*ctx.snap, *ctx.file, facts);
+    Modules modules(service, ctx, facts, stop);
+    const auto own = modules.own();
+    if (!own) {
+        return std::nullopt;
+    }
     const auto in_statement = listed(view, name);
-    const auto has =
-        in_statement ? taken_at(modules, facts, *ctx.file, ts_node_start_byte(name), *in_statement)
-                     : bound(modules, facts, *ctx.file, view, name);
+    const auto has = in_statement
+                         ? taken_at(modules, facts, *own, ts_node_start_byte(name), *in_statement)
+                         : bound(modules, facts, *own, view, name);
     std::vector<Symbol> found;
     for (const auto [file, def] : has.defs) {
-        const auto* its = modules.facts(file);
-        const auto row = its == nullptr      ? kNoRow
-                         : file == *ctx.file ? indexed_row(*ctx.snap, file, view, def, stop)
-                                             : indexed_row(*ctx.snap, file, *its, def);
-        if (row != kNoRow) {
+        if (file != *own) {
+            found.push_back(modules.files().symbol(file, def, has.one()));
+        } else if (const auto row =
+                       ctx.file ? indexed_row(*ctx.snap, file, view, def, stop) : kNoRow;
+                   row != kNoRow) { // the document says itself what only it has
             found.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, has.one(), stop));
         }
     }
     for (const auto file : has.modules) {
         // What the package says it is comes before the file of the name, which nothing there runs.
-        if (std::ranges::find(has.perhaps, file) == has.perhaps.end()) {
+        if (modules.files().indexed(file) &&
+            std::ranges::find(has.perhaps, file) == has.perhaps.end()) {
             found.push_back(whole(ctx, file));
             found.back().certain = has.one();
         }

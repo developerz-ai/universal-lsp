@@ -104,8 +104,11 @@ TEST_F(LspInSight, OfAnotherTypeIsNotTheOneInSightOfPython) {
                          "        return 0\n\n    def turn(self, other: Two):\n"
                          "        return other.veer()\n\n    def own(self):\n"
                          "        return self.veer()\n");
-    refused_for(spot("bay/new.py", "veer"), "bay/new.py:9");
-    refused_for(spot("bay/two.py", "veer"), "bay/new.py:9");
+    EXPECT_EQ(renamed(spot("bay/new.py", "veer")), places("bay/new.py", {0, 2}))
+        << refusal(spot("bay/new.py", "veer"));
+    EXPECT_EQ(renamed(spot("bay/two.py", "veer")),
+              (Places{spot("bay/new.py", "veer", 1), spot("bay/two.py", "veer")}))
+        << refusal(spot("bay/two.py", "veer"));
 }
 
 // Nobody knows what `other` is: no answer calls it proven, and no rename goes past it in silence.

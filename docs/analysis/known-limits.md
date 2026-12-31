@@ -777,7 +777,8 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
 - **In a buffer that is not saved, an import that was typed since is followed in TypeScript,
   JavaScript and Python**, and in Java, Kotlin, Scala, C#, PHP and Elixir, whose imports say whole
   names. In another language the hierarchies and completion have what it brings once it is saved, and
-  document links go by the imports that the saved text has too.
+  document links go by the imports that the saved text has too, so a file that was never saved has
+  none.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
 - **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one

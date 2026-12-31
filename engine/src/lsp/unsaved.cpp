@@ -444,4 +444,15 @@ void hold_in_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
     }
 }
 
+void hold_to_value(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
+    if (ask.indexed) {
+        return;
+    }
+    found = proven_by_text(ask, cursor);
+    if (auto member = found.empty() ? member_meant(ask, cursor) : std::nullopt) {
+        found.push_back(std::move(member->symbol));
+        found.back().certain = false; // so the type says; the index has not looked
+    }
+}
+
 } // namespace ulsp::lsp::detail

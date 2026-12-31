@@ -203,12 +203,12 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
     return out;
 }
 
-std::optional<std::vector<std::uint32_t>> imported_files(Service& service, const Context& ctx,
-                                                         const DocView& view,
-                                                         const std::stop_token& stop) {
+std::optional<std::vector<std::string>> imported_files(Service& service, const Context& ctx,
+                                                       const DocView& view,
+                                                       const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     if (facts.language == "python") {
-        return python_files(ctx, facts);
+        return python_files(service, ctx, view, stop);
     }
     if (!script(facts.language)) {
         return std::nullopt;

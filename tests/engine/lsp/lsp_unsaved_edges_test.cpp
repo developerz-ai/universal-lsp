@@ -230,6 +230,15 @@ TEST_F(LspUnsavedEdges, AValueHasTheMembersOfATypeThatIsImportedAnew) {
     EXPECT_TRUE(offered("cove/use.py", "    o.").contains("drop"));
 }
 
+// A saved file has no guess for such a name, and what the text proves is none.
+TEST_F(LspUnsavedEdges, AMemberThatIsWrittenAnewInPythonHasADefinition) {
+    edit("cove/use.py", "from", "from cove.b import Other\nfrom");
+    edit("cove/use.py", "def run():\n",
+         "def three(o: Other, any):\n    o.drop()\n    any.drop()\n\n\ndef run():\n");
+    EXPECT_EQ(jump(spot("cove/use.py", "drop")), Places{spot("cove/b.py", "drop")});
+    EXPECT_EQ(jump(spot("cove/use.py", "drop", 1)), Places{});
+}
+
 TEST_F(LspUnsavedEdges, AnInstanceHasTheMembersOfTheBaseItIsBuiltOnNow) {
     edit("bay/use.ts", "import", "import { Other } from './b';\nimport");
     edit("bay/use.ts", "other: any) {\n  return other;", "other: Mine) {\n  other.");

@@ -51,7 +51,7 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
     const Context ctx = context_of(service, *view, context.stop());
-    if (!ctx.snap || !ctx.file) {
+    if (!ctx.snap) {
         return list;
     }
     const indexer::IndexSnapshot& snap = *ctx.snap;
@@ -67,11 +67,14 @@ rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr&
     };
     if (const auto files = imported_files(service, ctx, *view, context.stop())) {
         for (std::uint32_t i = 0; i < files->size(); ++i) {
-            if (const auto file = (*files)[i]; file != kNone) {
-                link(i, snap.files()[file]->path);
+            if (!(*files)[i].empty()) {
+                link(i, (*files)[i]);
             }
         }
         return list;
+    }
+    if (!ctx.file) {
+        return list; // it was never indexed: no edge is of it
     }
     // By the edges of the text that was indexed, as far as the import says the same path.
     std::vector<std::string> targets;

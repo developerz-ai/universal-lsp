@@ -80,6 +80,12 @@ private:
     using Wanted = bool (*)(analysis::extract::DefKind);
 
     std::optional<Declared> lookup(std::string_view path, const Source& from, Wanted wanted);
+    /// The one that `path` means by its first name, `first`, which an import of `from` binds:
+    /// `shop.Till` behind `import * as shop`.
+    std::optional<Declared> behind_import(std::string_view first, std::string_view path,
+                                          const Source& from, Wanted wanted);
+    /// The context of what `from` writes; nullopt: it is in no folder. With a snapshot.
+    std::optional<Context> written_in(const Source& from) const;
     /// What the import statement `import` of the buffer `from` binds to `name`.
     std::vector<Symbol> taken(const Source& from, std::uint32_t import, std::string_view name);
     std::optional<Declared> declared(const Symbol& symbol);

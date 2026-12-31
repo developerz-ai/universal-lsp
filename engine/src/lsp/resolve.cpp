@@ -182,7 +182,9 @@ std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
     if (out.empty()) {
         const auto tree =
             facts.language == "python" ? ask.view->tree() : analysis::parse::TreeHandle{};
-        if (!python_attribute_selector(cursor_node(tree, cursor))) {
+        if (python_attribute_selector(cursor_node(tree, cursor))) {
+            hold_to_value(ask, cursor, out);
+        } else {
             for (const auto d : ask.view->declared(ask.stop).called(cursor.name)) {
                 if (visible_from(facts, d, cursor.enclosing) && seen_at(facts, d, cursor.begin)) {
                     out.push_back(ask.symbol(d, true, cursor.name));

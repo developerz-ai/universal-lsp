@@ -197,6 +197,12 @@ inline Link link_new(const fs::path& root, const fs::path& from, const fs::path&
     }
 }
 
+/// Nothing: only to take the name away says there whether that is allowed, and of a file that
+/// somebody has open it is not for now, which keeps no move from being made. It is told afterwards.
+inline std::error_code leave_refused(const fs::path& /*path*/) {
+    return {};
+}
+
 /// Windows writes a name when it is made, or never says so.
 inline void settle_names(const fs::path& /*directory*/) {}
 

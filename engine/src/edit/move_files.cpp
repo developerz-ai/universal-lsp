@@ -354,6 +354,7 @@ private:
                                                {move.from, move.before}, wait_);
                 if (taken.left) {
                     out_.left.push_back(std::move(*taken.left));
+                    leave_record(i); // whose it is, for the same call
                 }
             } else if (how_[i] == How::renamed) {
                 if (const auto refused = detail::move_new(root_, move.to, move.from)) {

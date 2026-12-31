@@ -102,12 +102,17 @@ render::Frame unfinished_move(const fs::path& root, const std::string& target,
     } else {
         const bool drifted =
             std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);
-        f.status = drifted ? "refused" : "error";
-        f.summary = target + ": nothing was written: " + done.blocked.front().problem;
+        const bool undone = done.left.empty(); // else a new file is there, or is out of its place
+        f.status = drifted && undone ? "refused" : "error";
+        f.summary =
+            target +
+            (undone ? ": nothing was written: " : ": not made, and not all of it is undone: ") +
+            done.blocked.front().problem;
         f.body = first_of(done.blocked.size(), [&](std::size_t i) {
             return "cause: " + done.blocked[i].problem + "\nfix: " + done.blocked[i].fix + "\n";
         });
-        f.body += "retry: after the fix, same call\n";
+        f.body += std::string("retry: after the fix, ") + (undone ? "" : "settle, then the ") +
+                  "same call\n";
     }
     say_what_stays(f, root, done);
     f.next.push_back({"settle", {}});

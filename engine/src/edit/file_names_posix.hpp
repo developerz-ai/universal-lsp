@@ -102,6 +102,27 @@ inline std::error_code set_mode(const fs::path& root, const fs::path& dir, fs::p
     return {};
 }
 
+/// Why this account cannot take the file `path` out of its directory; no error: nothing is known
+/// that would keep it. The mode of the file says nothing of that.
+inline std::error_code leave_refused(const fs::path& path) {
+    const auto dir = path.parent_path();
+    if (::access(dir.c_str(), W_OK | X_OK) != 0) {
+        const bool refused = errno == EACCES || errno == EPERM || errno == EROFS;
+        return refused ? std::error_code{errno, std::system_category()} : std::error_code{};
+    }
+
+    struct stat in {};
+
+    struct stat file {};
+
+    // In a directory like /tmp everybody takes out their own.
+    const auto self = ::geteuid();
+    const bool others = self != 0 && ::stat(dir.c_str(), &in) == 0 && (in.st_mode & S_ISVTX) != 0 &&
+                        in.st_uid != self && ::lstat(path.c_str(), &file) == 0 &&
+                        file.st_uid != self;
+    return others ? std::error_code{EPERM, std::system_category()} : std::error_code{};
+}
+
 /// Whether a call was refused because this file can have no second name here.
 inline bool is_no_link(int error) {
     switch (error) {

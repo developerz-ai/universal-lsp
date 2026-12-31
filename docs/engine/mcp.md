@@ -976,6 +976,8 @@ Refused, with the reason and nothing written:
 - a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
   would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
   `a.ts.`);
+- a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
+  come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
   macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
@@ -1014,7 +1016,8 @@ same call goes on from there.
   no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
   anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
-  not, for somebody had written to it.
+  not, for somebody had written to it. The summary says `not made, and not all of it is undone` then, and
+  `nothing was written` only where that is so. The same call goes on from such a file.
 - **Somebody else moves or removes the old file while the call is at work**, another server or `git mv`: the
   summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
   file is found at another place too, or the new one is gone as well, the status is `error`: which place is

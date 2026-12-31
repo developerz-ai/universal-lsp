@@ -49,9 +49,9 @@ std::string respell(const Respelling& name);
 struct Target {
     enum class Is : std::uint8_t {
         nothing,
-        done,      // the old file by a name of its own, or the new one of a call that was stopped
-        respelled, // the old file itself, by another spelling
-        in_the_way,
+        done,       // the old file by a name of its own, or the new one of a call that was stopped
+        respelled,  // the old file itself, by another spelling
+        in_the_way, // or the old file cannot leave its place
     };
 
     Is is = Is::nothing;

@@ -72,4 +72,28 @@ TEST_F(EngineMcpMoveOutcome, AnOldFileThatSomebodyElseRemovedIsSaid) {
     EXPECT_EQ(f.body.find("cause: "), std::string::npos) << f.body;
 }
 
+/// The answer to a move of both files that was blocked by the first.
+Frame blocked(const fs::path& root, const std::vector<FileMove>& moves, MoveOutcome done,
+              bool drifted) {
+    done.blocked = {{0, "the disk is gone", "none", drifted}};
+    return ulsp::mcp::detail::unfinished_move(root, "src → lib", done, moves, {});
+}
+
+TEST_F(EngineMcpMoveOutcome, NothingWasWrittenIsSaidOnlyWhereThatIsSo) {
+    for (const bool drifted : {false, true}) {
+        const auto none = blocked(root_, moves_, {}, drifted);
+        EXPECT_EQ(none.status, drifted ? "refused" : "error");
+        EXPECT_EQ(none.summary, "src → lib: nothing was written: the disk is gone");
+        MoveOutcome done;
+        done.left = {{root_ / "lib/a.ts", "Input/output error"}};
+        const auto some = blocked(root_, moves_, done, drifted);
+        EXPECT_EQ(some.status, "error");
+        EXPECT_EQ(some.summary, "src → lib: not made, and not all of it is undone: the disk is "
+                                "gone; 1 path could not go");
+        EXPECT_NE(some.body.find("still there (1):\n- lib/a.ts  Input/output error\n"),
+                  std::string::npos)
+            << some.body;
+    }
+}
+
 } // namespace

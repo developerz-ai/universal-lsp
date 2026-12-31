@@ -138,8 +138,9 @@ is written there now. All else stays, and the answer names it: one without a rec
 whose file was deleted or saved since, one with something else in it, one whose text was half written when the
 machine stopped and that nobody writes again. What a later step needs as a proof is kept: `n` while `T` is
 there, `o` until it is put back or proven. A move that could not take an old name away (Windows, a file that
-somebody has open), or stopped with importers that could not go back, leaves `n` on purpose, for the same
-call to go on by.
+somebody has open), or stopped with importers that could not go back or a new file that could not be taken
+back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before
+anything is written where the system tells it: of a directory that is read-only, on Linux and macOS.
 
 What stays is named by every answer to a `rename` of a path there, one that refuses and one that only shows
 the plan too (`LeftStagings`): a call that was killed right behind a swap has the last save of an importer

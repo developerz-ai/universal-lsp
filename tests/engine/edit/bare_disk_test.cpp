@@ -2,6 +2,7 @@
 // is there. The kernel is told to refuse the call, as it does for FAT and for exFAT on macOS. And
 // one below a directory that somebody replaces by a link while it is made.
 #include "edit_files.hpp"
+#include "engine/core/error.hpp"
 #include "engine/edit/move_files.hpp"
 #include "linux_process.hpp"
 #include "stopped_calls.hpp"
@@ -126,21 +127,28 @@ TEST_F(EngineBareDisk, AnOldFileWhoseDirectoryIsElsewhereByNowStays) {
 /// What a disk cannot do.
 enum class Lacks : std::uint8_t { links, exclusive_renames, both };
 
-/// Runs `body` in a process of its own whose kernel says that the disk cannot do it: what `body`
-/// answers, or nullopt where that cannot be had.
-std::optional<bool> where(Lacks lacks, const std::function<bool()>& body) {
+/// What `body` answers in a process of its own, for which `ready` was done; nullopt: it was not.
+std::optional<bool> in_a_process(const std::function<bool()>& ready,
+                                 const std::function<bool()>& body) {
     constexpr int cannot = 77;
     const auto child = ::fork();
     if (child == 0) {
-        const bool ready =
-            (lacks == Lacks::exclusive_renames || ulsp::test::refuse(SYS_linkat, EPERM)) &&
-            (lacks == Lacks::links || ulsp::test::refuse(SYS_renameat2, EINVAL));
-        ::_exit(!ready ? cannot : body() ? 0 : 1);
+        ::_exit(!ready() ? cannot : body() ? 0 : 1);
     }
     int status = 0;
     EXPECT_EQ(::waitpid(child, &status, 0), child);
     EXPECT_TRUE(WIFEXITED(status));
     return WEXITSTATUS(status) == cannot ? std::nullopt : std::optional(WEXITSTATUS(status) == 0);
+}
+
+/// Runs `body` where the kernel says that the disk cannot do it.
+std::optional<bool> where(Lacks lacks, const std::function<bool()>& body) {
+    return in_a_process(
+        [lacks] {
+            return (lacks == Lacks::exclusive_renames || ulsp::test::refuse(SYS_linkat, EPERM)) &&
+                   (lacks == Lacks::links || ulsp::test::refuse(SYS_renameat2, EINVAL));
+        },
+        body);
 }
 
 /// Whether it was refused in words that say what to do.
@@ -245,6 +253,32 @@ TEST_F(EngineBareDisk, WhatWasRenamedGoesBack) {
     EXPECT_TRUE(*back);
     EXPECT_TRUE(fs::equivalent(at("src/dev.log"), at("other.log")));
     expect_untouched();
+}
+
+// The importer could not be written, and then nothing could be made beside the new file either. It
+// stays, and the same call has to know it for its own: else it is in the way for good.
+TEST_F(EngineBareDisk, ANewFileThatCouldNotBeTakenBackIsGoneOnWith) {
+    const auto gone_bad = [] { return ulsp::test::refuse(SYS_mkdirat, EIO); };
+    SKIP_IF_NOT_HAD(in_a_process(gone_bad, [] { return true; }));
+    const std::vector<FileMove> one{
+        {at("src/till.ts"), at("lib/till.ts"), "export {}\n", "export { }\n"}};
+    const auto stopped = in_a_process(
+        [] { return true; },
+        [&] {
+            const auto out = move_files(dir_.path(), one, user(), {}, [&](const fs::path& path) {
+                if (path == at("app/main.ts") && gone_bad()) {
+                    throw ulsp::core::IoError("test", "the disk is gone", "none");
+                }
+            });
+            return !out.moved && out.left.size() == 1 && out.left[0].path == at("lib/till.ts");
+        });
+    EXPECT_EQ(stopped, true);
+    EXPECT_EQ(slurp(at("lib/till.ts")), "export { }\n");
+    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
+    const auto out = move_files(dir_.path(), one, user());
+    EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);
+    EXPECT_FALSE(fs::exists(at("src/till.ts")));
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
 }
 
 #endif

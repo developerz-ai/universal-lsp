@@ -59,9 +59,10 @@ struct MoveProblem {
     std::string fix;
 };
 
-/// What is where `move` goes, or on the way there, and keeps it from being made. Not the new file
-/// that a call which was stopped has a record of, nor the old one itself on a disk where the two
-/// paths are spellings of one.
+/// What is where `move` goes, or on the way there, and keeps it from being made; or that this
+/// account may take nothing out of the directory of the old file, as far as the system says so. Not
+/// the new file that a call which was stopped has a record of, nor the old one itself on a disk
+/// where the two paths are spellings of one.
 std::optional<MoveProblem> in_the_way(const std::filesystem::path& root, const FileMove& move);
 
 struct MoveOutcome {

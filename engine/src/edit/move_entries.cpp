@@ -112,7 +112,10 @@ std::string respell(const Respelling& name) {
                : "the disk keeps the spelling it has: rename it to a third name, and then to this";
 }
 
-Target target_of(const fs::path& root, const FileMove& move) {
+namespace {
+
+/// What is at the new place, or on the way there.
+Target at_new_place(const fs::path& root, const FileMove& move) {
     const auto blocked = [](std::string problem, std::string fix) {
         return Target{Target::Is::in_the_way, {std::move(problem), std::move(fix)}, {}};
     };
@@ -179,6 +182,23 @@ Target target_of(const fs::path& root, const FileMove& move) {
     }
     return blocked(name + " is there already, and nothing is overwritten",
                    "name another path, or move what is there away first");
+}
+
+} // namespace
+
+Target target_of(const fs::path& root, const FileMove& move) {
+    auto target = at_new_place(root, move);
+    if (target.is == Target::Is::nothing || target.is == Target::Is::done) {
+        // Else the move would be made with the old file still there, for everybody to edit.
+        if (const auto refused = leave_refused(move.from)) {
+            return {Target::Is::in_the_way,
+                    {core::path_beneath(root, move.from) +
+                         " cannot be taken out of its directory: " + refused.message(),
+                     "make the directory writable for this account, then make the same call"},
+                    {}};
+        }
+    }
+    return target;
 }
 
 void find_gone(const fs::path& root, std::span<const FileMove> moves,

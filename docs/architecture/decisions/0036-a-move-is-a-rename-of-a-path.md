@@ -168,9 +168,19 @@ inside: killed there, `I` may be in `w` alone, which stays, and is named. And wh
 record (247 characters), the directory has none: what a kill leaves in it stays, and a new file with
 another text is in the way of the next call.
 
+What no system call closes: somebody removes `T` between the look at it and the removal of `F`, or of the
+second name that a kill left it in `n`. None removes one name on condition that another is there. The file is
+gone then, and that is what was asked for: `T` is the file that moved, and removed a moment later it would be
+gone as well. Removed before the look, `F` comes back. Two calls of ours cannot do that to each other: each
+takes its file out of its place before it looks for the other one, so at least one of them misses it and puts
+its own back.
+
 What is not seen: a process in another container or on another machine that works on the same files. Its
-number says nothing here, and its directories may be cleared while it works. By the rule above that costs
-no text: it finds its directory gone, stops, and says what it could not put back.
+number says nothing here, so what it has staged counts as left by a call that was stopped, and may be cleared
+while it works. By the rule above that takes no save: it finds its
+directory gone, stops, and says which file it could not put back, and that one has its new text. To know of
+each other the two would need a lock that the kernel lets go with the process (`flock`), on each staging
+directory for as long as it is in use: a descriptor for each staged file, of which macOS gives 256. Not in 1.7.
 
 ## Consequences
 

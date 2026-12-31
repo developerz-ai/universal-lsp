@@ -1147,7 +1147,8 @@ same call goes on from there.
   that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
   the old one was edited since, the refusal says that it is that, and whether somebody has written to it.
   The name of such a directory ends with the number and the start of the process that made it. While that
-  one runs, nobody else touches it. Without a `/proc` to read (some sandboxes) the number alone counts: if it
+  one runs, nobody else touches it. A process in another container or on another machine is not seen: let one at a
+  time write to a workspace that two of them share. Without a `/proc` to read (some sandboxes) the number alone counts: if it
   is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
   makes the answer a preview again.

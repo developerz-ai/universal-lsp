@@ -140,6 +140,9 @@ set(safety
     ElixirAliasEvidenceReadsEachFileOnce
     JavaIndirectSerializable JavaIndirectSerializableDestination SwiftExtensionConformance
     SwiftCrossFileConformance SwiftCrossFileConformanceDestination
+    SwiftInheritedDescription SwiftCrossFileInheritedDescription SwiftInheritedDescriptionDestination
+    SwiftUnknownSupertypeDescription SwiftUnrelatedInheritedDescription
+    SwiftIndirectExtensionDescription SwiftIndirectExtensionDescriptionDestination
     SwiftEvidenceNeedsNoParsing SwiftOrdinaryLoad)
 set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
     RefusesPythonEntryPoint)

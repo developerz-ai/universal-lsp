@@ -381,11 +381,12 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                     }
                     const auto& other = rec.extracted->facts();
                     for (std::uint32_t r = 0; r < other.refs.size(); ++r) {
-                        if (other.refs.context[r] != RefContext::inherit ||
-                            other.str(other.refs.name[r]) != "CustomStringConvertible") {
+                        if (other.refs.context[r] != RefContext::inherit) {
                             continue;
                         }
                         const auto owner = other.refs.enclosing[r];
+                        // Any supertype can transitively require description, including
+                        // protocols supplied outside the indexed workspace.
                         // A cross-file extension may have no local owner row.
                         // Without a proven owner it cannot exclude this type.
                         if (owner == kNone ||

@@ -2,6 +2,19 @@
 
 ## PR 568 review regressions
 
+The inherited Swift conformance regression reproduced applied renames and deletes
+of `Till.description` through `protocol Named: CustomStringConvertible`, in one
+file and across files. Renaming into `description` and an unknown external
+supertype also applied. The new tests failed before the repair, while the unrelated
+owner control passed (`tmp/dz/swift-red.log`). Both local and workspace hook guards
+now treat any owner supertype as potentially requiring `description`, including
+indirect extension conformance. This deliberately refuses even a harmless protocol
+until its transitive requirements can be ruled out; plain types remain editable.
+The seven regressions and controls join the rehearsal inventory.
+`bin/dev test '^engine_mcp_mutation_test\.'` passed all 110 tests after the repair
+(`tmp/dz/swift-green.log`), checking diagnostic previews, unchanged-byte apply
+refusals and exact ordinary edits. Sanitizers were not run in this round.
+
 The review-round tests reproduced applied renames and deletes of Java `readObject`
 through an indirectly Serializable interface and Swift `description` with conformance
 in another file. Renaming into either hook also applied. The zero-parse-budget Swift

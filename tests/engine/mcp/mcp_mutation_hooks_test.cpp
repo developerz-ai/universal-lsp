@@ -84,6 +84,56 @@ TEST_F(MutationSafety, SwiftDescription) {
           "description", "Till.swift:2", "runtime hook");
 }
 
+TEST_F(MutationSafety, SwiftInheritedDescription) {
+    check({{"Till.swift", "protocol Named: CustomStringConvertible {}\n"
+                          "struct Till: Named {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:3", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftCrossFileInheritedDescription) {
+    check({{"Named.swift", "protocol Named: CustomStringConvertible {}\n"},
+           {"Till.swift", "struct Till: Named {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftInheritedDescriptionDestination) {
+    check({{"Named.swift", "protocol Named: CustomStringConvertible {}\n"},
+           {"Till.swift", "struct Till: Named {\n"
+                          "    var detail: String { \"till\" }\n}\n"}},
+          "detail", "Till.swift:2", "runtime hook", "description", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftUnknownSupertypeDescription) {
+    check({{"Till.swift", "struct Till: ExternalProtocol {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftIndirectExtensionDescription) {
+    check({{"Named.swift", "protocol Named: CustomStringConvertible {}\n"
+                           "extension Till: Named {}\n"},
+           {"Till.swift", "struct Till {\n"
+                          "    var description: String { \"till\" }\n}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftIndirectExtensionDescriptionDestination) {
+    check({{"Named.swift", "protocol Named: CustomStringConvertible {}\n"
+                           "extension Till: Named {}\n"},
+           {"Till.swift", "struct Till {\n"
+                          "    var detail: String { \"till\" }\n}\n"}},
+          "detail", "Till.swift:2", "runtime hook", "description", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftUnrelatedInheritedDescription) {
+    const std::string prefix = "protocol Named: CustomStringConvertible {}\n"
+                               "struct Other: Named {}\nstruct Till {\n";
+    check({{"Till.swift", prefix + "    var description = 0\n}\n"}}, "description", "Till.swift:4",
+          {}, "detail", {{"Till.swift", prefix + "    var detail = 0\n}\n"}}, false);
+}
+
 TEST_F(MutationSafety, SwiftOrdinaryDescription) {
     check({{"Till.swift", "struct Till {\n    var description = 0\n}\n"}}, "description",
           "Till.swift:2", {}, "detail", {{"Till.swift", "struct Till {\n    var detail = 0\n}\n"}},

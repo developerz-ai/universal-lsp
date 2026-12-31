@@ -152,8 +152,9 @@ bool runtime_role(const MutationDefinition& from, std::string_view name) {
             return false;
         }
         for (std::uint32_t r = 0; r < f.refs.size(); ++r) {
-            if (f.refs.context[r] == RefContext::inherit && f.refs.enclosing[r] == owner &&
-                f.str(f.refs.name[r]) == "CustomStringConvertible") {
+            // A supertype can require description through an inherited protocol,
+            // even when its declaration is outside this file or workspace.
+            if (f.refs.context[r] == RefContext::inherit && f.refs.enclosing[r] == owner) {
                 return true;
             }
         }

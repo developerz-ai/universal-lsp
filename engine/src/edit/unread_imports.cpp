@@ -1,6 +1,7 @@
 #include "edit/unread_imports.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 
@@ -18,17 +19,41 @@ std::string_view first_word(std::string_view text) {
         0, static_cast<std::size_t>(std::ranges::find_if_not(text, in_a_word) - text.begin()));
 }
 
-/// What an import calls the file at `path`: `till` for `src/till.ts`, `src/till/index.ts` and
+/// What an include, or the path of a page, calls the file at `path`: `index` for `src/index.h`.
+std::string_view name_alone(std::string_view path) {
+    const auto name = name_of(path);
+    return name.substr(0, name.rfind('.'));
+}
+
+/// What a module's name calls the file at `path`: `till` for `src/till.ts`, `src/till/index.ts` and
 /// Sass's `src/_till.scss`.
 std::string_view called(std::string_view path) {
-    auto name = name_of(path);
-    name = name.substr(0, name.rfind('.'));
+    auto name = name_alone(path);
     if (name == "index" || name == "__init__" || name == "_index") {
         const auto directory = name_of(directory_of(path));
         return directory.empty() ? name : directory;
     }
     name.remove_prefix(name.starts_with('_') ? 1 : 0);
     return name;
+}
+
+/// How many bytes of `text` are the blank that it begins with, one of those that JavaScript takes
+/// between two words; 0: it begins with none.
+std::size_t blank_at(std::string_view text) {
+    if (std::string_view(" \t\r\n\v\f").find(text.front()) != std::string_view::npos) {
+        return 1;
+    }
+    constexpr std::array<std::string_view, 8> wide{"\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\xA8",
+                                                   "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F",
+                                                   "\xE3\x80\x80", "\xEF\xBB\xBF"};
+    for (const auto blank : wide) {
+        if (text.starts_with(blank)) {
+            return blank.size();
+        }
+    }
+    const bool space = text.size() > 2 && text.starts_with("\xE2\x80") && // U+2000 to U+200A
+                       static_cast<unsigned char>(text[2]) <= 0x8AU;
+    return space ? 3 : 0;
 }
 
 /// The string that stands behind `import`, `from` or `require` at the start of `text`, with a
@@ -49,8 +74,8 @@ std::optional<std::string_view> module_behind(std::string_view text) {
                 return text.size() > longest ? std::nullopt : std::optional(std::string_view{});
             }
             text.remove_prefix(end + close.size());
-        } else if (std::string_view(" \t\r\n(").find(text.front()) != std::string_view::npos) {
-            text.remove_prefix(1);
+        } else if (const auto blank = text.front() == '(' ? 1 : blank_at(text); blank != 0) {
+            text.remove_prefix(blank);
         } else {
             break;
         }
@@ -74,8 +99,13 @@ UnreadImports::UnreadImports(const indexer::IndexSnapshot& snap, const Layouts& 
         new_names_.emplace_back(file ? called(move.to) : name_of(move.to));
     }
     for (const auto& file : snap.files()) {
-        if (directory_ && !file->is_config() &&
-            path_after(layouts.moves, file->path) != file->path) {
+        if (file->is_config() || path_after(layouts.moves, file->path) == file->path) {
+            continue;
+        }
+        if (const auto word = first_word(name_alone(file->path)); !word.empty()) {
+            paths_.emplace(word);
+        }
+        if (directory_) {
             words_.emplace(first_word(called(file->path)));
         }
     }
@@ -128,9 +158,9 @@ bool UnreadImports::may_be_in(std::string_view language, const analysis::extract
     if (has_one_of(new_names_)) { // it may lead to what comes there, and led elsewhere
         return true;
     }
-    for (auto rest = text; directory_ && !rest.empty();) {
+    for (auto rest = text; !rest.empty();) {
         const auto word = first_word(rest);
-        if (words_.contains(word)) {
+        if (words_.contains(word) || paths_.contains(word)) {
             return true;
         }
         rest.remove_prefix(word.size() + 1 > rest.size() ? rest.size() : word.size() + 1);

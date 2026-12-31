@@ -252,6 +252,39 @@ TEST_F(EngineMcpMoveRead, ABundleWithALongCommentBeforeTheAlias) {
     expect_all({{"src/main.ts", "import(" + comment + "'./desk');\n" + icon}}, r.text);
 }
 
+// JavaScript takes more for a blank than a space and a line break: here a form feed, a no-break
+// space and an em space.
+TEST_F(EngineMcpMoveRead, ABundleWithAnotherBlankBeforeTheAlias) {
+    const std::string icon = "const icon = \"" + std::string(5000, 'M') + "\";\n";
+    std::map<std::string, std::string> files{
+        {"tsconfig.json", R"({"compilerOptions":{"paths":{"@app/register":["./src/till.ts"]}}})"},
+        {"src/till.ts", kTill}};
+    auto after = files;
+    after.erase("src/till.ts");
+    int made = 0;
+    for (const std::string blank : {"\f", "\xC2\xA0", "\xE2\x80\x83"}) {
+        const auto path = "src/main" + std::to_string(++made) + ".ts";
+        files[path] = "import" + blank + "'@app/register';\n" + icon;
+        after[path] = "import" + blank + "'./desk';\n" + icon;
+    }
+    write_only(files);
+    start();
+    const auto r = move("src/till.ts", "src/desk.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all(after, r.text);
+}
+
+// Nothing in it says `src`, which an import of a module would.
+TEST_F(EngineMcpMoveRead, AHeaderCalledIndexInAFileWithALongLine) {
+    const std::string icon = "\nstatic const char made[] = \"" + std::string(5000, 'M') + "\";\n";
+    write_only(
+        {{"src/index.h", "int till(void);\n"}, {"src/icon.c", "#include \"index.h\"" + icon}});
+    start();
+    const auto r = move("src/index.h", "src/desk.h", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/icon.c", "#include \"desk.h\"" + icon}}, r.text);
+}
+
 // They have nothing of the old name, and would lead to the new one.
 TEST_F(EngineMcpMoveRead, BundlesWhoseImportsTheFileWouldTake) {
     const std::string icon = "\nconst char icon[] = \"" + std::string(5000, 'M') + "\";\n";

@@ -63,8 +63,18 @@ std::optional<std::size_t> climbs(std::string_view code) {
                 before.remove_suffix(1);
             }
             up += whole.ends_with("dirname") ? 1U : 0U;
-        } else if (c >= '2' && c <= '9') { // `dirname(__DIR__, 2)`
-            up += static_cast<std::size_t>(c - '1');
+        } else if (c >= '1' && c <= '9') { // `dirname(__DIR__, 2)`; PHP takes no 0
+            const auto digits = rest.substr(0, rest.find_first_not_of("0123456789"));
+            constexpr std::size_t most = 2; // no path has a hundred directories
+            if (digits.size() > most) {
+                return std::nullopt;
+            }
+            std::size_t levels = 0;
+            for (const char digit : digits) {
+                levels = levels * 10 + static_cast<std::size_t>(digit - '0');
+            }
+            up += levels - 1;
+            rest.remove_prefix(digits.size() - 1);
         } else if (c != ' ' && c != ',') {
             return std::nullopt;
         }

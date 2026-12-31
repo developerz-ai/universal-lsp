@@ -130,6 +130,26 @@ const Doubt kStops[] = {
                                   std::string(5000, 'M') + "\";\n"}},
      .told = {"- app/icon.c:1  #include \"till.h\"\n  it is found in the include directory hdr, "
               "which moves"}},
+    // An include has no name for a directory.
+    {.test = "AnIncludeOfAnIndexInAFileWithALongLine",
+     .from = "hdr",
+     .to = "headers",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/icon.c","command":"cc -Ihdr -c app/icon.c"}])"},
+               {"hdr/index.h", "int till_open(void);\n"},
+               {"app/icon.c", "#include \"index.h\"\nstatic const char made[] = \"" +
+                                  std::string(5000, 'M') + "\";\n"}},
+     .told = {"- app/icon.c:1  #include \"index.h\"\n  it is found in the include directory hdr, "
+              "which moves"}},
+    // Sass takes neither while both are there.
+    {.test = "ASassModuleAndAPartialOfItsName",
+     .from = "colors.scss",
+     .to = "paint.scss",
+     .files = {{"colors.scss", "$red: red;\n"},
+               {"_colors.scss", "$red: blue;\n"},
+               {"main.scss", "@use \"colors\";\na { color: colors.$red; }\n"}},
+     .told = {"- main.scss:1  @use \"colors\";\n  it may be of _colors.scss or of colors.scss, and "
+              "nothing says which\n"}},
 };
 
 TEST_P(EngineMcpMoveDoubt, StopsTheMoveAndIsNamed) {
@@ -290,6 +310,16 @@ TEST_F(EngineMcpMoveTold, BehindItsDirectoryInPhp) {
           "src/till.php", "src/desk/till.php",
           {"from the new place (3):\n- src/till.php:2  $a", "- src/till.php:3  $b",
            "- src/till.php:5  $d"});
+}
+
+// One level is what it goes up without a number too.
+TEST_F(EngineMcpMoveTold, BehindADirectoryThatIsCountedInPhp) {
+    std::map<std::string, std::string> files{
+        {"src/data.txt", "D"},
+        {"src/app/main.php", "<?php\n$a = fopen(dirname(__DIR__, 1) . '/data.txt', 'r');\n"
+                             "$b = fopen(dirname(__DIR__, 12) . '/data.txt', 'r');\n"}};
+    moves(files, "src/app/main.php", "lib/app/main.php",
+          {"from the new place (1):\n- src/app/main.php:2  $a"});
 }
 
 TEST_F(EngineMcpMoveTold, BehindItsDirectoryInPython) {

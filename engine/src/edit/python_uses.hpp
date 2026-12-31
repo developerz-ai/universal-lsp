@@ -14,7 +14,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace ulsp::edit::detail {
@@ -41,24 +40,31 @@ private:
         bool stays = true; // after the move it gives `app` too
     };
 
-    /// A place that says the first name, and the modules of Loaded that it goes on to say, with the
-    /// place where each ends: `app` and `app.till` for `app.till.open`.
+    /// A module of Loaded that a place says: `app.till` for `app.till.open`.
+    struct Module {
+        std::string_view spec;
+        std::size_t end = 0;
+        bool here = false; // by an import that the place sees
+    };
+
+    /// A place that says the first name, and the modules that it goes on to say, the shortest
+    /// first.
     struct Said {
         std::uint32_t at = 0;
         std::uint32_t variable = 0;
         bool write = false;
-        std::vector<std::pair<std::string_view, std::size_t>> modules;
+        std::vector<Module> modules;
     };
 
     struct Package {
-        std::vector<Loaded> loaded;
+        std::vector<Loaded> loaded; // by `spec`
         std::vector<Said> said;
     };
 
     void read();
     bool still_gives_its_first(std::string_view spec) const;
-    std::vector<std::pair<std::string_view, std::size_t>> modules_at(std::size_t at,
-                                                                     std::string_view first) const;
+    std::vector<Module> modules_at(const Package& package,
+                                   const analysis::parse::LocalNames::Use& use) const;
     /// Whether code that sees `variable` would find what `outer` holds, were that one not there.
     bool is_behind(std::uint32_t outer, std::uint32_t variable) const;
 
@@ -69,7 +75,6 @@ private:
     bool is_read_ = false;
     std::optional<analysis::parse::LocalNames> names_;          // nullopt: not told apart
     std::map<std::string_view, Package, std::less<>> packages_; // by the first name
-    std::vector<std::string_view> specs_;                       // of all Loaded, sorted
 };
 
 } // namespace ulsp::edit::detail

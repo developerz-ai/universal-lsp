@@ -111,6 +111,39 @@ TEST_F(EngineMcpMovePythonDoubt, ANameThatThePackageItMovesToHasAlready) {
             "- app/a.py:1  from . import till\n  app/core/__init__.py has a `till` of its own");
 }
 
+// `till` is a function of the module there, and no module.
+TEST_F(EngineMcpMovePythonDoubt, ANameThatThePackageTakesOutOfTheModule) {
+    refuses({{"app/__init__.py", "from .core.till import till\n"},
+             {"app/core/__init__.py", ""},
+             {"app/core/till.py", "def till():\n    return 1\n"},
+             {"main.py", "from app.core import till\n\ntill.till()\n"}},
+            "app/core/till.py", "app/till.py",
+            "- main.py:1  from app.core import till\n  app/__init__.py has a `till` of its own");
+}
+
+// What binds the name there is an import of the very module, by any name that it has now.
+TEST_F(EngineMcpMovePythonDoubt, NotANameThatThePackageHasForTheModuleItself) {
+    moves_there_and_back({.test = "",
+                          .from = "app/till.py",
+                          .to = "app/core/till.py",
+                          .files = {{"app/__init__.py", ""},
+                                    {"app/core/__init__.py", "from .. import till\n"},
+                                    {"app/till.py", kTill},
+                                    {"main.py", "from app import till\n\ntill.open()\n"}},
+                          .after = {{"app/core/__init__.py", "from . import till\n"},
+                                    {"main.py", "from app.core import till\n\ntill.open()\n"}}});
+}
+
+TEST_F(EngineMcpMovePythonDoubt, NotANameThatThePackageGivesTheModule) {
+    applies({{"app/__init__.py", "from .core import till as desk\nimport app.core.till as bell\n"},
+             {"app/core/__init__.py", ""},
+             {"app/core/till.py", kTill},
+             {"main.py", "from app.core import till\n\ntill.open()\n"}},
+            "app/core/till.py", "app/desk.py",
+            {{"app/__init__.py", "from . import desk\nimport app.desk as bell\n"},
+             {"main.py", "from app import desk as till\n\ntill.open()\n"}});
+}
+
 // The `app` of one function is none of another's.
 TEST_F(EngineMcpMovePythonDoubt, APackageThatOnlyAnotherFunctionImports) {
     refuses({{"app/__init__.py", ""},

@@ -837,6 +837,8 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
 - **C#: a type that is given the short name of another attribute.** `AuditAttribute` called `Trace`, beside
   a `TraceAttribute`: `[Trace]` is an error to the compiler then, and nothing asks. The other way round,
   `TraceAttribute` beside a `Trace`, the attribute is written whole.
+- **A label of a Python call that was typed since has no definition until the save**, `rope` in
+  `tow(rope=1)`. In a call that stands as it was indexed it has, wherever in the file that is by now.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
 - **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one

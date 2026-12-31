@@ -41,13 +41,14 @@ bool needs_a_type_around(std::string_view language) {
     return std::ranges::find(known, language) != known.end();
 }
 
-/// Whether what is called `name` in C or Rust may be a macro: no function that is known here is.
-bool may_be_a_macro(const IndexSnapshot& snap, std::string_view name) {
+/// Whether what is called `name` in `language`, C or Rust, may be a macro: no function that is
+/// known here is. One of Python's says nothing of it.
+bool may_be_a_macro(const IndexSnapshot& snap, std::string_view name, std::string_view language) {
     const auto& t = snap.symbols();
     const auto rows = snap.exact(name);
     const auto is = [&](Row row, bool macro) {
         const auto kind = t.kind[row];
-        return t.name(row) == name &&
+        return t.name(row) == name && speech(t.language(row)) == speech(language) &&
                (macro ? kind == analysis::graph::NodeKind::macro : analysis::graph::callable(kind));
     };
     return std::ranges::any_of(rows, [&](Row row) { return is(row, true); }) ||
@@ -211,7 +212,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
         const bool key = begin != 0 && (text_[begin - 1] == ':' || text_[begin - 1] == '.');
         return key ? NameVerdict::open : NameVerdict::explained;
     }
-    if (subject.member && place.given && may_be_a_macro(snap_, place.receiver)) {
+    if (subject.member && place.given && may_be_a_macro(snap_, place.receiver, spoken.id())) {
         return NameVerdict::open; // `check!(till, sold)`, `EXPECT_CALL(till, sold())`
     }
     if (subject.member) {

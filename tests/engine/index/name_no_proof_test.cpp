@@ -291,12 +291,19 @@ TEST_F(NameNoProof, AMacroMayCallAMemberItIsGivenBare) {
                     "Till::cash",
                     "till.cpp:2"};
     };
-    all_told({rust("a call", "starts_as!(cash(0));"),
-              rust("in a method", "impl Desk { fn f(&self) { check!(desk, cash, 1); } }"),
-              rust("a macro in a macro", "all! { one => { check!(cash) } }"),
-              c("a field", "int f(struct till *t) { return FIELD(t, cash); }"),
-              cpp("a mock's method", "void f(Mock& mock) { EXPECT_CALL(mock, cash()); }"),
-              cpp("a name", "void f() { BIND_METHOD(Till, cash); }")});
+    all_told(
+        {rust("a call", "starts_as!(cash(0));"),
+         rust("in a method", "impl Desk { fn f(&self) { check!(desk, cash, 1); } }"),
+         rust("a macro in a macro", "all! { one => { check!(cash) } }"),
+         c("a field", "int f(struct till *t) { return FIELD(t, cash); }"),
+         {"a macro that is called as a function of another language is",
+          {{"till.h", "struct till { int cash; };\n"},
+           {"till.c", "#include \"till.h\"\nint f(struct till *t) { return FIELD(t, cash); }\n"},
+           {"kit.py", "def FIELD(row, name):\n    return row\n"}},
+          "cash",
+          "till.c:2"},
+         cpp("a mock's method", "void f(Mock& mock) { EXPECT_CALL(mock, cash()); }"),
+         cpp("a name", "void f() { BIND_METHOD(Till, cash); }")});
     none_told({rust("a variable", "fn f() { let cash = 1; assert_eq!(cash, 1); }"),
                c("what a function is given", "int f(void) { return twice(cash); }"),
                c("a variable", "int f(int cash) { return FIELD(1, cash); }")});

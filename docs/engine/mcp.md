@@ -426,7 +426,9 @@ line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
 counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
-summary ends in `the diff is cut short`.
+summary ends in `the diff is cut short`. One cut stays unseen: a diff that ends with a whole
+line, at most three lines of context short, where the file has blank lines there. It reads as one whose
+last blank lines were stripped, as editors and mail do.
 
 What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
 no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)

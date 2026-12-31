@@ -56,6 +56,17 @@ INSTANTIATE_TEST_SUITE_P(
         star("by one that it is given later",
              "__all__ = []\nnames = __all__\n\n\n" + kRun + "names.append(\"run\")\n", "",
              "a.py:run", "candidate"),
+        star("by one that may be the list",
+             "__all__ = []\nnames = __all__ if FAST else []\n\n\n" + kRun +
+                 "names.append(\"run\")\n",
+             "", "a.py:run", "candidate"),
+        star("or is it otherwise",
+             "__all__ = []\nnames = [] if FAST else __all__\n\n\n" + kRun +
+                 "names.append(\"run\")\n",
+             "", "a.py:run", "candidate"),
+        star("or stands for nothing",
+             "__all__ = []\nnames = MORE or __all__\n\n\n" + kRun + "names.append(\"run\")\n", "",
+             "a.py:run", "candidate"),
         star("or in a table", "__all__ = []\nTABLE = {\"names\": __all__}\n\n\n" + kRun, "",
              "a.py:run", "candidate"),
         star("a list that is only read",

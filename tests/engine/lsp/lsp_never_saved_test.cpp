@@ -132,6 +132,14 @@ TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
     refused_for(spot("quay/Crate.java", "put", 1), "quay/Crate.java:5");
 }
 
+// A parameter without a name is its type alone, of however many words that is.
+TEST_F(LspNeverSaved, TwoFunctionsWhoseParametersHaveNoNameAreTwo) {
+    create("hold/step.cpp", "void step(unsigned int) {}\nvoid step(unsigned long) {}\n"
+                            "void go() { step(1U); }\n");
+    EXPECT_EQ(renamed(spot("hold/step.cpp", "step")), std::nullopt);
+    EXPECT_EQ(renamed(spot("hold/step.cpp", "step", 1)), std::nullopt);
+}
+
 // Each of two that are built on the same two: by every way there are 2^24 of the last.
 TEST_F(LspNeverSaved, ABaseIsLookedAtOnce) {
     constexpr int levels = 24;

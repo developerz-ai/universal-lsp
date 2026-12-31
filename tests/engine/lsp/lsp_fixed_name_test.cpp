@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -105,6 +106,48 @@ TEST_F(LspFixedName, ANewNameThatSaysMoreIsRefused) {
         const auto sent = ask("rename", at, R"(,"newName":")" + now + '"');
         EXPECT_NE(sent.error(), 0) << at.path;
         EXPECT_NE(std::string(sent.message()).find("`" + now + "` " + at.said), std::string::npos)
+            << at.path << ": " << sent.message();
+    }
+}
+
+// Of a file that was never saved no index says it: its own text does.
+TEST_F(LspFixedName, AFileThatWasNeverSavedIsAskedToo) {
+    settle_index();
+    const std::string fixed = "is a name of the language";
+    for (const Pointed& each : std::vector<Pointed>{
+             {"late/a.go", "go", "package late\n\nfunc init() {}\n", 2, 6, fixed},
+             {"late/b.go", "go",
+              "package late\n\ntype Till int\n\nfunc (t Till) String() string { return \"\" }\n", 4,
+              15, fixed},
+             {"late/C.java", "java", "class C {\n  public String toString() { return \"\"; }\n}\n",
+              1, 17, fixed},
+             {"late/C.cs", "csharp",
+              "class C {\n  public override string ToString() { return \"\"; }\n}\n", 1, 26,
+              "overrides a method of a base that is not indexed"},
+         }) {
+        open(uri(each.path), each.text, each.language);
+        const auto sent = ask("rename", each, R"(,"newName":"zork")");
+        EXPECT_NE(sent.error(), 0) << each.path;
+        EXPECT_NE(sent.message().find(each.said), std::string::npos)
+            << each.path << ": " << sent.message();
+    }
+    for (const auto& [at, now] : std::vector<std::pair<Pointed, std::string>>{
+             {{"late/d.py", "python", "class Desk:\n    def count(self):\n        return 1\n", 1, 9,
+               "is run by code that does not write its name"},
+              "__len__"},
+             {{"late/d.js", "javascript", "export class Desk {\n  load() { return 1; }\n}\n", 1, 3,
+               "is the language's name for the constructor of Desk"},
+              "constructor"},
+             {{"late/D.java", "java", "class D {\n  public String label() { return \"\"; }\n}\n", 1,
+               17, "is what `Object` calls a method"},
+              "toString"},
+         }) {
+        open(uri(at.path), at.text, at.language);
+        const auto free = ask("rename", at, R"(,"newName":"zork")");
+        EXPECT_EQ(free.error(), 0) << at.path << ": " << free.message();
+        const auto sent = ask("rename", at, R"(,"newName":")" + now + '"');
+        EXPECT_NE(sent.error(), 0) << at.path;
+        EXPECT_NE(sent.message().find("`" + now + "` " + at.said), std::string::npos)
             << at.path << ": " << sent.message();
     }
 }

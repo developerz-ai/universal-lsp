@@ -332,5 +332,17 @@ TEST_F(LspRenamedByHand, AFunctionHasTheUsesOfAFileThatNobodyChanged) {
     EXPECT_EQ(renamed(spot("bay/row.ts", "total")), std::nullopt);
 }
 
+// What both take is the same, and where they stand.
+TEST_F(LspRenamedByHand, AFunctionThatWasTypedHasNoUseOfTheOneThatWasDeleted) {
+    spit(repo() / "bay/till.ts", "import { sum } from './row';\nexport const till = sum([]);\n");
+    settle_index();
+    edit("bay/row.ts",
+         "function sum(rows: Row[]): number {\n  let all = 0;\n"
+         "  for (const row of rows) all += row.price;\n  return all;\n}\n",
+         "function clear(rows: Row[]): number {\n  return 0;\n}\n");
+    const auto clear = spot("bay/row.ts", "clear");
+    EXPECT_EQ(references(clear), Places{clear});
+}
+
 } // namespace
 } // namespace ulsp::test

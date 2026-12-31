@@ -26,6 +26,10 @@ protected:
               {"quay/Late.java", "package quay;\nclass Late extends Base {\n}\n"},
               {"dock/base.hpp", "#pragma once\nstruct Base {\n  virtual void stow() const;\n};\n"},
               {"dock/late.hpp", "#pragma once\n#include \"base.hpp\"\nstruct Late : Base {\n};\n"},
+              {"quay/Hoist.java", "package quay;\nclass Hoist {\n  void lift(int a) {}\n"
+                                  "  void lift(int a, int b) {}\n}\n"},
+              {"quay/Crew.java",
+               "package quay;\nclass Crew {\n  void go(Hoist h) { h.lift(1); }\n}\n"},
               {"cove/tow.py", "def tow(rope):\n    return rope\n"},
               {"cove/use.py", "from cove.tow import tow\n\n\ndef go():\n    return tow(rope=1)\n"},
               {"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
@@ -66,6 +70,18 @@ TEST_F(LspUnsavedMembers, AnOverloadThatIsTypedAboveOneThatTakesNothing) {
         const auto why = refusal(own);
         EXPECT_EQ(why.find("may go with it"), std::string::npos) << why;
     }
+}
+
+// `lift(int)` is one of the two by now, and nobody tells which: a rename of neither may take what
+// called that.
+TEST_F(LspUnsavedMembers, AnOverloadOfOtherParametersIsNotTheOneThatWasTypedInItsPlace) {
+    const auto call = spot("quay/Crew.java", "lift");
+    edit("quay/Hoist.java", "lift(int a) {}", "lift(char a) {}\n  void lift(long a) {}");
+    leaves(spot("quay/Hoist.java", "lift"), call);
+    leaves(spot("quay/Hoist.java", "lift", 1), call);
+    edit("quay/Hoist.java", "  void lift(char a) {}\n", "");
+    const auto its = spot("quay/Hoist.java", "lift");
+    EXPECT_EQ(renamed(its), (Places{call, its})) << refusal(its);
 }
 
 // Each of them by hand, and nobody who calls it: it is the function that it was.

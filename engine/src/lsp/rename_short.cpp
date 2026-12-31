@@ -73,8 +73,19 @@ void refuse_ahead(const indexer::IndexSnapshot& snap, const Symbol& symbol, std:
     }
 }
 
-/// What an attribute has to write once `symbol` is called `new_name`: indexer::shortened(), and the
-/// whole name too where one of `documents` has a type of the short one.
+/// Whether the index has a type of `language` that is called `name`.
+bool has_type(const indexer::IndexSnapshot& snap, std::string_view name,
+              std::string_view language) {
+    const auto& t = snap.symbols();
+    return std::ranges::any_of(snap.exact(name), [&](Row row) {
+        return t.live(row) && t.name(row) == name && t.language(row) == language &&
+               analysis::graph::names_type(t.kind[row]);
+    });
+}
+
+/// What an attribute has to write once `symbol` is called `new_name`: indexer::shortened(), which
+/// asks the index for a type of the short name, and the whole name too where one of `documents` has
+/// one. For a `symbol` that the index has not nobody has asked it.
 std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, const Symbol& symbol,
                                     std::string_view language, const std::string& new_name,
                                     const std::vector<Unsaved>& documents,
@@ -83,12 +94,14 @@ std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, const Sy
     const std::string brief(symbol.row != kNoRow ? indexer::shortened(snap, symbol.row, new_name)
                             : its != nullptr     ? indexer::shortened(its->rules(), new_name)
                                                  : new_name);
-    const bool taken = std::ranges::any_of(documents, [&](const Unsaved& document) {
-        const auto& defs = document.view->facts(stop).defs;
-        return std::ranges::any_of(
-            document.view->declared(stop).called(brief),
-            [&](std::uint32_t def) { return analysis::extract::names_type(defs.kind[def]); });
-    });
+    const bool ahead = symbol.row == kNoRow && has_type(snap, brief, language);
+    const bool taken = ahead || std::ranges::any_of(documents, [&](const Unsaved& document) {
+                           const auto& defs = document.view->facts(stop).defs;
+                           return std::ranges::any_of(
+                               document.view->declared(stop).called(brief), [&](std::uint32_t def) {
+                                   return analysis::extract::names_type(defs.kind[def]);
+                               });
+                       });
     return taken ? new_name : brief;
 }
 

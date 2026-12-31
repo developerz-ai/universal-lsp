@@ -1,8 +1,10 @@
 #include "lsp/rename_refusals.hpp"
 
+#include "analysis/extract/vocabulary.hpp"
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/uses.hpp"
+#include "index/contracts.hpp"
 #include "index/module_file.hpp"
 #include "index/reserved_words.hpp"
 #include "lsp/rename_local.hpp"
@@ -28,6 +30,44 @@ std::string listed(const std::vector<const Site*>& sites) {
         out += (i == 0 ? "" : ", ") + where(*sites[i]);
     }
     return out + (sites.size() > uses_named ? ", ..." : "");
+}
+
+/// What `new_name` makes of a definition that only its document has, to be read behind the name; ""
+/// for one like any other. indexer::new_name asks the index the same.
+std::string made_of(const Symbol& symbol, const std::string& new_name,
+                    const std::stop_token& stop) {
+    namespace modifier = analysis::extract::modifier;
+    const DocView& view = *symbol.view;
+    const FileFacts& facts = view.facts(stop);
+    const auto& defs = facts.defs;
+    const auto& language = *view.language();
+    const auto type = defs.parent[symbol.def];
+    if (type != kNone && analysis::extract::names_type(defs.kind[type]) &&
+        analysis::extract::callable(defs.kind[symbol.def]) &&
+        (defs.modifiers[symbol.def] & modifier::static_) == 0 &&
+        language.constructs(new_name, facts.str(defs.name[type]))) {
+        return "is the language's name for the constructor of " +
+               std::string(facts.str(defs.name[type])) + ", which no call of a method runs";
+    }
+    if (const auto contract = indexer::contract_of(language, facts, symbol.def, new_name);
+        !contract.empty()) {
+        return "is what `" + std::string(contract) +
+               "` calls a method: code that does not write the name runs it";
+    }
+    const auto at = identifier_in(view.text(), defs.name_range[symbol.def].bytes, symbol.name);
+    std::string text = view.text();
+    text.replace(at.begin, at.end - at.begin, new_name);
+    const ViewPtr with = edited(view, std::move(text), stop);
+    const auto& now = with->facts(stop).defs;
+    for (std::uint32_t d = 0; d < now.size(); ++d) {
+        const auto& own = now.name_range[d].bytes;
+        if (own.begin <= at.begin && at.begin < own.end &&
+            (now.modifiers[d] & modifier::implicit) != 0) {
+            return "is run by code that does not write its name (as `a == b` does, or what starts "
+                   "a program)";
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -280,6 +320,14 @@ void refuse_reserved(const Symbol& symbol, const DocView& view, const std::strin
 
 void refuse_new_name(const Symbol& symbol, const std::vector<indexer::SitePlace>& places,
                      const std::string& new_name, const indexer::NameScan& scan) {
+    if (symbol.row == kNoRow && symbol.view && symbol.def != kNone) {
+        if (const auto why = made_of(symbol, new_name, scan.stop); !why.empty()) {
+            refuse("rename of `" + symbol.name + "` refused: `" + new_name + "` " + why +
+                       "; nothing was changed",
+                   "choose another name");
+        }
+        return;
+    }
     const auto all = symbol.snap && symbol.row != kNoRow
                          ? indexer::new_name(*symbol.snap, symbol.row, new_name, places, scan)
                          : std::vector<indexer::NewName>{};

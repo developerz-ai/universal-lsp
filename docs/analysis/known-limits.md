@@ -640,6 +640,12 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
+- **C: a variable of the file with more blanks behind it than its name is long is not followed.**
+  `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
+  may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
+  use; so is that of a chain with blanks inside it, `it . unit->port`. redis and neovim have two
+  such uses among 120,000, neither of a variable of the file. Pinned:
+  `BlanksAroundADotLeaveTheVariable`, `resolve_c_receivers_test.cpp`.
 - **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
   an `if` in each branch and closes one: the parser gives up on the function, what is in it stands
   in the file, and a member of its parameter is a guess, from the file.

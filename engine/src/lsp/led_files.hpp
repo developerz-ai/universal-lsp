@@ -1,0 +1,30 @@
+// The saved files whose imports lead through a text that is not saved. `from till import open` was
+// proven to mean the `open` of `till.py`; since that function was moved to `desk.py`, and `till.py`
+// imports it from there, it means the one of `desk.py`, and the index says of the file that was not
+// touched what it said before.
+#ifndef ULSP_ENGINE_SRC_LSP_LED_FILES_HPP
+#define ULSP_ENGINE_SRC_LSP_LED_FILES_HPP
+
+#include "lsp/unsaved_documents.hpp"
+
+#include <cstdint>
+#include <set>
+#include <stop_token>
+#include <vector>
+
+namespace ulsp::lsp::detail {
+
+/// The files of `snap` of which it cannot say any more whether they mean `symbol`: a document has
+/// the name of it, or of the type that it is a member of, from another place than it had, or no
+/// longer. Never the file of the symbol. Costs next to nothing while no document says so.
+std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
+                                  const indexer::SnapshotPtr& snap, const std::stop_token& stop);
+
+/// Those `files`, each to be asked as a text that the index has never seen: by what its own text
+/// and those that it imports say now.
+std::vector<Unsaved> as_new(Service& service, const FolderPtr& folder,
+                            const indexer::SnapshotPtr& snap, const std::set<std::uint32_t>& files);
+
+} // namespace ulsp::lsp::detail
+
+#endif // ULSP_ENGINE_SRC_LSP_LED_FILES_HPP

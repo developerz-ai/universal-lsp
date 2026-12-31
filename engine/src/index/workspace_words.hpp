@@ -28,6 +28,11 @@ struct PathWords;
 /// A Vue template or an ERB view uses what it cannot resolve.
 std::string_view speech(std::string_view language) noexcept;
 
+/// Whether `text` has `name` as a value by itself, outside `statements`: nothing is read of it
+/// there, and it is no member (module_values.cpp).
+bool has_value(std::string_view text, std::string_view name,
+               const std::vector<analysis::extract::Range>& statements);
+
 class WorkspaceWords {
 public:
     /// The words of the files `language` shares names with.

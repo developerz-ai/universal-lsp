@@ -86,7 +86,10 @@ it writes, and of two methods called `open` in `till().open(); door().open()` ea
 own.
 
 What a buffer says of types is not carried into other files, which have the types of the index until
-it is saved.
+it is saved. Where a name comes from is: once a definition was cut out of one buffer and typed into
+another, `from a import run` in a saved file leads through both. So each saved file that has the name
+by way of a buffer which has it from elsewhere since, or no more, is asked at each place what that
+means now, as if it were new (`engine/src/lsp/led_files.hpp`).
 
 A document that the index has not at all, one that was never saved (`:e new.ts`) or whose file was
 deleted while it is open, is asked at each place that writes a name what that means there
@@ -318,7 +321,10 @@ stands. An override, an implementation, the body of a declared C++ function, an 
 TypeScript, a constructor called as its type: each definition that only an editor has is renamed with
 the others where its own text and the types around it prove that it belongs to them
 (`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
-may satisfy an interface. What proves it is what the text means: a C function is the one that a header
+may satisfy an interface. A use on a value that may
+hold the module of a function, `(await import('./a')).run()` or `m.run()` of a parameter in Python, is
+asked about (`engine/src/lsp/may_mean.hpp`): what is not proven to be another's is a question in a
+saved file, and one in a buffer too. What proves it is what the text means: a C function is the one that a header
 declares where the file includes that header, by the path and not by its last name; the method of a Rust
 `impl` is of the trait that its path leads to. It is the same from whichever of them the rename is
 asked: from the body that was typed the header goes along, and where a type is opened again (`class

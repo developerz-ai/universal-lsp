@@ -524,9 +524,11 @@ add_library(ulsp_index
     src/lsp/implementations.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
+    src/lsp/led_files.cpp
     src/lsp/links.cpp
     src/lsp/locals.cpp
     src/lsp/looks.cpp
+    src/lsp/may_mean.cpp
     src/lsp/members.cpp
     src/lsp/module_exports.cpp
     src/lsp/navigation.cpp

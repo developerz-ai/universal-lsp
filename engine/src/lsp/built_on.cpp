@@ -1,11 +1,15 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/led_files.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
+#include <optional>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -72,15 +76,20 @@ std::map<std::uint32_t, std::vector<Symbol>> bases_in(Asked& ask,
     return out;
 }
 
-/// The types of the document of `ask` that say they are built on `symbol`.
-void add_live(Asked& ask, const Symbol& symbol, Ends& out) {
+/// The types of the document of `ask` that say they are built on `symbol`. `file`: the index has it
+/// so, though what it says of its bases is asked of the text (led_files.hpp).
+void add_live(Asked& ask, const Symbol& symbol, std::optional<std::uint32_t> file, Ends& out) {
     for (const auto& [def, bases] : bases_in(ask, names_in(ask.facts, symbol.name))) {
         const auto its = std::ranges::find_if(
             bases, [&](const Symbol& base) { return same_definition(base, symbol); });
-        if (its != bases.end()) {
-            out.add(ask.symbol(def, its->certain,
-                               std::string(ask.facts.str(ask.facts.defs.name[def]))));
+        if (its == bases.end()) {
+            continue;
         }
+        const Row row = file ? indexed_row(*ask.ctx.snap, *file, *ask.view, def, ask.stop) : kNoRow;
+        out.add(row != kNoRow ? symbol_for_row(ask.service, ask.ctx.folder, ask.ctx.snap, row,
+                                               its->certain, ask.stop)
+                              : ask.symbol(def, its->certain,
+                                           std::string(ask.facts.str(ask.facts.defs.name[def]))));
     }
 }
 
@@ -123,27 +132,36 @@ std::vector<Symbol> bases_of(Service& service, const Symbol& symbol, const std::
 
 std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::stop_token& stop) {
     Ends out;
-    const auto in_document = [&](const indexer::SnapshotPtr& snap, const Unsaved& document) {
+    const auto in_document = [&](const indexer::SnapshotPtr& snap, const Unsaved& document,
+                                 std::optional<std::uint32_t> file = {}) {
         if (document.view->text().find(symbol.name) != std::string::npos) {
             Asked ask = asked_of(service, symbol.folder, snap, document, stop);
-            add_live(ask, symbol, out);
+            add_live(ask, symbol, file, out);
         }
     };
-    if (symbol.row == kNoRow) { // no file that is saved has heard of it
+    // Those that an unsaved text leads to it, or away from it.
+    const auto in_led = [&](const indexer::SnapshotPtr& snap, const std::set<std::uint32_t>& led) {
+        for (const Unsaved& each : as_new(service, symbol.folder, snap, led)) {
+            in_document(snap, each, snap->file_index(each.relative));
+        }
+    };
+    if (symbol.row == kNoRow) { // no other file that is saved has heard of it
         const auto snap = symbol.folder ? symbol.folder->snapshot(stop) : nullptr;
         if (snap && symbol.view) {
             for (const auto& document : unsaved_documents(service, symbol.folder, *snap,
                                                           symbol.view->facts(stop).language)) {
                 in_document(snap, document);
             }
+            in_led(snap, led_files(service, symbol, snap, stop));
         } else if (symbol.view) {
             Asked ask(service, symbol.view, stop);
-            add_live(ask, symbol, out);
+            add_live(ask, symbol, std::nullopt, out);
         }
         return out.take();
     }
     const indexer::IndexSnapshot& snap = *symbol.snap;
     const auto documents = unsaved_documents(service, symbol.folder, snap);
+    const auto led = led_files(service, symbol, symbol.snap, stop);
     SaidBases said(snap);
     for (const indexer::QueryEdge& e : snap.graph().in(snap.row_node(symbol.row))) {
         const indexer::NodeRef& ref = snap.graph().ref(e.node);
@@ -151,8 +169,8 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
             continue;
         }
         const bool changed = shown_otherwise(documents, ref.file);
-        if (changed && said.of(ref.row, symbol.row)) {
-            continue; // the buffer says it, or no longer
+        if ((changed || led.contains(ref.file)) && said.of(ref.row, symbol.row)) {
+            continue; // the text says it, or no longer
         }
         Symbol type = symbol_for_row(service, symbol.folder, symbol.snap, ref.row,
                                      !is_candidate(e.kind), stop);
@@ -164,6 +182,7 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
          unsaved_documents(service, symbol.folder, snap, snap.symbols().language(symbol.row))) {
         in_document(symbol.snap, document);
     }
+    in_led(symbol.snap, led);
     return out.take();
 }
 
@@ -197,7 +216,11 @@ std::vector<Symbol> meant(Asked& ask, std::uint32_t ref) {
 
 Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol) {
     auto proven = resolve(ask, cursor);
-    std::erase_if(proven, [](const Symbol& each) { return !each.certain; });
+    std::erase_if(proven, [](const Symbol& each) {
+        // Nobody means what its file has no more: it was moved, or deleted.
+        const bool gone = each.row != kNoRow && each.view && each.def == kNone;
+        return !each.certain || gone;
+    });
     const auto its = std::ranges::count_if(
         proven, [&](const Symbol& each) { return same_definition(each, symbol); });
     if (its == 0) {

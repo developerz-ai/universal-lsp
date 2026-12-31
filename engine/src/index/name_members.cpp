@@ -16,7 +16,14 @@ using analysis::graph::NodeKind;
 
 namespace {
 
-/// The receivers a script reads its own globals and exports through.
+/// Whether a type may be built on what its head does not spell: a mixin is called there, and who
+/// takes a trait or a module has the base.
+bool may_not_say_its_bases(std::string_view language) {
+    return is_script(language) || language == "python" || language == "php" || language == "ruby";
+}
+
+} // namespace
+
 bool module_word(std::string_view word) {
     constexpr std::array<std::string_view, 9> words{"exports",    "module", "globalThis",
                                                     "window",     "global", "require",
@@ -24,26 +31,14 @@ bool module_word(std::string_view word) {
     return std::ranges::find(words, word) != words.end();
 }
 
-/// Whether a module is a value like any other there, which a call may be handed. A
-/// script's is too, but `x.run` there reads a plain object unless `x` is a loaded module.
 bool module_is_value(std::string_view language) {
     return language == "python" || language == "lua";
 }
 
-/// Whether a type may be built on what its head does not spell: a mixin is called there, and who
-/// takes a trait or a module has the base.
-bool may_not_say_its_bases(std::string_view language) {
-    return is_script(language) || language == "python" || language == "php" || language == "ruby";
-}
-
-/// Whether what stands in no type is read of a value there: a file of GDScript is a class, and a
-/// package of Perl. A function of Scala that is in none is an extension.
 bool had_by_values(std::string_view language, NodeKind kind) {
     return language == "gdscript" || language == "perl" ||
            (language == "scala" && kind == NodeKind::function);
 }
-
-} // namespace
 
 bool base_word(std::string_view word, std::string_view language) {
     return word == "super" || (word == "base" && language == "csharp") ||

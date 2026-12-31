@@ -5,6 +5,7 @@
 #define ULSP_ENGINE_SRC_LSP_UNSAVED_DOCUMENTS_HPP
 
 #include "lsp/asked.hpp"
+#include "lsp/may_mean.hpp"
 #include "lsp/navigation.hpp"
 
 #include <cstdint>
@@ -56,6 +57,7 @@ struct Spelled {
 
     Cursor cursor;
     How how = How::bare;
+    Behind behind; // of a `member`; views of the text
     /// `{ run }`, a variable or an import and the member of what is made or taken apart by it.
     bool shorthand = false;
     /// `module.exports = { run }`, `return M`: other files have it by this name.

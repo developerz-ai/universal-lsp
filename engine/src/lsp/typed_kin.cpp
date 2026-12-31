@@ -7,6 +7,7 @@
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/included_files.hpp"
+#include "lsp/led_files.hpp"
 #include "lsp/rust_traits.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -55,6 +56,10 @@ public:
         }
         if (!members_.empty()) {
             read_documents(members_.front().language());
+            // What the index has of a type below may be built on another since.
+            typed_bases_ = typed_bases_ || std::ranges::any_of(members_, [&](const Def& member) {
+                               return !led_files(service_, member.symbol, snap_, stop_).empty();
+                           });
         }
         const bool fresh = std::ranges::any_of(
             members_, [](const Def& member) { return member.symbol.row == kNoRow; });

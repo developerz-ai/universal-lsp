@@ -23,6 +23,10 @@ return {
       -- what a conditional or a `case` has there is another statement's, or in brackets.
       -- Nor is a C type `const T&`, `const T<U>` or `const a::T`, or a function's head
       -- followed by `const`. `struct [[nodiscard]] X {` is C23.
+      -- `virtual`, `mutable`, `friend`, `explicit` and `operator` are names in C, and may be a
+      -- type's (`virtual f(int);`), but no such type is followed by another (`virtual int f();`).
+      -- `delete` is a name too (`x = delete;`), and `override` and `noexcept` what a header
+      -- defines to nothing for C: none of the three is a marker.
       shared_extensions = { ".h" },
       content_markers = {
         "std :: *", "namespace * {", "namespace * ::", "using namespace *",
@@ -34,6 +38,24 @@ return {
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
         "const * &", "const * <", "const * :: *", "const {",
+        "virtual ~", "virtual bool *", "virtual const char", "virtual struct", "virtual enum",
+        "virtual * &", "virtual * <", "virtual * ::",
+        "virtual void", "virtual char", "virtual short", "virtual int", "virtual long",
+        "virtual float", "virtual double", "virtual unsigned", "virtual signed",
+        "mutable bool *", "mutable struct",
+        "mutable char", "mutable short", "mutable int", "mutable long", "mutable float",
+        "mutable double", "mutable unsigned", "mutable signed",
+        "friend bool *", "friend class * ;", "friend struct", "friend * &",
+        "friend void", "friend char", "friend short", "friend int", "friend long", "friend float",
+        "friend double", "friend unsigned", "friend signed",
+        "default ;", "const =", "explicit operator bool",
+        "bool operator = =", "bool operator ! =", "bool operator <",
+        "struct * &",
+        "char &", "short &", "int &", "long &", "float &", "double &", "unsigned &", "signed &",
+        "struct * { * * ( ... ) const ;", "bool * ( ... ) const ;",
+        "void * ( ... ) const ;", "char * ( ... ) const ;", "short * ( ... ) const ;",
+        "int * ( ... ) const ;", "long * ( ... ) const ;", "float * ( ... ) const ;",
+        "double * ( ... ) const ;", "unsigned * ( ... ) const ;", "signed * ( ... ) const ;",
       },
       aliases = { "c++", "cxx" },
     },

@@ -90,6 +90,12 @@ the behaviour changes, so that change updates it and this page.
   arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
   One in redis, neovim and godot together. Pinned:
   `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
+- **C++: a `.h` is read as C until something in it can be nothing else** (`content_markers` in
+  `plugins/cpp/plugin.lua`). `struct Till { int open(int n); };` alone is not: its method is a
+  field of no known type, and a rename of `Till::open` asks about each use. `virtual int`, a
+  `const` behind the parameters, `= default` or a reference in the file is enough. `noexcept` and
+  `override` are not: a header may define them away for C. With `[languages]` in `ulsp.toml` a
+  repository says that its `.h` are C++.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.

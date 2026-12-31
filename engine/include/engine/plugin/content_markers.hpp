@@ -8,6 +8,8 @@
 #ifndef ULSP_ENGINE_PLUGIN_CONTENT_MARKERS_HPP
 #define ULSP_ENGINE_PLUGIN_CONTENT_MARKERS_HPP
 
+#include <functional>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,7 +31,8 @@ public:
     bool found_in(std::string_view text) const;
 
 private:
-    std::vector<std::vector<std::string>> markers_;
+    /// By its first word, what follows that in each: most tokens of a text start none.
+    std::map<std::string, std::vector<std::vector<std::string>>, std::less<>> markers_;
 };
 
 } // namespace ulsp::plugin

@@ -31,5 +31,15 @@ TEST_F(LspPlainRename, OfAnElixirFunctionInClauses) {
               (Places{spot("lib/till.ex", "shut", 1), spot("lib/till.ex", "shut", 2)}));
 }
 
+// No class, no namespace and no template: read as C, its declaration was of no method.
+TEST_F(LspPlainRename, OfAMethodOfAStructInAHeader) {
+    show({{"src/till.h", "#pragma once\nstruct Till {\n  virtual int cut(int n) const;\n"
+                         "  virtual ~Till() = default;\n};\n"},
+          {"src/till.cpp", "#include \"till.h\"\nint Till::cut(int n) const { return n; }\n"},
+          {"src/main.cpp", "#include \"till.h\"\nint main() {\n  Till till;\n"
+                           "  return till.cut(2);\n}\n"}});
+    goes_whole("cut");
+}
+
 } // namespace
 } // namespace ulsp::test

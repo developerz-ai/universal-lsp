@@ -102,7 +102,8 @@ struct NameUses {
     std::vector<UnreadFile> passed_over;
     /// What cannot be read and may use it (IndexStatus::unreadable): every directory, and the
     /// files of its languages; none for a name that only its own file sees. It stops what writes.
-    /// Of every name the same is true, so an answer says it once (render::freshness).
+    /// Of every name the same is true, so an answer says it once (render::freshness), and no name
+    /// is unused for that.
     std::vector<UnreadFile> unreadable;
     /// The methods it overrides (overridden_by, callers.hpp), as dense nodes, and how many
     /// definitions and files use those: each may run this one, and none says so.
@@ -146,11 +147,15 @@ struct NameUses {
     }
 
     /// Nor may a file use it that was not read, does one take it that no edge tells of, or may
-    /// anything run it through a method it overrides, that no guess tells of, or without its name.
-    bool none() const noexcept {
+    /// anything run it through a method it overrides, that no guess tells of, or without its name:
+    /// an answer has nothing to say of this name that it does not say of every one.
+    bool nothing_told() const noexcept {
         return unnamed() && passed_over.empty() && taken.empty() && through == through_guessed &&
                !overrides_unseen && !implicit;
     }
+
+    /// Nor may what cannot be read use it: as far as it was looked for (`complete`) it is unused.
+    bool none() const noexcept { return nothing_told() && unreadable.empty(); }
 };
 
 /// Whether code runs the definition `row` without its name (NameUses::implicit), which is the

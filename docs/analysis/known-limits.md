@@ -517,6 +517,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `jsxFactory`, is found by its import. Test: `CliAffectedImplied`.
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
+- **Of several definitions that are one name to the language, one that a diff takes away is a change
+  of the name, and not gone**: a signature of a TypeScript function, the setter beside Python's
+  `@property`, one of two `impl From<..>` of a Rust type. Who used that one alone is a dependent of
+  the others. An overload of C++, Java, C#, Kotlin, Scala or Swift may be gone, with all who call the
+  name: by their arguments they are not told apart. And what a deleted file defined is not looked for
+  where only `[languages]` said what it was written in. Tests: `CliGone`.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that
   writes the name of a caller, where no edge says what it means, is none of their possible tests.
   `affected` follows it.
@@ -1213,6 +1219,10 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
   64 KiB. They are file nodes; what they call is not known. `ulsp status` names the first of them, and
   an answer about one says so; a "0 callers" of what only a bundle calls does not. A file over 4 MiB is
   not indexed at all, and `ulsp status` names it.
+- **A name with a control character in it is indexed for no file and no directory** (a line end, an
+  ESC): `ulsp init` and `ulsp status` say so, and no answer repeats it, as it does for a path that
+  cannot be read. What is below such a directory may use a name that has "none found". None of 22 large
+  projects has one. Test: `EngineWalkerLinks.ANameWithControlCharactersIsReportedNotIndexed`.
 
 ## Recall
 

@@ -165,5 +165,27 @@ TEST_F(EngineUnlisted, AFileThatCannotBeReadIsAProblemUntilItCan) {
     EXPECT_TRUE(ws.status().problems.empty());
 }
 
+// Its own rules bring back what one above leaves out. A file was gone for want of them, and no
+// question for what could not be read had it.
+TEST_F(EngineUnlisted, AGitignoreThatCannotBeReadIsOneUntilItCan) {
+    dir_.write(".gitignore", "*.gen.c\n");
+    dir_.write("shut/.gitignore", "!keep.gen.c\n");
+    dir_.write("shut/keep.gen.c", "k");
+    fs::permissions(at("shut/.gitignore"), fs::perms::none);
+    Workspace ws = open();
+    EXPECT_FALSE(ws.files().find("shut/keep.gen.c").has_value());
+    const auto unread = ws.unread();
+    ASSERT_EQ(unread.size(), 1U);
+    EXPECT_EQ(unread.front().path, "shut/.gitignore");
+    ws.look_at_unwatched();
+    static_cast<void>(ws.settle());
+    EXPECT_EQ(ws.unread().size(), 1U) << "it still cannot";
+    fs::permissions(at("shut/.gitignore"), fs::perms::owner_all);
+    ws.look_at_unwatched();
+    static_cast<void>(ws.settle());
+    EXPECT_TRUE(ws.files().find("shut/keep.gen.c").has_value());
+    EXPECT_TRUE(ws.unread().empty());
+}
+
 } // namespace
 #endif

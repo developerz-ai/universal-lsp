@@ -63,7 +63,8 @@ struct IndexStatus {
     /// (engine/index/unread_files.hpp). Null where there is none.
     std::shared_ptr<const std::vector<UnreadFile>> too_large = nullptr;
     /// What is there and could not be looked at when the disk was last walked: directories (with
-    /// their '/'), of which nobody knows what is in them now, and files of source. What the index
+    /// their '/'), of which nobody knows what is in them now, those whose `.gitignore` could not be
+    /// read among them, and files of source. What the index
     /// has of one is from before. Null where there is none.
     std::shared_ptr<const std::vector<UnreadFile>> unreadable = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0

@@ -306,7 +306,7 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
     if (named != 0) {
         out += "left out: " + std::to_string(named) +
                " more no edge reaches, but the code uses their name, or imports them under "
-               "another, where no edge explains it, a file that was not read may use it, or they "
+               "another, where no edge explains it, what was not read may use it, or they "
                "override what is not indexed "
                "(relations on one says which)\n";
     }

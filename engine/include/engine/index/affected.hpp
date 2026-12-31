@@ -78,7 +78,8 @@ inline constexpr std::uint32_t kAnyDepth = 0xffffffff;
 struct AffectedAsk {
     /// At most so many hops from the change.
     std::uint32_t depth = kAnyDepth;
-    /// A changed path is in no index: the list is every test file, whatever the others reach.
+    /// A changed path is in no index, or the diff is cut short, and what else changed nobody knows:
+    /// the list is every test file, whatever the others reach.
     bool unknown = false;
     /// What the change takes away: `changed` has none of it, and who still writes its name may
     /// break, one hop away. Of a search for that which did not end (Gone::whole) nobody knows who:

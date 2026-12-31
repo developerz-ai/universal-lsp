@@ -431,8 +431,10 @@ Every one of the file is then taken as changed: the summary has `the diff does n
 line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
-counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
-summary ends in `the diff is cut short`. One cut stays unseen: a diff that ends with a whole
+counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, the
+summary ends in `the diff is cut short`, and the answer is `partial` without a `retry_after`: the whole
+diff is what brings the rest. `list: "tests"` is every test file, for what else changed is not known.
+One cut stays unseen: a diff that ends with a whole
 line, at most three lines of context short, where the file has blank lines there. It reads as one whose
 last blank lines were stripped, as editors and mail do.
 
@@ -454,7 +456,9 @@ the deadline ended the search `in the files that there was time for`: the answer
 listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
 not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
 the file has another of the name, it `may be gone`; and where they do not parse without the class around
-them (a method of TypeScript) nothing is said of it.
+them (a method of TypeScript) nothing is said of it. An overload that went while another of its name
+stays `may be gone` too, with everybody who calls the name: a call that meant it means the other since,
+or fails. In TypeScript, where all the signatures are one function, that is a change of the function.
 
 ### What a zero says
 
@@ -497,7 +501,8 @@ Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
-`unreferenced` what such a file may use, and a rename names those it leaves as they are. `affected`
+`unreferenced` what such a file may use, and while a path cannot be read all that another file can
+name; a rename names those it leaves as they are. `affected`
 lists a test that was not parsed. One over the size limit it cannot list, for the index does not have
 it: it names the file, and ends with exit 1 for a pipeline to run every test.
 
@@ -1253,7 +1258,9 @@ answer says how many more there are. `list: "tests"` has them all, a page at a t
 change first, and why, where it is every test file. The answer names that call each time, for of the
 tests that run a function proven edges lead to under half ([evals.md](evals.md)). A deadline that
 passes makes it every test file too, with `status: partial` and no cursor: the next answer has
-another list, so the `next:` is the same call from its start.
+another list, so the `next:` is the same call from its start. The dependents have no cursor either
+where the deadline cut the walk to them, or with `allow_heuristic` the search for what the diff takes
+away.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
@@ -1541,7 +1548,8 @@ main pattern's `$X`):
 but a call that is a whole statement is inside that statement even where the two span
 the same bytes. `limit` counts kept matches. A file whose search was cancelled midway
 is not answered (a rule that did not finish proves no absence): the answer is
-`partial`. The answer repeats the rules under the query (`rules: inside `…`; not
+`partial`. So it is where an indexed file cannot be read any more, or grew over the size limit:
+`not searched (1):` names it. The answer repeats the rules under the query (`rules: inside `…`; not
 has `…``); a rule that does not parse is `isError` naming the rule.
 
 ```json

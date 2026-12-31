@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 
@@ -129,6 +130,38 @@ TEST_F(EngineMcpUnreadFile, WhatMayUseANameThereIsTold) {
     EXPECT_TRUE(has(rename, "not read, and may use the name, not renamed (1):\n- web/wide.js: " +
                                 std::string(kWhy) + "\n"))
         << rename.text;
+}
+
+// It was counted among the files that were searched, with a "0 matches" for all of them.
+TEST_F(EngineMcpUnreadFile, WhatGrewOverTheLimitSinceIsNamedAsNotSearched) {
+    auto& host = session_->workspace("");
+    const auto indexed = host.latest();
+    std::string big = "parseConfig('late');\n";
+    while (big.size() <= std::size_t{4} << 20) {
+        big += "const row = [1, 'some text of a row'];\n";
+    }
+    spit(repo() / "src/config.ts", big);
+    const ulsp::core::FakeClock clock;
+    const auto search = [&] {
+        const ulsp::mcp::ToolEnv env{
+            indexed, repo(), ulsp::mcp::Deadline(clock, ulsp::mcp::default_deadline),
+            nullptr, &host,  {}};
+        ulsp::mcp::StructuralParams asked;
+        asked.pattern = "parseConfig($X)";
+        asked.lang = "typescript";
+        asked.paths = {"src/config.ts"};
+        return ulsp::mcp::structural_search(env, asked).frame;
+    };
+    const auto grown = search();
+    EXPECT_EQ(grown.status, "partial") << grown.summary;
+    EXPECT_NE(grown.summary.find("; 1 file was not searched"), std::string::npos) << grown.summary;
+    EXPECT_NE(grown.body.find("\nnot searched (1):\n- src/config.ts: it grew over"),
+              std::string::npos)
+        << grown.body;
+    std::filesystem::remove(repo() / "src/config.ts");
+    const auto gone = search();
+    EXPECT_EQ(gone.status, "ok") << "nothing matches in it";
+    EXPECT_EQ(gone.body.find("not searched"), std::string::npos) << gone.body;
 }
 
 // It is not in the index at all.

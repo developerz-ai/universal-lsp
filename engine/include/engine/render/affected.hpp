@@ -5,6 +5,7 @@
 
 #include "engine/index/affected.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/queries.hpp"
 
 #include <string>
 #include <vector>
@@ -18,10 +19,11 @@ bool proven(const indexer::Doubt& doubt);
 std::string guessed(const indexer::IndexSnapshot& snap, const indexer::Doubt& doubt);
 
 /// Why the list is every test file: the reason that says most, and how many others were met.
-/// `unknown`: the changed paths that are in no index. `gone`: AffectedAsk::gone. `bounded`:
-/// AffectedAsk::outside was given.
+/// `unknown`: the changed paths that are in no index. `changed`: what the diff says; of it `cut`
+/// and `gone` are asked. `bounded`: AffectedAsk::outside was given.
 std::string why_every_test(const indexer::IndexSnapshot& snap,
-                           const std::vector<std::string>& unknown, const indexer::Gone& gone,
+                           const std::vector<std::string>& unknown,
+                           const indexer::DiffSeeds& changed,
                            const std::vector<indexer::Doubt>& doubts, bool bounded);
 
 /// `33 of all 40 test files are selected`: said of a list that is not every test and nearly reads

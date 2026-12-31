@@ -358,7 +358,9 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         out.guesses.clear();
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
-            proven[item.node] = true;
+            for (const auto twin : g.entity(item.node)) { // the other walk may come to that one
+                proven[twin] = true;
+            }
         }
         for (auto item : wide.items) {
             if (!proven[item.node]) {

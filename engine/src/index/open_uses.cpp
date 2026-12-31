@@ -233,7 +233,7 @@ std::vector<Unproven> open_of(const IndexSnapshot& snap, const std::vector<Symbo
     for (std::size_t i = 0; i < proven.size(); ++i) {
         drop_guessed(snap, proven[i], uses[i]);
         drop_explained(snap, proven[i], uses[i].aliases);
-        if (!uses[i].none() || !uses[i].complete) {
+        if (!uses[i].nothing_told() || !uses[i].complete) {
             out.push_back({proven[i].front(), std::move(uses[i])});
         }
     }

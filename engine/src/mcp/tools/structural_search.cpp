@@ -2,13 +2,18 @@
 // one language, each match with its enclosing symbol's handle.
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/index/structural.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/unreadable.hpp"
 
 #include <cstdint>
+#include <filesystem>
+#include <system_error>
 
 namespace ulsp::mcp {
 namespace {
@@ -28,6 +33,16 @@ std::optional<indexer::Row> enclosing(const indexer::IndexSnapshot& snap, std::u
         }
     }
     return best;
+}
+
+/// Why the text of the file at `path`, which is indexed, was not searched; "" for one that is gone
+/// since, in which nothing matches.
+std::string why_not_searched(const std::filesystem::path& path, render::SourceFile::State state) {
+    if (state == render::SourceFile::State::outgrown) {
+        return "it grew over the size limit of the index";
+    }
+    std::error_code failed;
+    return std::filesystem::exists(path, failed) || failed ? "it cannot be read" : "";
 }
 
 /// `text` as far as `most` characters of it go.
@@ -86,6 +101,7 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
     std::size_t matches = 0;
     std::size_t files = 0;
     std::size_t scanned = 0;
+    std::vector<indexer::UnreadFile> unsearched;
     bool partial = false;
     bool cut = false;  // by the limit
     bool full = false; // the answer has no room for another match
@@ -101,7 +117,11 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
         ++scanned;
         const auto src = render::SourceFile::read(env.root, rec);
         if (src.state() == render::SourceFile::State::missing ||
-            src.state() == render::SourceFile::State::outgrown) { // the index drops it as well
+            src.state() == render::SourceFile::State::outgrown) {
+            if (auto why = why_not_searched(env.root / core::path_from_utf8(rec.path), src.state());
+                !why.empty()) {
+                unsearched.push_back({rec.path, std::move(why)});
+            }
             continue;
         }
         // One more than is listed: only then is it known that the limit cut something.
@@ -135,7 +155,7 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
             f.body += text;
         }
     }
-    f.status = partial ? "partial" : "ok";
+    f.status = partial || !unsearched.empty() ? "partial" : "ok";
     if (partial) {
         f.retry_after_s = 1;
     }
@@ -151,6 +171,11 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
                                " after " + std::to_string(scanned) + of_asked +
                                (partial || full ? "; narrow with paths)" : ")")
                          : std::to_string(files) + of_asked);
+    if (!unsearched.empty()) {
+        f.summary += "; " + core::counted(unsearched.size(), "file") +
+                     (unsearched.size() == 1 ? " was" : " were") + " not searched";
+        f.body += "\n" + detail::path_lines(unsearched, "not searched");
+    }
     if (matches == 0) {
         f.next.push_back({"search", {{"query", render::quote(params.pattern)}}});
     }

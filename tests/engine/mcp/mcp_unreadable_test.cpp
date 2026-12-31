@@ -114,6 +114,23 @@ TEST_F(EngineMcpUnreadable, OnceItCanBeReadItIsRenamedToo) {
               "import { unlockTill } from '../till/open';\n\nunlockTill();\n");
 }
 
+// A file in there may be who calls it, and it was listed as one that nothing uses.
+TEST_F(EngineMcpUnreadable, WhatItMayUseIsNotUnreferenced) {
+    write_file("till/sum.py", "def lonely():\n    return 1\n");
+    write_file("till/own.ts", "export const kept = 1;\n\nfunction inOneFile() {\n  return 3;\n}\n");
+    const auto unused = [&] {
+        EXPECT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+        return call("map", R"({"mode":"unreferenced"})");
+    };
+    const auto shut = unused();
+    EXPECT_FALSE(has(shut, "- function lonely (")) << shut.text;
+    EXPECT_TRUE(has(shut, "\nleft out: 1 more no edge reaches")) << shut.text;
+    EXPECT_TRUE(has(shut, "- function inOneFile (till/own.ts:3)")) << "no other file can name it";
+    fs::permissions(repo() / "shut", fs::perms::owner_all);
+    const auto open = unused();
+    EXPECT_TRUE(has(open, "- function lonely (till/sum.py:1)")) << open.text;
+}
+
 TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
     const auto status = call("status", "{}");
     EXPECT_TRUE(has(status, "\n  unreadable_paths:\n    shut/: cannot open directory 'shut/'"))

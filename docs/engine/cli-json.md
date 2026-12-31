@@ -302,7 +302,7 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 | `gone[].kind`              | string                      | `function`, `method`, ...                                                                                              |
 | `gone[].path`              | string                      | the file that had it                                                                                                   |
 | `gone[].line`              | integer                     | where it stood before the diff, 1-based; 0 where the diff does not say                                                 |
-| `gone[].certain`           | boolean                     | false: the diff shows too little of the file to say that it is not the one of that name which is still there           |
+| `gone[].certain`           | boolean                     | false: one of that name is still there, and may be it: the diff shows too little of the file, or they are overloads    |
 | `gone[].uses`              | array                       | where code still writes its name, and nothing proves that it means something else                                      |
 | `gone[].uses[].path`       | string                      | a path                                                                                                                 |
 | `gone[].uses[].line`       | integer                     | a line                                                                                                                 |
@@ -326,7 +326,7 @@ true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is
 | `paths[]`             | string            | a path                                                                                                           |
 | `total`               | integer           | how many there are of them                                                                                       |
 | `truncated`           | boolean           | `--limit` cut `paths`                                                                                            |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file               |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `cut`, `doubts`): `paths` is, without `--sure`, every test file        |
 | `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
 | `sure[]`              | string            | a path                                                                                                           |
 | `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |
@@ -343,7 +343,7 @@ true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is
 | `gone[].kind`         | string            | `function`, `method`, ...                                                                                        |
 | `gone[].path`         | string            | the file that had it                                                                                             |
 | `gone[].line`         | integer           | where it stood before the diff, 1-based; 0 where the diff does not say                                           |
-| `gone[].certain`      | boolean           | false: the diff shows too little of the file to say that it is not the one of that name which is still there     |
+| `gone[].certain`      | boolean           | false: one of that name is still there, and may be it: the diff shows too little, or they are overloads          |
 | `gone[].uses`         | array             | where code still writes its name, and nothing proves that it means something else                                |
 | `gone[].uses[].path`  | string            | a path                                                                                                           |
 | `gone[].uses[].line`  | integer           | a line                                                                                                           |

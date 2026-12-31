@@ -2,8 +2,8 @@
 
 #include "analysis/extract/block_scopes.hpp"
 #include "index/name_subject.hpp"
+#include "index/side_by_side.hpp"
 
-#include <algorithm>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -22,30 +22,46 @@ LeftOfFile::LeftOfFile(const FileFacts& before, const EarlierText& text, const F
     : before_(before), text_(text), held_(left != nullptr ? left : now),
       held_is_(left != nullptr ? Fate::stays : Fate::moved), after_(std::move(after)) {
     for (std::uint32_t def = 0; held_ != nullptr && def < held_->defs.size(); ++def) {
-        if (text_.whole) {
-            whole_names_.insert(held_->str(held_->defs.qualified_name[def]));
-        } else {
-            called_[held_->str(held_->defs.name[def])].push_back(def);
-        }
+        called_[name_in(*held_, def)].push_back(def);
     }
 }
 
+std::string_view LeftOfFile::name_in(const FileFacts& facts, std::uint32_t def) const {
+    return facts.str(text_.whole ? facts.defs.qualified_name[def] : facts.defs.name[def]);
+}
+
 Fate LeftOfFile::of(std::uint32_t def) {
-    if (text_.whole) {
-        return whole_names_.contains(before_.str(before_.defs.qualified_name[def])) ? held_is_
-                                                                                    : Fate::gone;
+    const auto called = called_.find(name_in(before_, def));
+    if (called == called_.end()) {
+        if (text_.whole) {
+            return Fate::gone;
+        }
+        return !goes(def) || put_back(def) ? Fate::stays : Fate::gone;
     }
-    const bool called = called_.contains(before_.str(before_.defs.name[def]));
     if (!goes(def)) {
-        return called ? held_is_ : Fate::stays;
+        return held_is_;
     }
-    if (!called) {
-        return put_back(def) ? Fate::stays : Fate::gone;
+    auto standing = called->second;
+    if (!text_.whole) {
+        if (!placed(def)) {
+            return put_back(def) ? held_is_ : Fate::unclear;
+        }
+        std::erase_if(standing, [&](std::uint32_t other) { return !of_its_owner(def, other); });
     }
-    if (placed(def)) {
-        return stands(def) ? held_is_ : Fate::gone;
+    return standing.empty() ? Fate::gone : put_back(def) ? held_is_ : beside(def, standing);
+}
+
+/// Where fewer of its name are there than before, `standing` those, with its owner.
+Fate LeftOfFile::beside(std::uint32_t def, const std::vector<std::uint32_t>& standing) const {
+    auto fate = Fate::gone;
+    for (const auto other : standing) {
+        const auto side = side_by_side({&before_, def}, {held_, other});
+        if (side == SideBySide::hidden) {
+            return held_is_; // a declaration of it, or one name for whatever defines it
+        }
+        fate = side == SideBySide::perhaps ? Fate::unclear : fate;
     }
-    return put_back(def) ? held_is_ : Fate::unclear;
+    return fate;
 }
 
 /// By what is around it in its hunk, by its name (`func (t *Till) Open()`), or by where its line
@@ -74,14 +90,11 @@ bool LeftOfFile::placed(std::uint32_t def) const {
     return text_.text[line] != ' ' && text_.text[line] != '\t';
 }
 
-/// Whether the file has a definition of the name and the owner of `def`, which are both known.
-bool LeftOfFile::stands(std::uint32_t def) const {
+/// Whether `other`, which the file has now, is in what `def` was in. That is known.
+bool LeftOfFile::of_its_owner(std::uint32_t def, std::uint32_t other) const {
     const auto owner = owner_in(before_, def);
-    const auto& those = called_.at(before_.str(before_.defs.name[def]));
-    return std::ranges::any_of(those, [&](std::uint32_t other) {
-        return owner.empty() ? !analysis::extract::is_member(*held_, other)
-                             : owner_in(*held_, other) == owner;
-    });
+    return owner.empty() ? !analysis::extract::is_member(*held_, other)
+                         : owner_in(*held_, other) == owner;
 }
 
 /// Whether the diff takes out the line that names `def`.
@@ -90,19 +103,26 @@ bool LeftOfFile::goes(std::uint32_t def) const {
     return line < text_.lines.size() && text_.lines[line].goes;
 }
 
-/// Whether the diff has as many definitions of its name after it as before.
+/// Whether there are as many definitions of its name after the diff as before: in the file, or, of
+/// a few lines, in those.
 bool LeftOfFile::put_back(std::uint32_t def) {
     if (!fewer_) {
         fewer_.emplace();
-        for (const auto& name : before_.defs.name) {
-            ++(*fewer_)[before_.str(name)];
+        for (std::uint32_t i = 0; i < before_.defs.size(); ++i) {
+            ++(*fewer_)[name_in(before_, i)];
         }
-        facts_after_ = after_();
-        for (std::uint32_t i = 0; facts_after_ && i < facts_after_->defs.size(); ++i) {
-            --(*fewer_)[facts_after_->str(facts_after_->defs.name[i])];
+        if (text_.whole) {
+            for (const auto& [name, those] : called_) {
+                (*fewer_)[name] -= static_cast<std::int64_t>(those.size());
+            }
+        } else {
+            facts_after_ = after_();
+            for (std::uint32_t i = 0; facts_after_ && i < facts_after_->defs.size(); ++i) {
+                --(*fewer_)[name_in(*facts_after_, i)];
+            }
         }
     }
-    return fewer_->at(before_.str(before_.defs.name[def])) <= 0;
+    return fewer_->at(name_in(before_, def)) <= 0;
 }
 
 } // namespace ulsp::indexer

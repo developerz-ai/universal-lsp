@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -211,6 +212,7 @@ protected:
     void SetUp() override {
         spit(repo() / "zoo/test_zoo.py",
              "from app.till import lost_till\n\n\ndef test_lost():\n    assert lost_till()\n");
+        spit(repo() / "app/shop.py", "from app.desk import desk\n\n\ndef shop():\n    desk()\n");
         EngineMcpLateTools::SetUp();
     }
 
@@ -228,8 +230,8 @@ TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
     EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
     EXPECT_NE(
         r.text.find("1 definition is gone, and no use of it was found in the files that there "
-                    "was time for; what the diff takes out of 1 file was not looked for in "
-                    "time"),
+                    "was time for; who still writes what the diff takes away was not looked for in "
+                    "every file in time\n"),
         std::string::npos)
         << r.text;
     EXPECT_NE(r.text.find("\ngone (1):\n- 1 of which no use was found in the files that there was "
@@ -238,11 +240,31 @@ TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
         << r.text;
 }
 
+// Who writes the name is a guess, and one more dependent where those are followed: the next answer
+// may have found it, before the place where this list ends.
+TEST_F(EngineMcpLateGone, AListOfGuessesFromASearchThatWasCutHasNoNextPage) {
+    const auto guessed = impact(R"(,"limit":1,"allow_heuristic":true)");
+    EXPECT_TRUE(guessed.text.starts_with("status: partial\n")) << guessed.text;
+    EXPECT_NE(guessed.text.find(" more (the deadline cut the search: ask again, without a cursor)"),
+              std::string::npos)
+        << guessed.text;
+    for (const auto& next : guessed.next()) {
+        EXPECT_EQ(next.arguments.find("cursor"), std::string::npos) << next.arguments;
+    }
+    // What is proven is the same list each time.
+    const auto proven = impact(R"(,"limit":1)");
+    EXPECT_NE(proven.text.find("(1 listed)"), std::string::npos) << proven.text;
+    EXPECT_TRUE(std::ranges::any_of(proven.next(), [](const auto& next) {
+        return next.arguments.find("cursor") != std::string::npos;
+    })) << proven.text;
+}
+
 // Nor are the tests that were found those to run.
 TEST_F(EngineMcpLateGone, TheTestsToRunAreAllWhereWhoUsesWhatIsGoneIsNotKnown) {
     const auto r = impact(R"(,"list":"tests")");
     EXPECT_TRUE(r.text.starts_with("status: partial\nsummary: every test file (")) << r.text;
-    EXPECT_NE(r.text.find(": what the diff takes out of 1 file was not looked for in time"),
+    EXPECT_NE(r.text.find(": who still writes what the diff takes away was not looked for in every "
+                          "file in time"),
               std::string::npos)
         << r.text;
     EXPECT_NE(r.text.find("\n- zoo/test_zoo.py\n"), std::string::npos) << r.text;

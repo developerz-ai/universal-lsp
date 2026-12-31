@@ -124,15 +124,15 @@ constexpr std::size_t max_handles = 100;
 /// The question again with `name` set to `json`. One asked by a diff is asked by the
 /// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
 /// name, one is a whole file, or one is some places of a container: its handle asks about all. No
-/// handle is for what the diff takes away (`changed`), or may: with that a short one is asked again
-/// whole.
+/// handle is for what the diff takes away (`changed`), or may, nor for what was cut off it: with
+/// that a short one is asked again whole.
 std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& p,
                                         const indexer::DiffSeeds& changed,
                                         const std::vector<std::uint32_t>& seeds,
                                         std::string_view name, std::string json) {
     constexpr std::size_t short_diff = 2048;
     render::Call call = env.call.without("cursor");
-    if (!changed.gone.whole() ||
+    if (!changed.gone.whole() || !changed.cut.empty() ||
         std::ranges::any_of(changed.gone.definitions,
                             [](const auto& each) { return !each.uses.empty(); })) {
         return p.diff.size() <= short_diff ? std::optional(call.with(name, std::move(json)))
@@ -287,7 +287,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     // Of a lockfile alone the tests are known, and nothing else.
     if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
         auto run =
-            tests_to_run(env, seeds, changes.gone, unknown, misfit, p.offset.value_or(0), p.limit);
+            tests_to_run(env, seeds, changes, unknown, misfit, p.offset.value_or(0), p.limit);
         if (run.next_cursor || run.cut) {
             if (auto call = tests_asked_again(
                     env, p, changes, seeds, unknown, run.cut ? "list" : "cursor",
@@ -315,10 +315,15 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth, p.allow_heuristic,
                         detail::half_the_time(env), changes.gone.definitions);
     const auto changed = indexer::by_symbol(snap, im.seeds);
-    if (im.cut || changes.gone.cut) {
+    if (im.cut || changes.gone.cut || !changes.cut.empty()) {
         f.status = "partial";
+    }
+    if (im.cut || changes.gone.cut) { // time does not bring back what the diff lacks
         f.retry_after_s = 1;
     }
+    // The list of another answer may be another one: who writes the name of what is gone is a
+    // guess, and in it where those are followed.
+    const bool late = im.cut || (changes.gone.cut && p.allow_heuristic);
     const auto tests = indexer::test_evidence(snap, im, detail::name_scan(env, 0));
     const Dependents items(snap, im);
     std::size_t unproven = 0;
@@ -348,13 +353,13 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     const std::size_t unread = indexer::unread_among(snap, im.seeds).size();
     std::optional<render::Call> rest;
     if (const auto cursor = pg.next_cursor) {
-        if (!im.cut) { // else the list is another one the next time
+        if (!late) {
             rest = asked_again(env, p, changes, im.seeds, "cursor", render::quote(*cursor));
         }
         f.body += "  ... " + std::to_string(items.size() - pg.end) + " more" +
-                  (rest     ? ""
-                   : im.cut ? " (the deadline cut the walk: ask again, without a cursor)"
-                            : " (the same call with cursor " + render::quote(*cursor) + ")") +
+                  (rest   ? ""
+                   : late ? " (the deadline cut the search: ask again, without a cursor)"
+                          : " (the same call with cursor " + render::quote(*cursor) + ")") +
                   "\n";
     }
     f.body += after;

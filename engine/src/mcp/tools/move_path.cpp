@@ -122,9 +122,7 @@ private:
         }
         auto out = not_kept(*all, asked_.keep);
         std::erase_if(out, [&](const indexer::UnreadFile& each) {
-            const auto* language = snap_.languages().detect(each.path, {});
-            return !each.path.ends_with('/') &&
-                   (language == nullptr || !edit::imports_files(language->id()));
+            return !each.path.ends_with('/') && !edit::imports_files(each.language);
         });
         return out;
     }

@@ -300,7 +300,7 @@ Answer verb_relations(Session& s) {
         // Guesses for one of them alone, and proven for them all: they are among the edges.
         std::erase_if(open, [](indexer::Unproven& each) {
             each.guesses.clear();
-            return each.uses.none() && each.uses.complete;
+            return each.uses.nothing_told() && each.uses.complete;
         });
         r.text += std::string(render::whole_group_note);
     }

@@ -23,14 +23,15 @@ struct EarlierText {
     /// False: the lines that the hunks have of it alone, for want of the others.
     bool whole = true;
 
-    /// Of a line of a text that is not whole.
     struct Line {
-        std::size_t hunk = 0; // between two hunks nobody knows what is missing
-        bool goes = false;    // the diff takes it out
+        /// Of a text that is not whole: between two hunks nobody knows what is missing.
+        std::size_t hunk = 0;
+        bool goes = false; // the diff takes it out
 
         friend bool operator==(const Line&, const Line&) = default;
     };
 
+    /// Its lines, from the first one on: none of those after them goes.
     std::vector<Line> lines{};
     /// Beside a text that is not whole: what the hunks have of the one after the diff.
     std::string after{};
@@ -61,8 +62,9 @@ bool cut_short(const DiffFile& diff, std::string_view text);
 /// What `diff` changes in the text of the hash `indexed`: `text`, which is the file as it is now,
 /// or what it was before `diff`. Lines, not hunks: context did not change.
 ///
-/// By the numbers of one side where all of its lines stand at them, else each hunk by the one place
-/// its lines have. nullopt: some have none, or several, or the lines of the one side stand here and
+/// By the numbers of one side where all of its lines stand at them, and of a diff that only takes
+/// out, without context, also where that stands still. Else each hunk by the one place its lines
+/// have. nullopt: some have none, or several, or the lines of the one side stand here and
 /// those of the other there, or no line has a mark, and nobody knows what changed.
 std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
                                           const core::Hash128& indexed);

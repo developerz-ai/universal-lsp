@@ -105,9 +105,15 @@ std::string gone_count(const indexer::Gone& gone) {
 }
 
 std::string gone_unread(const indexer::Gone& gone) {
-    return gone.whole() ? ""
-                        : "what the diff takes out of " + core::counted(gone.unread, "file") +
-                              " was not looked for in time";
+    std::string out = gone.unread == 0
+                          ? ""
+                          : "what the diff takes out of " + core::counted(gone.unread, "file") +
+                                " was not looked for in time";
+    if (gone.cut) {
+        out += out.empty() ? "" : ", and ";
+        out += "who still writes what the diff takes away was not looked for in every file in time";
+    }
+    return out;
 }
 
 void add_gone(const IndexSnapshot& snap, const indexer::Gone& gone, JsonOut out) {

@@ -21,6 +21,7 @@ import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { cli } from '../lib/cli.ts';
+import { run } from '../lib/cmd.ts';
 import { argvOf, type CompileCommand } from '../lib/compile-commands.ts';
 import { fail, ok, warn } from '../lib/log.ts';
 
@@ -196,14 +197,9 @@ const FIX = 'bin/dev profile-release (docs/engine/releasing.md#the-profile)';
 class ToolError extends Error {}
 
 async function output(argv: string[], cwd: string): Promise<string> {
-  const proc = Bun.spawn(argv, { cwd, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
-  const [text, errors, code] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-  if (code !== 0) throw new ToolError(`${argv.join(' ')}\nexited ${code}: ${errors.trim()}`);
-  return text;
+  const { code, stdout, stderr } = await run(argv, cwd);
+  if (code !== 0) throw new ToolError(`${argv.join(' ')}\nexited ${code}: ${stderr.trim()}`);
+  return stdout;
 }
 
 /**

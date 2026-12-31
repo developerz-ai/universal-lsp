@@ -15,6 +15,7 @@
 !packaging/systemd/
 !packaging/launchd/
 !scripts/lib/cli.ts
+!scripts/lib/cmd.ts
 !scripts/lib/compile-commands.ts
 !scripts/lib/log.ts
 !scripts/release/profile-fit.ts

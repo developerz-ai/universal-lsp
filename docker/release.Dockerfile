@@ -75,7 +75,7 @@ RUN mkdir /out \
 # compiles some files again, the third-party ones from where they were. The binary that counts was
 # given no profile.
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
-COPY scripts/lib/cli.ts scripts/lib/compile-commands.ts scripts/lib/log.ts scripts/lib/
+COPY scripts/lib/cli.ts scripts/lib/cmd.ts scripts/lib/compile-commands.ts scripts/lib/log.ts scripts/lib/
 COPY scripts/release/profile-fit.ts scripts/release/
 RUN --mount=type=cache,target=/root/.cache/CPM \
     if [ "$ULSP_PROFILE" = use ]; then bun run scripts/release/profile-fit.ts build/release-static; fi

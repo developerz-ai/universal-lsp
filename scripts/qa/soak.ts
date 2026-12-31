@@ -14,7 +14,7 @@ import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
 import { intFlag, minutesArg, parseArgs } from './lib/args.ts';
 import { checkpointAfter } from './lib/checkpoint.ts';
-import { type LiveHeap, liveHeapOf } from './lib/live-heap.ts';
+import { type LiveHeap, liveHeapOf, type NoReading } from './lib/live-heap.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { memoryOf } from './lib/proc.ts';
 import { askedOften, questionsOf } from './lib/questions.ts';
@@ -79,9 +79,9 @@ export interface SoakMeasure {
   warmup: number[];
   /** How many files a warm-up pass saves. */
   passFiles: number;
-  /** The heap as the storm begins and after it, settled; null where nothing can read it. */
-  heapBefore: LiveHeap | null;
-  heapAfter: LiveHeap | null;
+  /** The heap as the storm begins and after it, settled. */
+  heapBefore: LiveHeap | NoReading;
+  heapAfter: LiveHeap | NoReading;
   protocolErrors: string[];
   syncProblems: string[];
   edits: number;
@@ -114,11 +114,15 @@ export function levelSettled(levels: number[], files: number): boolean {
  */
 function liveHeapCheck(m: SoakMeasure): Check {
   const name = `live heap flat (≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min over the run)`;
-  if (!m.heapBefore || !m.heapAfter) {
-    return { name, verdict: 'gap', detail: 'not readable: needs Linux, gdb, sudo and symbols' };
+  if ('why' in m.heapBefore || 'why' in m.heapAfter) {
+    const none = 'why' in m.heapBefore ? m.heapBefore : (m.heapAfter as NoReading);
+    // A check that cannot see is no check: where all is there that it needs, it has to work.
+    return { name, verdict: none.broken ? 'fail' : 'gap', detail: `not readable: ${none.why}` };
   }
   const grown = m.heapAfter.usedMib - m.heapBefore.usedMib;
-  const text = (h: LiveHeap) => `${h.usedMib.toFixed(1)} in ${h.areaMib.toFixed(0)} MiB of pages`;
+  const text = (h: LiveHeap) =>
+    `${h.usedMib.toFixed(1)} in ${h.areaMib.toFixed(0)} MiB of pages (${h.waitingMib.toFixed(0)} ` +
+    `freed and not taken back, ${h.leftMib.toFixed(0)} of ended threads)`;
   return {
     name,
     verdict: grown <= SOAK_BUDGET.rssSlopeMibPerMin * m.minutes ? 'pass' : 'fail',
@@ -306,8 +310,8 @@ export async function soakMain(args: string[]): Promise<number> {
     callMs: {},
     warmup: [],
     passFiles: 0,
-    heapBefore: null,
-    heapAfter: null,
+    heapBefore: { why: 'the run ended before', broken: false },
+    heapAfter: { why: 'the run ended before', broken: false },
     protocolErrors: [],
     syncProblems: [],
     edits: 0,

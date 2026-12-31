@@ -20,8 +20,8 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   callMs: { search: Array.from({ length: 100 }, () => 10) },
   warmup: [220, 250, 251],
   passFiles: 2400,
-  heapBefore: { usedMib: 150, areaMib: 270 },
-  heapAfter: { usedMib: 151, areaMib: 290 },
+  heapBefore: { usedMib: 150, areaMib: 270, waitingMib: 3, leftMib: 0 },
+  heapAfter: { usedMib: 151, areaMib: 290, waitingMib: 9, leftMib: 20 },
   protocolErrors: [],
   syncProblems: [],
   edits: 10,
@@ -93,10 +93,14 @@ describe('soak verdicts', () => {
 
   it('holds the live heap to the same limit, and says when it could not be read', () => {
     // A minute and 40 s of run allow 1.7 MiB; the RSS is flat all the while.
-    const at = (usedMib: number) => measure({ heapAfter: { usedMib, areaMib: 270 } });
+    const at = (usedMib: number) =>
+      measure({ heapAfter: { usedMib, areaMib: 270, waitingMib: 0, leftMib: 0 } });
     expect(verdict(at(151.5), 'live heap')).toBe('pass');
     expect(verdict(at(155), 'live heap')).toBe('fail');
-    expect(verdict(measure({ heapAfter: null }), 'live heap')).toBe('gap');
+    const unread = (broken: boolean) => measure({ heapAfter: { why: 'needs gdb', broken } });
+    expect(verdict(unread(false), 'live heap')).toBe('gap');
+    // It has all that it needs and reads nothing: that was a gap for months, and nobody looked.
+    expect(verdict(unread(true), 'live heap')).toBe('fail');
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {

@@ -134,6 +134,18 @@ INSTANTIATE_TEST_SUITE_P(
                           "export declare function find(at: string): Desk;\n"
                           "export declare function find(at: () => void): Row;",
                           "find(() => {}).run();"),
+                      far("no number is `1n`",
+                          "export declare function find(at: 1n): Desk;\n"
+                          "export declare function find(at: number): Row;",
+                          "find(1).run();"),
+                      far("nor `1n` a number",
+                          "export declare function find(at: 1): Row;\n"
+                          "export declare function find(at: bigint): Desk;",
+                          "find(1n).run();", "Row", "candidate"),
+                      far("nor what is made of them",
+                          "export declare function find(at: 1): Row;\n"
+                          "export declare function find(at: bigint): Desk;",
+                          "find(3n * 2n).run();", "Row", "candidate"),
                       far("a list",
                           "export declare function find(at: string | number): Desk;\n"
                           "export declare function find(at: string[]): Row;",

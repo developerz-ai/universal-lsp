@@ -10,6 +10,8 @@
 #include "lsp/unsaved.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -136,13 +138,50 @@ Cursor Asked::cursor(std::uint32_t ref) const {
             facts.refs.enclosing[ref]};
 }
 
+/// The parameter that keyword label `ref` of the document binds, as the index has it of the calls
+/// that stood as the one around it does.
+static std::optional<indexer::ParameterRef> bound_by(const Asked& ask, std::uint32_t ref) {
+    const auto& snap = *ask.ctx.snap;
+    const auto file = *ask.ctx.file;
+    if (ask.indexed) {
+        return indexer::keyword_parameter(snap, file, ref);
+    }
+    const auto call = *ask.facts.refs.keyword_owner(ref);
+    if (ask.record == nullptr || call == kNone) {
+        return std::nullopt;
+    }
+    const auto compared = ask.view->compared(ask.record, ask.stop);
+    const auto* were = compared->as(call);
+    if (were == nullptr) {
+        return std::nullopt;
+    }
+    const FileFacts& indexed = ask.record->extracted->facts();
+    const auto& refs = indexed.refs;
+    std::optional<indexer::ParameterRef> out;
+    for (std::size_t k = 0; k < refs.keyword_labels.size(); ++k) {
+        const auto label = refs.keyword_labels[k];
+        const auto its = refs.keyword_calls[k];
+        if (its == kNone ||
+            indexed.str(refs.name[label]) != ask.facts.str(ask.facts.refs.name[ref]) ||
+            std::ranges::find(*were, refs.range[its].bytes.begin) == were->end()) {
+            continue;
+        }
+        const auto one = indexer::keyword_parameter(snap, file, label);
+        if (!one || (out && (out->file != one->file || out->parameter != one->parameter))) {
+            return std::nullopt;
+        }
+        out = one;
+    }
+    return out;
+}
+
 std::vector<Symbol> resolve_past_locals(Asked& ask, const Cursor& cursor) {
     const FileFacts& facts = ask.facts;
     const Context& ctx = ask.ctx;
     std::vector<Symbol> out;
     if (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index)) {
-        if (ask.indexed && ctx.file) {
-            if (const auto p = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index)) {
+        if (ctx.snap && ctx.file) {
+            if (const auto p = bound_by(ask, cursor.index)) {
                 Symbol target{ctx.folder, ctx.snap, kNoRow, nullptr, kNone, true, cursor.name};
                 target.requires_exact_text = true;
                 target.param = p->parameter;

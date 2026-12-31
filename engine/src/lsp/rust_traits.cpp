@@ -1,5 +1,6 @@
 #include "lsp/rust_traits.hpp"
 
+#include "analysis/extract/vocabulary.hpp"
 #include "analysis/resolve/rust_crates.hpp"
 #include "analysis/resolve/rust_taken.hpp"
 #include "index/index_layout.hpp"
@@ -62,6 +63,27 @@ std::string_view trait_path(const Def& method) {
     return written.substr(0, written.find('<'));
 }
 
+/// Whether that may be `trait` by the text of its file alone: by its last word, or that of the
+/// `use` which brings that, `use far::Load as Other;`.
+bool may_be_called(const Def& method, std::string_view trait) {
+    const auto path = trait_path(method);
+    if (path.substr(path.rfind(':') + 1) == trait) { // npos + 1 is 0
+        return true;
+    }
+    const FileFacts& facts = *method.facts;
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
+             ++k) {
+            if (facts.str(imports.bound_names[k]) == path &&
+                indexer::has_word(facts.str(imports.spec[i]), trait)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 /// What follows them, and keeps what it has worked out.
@@ -83,26 +105,8 @@ RustTraits::RustTraits(Service& service, const FolderPtr& folder, const indexer:
 
 RustTraits::~RustTraits() = default;
 
-bool RustTraits::may_implement(const Def& of, std::string_view trait) {
-    if (of.language() != "rust") {
-        return false;
-    }
-    const auto path = trait_path(of);
-    if (path.substr(path.rfind(':') + 1) == trait) { // npos + 1 is 0
-        return true;
-    }
-    const FileFacts& facts = *of.facts;
-    const auto& imports = facts.imports;
-    for (std::uint32_t i = 0; i < imports.size() && !path.empty(); ++i) {
-        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
-             ++k) {
-            if (facts.str(imports.bound_names[k]) == path &&
-                indexer::has_word(facts.str(imports.spec[i]), trait)) {
-                return true;
-            }
-        }
-    }
-    return false;
+bool RustTraits::in_an_impl(const Def& of) {
+    return of.language() == "rust" && !trait_path(of).empty();
 }
 
 Fit RustTraits::implements(const Def& a, const Def& b) {
@@ -110,7 +114,8 @@ Fit RustTraits::implements(const Def& a, const Def& b) {
 }
 
 Fit RustTraits::of_trait(const Def& method, const Def& required) {
-    if (!required.owner || !may_implement(method, required.owner->name)) {
+    if (!required.owner || required.owner_kind != analysis::extract::DefKind::interface ||
+        !in_an_impl(method)) {
         return Fit::another;
     }
     const Meant& its = meant(method);
@@ -119,7 +124,9 @@ Fit RustTraits::of_trait(const Def& method, const Def& required) {
         })) {
         return its.traits.size() == 1 && !its.untold ? Fit::same : Fit::perhaps;
     }
-    return its.untold ? Fit::perhaps : Fit::another;
+    // Another file may hand it on by any name: `pub use far::Load as Other;`. What leads there says
+    // so, and what leads nowhere is asked about where it is called like the trait.
+    return its.untold && may_be_called(method, required.owner->name) ? Fit::perhaps : Fit::another;
 }
 
 const RustTraits::Meant& RustTraits::meant(const Def& method) {

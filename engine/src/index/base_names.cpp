@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
-#include <ranges>
 #include <set>
 #include <utility>
 
@@ -89,23 +88,22 @@ std::vector<std::uint32_t> assigned_to(const IndexSnapshot& snap, std::uint32_t 
 WrittenBases written_bases(const FileFacts& facts) {
     const auto& refs = facts.refs;
     WrittenBases out;
+    analysis::FlatMap<std::uint32_t, std::vector<std::uint32_t>> rows; // of `refs`, by the same
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] != RefContext::inherit) {
+        if (refs.context[r] != RefContext::inherit ||
+            refs.enclosing[r] == analysis::extract::kNone) {
             continue;
         }
         const auto name = facts.str(refs.name[r]);
-        const auto last = name.find_last_of(".:\\");
-        const auto word = last == std::string_view::npos ? name : name.substr(last + 1);
-        auto& its = out[refs.enclosing[r]];
-        const auto same = [&](std::uint32_t other) {
-            return refs.context[other] == RefContext::inherit &&
-                   refs.enclosing[other] == refs.enclosing[r] &&
-                   facts.str(refs.name[other]) == name &&
-                   facts.str(refs.receiver[other]) == facts.str(refs.receiver[r]);
-        };
-        if (std::ranges::find(its, word) == its.end() ||
-            std::ranges::none_of(std::views::iota(0U, r), same)) {
-            its.push_back(word);
+        auto& its = rows[refs.enclosing[r]];
+        if (std::ranges::none_of(its, [&](std::uint32_t other) {
+                return facts.str(refs.name[other]) == name &&
+                       facts.str(refs.receiver[other]) == facts.str(refs.receiver[r]);
+            })) {
+            its.push_back(r);
+            const auto last = name.find_last_of(".:\\");
+            out[refs.enclosing[r]].push_back(
+                last == std::string_view::npos ? name : name.substr(last + 1));
         }
     }
     return out;

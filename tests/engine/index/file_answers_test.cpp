@@ -92,6 +92,44 @@ TEST_F(FileAnswersTest, TheCodeThatWritesANameComesBeforeTheCommentThatDoes) {
     EXPECT_FALSE(text.first("max"));
 }
 
+// A statement over a definition is not of it, and does not part it from its comment; what an
+// attribute has on lines of its own is.
+TEST_F(FileAnswersTest, AStatementOverADefinitionIsNotOfIt) {
+    spit(repo() / "server.py",
+         "import sys\nprint('loose_word')\ndef shut(peer):\n    return peer\n\n\n"
+         "# Says kind_word.\nprint('late_word')\ndef accept(peer):\n"
+         "    return peer\n\n\n@app.on(\n    'marked_word',\n)\ndef rest():\n"
+         "    return 2\n");
+    snap_ = index_->settle().snapshot;
+    for (const std::string loose : {"loose_word", "late_word"}) {
+        const auto text = answers(loose);
+        EXPECT_TRUE(text.best(5).empty()) << loose;
+        EXPECT_TRUE(text.first(loose)) << loose;
+    }
+    EXPECT_EQ(names(answers("kind_word").best(5)), Words{"accept"});
+    EXPECT_EQ(names(answers("marked_word").best(5)), Words{"rest"});
+}
+
+// What stands in no definition is said by the file all the same.
+TEST_F(FileAnswersTest, AWordOutsideOfEveryDefinitionIsSaid) {
+    spit(repo() / "server.py", "print('robots')\n");
+    snap_ = index_->settle().snapshot;
+    const auto text = answers("where are the robots and the flurbs");
+    EXPECT_TRUE(text.best(5).empty());
+    EXPECT_TRUE(text.says("robots"));
+    EXPECT_FALSE(text.says("flurbs"));
+}
+
+// The comments of a page's script are the guest's, and its functions' all the same.
+TEST_F(FileAnswersTest, ACommentInAPagesScriptIsOfTheFunctionUnderIt) {
+    spit(repo() / "server.vue", "<template><p/></template>\n<script>\n// Counts the coins.\n"
+                                "export function clerk() {\n  return 1;\n}\n</script>\n");
+    snap_ = index_->settle().snapshot;
+    const std::vector<std::uint32_t> files{*snap_->file_index("server.vue")};
+    const FileAnswers text(*snap_, repo(), files, asked_text("who counts coins", kNoFile, true));
+    EXPECT_EQ(names(text.best(5)), Words{"clerk"});
+}
+
 // A local is told of as its function, and a comment in a class as the method it is over.
 TEST_F(FileAnswersTest, WhatIsInAFunctionOrOverItIsTheFunctions) {
     EXPECT_EQ(names(answers("where is the total").best(5)), Words{"Desk.clerk"});

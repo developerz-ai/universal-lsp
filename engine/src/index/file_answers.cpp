@@ -1,6 +1,7 @@
 #include "index/file_answers.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/hash.hpp"
@@ -67,6 +68,31 @@ Row told_as(const analysis::index::SymbolTable& t, Row row) {
     return row == none || t.kind[row] == NodeKind::module ? kNoIndex : row;
 }
 
+/// What the line `code`, at `begin` of its file without its blanks, is to a definition under it.
+enum class Over : std::uint8_t {
+    comment,
+    attribute, // `@app.route(`, `#[inline]`: with what follows it down to the definition
+    code,      // a statement of its own
+};
+
+Over over(std::string_view code, std::uint32_t begin, const analysis::extract::ProseMap& prose) {
+    using analysis::extract::name_byte;
+    const auto word =
+        static_cast<std::uint32_t>(std::ranges::find_if(code, name_byte) - code.begin());
+    const auto rest = code.substr(word);
+    const auto size =
+        static_cast<std::uint32_t>(std::ranges::find_if_not(rest, name_byte) - rest.begin());
+    const auto kind = prose.at(begin + word, begin + word + size);
+    // A guest's comments, those of a page's script, are not among the prose.
+    const bool opens = code.starts_with("//") || code.starts_with("/*") || code.starts_with('*');
+    if (!prose.known() || kind == analysis::extract::ProseKind::comment || (!kind && opens)) {
+        return Over::comment;
+    }
+    const bool mark = code.starts_with('@') || code.starts_with("#[") || code.starts_with('[') ||
+                      code.starts_with('-'); // `-spec` of Erlang
+    return mark ? Over::attribute : Over::code;
+}
+
 } // namespace
 
 /// A file as it was indexed, line by line.
@@ -75,7 +101,7 @@ struct FileAnswers::Text {
     core::MappedFile held;
     std::vector<std::uint32_t> starts; // of each line
     std::vector<Row> whose;            // by line; kNoIndex: no definition's
-    std::vector<bool> above;           // the line is in the comment over that definition
+    std::vector<bool> above;           // the line is a comment or an attribute over it
 
     std::string_view line(std::size_t at) const {
         const auto end = at + 1 < starts.size() ? starts[at + 1] : held.view().size();
@@ -190,11 +216,14 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
             text.starts.push_back(static_cast<std::uint32_t>(at + 1));
         }
         const InnermostRows innermost(snap, file);
+        const auto prose = record.extracted->prose();
         const std::size_t lines = text.starts.size();
         text.whose.assign(lines, kNoIndex);
         text.above.assign(lines, false);
-        // From the end: a comment is of the definition that begins under it.
+        // From the end: a comment is of the definition that begins under it. A statement between
+        // the two is not, and does not part them: C++'s `template <class T>`.
         Row under = kNoIndex;
+        std::size_t told = lines; // from here on it is known whose the lines over `under` are
         for (std::size_t line = lines; line-- > 0;) {
             const auto code = text.line(line).find_first_not_of(" \t\r\n");
             if (code == std::string_view::npos) {
@@ -204,14 +233,23 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
             const auto row = innermost.at(text.starts[line] + static_cast<std::uint32_t>(code))
                                  .value_or(analysis::index::SymbolTable::kNoRow);
             const Row whose = told_as(t, row);
+            text.whose[line] = whose;
             if (whose != kNoIndex && t.start_line[whose] == line) {
                 under = whose;
-            } else if (under != kNoIndex && whose == told_as(t, t.parent[under])) {
-                text.above[line] = true;
-            } else {
+                told = line;
+            } else if (under == kNoIndex || whose != told_as(t, t.parent[under])) {
                 under = kNoIndex;
+            } else if (const auto what =
+                           over(text.line(line).substr(code),
+                                text.starts[line] + static_cast<std::uint32_t>(code), prose);
+                       what != Over::code) {
+                const auto end = what == Over::attribute ? told : line + 1;
+                std::fill(text.whose.begin() + static_cast<std::ptrdiff_t>(line),
+                          text.whose.begin() + static_cast<std::ptrdiff_t>(end), under);
+                std::fill(text.above.begin() + static_cast<std::ptrdiff_t>(line),
+                          text.above.begin() + static_cast<std::ptrdiff_t>(end), true);
+                told = line;
             }
-            text.whose[line] = text.above[line] ? under : whose;
         }
         out.push_back(std::move(text));
     }
@@ -240,6 +278,7 @@ void FileAnswers::find_exact(std::span<const Text> texts) {
 }
 
 void FileAnswers::find_words(std::span<const Text> texts) {
+    said_.assign(asked_.words.size(), false);
     std::unordered_map<std::string_view, std::size_t> asked;
     for (std::size_t w = 0; w < asked_.words.size(); ++w) {
         asked.emplace(asked_.words[w], asked_.exact.size() + w);
@@ -263,9 +302,6 @@ void FileAnswers::find_words(std::span<const Text> texts) {
     using analysis::extract::name_byte;
     for (const Text& text : texts) {
         for (std::size_t line = 0; line < text.starts.size(); ++line) {
-            if (text.whose[line] == kNoIndex) {
-                continue;
-            }
             const auto code = text.line(line);
             for (std::size_t i = 0; i < code.size(); ++i) {
                 const std::size_t begin = i;
@@ -276,8 +312,11 @@ void FileAnswers::find_words(std::span<const Text> texts) {
                     continue;
                 }
                 for (const auto word : words_in(code.substr(begin, i - begin))) {
-                    hits_.push_back({text.whose[line], static_cast<std::uint32_t>(line + 1), word,
-                                     text.above[line]});
+                    said_[word - asked_.exact.size()] = true;
+                    if (text.whose[line] != kNoIndex) {
+                        hits_.push_back({text.whose[line], static_cast<std::uint32_t>(line + 1),
+                                         word, text.above[line]});
+                    }
                 }
             }
         }
@@ -393,10 +432,8 @@ bool FileAnswers::says(std::string_view word) const {
     const auto parts = split_identifier(word);
     return !parts.empty() && std::ranges::all_of(parts, [&](const std::string& part) {
         const auto at = std::ranges::find(asked_.words, stem(part));
-        const auto index =
-            asked_.exact.size() + static_cast<std::size_t>(at - asked_.words.begin());
         return at != asked_.words.end() &&
-               std::ranges::any_of(hits_, [&](const Hit& hit) { return hit.word == index; });
+               said_[static_cast<std::size_t>(at - asked_.words.begin())];
     });
 }
 

@@ -84,7 +84,7 @@ private:
         Row row = 0;
         std::uint32_t line = 0; // 1-based
         std::size_t word = 0;
-        bool above = false; // in the comment over the definition
+        bool above = false; // in a comment or an attribute over the definition
 
         friend auto operator<=>(const Hit&, const Hit&) = default;
     };
@@ -101,6 +101,7 @@ private:
     std::vector<UnsearchedFile> unsearched_;
     std::vector<Hit> hits_;
     std::vector<std::optional<Place>> first_; // of asked_.exact
+    std::vector<bool> said_;                  // of asked_.words: on any line, a definition's or not
     std::map<Row, Told> told_;
 };
 

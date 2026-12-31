@@ -63,6 +63,16 @@ inline constexpr const char* staging_prefix = ".ulsp-tmp-";
 inline constexpr const char* staged_name = "new";
 inline constexpr const char* replaced_name = "old";
 
+/// What a text is called there while it is written. It gets the other name once it is whole, so a
+/// later call that finds this one has something that nobody but us ever had, and what has the other
+/// name is never taken for a part of a text. No file of a workspace is called so. Windows has no
+/// room for more in the path, and needs none.
+#if defined(_WIN32)
+inline constexpr const char* unfinished_name = "tmp";
+#else
+inline constexpr const char* unfinished_name = ".ulsp-tmp-unfinished";
+#endif
+
 /// Which file it is, on which disk, by whatever path it is reached. Windows has 128 bits for the
 /// file, and ReFS, where a developer's drive may be, needs them.
 using FileId = std::array<std::uint64_t, 3>;

@@ -70,7 +70,8 @@ void find_gone(const fs::path& root, std::span<const FileMove> moves,
 
 struct FileText {
     const fs::path& path;
-    std::optional<std::string_view> text; // nullopt: whatever it is
+    std::optional<std::string_view> text;    // nullopt: whatever it is
+    std::optional<Held> only = std::nullopt; // which file alone may go; nullopt: any with that text
 };
 
 struct TakenAway {
@@ -80,11 +81,12 @@ struct TakenAway {
 
 /// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
 /// directories alone, and either the same file, by a name that is there while the old one is not,
-/// or another one with the text it is to hold, where `old` holds its own still. Else `old` stays or
-/// goes back. `proven` is called in between: the record of `old`, out of its
-/// place, says all from then on. Windows lets nobody move a file that a process has open, unless
-/// that shares its removal: with `wait` it is tried for a second, and `wait` is false once that was
-/// in vain, for one process may have all of a directory open.
+/// or another one with the text it is to hold, where `old` holds its own still, and is the file
+/// that it is to be: somebody may have put one of their own there, with that text. Else `old` stays
+/// or goes back. `proven` is called in between: the record of `old`, out of its place, says all
+/// from then on. Windows lets nobody move a file that a process has open, unless that shares its
+/// removal: with `wait` it is tried for a second, and `wait` is false once that was in vain, for
+/// one process may have all of a directory open.
 TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
                     const ReplaceFault& fault = {}, const std::function<void()>& proven = {});
 
@@ -103,7 +105,8 @@ public:
 
     /// Makes what is missing on the way to the entry `to`. Throws IoError for a link on it.
     void make_for(const fs::path& to);
-    /// Makes the new ones, open to nobody who could not enter the old one.
+    /// Makes the new ones, open to nobody who could not enter the old one (give_access). Throws
+    /// IoError where this account cannot see to that.
     void make();
     /// Gives them the mode of the old ones, now that nothing more is written into them.
     void keep(std::vector<MoveOutcome::Left>& left);

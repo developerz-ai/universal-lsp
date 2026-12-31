@@ -238,6 +238,20 @@ TEST_F(EngineBareDisk, WithoutSecondNamesALooseFileIsRenamedOrNotMoved) {
     });
     EXPECT_EQ(refused, true);
     expect_untouched();
+
+    // Killed before that one is written, it names the old file still, and not by its new name.
+    const auto by_another_name = where(Lacks::links, [&] {
+        const std::vector<FileMove> one{
+            {at("src/art.svg"), at("lib/icon.svg"), std::nullopt, std::nullopt}};
+        const std::vector<Replacement> main{
+            {at("app/main.ts"), "import '../src/art.svg'\n", "import '../lib/icon.svg'\n"}};
+        dir_.write("app/main.ts", main.front().before);
+        return is_refused(move_files(dir_.path(), one, main), "app/main.ts may import it",
+                          "move src/art.svg to lib/icon.svg by hand first");
+    });
+    EXPECT_EQ(by_another_name, true);
+    EXPECT_EQ(slurp(at("src/art.svg")), "<svg/>\n");
+    EXPECT_FALSE(fs::exists(at("lib")));
 }
 
 // A later importer cannot be written: what was renamed goes back to where it was.
@@ -253,6 +267,25 @@ TEST_F(EngineBareDisk, WhatWasRenamedGoesBack) {
     EXPECT_TRUE(*back);
     EXPECT_TRUE(fs::equivalent(at("src/dev.log"), at("other.log")));
     expect_untouched();
+}
+
+// A link that came in the place of a file cannot be swapped where the disk has no such rename, nor
+// on Windows: replaced, it could not come back for a later file that cannot be written.
+TEST_F(EngineBareDisk, ALinkThatCouldNotBePutBackIsNotReplaced) {
+    dir_.write("target.ts", kUser);
+    fs::create_symlink("target.ts", at("link.ts"));
+    const auto refused = where(Lacks::exclusive_renames, [&] {
+        const std::vector<Replacement> files{{at("app/main.ts"), kUser, "new"},
+                                             {at("link.ts"), kUser, "new"}};
+        const auto out = ulsp::edit::replace_files(files);
+        return out.written == 0 && out.blocked.size() == 1 && out.blocked[0].file == 1 &&
+               out.blocked[0].problem.find("is a symbolic link") != std::string::npos;
+    });
+    SKIP_IF_NOT_HAD(refused);
+    EXPECT_TRUE(*refused);
+    EXPECT_EQ(fs::read_symlink(at("link.ts")), "target.ts");
+    EXPECT_EQ(slurp(at("target.ts")), kUser);
+    EXPECT_EQ(slurp(at("app/main.ts")), kUser);
 }
 
 // The importer could not be written, and then nothing could be made beside the new file either. It

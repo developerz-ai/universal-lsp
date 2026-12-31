@@ -221,7 +221,7 @@ TEST_F(EngineMcpStoppedRename, NamesWhatIsWrittenAndTheSameCallDoesTheRest) {
               std::string::npos)
         << frame.summary;
     EXPECT_NE(frame.body.find("written, and not put back (1), every other file is as it was:\n"
-                              "- desk/b.py  cannot replace b.py\n"),
+                              "- desk/b.py  cannot replace b.py; a copy is kept in "),
               std::string::npos)
         << frame.body;
     EXPECT_EQ(slurp(repo() / "desk/b.py"), used);

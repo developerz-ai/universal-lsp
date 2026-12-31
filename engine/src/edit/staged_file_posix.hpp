@@ -94,7 +94,9 @@ public:
         }
         const Open here = open();
         if (here.dir.valid()) {
-            ::unlinkat(here.dir.get(), file_.c_str(), 0);
+            if (!file_.empty()) {
+                ::unlinkat(here.dir.get(), file_.c_str(), 0);
+            }
             ::unlinkat(here.parent.get(), name_.c_str(), AT_REMOVEDIR); // only an empty one goes
         }
     }
@@ -123,7 +125,7 @@ public:
         return here;
     }
 
-    /// The one file this edit made in it, to be removed with it.
+    /// The one file of this edit in it, to be removed with it; empty: there is none.
     void holds(std::string file) { file_ = std::move(file); }
 
     void keep() noexcept { kept_ = true; }
@@ -270,13 +272,13 @@ public:
             }
         }
         // Owner-only until the text is complete and the original's rules are on it.
-        core::UniqueFd file(::openat(here.dir.get(), name_.c_str(),
+        core::UniqueFd file(::openat(here.dir.get(), unfinished_name,
                                      O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                                      original ? 0600 : 0666));
         if (!file.valid()) {
             cannot("create", path(), errno, space_fix);
         }
-        dir_.holds(name_); // only now: what was there before is not ours to remove
+        dir_.holds(unfinished_name); // only now: what was there before is not ours to remove
         if (original && !FileAccess::clear_acl(file.get())) {
             cannot("create", path(), errno, space_fix);
         }
@@ -297,6 +299,10 @@ public:
         if (::fsync(file.get()) != 0 || !file.close()) {
             cannot("write", path(), errno, space_fix);
         }
+        if (const auto refused = rename_private(here.dir.get(), unfinished_name, name_.c_str())) {
+            cannot("create", path(), refused.value(), space_fix); // another program's is there
+        }
+        dir_.holds(name_);
     }
 
     fs::path path() const { return dir_.path() / name_; }
@@ -345,6 +351,7 @@ public:
             }
             cannot("create", target_, refused.value(), space_fix);
         }
+        dir_.holds({});
         settle(here.parent.get());
         return true;
     }
@@ -354,6 +361,7 @@ public:
         if (::renameat(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str()) != 0) {
             cannot("replace", target_, errno, replace_fix);
         }
+        dir_.holds({});
         settle(here.parent.get());
     }
 
@@ -391,15 +399,7 @@ public:
         if (::fstatat(open().dir.get(), name_.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
             cannot("inspect", path(), errno, replace_fix);
         }
-#if defined(__APPLE__)
-        const timespec written = info.st_mtimespec;
-#else
-        const timespec written = info.st_mtim;
-#endif
-        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
-                static_cast<std::uint64_t>(info.st_size),
-                static_cast<std::uint64_t>(written.tv_sec),
-                static_cast<std::uint64_t>(written.tv_nsec)};
+        return held_of(info);
     }
 
     void keep() noexcept { dir_.keep(); }

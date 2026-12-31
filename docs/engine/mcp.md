@@ -226,8 +226,10 @@ nothing when any file of the edit cannot be replaced, or is read-only. One that 
 out so half way (the disk filled, somebody saved the file) takes the others back with
 it: the very files that were there, never over a save that came since, and the answer
 says `nothing was written` with the cause. Where one cannot go back either, the answer
-is an error that lists it under `written, and not put back`, and the same call goes on
-from there: a rename writes the file with the definition last, so that the old name is
+is an error that lists it under `written, and not put back`, with the path at which its old file
+is kept (`.ulsp-tmp-w*/`, beside it: look what is in it, then remove it), and the same call goes on
+from there. So it is with a file that somebody removed after it was written: it is not made again, and its
+old one is kept. A rename writes the file with the definition last, so that the old name is
 found until all is done. That holds for a process that is killed half way too.
 
 Of the calls that write one workspace, of all sessions of the daemon, one runs at a time
@@ -1088,6 +1090,8 @@ Refused, with the reason and nothing written:
 - a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
   would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
   `a.ts.`);
+- a directory whose group or access list this account cannot give to the new one: others would get into it.
+  One that you make yourself first is used as it is;
 - a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
   come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
@@ -1132,7 +1136,7 @@ same call goes on from there.
   no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
   anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
-  not, for somebody had written to it. The summary says `not made, and not all of it is undone` then, and
+  not, for somebody had written to it or put another file there, also one with the same text. The summary says `not made, and not all of it is undone` then, and
   `nothing was written` only where that is so. The same call goes on from such a file.
 - **Somebody else moves or removes the old file while the call is at work**, another server or `git mv`: the
   summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
@@ -1145,16 +1149,18 @@ same call goes on from there.
   `error`: there are two files then, and somebody has to take over what the old one has. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
   or the next move of the file, removes it. Who deletes the old file by hand removes it too. Of a process
-  killed at that moment the same call finishes the file or puts it back. A script whose declarations
+  killed at that moment the same call finishes the file or puts it back, and one to another place puts it
+  back: a file with the same text there is not its new one. A script whose declarations
   could not follow it is an error that names them, not `applied`.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
-  where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
+  where the file that it is of is there with one of its two texts, and where a text was not written to its end. Every other `.ulsp-tmp-*` stays, for what is in it may
   be the one copy of a save, and each answer names it, a preview and a refusal too, under `left by a call
   that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
   the old one was edited since, the refusal says that it is that, and whether somebody has written to it.
   The name of such a directory ends with the number and the start of the process that made it. While that
-  one runs, nobody else touches it. Without a `/proc` to read (some sandboxes) the number alone counts: if it
+  one runs, nobody else touches it. A process in another container or on another machine is not seen: let one at a
+  time write to a workspace that two of them share. Without a `/proc` to read (some sandboxes) the number alone counts: if it
   is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
   makes the answer a preview again. So does a directory, an empty one too, and one that is at the new path by

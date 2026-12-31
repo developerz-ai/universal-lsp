@@ -55,7 +55,8 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
     const auto held = entries_of(staging);
     std::error_code ignored; // it stays, and is told
     if (held.empty()) {      // it was not out of its place yet, or was gone already
-        const auto now = of->names(was) && !is_there(was) ? known_text(is) : std::nullopt;
+        const auto now =
+            of->names(was) && of->leads(was, is) && !is_there(was) ? known_text(is) : std::nullopt;
         if (now && of->becomes(*now)) {
             ++finished;
         }
@@ -77,8 +78,11 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
         return;
     }
     const auto kept = rest == "." ? is : is / rest;
-    bool proven = is_same_file(root, kept, file);
-    if (!proven) {
+    // Else it was to go for another file than the one that is asked for now. This one may have the
+    // text by chance, or be a copy or one more name: no call of ours has put it there.
+    const bool leads = of->leads(old, kept);
+    bool proven = leads && is_same_file(root, kept, file);
+    if (leads && !proven) {
         const auto text = workspace::read_text_if_exists(file);
         const auto other = another_file(root, kept, file);
         proven = text && other && of->was(*text) && of->becomes(*other);

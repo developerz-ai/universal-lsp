@@ -71,6 +71,17 @@ inline std::optional<FileId> file_id(const fs::path& path) {
     return none || unknown ? std::nullopt : std::optional(out);
 }
 
+/// The same with its size and when it was last written; nullopt, with the last error set: none.
+inline std::optional<Held> held_at(const fs::path& path) {
+    const auto info = information(path);
+    if (!info) {
+        return std::nullopt;
+    }
+    const auto id = file_id(path).value_or(FileId{});
+    return Held{id[1], id[2], std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
+                info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
+}
+
 /// Whether another name than `path` leads to the file too.
 inline bool has_other_name(const fs::path& path) {
     const auto info = information(path);
@@ -152,6 +163,11 @@ inline std::error_code move_new(const fs::path& root, const fs::path& from, cons
     } catch (const core::Error&) { // one of them is not where it was
         return std::make_error_code(std::errc::not_a_directory);
     }
+}
+
+/// The same again: it is one step there, of a name that everybody sees too.
+inline std::error_code rename_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    return move_new(root, from, to);
 }
 
 /// Windows renames without replacing on every disk, so a file always can go back.
@@ -280,12 +296,16 @@ public:
           held_(dir_.path() / staged_name), free_(dir_.path() / replaced_name) {
         in_hand_.emplace(core::path_to_utf8(dir_.path().filename()));
         require_beneath(root, target); // and stays there: its directory is held open
-        core::NewFile out(held_);
+        const auto unfinished = dir_.path() / unfinished_name;
+        core::NewFile out(unfinished);
         out.write(text);
         out.sync(); // before the swap takes the old text away
         out.close();
         if (original) {
-            core::copy_file_access(held_, *original);
+            core::copy_file_access(unfinished, *original);
+        }
+        if (const auto refused = move_new(unfinished, held_)) {
+            cannot("create", held_, refused.value(), space_fix);
         }
     }
 
@@ -350,13 +370,11 @@ public:
     bool has_staged_access() const { return true; }
 
     Held held() const {
-        const auto info = information(held_);
-        if (!info) {
+        const auto held = held_at(held_);
+        if (!held) {
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
-        const auto id = file_id(held_).value_or(FileId{});
-        return {id[1], id[2], std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
-                info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
+        return *held;
     }
 
     void keep() noexcept {

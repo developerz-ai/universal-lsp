@@ -8,9 +8,8 @@
 #include "edit/staging_record.hpp"
 
 #include <filesystem>
-#include <map>
 #include <optional>
-#include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,17 +36,17 @@ std::vector<fs::path> records_of_new(const fs::path& file, std::string_view befo
 /// whether it still holds what was put there. nullopt: no such call says that it did.
 std::optional<bool> is_as_it_was_put(const fs::path& file);
 
-/// Removes `staging` if whoever made it is gone and nobody needs what is in it: the file that it is
-/// of is there, with one of the two texts of the record, and what is held is one of them too, or
-/// the beginning of the new one, or nothing at all. Where the file is not there yet, a text that is
-/// written `again` now, by the same record, stands for it. The record of a new file stays while
-/// that is there: it is the proof that the old one may go.
-bool clear_staging(const fs::path& staging, std::span<const std::string_view> again = {});
+/// Removes `staging` if whoever made it is gone and nobody needs what is in it. That is a text that
+/// was not whole yet (unfinished_name), the whole one of a new file, or nothing at all; or one of
+/// the two texts of the record, while the file that it is of is there with one of them too. By no
+/// other likeness: what has the name of the file may have been swapped out of its place, and may be
+/// the only copy. The record of a new file stays while that is there: it is the proof that the old
+/// one may go.
+bool clear_staging(const fs::path& staging);
 
-/// The same for all in these directories below `root`, with the texts that are written into each
-/// now. Never an old file that was out of its place: that is finish_move's.
-void clear_staged(const fs::path& root,
-                  const std::map<fs::path, std::vector<std::string_view>>& written);
+/// The same for all in the directories `dirs` below `root`. Never an old file that was out of its
+/// place: that is finish_move's.
+void clear_staged(const fs::path& root, const std::set<fs::path>& dirs);
 
 } // namespace ulsp::edit::detail
 

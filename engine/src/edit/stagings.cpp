@@ -7,7 +7,6 @@
 #include "staged_file_win.hpp"
 #include "workspace/read_text.hpp"
 
-#include <algorithm>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -52,7 +51,10 @@ bool is_placed(const fs::path& staging, const fs::path& file) {
 
 /// Whether nobody needs what `staging` holds, by what its record says and the disk has.
 bool is_done_with(const fs::path& staging, const StagingRecord& of,
-                  const std::vector<fs::path>& held, std::span<const std::string_view> again) {
+                  const std::vector<fs::path>& held) {
+    if (held.size() == 1 && held.front().filename() == unfinished_name) {
+        return true; // the kill came while it was written: it was nobody's yet
+    }
     const auto there = known_text(in_place(staging, of));
     if (held.empty()) {
         return of.what == Staged::written || !there || !of.becomes(*there);
@@ -62,15 +64,12 @@ bool is_done_with(const fs::path& staging, const StagingRecord& of,
     if (!text) {
         return false; // somebody else's too
     }
-    // The old text is let go only once the new one is seen in its place, or the old one itself.
-    const bool one_of_two = of.becomes(*text) || (of.what == Staged::written && of.was(*text));
-    if (there && (text->empty() || (one_of_two && (of.becomes(*there) || of.was(*there))))) {
-        return true;
+    if (of.what == Staged::made) {
+        return of.becomes(*text); // the text of a plan, and what it was made from is still there
     }
-    const auto begins = [&](std::string_view whole) { // the kill came while it was written
-        return whole.starts_with(*text) && of.becomes(whole);
-    };
-    return (there && begins(*there)) || std::ranges::any_of(again, begins);
+    // An old text is let go only once the new one is seen in its place, or the old one itself.
+    const auto is_of_it = [&](std::string_view each) { return of.becomes(each) || of.was(each); };
+    return there && is_of_it(*text) && is_of_it(*there);
 }
 
 } // namespace
@@ -130,7 +129,7 @@ std::optional<bool> is_as_it_was_put(const fs::path& file) {
     return out;
 }
 
-bool clear_staging(const fs::path& staging, std::span<const std::string_view> again) {
+bool clear_staging(const fs::path& staging) {
     const auto of = record_of(staging);
     if (!of || of->what == Staged::old || at_work(staging, *of)) {
         return false;
@@ -142,7 +141,7 @@ bool clear_staging(const fs::path& staging, std::span<const std::string_view> ag
         fs::remove(held.front(), ignored); // the kill came between its two names, as in move_new
         return false;                      // and with nothing in it, it is the record of the file
     }
-    if (!is_done_with(staging, *of, held, again)) {
+    if (!is_done_with(staging, *of, held)) {
         return false;
     }
     for (const auto& file : held) {
@@ -151,14 +150,13 @@ bool clear_staging(const fs::path& staging, std::span<const std::string_view> ag
     return fs::remove(staging, ignored);
 }
 
-void clear_staged(const fs::path& root,
-                  const std::map<fs::path, std::vector<std::string_view>>& written) {
-    for (const auto& [dir, texts] : written) {
+void clear_staged(const fs::path& root, const std::set<fs::path>& dirs) {
+    for (const auto& dir : dirs) {
         if (!core::stays_beneath(root, (dir / "x").lexically_relative(root))) {
             continue;
         }
         for (const auto& staging : stagings_in(dir)) {
-            clear_staging(staging, texts);
+            clear_staging(staging);
         }
     }
 }
@@ -179,7 +177,7 @@ std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::
             continue; // the record of a new file, or nothing at all
         }
         const bool known = of && of->what != detail::Staged::old;
-        if (!known || !(detail::is_done_with(staging, *of, held, {}) ||
+        if (!known || !(detail::is_done_with(staging, *of, held) ||
                         detail::is_one_file(detail::in_place(staging, *of), held.front()))) {
             out.push_back(staging);
         }

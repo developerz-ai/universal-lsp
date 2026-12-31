@@ -47,6 +47,9 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     if (!text || (old.text && *text != *old.text)) {
         return "it was saved since";
     }
+    if (old.only && held_at(aside) != old.only) {
+        return "it is another file by now, with the same text";
+    }
     const auto other = another_file(root, kept.path, aside);
     if (!other || *other != kept.text.value_or(*text)) {
         return core::path_beneath(root, kept.path) +
@@ -235,9 +238,9 @@ TakenAway take_away(const fs::path& root, const FileText& old, const FileText& k
                     const ReplaceFault& fault, const std::function<void()>& proven) {
     using Left = MoveOutcome::Left;
     try {
-        AsideFile aside(
-            root, old.path,
-            staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""), old.path));
+        AsideFile aside(root, old.path,
+                        staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""),
+                                    old.path, kept.path));
         if (const auto refused = aside.take(wait)) {
             if (!is_there(old.path)) {
                 return {{}, true};
@@ -326,10 +329,13 @@ void MovedDirectories::make() {
             std::error_code ec;
             const auto mode = fs::status(move.from, ec).permissions();
             if (!ec) {
-                ec = set_mode(root_, move.to, mode | fs::perms::owner_all);
+                ec = give_access(root_, move.from, move.to);
             }
             if (ec) {
-                cannot("set the mode of", move.to, ec.value(), space_fix);
+                cannot("give the group and the access rules of the old directory to", move.to,
+                       ec.value(),
+                       "make that directory yourself, for whom it is to be open, then make the "
+                       "same call: one that is there is used as it is");
             }
             modes_.push_back({move.to, mode});
         }

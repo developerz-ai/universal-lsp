@@ -44,7 +44,8 @@ public:
            const ReplaceFault& fault)
         : root_(root), moves_(moves), edits_(edits.begin(), edits.end()), fault_(fault),
           directories_(root, directories), old_directories_(directories), staged_(moves.size()),
-          records_(moves.size()), how_(moves.size(), How::not_yet), alone_(moves.size()) {}
+          records_(moves.size()), how_(moves.size(), How::not_yet), alone_(moves.size()),
+          made_(moves.size()) {}
 
     MoveOutcome run() {
         clear();
@@ -123,21 +124,18 @@ private:
     /// What a call that was killed had staged where this one does, as far as its records and the
     /// disk say that nobody needs it.
     void clear() const {
-        std::map<fs::path, std::vector<std::string_view>> known;
+        std::set<fs::path> dirs;
         for (const auto& each : old_directories_) {
-            known[each.from];
+            dirs.insert(each.from);
         }
         for (const auto& move : moves_) {
-            known[move.from.parent_path()];
-            auto& there = known[move.to.parent_path()];
-            if (move.text()) {
-                there.push_back(*move.text());
-            }
+            dirs.insert(move.from.parent_path());
+            dirs.insert(move.to.parent_path());
         }
         for (const auto& edit : edits_) {
-            known[edit.path.parent_path()].push_back(edit.after);
+            dirs.insert(edit.path.parent_path());
         }
-        detail::clear_staged(root_, known);
+        detail::clear_staged(root_, dirs);
     }
 
     void stage(std::size_t i) {
@@ -242,6 +240,7 @@ private:
             fault_(move.to);
         }
         if (!staged_[i]) {
+            made_[i] = detail::held_at(move.from);
             switch (detail::link_new(root_, move.from, move.to)) {
             case Link::made:
                 how_[i] = How::linked;
@@ -264,6 +263,9 @@ private:
             case Link::taken:
                 break;
             }
+        }
+        if (staged_[i]) {
+            made_[i] = staged_[i]->held(); // before anybody else can reach it
         }
         if (!staged_[i] || !staged_[i]->place()) {
             staged_[i].reset(); // it is no record: this file is somebody else's
@@ -296,7 +298,7 @@ private:
                      " by hand first, then make the same call"});
             return;
         }
-        const auto refused = detail::move_new(root_, move.from, move.to);
+        const auto refused = detail::rename_new(root_, move.from, move.to);
         if (refused == std::errc::not_supported) {
             detail::cannot_keep(move.to);
         }
@@ -316,17 +318,18 @@ private:
     }
 
     /// A file that is written or moves with `file` and has the name of that in it, but for the
-    /// ending; empty: none, so no import that is read leads to it.
+    /// ending, before or after; empty: none, so no import that is read leads to it.
     std::string who_names(const fs::path& file) const {
         const auto name = core::path_to_utf8(file.filename());
         const auto stem = std::string_view(name).substr(0, name.find('.', 1));
+        const auto has = [&](std::string_view text) { return indexer::has_word(text, stem); };
         for (const auto& move : moves_) {
-            if (const auto& text = move.text(); text && indexer::has_word(*text, stem)) {
+            if ((move.before && has(*move.before)) || (move.after && has(*move.after))) {
                 return core::path_beneath(root_, move.from);
             }
         }
         for (const auto& edit : edits_) {
-            if (indexer::has_word(edit.after, stem)) {
+            if (has(edit.before) || has(edit.after)) {
                 return core::path_beneath(root_, edit.path);
             }
         }
@@ -344,20 +347,20 @@ private:
         std::ranges::for_each(directories, detail::settle_names);
     }
 
-    /// The new files go, but for one that somebody wrote to since or has open, or whose old one is
-    /// not there: those are told.
+    /// The new files go, but for one that somebody wrote to since, put another in the place of or
+    /// has open, or whose old one is not there: those are told.
     void take_back() {
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
             if (how_[i] == How::linked || how_[i] == How::copied) {
-                auto taken = detail::take_away(root_, {move.to, move.text()},
+                auto taken = detail::take_away(root_, {move.to, move.text(), made_[i]},
                                                {move.from, move.before}, wait_);
                 if (taken.left) {
                     out_.left.push_back(std::move(*taken.left));
                     leave_record(i); // whose it is, for the same call
                 }
             } else if (how_[i] == How::renamed) {
-                if (const auto refused = detail::move_new(root_, move.to, move.from)) {
+                if (const auto refused = detail::rename_new(root_, move.to, move.from)) {
                     out_.left.push_back({move.to, "it cannot go back to " +
                                                       core::path_beneath(root_, move.from) + ": " +
                                                       refused.message()});
@@ -470,6 +473,7 @@ private:
     std::vector<std::vector<fs::path>> records_; // of new files that a stopped call had placed
     std::vector<How> how_;
     std::vector<std::optional<detail::FileId>> alone_; // the old files that had one name
+    std::vector<std::optional<detail::Held>> made_;    // the new files as this call put them there
     std::set<std::uint64_t> asked_; // the disks that a file can go back on (require_way_back)
     bool wait_ = true;              // as take_away() has it
 };

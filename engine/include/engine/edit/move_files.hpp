@@ -147,8 +147,8 @@ std::optional<std::filesystem::path> out_of_its_place(const std::filesystem::pat
 /// Removes those of `stagings`, such directories below `root`, that a call which is not at work any
 /// more had made, and in which nothing is but what it had replaced or was to write: by the record
 /// that is in the name of each, and only while the file it is of is there with one of the two
-/// texts. The others are returned, but for those of a process at work: what is in one may be the
-/// only copy of a save.
+/// texts, but for a text that it had not written to its end or had put nowhere yet. The others are
+/// returned, but for those of a process at work: what is in one may be the only copy of a save.
 std::vector<std::filesystem::path> clear_stopped(const std::filesystem::path& root,
                                                  std::span<const std::filesystem::path> stagings);
 

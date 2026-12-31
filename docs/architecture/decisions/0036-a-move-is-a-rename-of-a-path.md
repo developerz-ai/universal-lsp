@@ -40,7 +40,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   file back and is told. So nothing has to be undone after a write.
 - **New names first, old names last** (`engine/edit/move_files.hpp`). Between, both are there and
   every import finds one of them. A file that cannot be written takes those before it back, and the
-  new names go. A process that dies half way leaves a workspace that works, and the same call goes on:
+  new names go. The old file of one that cannot go back, or that somebody removed after it was written, is
+  the only one there is of it: it is kept, and the answer has its path. A process that dies half way leaves a workspace that works, and the same call goes on:
   [the states](#what-is-on-the-disk-when-a-call-is-killed).
 - **The record is the name of the staging directory**, and no journal beside it
   (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts and of the file's name,
@@ -61,7 +62,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   move that file by hand first.
 - **Nothing is renamed over what is there**: `renameat2(RENAME_NOREPLACE)`, `renameatx_np(RENAME_EXCL)`,
   `MoveFileExW`, and where the kernel has no such rename a second name, of which the old one is taken
-  away. A disk that has neither (exFAT on macOS, some FUSE mounts) is refused, and both paths are as
+  away. That is done to what is in a staging directory alone: from a name that everybody sees, the second step
+  would take what an editor has renamed over it since the first. A disk that has neither (exFAT on macOS, some FUSE mounts) is refused, and both paths are as
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.
@@ -87,6 +89,8 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   inode, on Windows volume and file id), or another one, of this move, with the planned text. Else the
   old one goes back and the answer says so: somebody saved over it by a rename, and that save is what
   is new. A path proves nothing: `lib -> src` makes `lib/till.ts` the file that is about to go.
+  A move that is taken back asks more of the new file: it has to be the one that was put there, by device,
+  inode, size and time. One of somebody's own with the same text has a mode and names of its own, and stays.
   Two spellings of one entry (`Till.ts`, `till.ts`) are renamed instead, a name at a time, and the
   name is read back.
 - **A file at the new path with the planned text is in the way**, unless it is one more name of the old
@@ -108,7 +112,12 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   `GetProcessTimes`). Where the system does not tell it, a number that is in use counts as at work.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
-  The directories are made with the mode of the old ones, empty ones too.
+  The directories are made with the mode, the group and the access list of the old ones, empty ones too. A
+  new directory has the group of the one it is in where that has the set-group-id bit, and on macOS always,
+  and its default list: with the mode alone, files that everybody may read would be open to that group. Where
+  this account cannot give a directory the old group, and that may do more or less than everybody, the
+  move is refused. A directory that is there already is used as it is, and one on the way is made like any
+  other.
 - **A script's declarations go along.** `till.d.ts` beside `till.js` is what an import of either finds,
   so the two are one thing to move, and the declarations alone are refused. So are `till.pyi` and
   `till.py`.
@@ -121,26 +130,30 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
 `F` goes to `T`, and `I` imports it. `n`, `w` and `o` are the directories `.ulsp-tmp-n…`, `-w…` and
 `-o…`, each beside the file that it is of.
 
-| Killed while                 | On the disk                                                               | The next same call                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for it writes the same texts by the same records; begins anew            |
-| the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                 |
-| the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one          |
-| the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is the same file or both texts are those of `o`; else puts `F` back |
-| all is done                  | `T`, `I` new; directories with nothing in them                            | removes them                                                                           |
-| it takes back what it did    | `F`; some `I` old again, the new text in `w`; `T`, or `T` in `o`          | lets `T` go, for `F` is there with the text of `o`; begins anew                        |
-| a file without a second name | `T` and no `F`; nobody imports it                                         | finds the rest of its directory, and goes on with that                                 |
+| Killed while                 | On the disk                                                               | The next same call                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| it stages                    | `F`, `I`; in `n` the text of `T` and in `w` the new one of `I`, or a part | removes them, for nobody else ever had them; begins anew                                   |
+| the new names come           | `F`, `I`; some `T`: a second name of `F`, or a file of its own, `n` empty | takes such a `T` for done, by its identity or by `n`; makes the others                     |
+| the importers are written    | `F`, `T`; some `I` new, the old one in `w`, some old, the new text in `w` | writes those that are old; lets an old text go where its file has the new one              |
+| the old names go             | `T`; some `F` in `o`, and `n` until `T` is proven                         | removes `F` if `T` is where `o` says, and is `F` or both texts are its; else puts `F` back |
+| all is done                  | `T`, `I` new; directories with nothing in them                            | removes them                                                                               |
+| it takes back what it did    | `F`; some `I` old again, the new text in `w`; `T`, or `T` in `o`          | lets `T` go, for `F` is there with the text of `o`; begins anew                            |
+| a file without a second name | `T` and no `F`; nobody imports it                                         | finds the rest of its directory, and goes on with that                                     |
 
 So at each step every import finds a file, and each text that a user wrote has a name in the
 workspace or in a directory that the next call puts back.
 
-A directory is removed by the next call only where its record says that it is ours, its process is
-gone, it holds one file of the recorded name with one of the two recorded texts or none yet, and **the
-file that it is of is there with one of them too**; or where it holds the beginning of the very text that
-is written there now. All else stays, and the answer names it: one without a record (from before 1.7), one
-whose file was deleted or saved since, one with something else in it, one whose text was half written when the
-machine stopped and that nobody writes again. What a later step needs as a proof is kept: `n` while `T` is
-there, `o` until it is put back or proven. A move that could not take an old name away (Windows, a file that
+**Nothing is removed unless a call of ours made it and nobody else can have written to it, or its text
+stands in a file that stays.** For a directory that a later call finds: its record says that it is ours, its
+process is gone, and it holds nothing, or one file. That is a text which was not whole yet; the whole
+text of `T`, in `n`; or by the recorded name one of the two recorded texts, while the file that it is
+of is there with one of them too. A text has a name of its own there while it is written (`unfinished_name`),
+and gets that of the file once it is whole. A version knew it by its bytes, as what the text of a plan begins
+with, and so an old file that a longer text was to replace went as a part of that. All else
+stays, and the answer names it: one without a record (from before 1.7), one whose file was deleted or
+saved since, one with something else in it. What a later step needs as a proof is kept: `n` while `T` is
+there, `o` until it is put back or proven. `o` says for which `T` it is, by the way there from `F`: asked to go
+elsewhere after the kill, `F` comes back, though a file with the same text may be there. A move that could not take an old name away (Windows, a file that
 somebody has open), or stopped with importers that could not go back or a new file that could not be taken
 back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before
 anything is written where the system tells it: of a directory that is read-only, on Linux and macOS.
@@ -156,9 +169,19 @@ inside: killed there, `I` may be in `w` alone, which stays, and is named. And wh
 record (247 characters), the directory has none: what a kill leaves in it stays, and a new file with
 another text is in the way of the next call.
 
+What no system call closes: somebody removes `T` between the look at it and the removal of `F`, or of the
+second name that a kill left it in `n`. None removes one name on condition that another is there. The file is
+gone then, and that is what was asked for: `T` is the file that moved, and removed a moment later it would be
+gone as well. Removed before the look, `F` comes back. Two calls of ours cannot do that to each other: each
+takes its file out of its place before it looks for the other one, so at least one of them misses it and puts
+its own back.
+
 What is not seen: a process in another container or on another machine that works on the same files. Its
-number says nothing here, and its directories may be cleared while it works. By the rule above that costs
-no text: it finds its directory gone, stops, and says what it could not put back.
+number says nothing here, so what it has staged counts as left by a call that was stopped, and may be cleared
+while it works. By the rule above that takes no save: it finds its
+directory gone, stops, and says which file it could not put back, and that one has its new text. To know of
+each other the two would need a lock that the kernel lets go with the process (`flock`), on each staging
+directory for as long as it is in use: a descriptor for each staged file, of which macOS gives 256. Not in 1.7.
 
 ## Consequences
 

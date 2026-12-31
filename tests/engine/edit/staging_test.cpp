@@ -1,7 +1,9 @@
 // The staging directory of an edit (engine/src/edit/staged_file_posix.hpp): what
 // others do to it, what a crash leaves of it, and what it costs.
+#include "edit/staged_file_posix.hpp"
 #include "edit_files.hpp"
 #include "engine/edit/text_edit.hpp"
+#include "linux_process.hpp"
 
 #include <gtest/gtest.h>
 
@@ -12,6 +14,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -25,6 +28,7 @@
 #if defined(__linux__)
 #include <sched.h>
 #include <sys/mount.h>
+#include <sys/syscall.h>
 #endif
 
 namespace {
@@ -262,6 +266,32 @@ TEST(EngineStaging, AKilledEditLeavesWholeFilesAndARecognisableDirectory) {
 }
 
 #if defined(__linux__)
+// Where the kernel has no such rename, what is staged comes to its place by a second name. A name
+// that everybody sees does not: whoever saves by a rename in between would lose that save.
+TEST(EngineStaging, ANameThatEverybodySeesIsRenamedInOneStepOrNotAtAll) {
+    namespace detail = ulsp::edit::detail;
+    const TempDir dir;
+    const auto old_name = dir.write("a.log", "old");
+    const auto new_name = dir.path() / "b.log";
+    constexpr int cannot_refuse = 77;
+    const int status = in_child([&] {
+        if (!ulsp::test::refuse(SYS_renameat2, EINVAL)) {
+            return cannot_refuse;
+        }
+        if (detail::rename_new(dir.path(), old_name, new_name) != std::errc::not_supported ||
+            fs::exists(new_name)) {
+            return 1;
+        }
+        return detail::move_new(dir.path(), old_name, new_name) ? 2 : 0;
+    });
+    if (status == cannot_refuse) {
+        GTEST_SKIP() << "this system refuses no call for a process";
+    }
+    EXPECT_EQ(status, 0) << "1: a public name, 2: a staged one";
+    EXPECT_FALSE(fs::exists(old_name));
+    EXPECT_EQ(slurp(new_name), "old");
+}
+
 /// How many bytes this process has read so far; 0 when the system does not say.
 std::uint64_t bytes_read() {
     std::ifstream io("/proc/self/io");

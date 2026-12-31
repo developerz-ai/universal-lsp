@@ -27,6 +27,7 @@ namespace fs = std::filesystem;
 using ulsp::edit::FileMove;
 using ulsp::edit::move_files;
 using ulsp::edit::Replacement;
+using ulsp::test::aside_name;
 using ulsp::test::slurp;
 using ulsp::test::staging_name;
 using ulsp::test::TempDir;
@@ -106,7 +107,7 @@ TEST_F(EngineStoppedStagings, WhatMayBeTheOnlyCopyIsKnownWithoutRemovingAnything
     const auto save = staging_name('w', kOld, kNew, "main.ts");
     const auto replaced = staging_name('w', kOld, kNew + "\n", "main.ts");
     const auto placed = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
-    const auto aside = staging_name('o', "x", "x", "gone.ts");
+    const auto aside = aside_name("x", "x", "gone.ts", "lib/gone.ts");
     dir_.write(save + "/main.ts", "saved\n");
     dir_.write(replaced + "/main.ts", kOld);
     dir_.write("lib/util.ts", *move.after);
@@ -137,19 +138,39 @@ TEST_F(EngineStoppedStagings, ADirectoryOfSomebodysWithOurPrefix) {
     EXPECT_TRUE(fs::exists(at(".ulsp-tmp-empty/.keep")));
 }
 
-// The disk was full, or the process gone, while they were written.
-TEST_F(EngineStoppedStagings, TheBeginningOfATextThatIsWrittenAgainGoes) {
+// The disk was full, or the process gone, while they were written: nobody but that process ever had
+// what is called so, whatever it says and whoever else writes now.
+TEST_F(EngineStoppedStagings, ATextThatWasNotWholeYetGoes) {
     const FileMove move = util().front();
     const auto first = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
     const auto second = staging_name('w', kOld, kNew, "main.ts");
     const auto other = staging_name('w', kOld, "import './desk/util'\n", "main.ts");
-    dir_.write(first + "/util.ts", move.after->substr(0, 5));
-    dir_.write(second + "/main.ts", "");
-    dir_.write(other + "/main.ts", "import './"); // of a call that nobody repeats
+    const std::string unfinished = std::string("/") + ulsp::test::unfinished_name;
+    dir_.write(first + unfinished, move.after->substr(0, 5));
+    dir_.write(second + unfinished, "");
+    dir_.write(other + unfinished, "import './"); // of a call that nobody repeats
+    EXPECT_TRUE(ulsp::edit::left_by_stopped(dir_.path(), std::vector<fs::path>{at(other)}).empty());
     EXPECT_TRUE(move_files(dir_.path(), util(), main()).moved);
-    EXPECT_FALSE(fs::exists(at(first)));
-    EXPECT_FALSE(fs::exists(at(second)));
-    EXPECT_EQ(slurp(at(other + "/main.ts")), "import './");
+    EXPECT_TRUE(ulsp::test::stagings_below(dir_.path()).empty());
+}
+
+// What has the name of the file came out of its place, or may have: a save that has less in it than
+// the text of the plan, or the old text itself, which that begins with. With the new file gone it
+// is the only copy, also for a call that writes the same text beside it.
+TEST_F(EngineStoppedStagings, WhatOnlyBeginsAsTheNewTextIsNoPartOfIt) {
+    const std::string longer = kOld + "import './more'\n";
+    const auto old_text = staging_name('w', kOld, longer, "gone.ts");
+    const auto save = staging_name('w', kOld, longer, "main.ts");
+    dir_.write(old_text + "/gone.ts", kOld);
+    dir_.write(save + "/main.ts", "import");
+    dir_.write("also.ts", kOld);
+    const std::vector<Replacement> same{{at("main.ts"), kOld, longer},
+                                        {at("also.ts"), kOld, longer}};
+    EXPECT_TRUE(move_files(dir_.path(), util(), same).moved);
+    EXPECT_EQ(slurp(at(old_text + "/gone.ts")), kOld);
+    EXPECT_EQ(slurp(at(save + "/main.ts")), "import");
+    EXPECT_TRUE(stays(old_text));
+    EXPECT_TRUE(stays(save));
 }
 
 // Its directory says that a call has put the new file there; for another text it says nothing.
@@ -258,7 +279,7 @@ TEST_F(EngineStoppedStagings, AnotherProcessThatGotTheNumberOfTheOneThatWasKille
 // It gave up, and was killed as it took the new file back. The move is still to be made.
 TEST_F(EngineStoppedStagings, ANewFileThatWasBeingTakenBack) {
     const FileMove move = util().front();
-    const auto aside = "lib/" + staging_name('o', *move.after, *move.before, "util.ts");
+    const auto aside = "lib/" + aside_name(*move.after, *move.before, "util.ts", "../util.ts");
     dir_.write(aside + "/util.ts", *move.after);
     const auto resumed = ulsp::edit::finish_move(dir_.path(), move.from, move.to);
     EXPECT_EQ(resumed.finished, 0U);
@@ -270,6 +291,30 @@ TEST_F(EngineStoppedStagings, ANewFileThatWasBeingTakenBack) {
     EXPECT_EQ(ulsp::edit::finish_move(dir_.path(), move.from, move.to).back,
               std::vector<fs::path>{move.to});
     EXPECT_EQ(slurp(move.to), "somebody wrote to it\n");
+}
+
+// It was killed with the old file out of its place, and then that is asked to go somewhere else,
+// where a file of somebody's has the text, or is one more name of it. The old one did not go there.
+TEST_F(EngineStoppedStagings, AnOldFileGoesForNoOtherFileThanItsNewOne) {
+    const std::string text = "import './log'\n";
+    fs::create_directories(at("desk"));
+    for (const bool one_file : {false, true}) {
+        const auto aside = aside_name(text, text, "util.ts", "lib/util.ts");
+        fs::create_directories(at(aside));
+        fs::rename(at("util.ts"), at(aside + "/util.ts"));
+        if (one_file) {
+            fs::create_hard_link(at(aside + "/util.ts"), at("desk/util.ts"));
+        } else {
+            dir_.write("desk/util.ts", text);
+        }
+        const auto other = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("desk/util.ts"));
+        EXPECT_EQ(other.finished, 0U);
+        EXPECT_EQ(other.back, std::vector<fs::path>{at("util.ts")});
+        EXPECT_EQ(slurp(at("util.ts")), text);
+        EXPECT_EQ(slurp(at("desk/util.ts")), text);
+        EXPECT_FALSE(fs::exists(at(aside)));
+        fs::remove(at("desk/util.ts"));
+    }
 }
 
 // One that a process has out of its place right now is not taken from it.

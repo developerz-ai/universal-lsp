@@ -5,13 +5,18 @@
 #define ULSP_ENGINE_SRC_EDIT_FILE_ACCESS_POSIX_HPP
 
 #if !defined(_WIN32)
+#include "engine/core/handles.hpp"
+#include "file_names_posix.hpp"
+
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <string>
+#include <system_error>
 
 #if defined(__linux__)
 #include <sys/xattr.h>
@@ -107,6 +112,34 @@ private:
     static bool give_acl(int, const std::string&) { return true; }
 #endif
 };
+
+/// Lets into the new directory `to` whom the old one, `from`, lets in, and the owner for all: its
+/// group, its list and its mode. What a directory has from the one it is made in would let in
+/// others: the group, where that one has the set-group-id bit and on macOS always, and a default
+/// list. An error: this account cannot, and somebody would get more than before.
+inline std::error_code give_access(const fs::path& root, const fs::path& from, const fs::path& to) {
+    const auto old_dir = open_dir(root, from);
+    const auto new_dir = old_dir.valid() ? open_dir(root, to) : core::UniqueFd();
+    auto access = new_dir.valid() ? FileAccess::read(old_dir.get()) : std::nullopt;
+    const auto made = access ? FileAccess::read(new_dir.get()) : std::nullopt;
+    if (!made) {
+        return {errno, std::system_category()};
+    }
+    access->owner = made->owner;
+    access->mode = static_cast<mode_t>(access->mode | S_IRWXU);
+    const bool same_for_all = (access->mode & S_IRWXG) >> 3U == (access->mode & S_IRWXO);
+    if (same_for_all && access->acl.empty() &&
+        ::fchown(new_dir.get(), made->owner, access->group) != 0) {
+        access->group = made->group; // to be in one of the two says nothing then
+    }
+    if (access->give(new_dir.get())) {
+        return {};
+    }
+    // The system leaves the set-group-id bit out for who is not in the group. It lets nobody in.
+    access->mode = static_cast<mode_t>(access->mode & ~static_cast<mode_t>(S_ISGID));
+    return access->give(new_dir.get()) ? std::error_code{}
+                                       : std::error_code{errno, std::system_category()};
+}
 
 } // namespace ulsp::edit::detail
 

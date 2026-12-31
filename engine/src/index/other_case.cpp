@@ -3,14 +3,18 @@
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/prose.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/parse/node_parts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "engine/core/hash.hpp"
 #include "index/file_text.hpp"
 #include "index/name_subject.hpp"
+#include "index/syntax_text.hpp"
 #include "index/text_lines.hpp"
 
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -26,6 +30,8 @@ using analysis::extract::Span;
 using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 using analysis::index::Row;
+using analysis::parse::parent_of;
+using analysis::parse::type_of;
 
 namespace {
 
@@ -101,12 +107,14 @@ bool behind_an_object(std::string_view text, std::uint32_t at) {
 /// What a file of PHP says of the words that spell a name otherwise.
 class PhpFile {
 public:
-    PhpFile(const IndexSnapshot& snap, const FileFacts& facts, std::string_view text,
-            analysis::extract::ProseMap prose)
-        : snap_(snap), facts_(facts), text_(text), prose_(std::move(prose)) {}
+    /// `php`: the language that `text` is in.
+    PhpFile(const IndexSnapshot& snap, const analysis::parse::Language& php, const FileFacts& facts,
+            std::string_view text, analysis::extract::ProseMap prose, std::stop_token stop)
+        : snap_(snap), php_(php), facts_(facts), text_(text), prose_(std::move(prose)),
+          stop_(std::move(stop)) {}
 
     /// Whether the word at `word` may mean it: no comment, string or variable does.
-    bool may_mean(const Asked& asked, Span word) const {
+    bool may_mean(const Asked& asked, Span word) {
         if (const auto import = import_at(word)) {
             const auto spec = facts_.str(facts_.imports.spec[*import]);
             return !asked.method && names_all_of(spec, asked) && // and no name that it gives
@@ -130,20 +138,35 @@ private:
     static constexpr std::string_view own_space = "namespace\\";
 
     /// Whether the word is `AREA` of `namespace\AREA()`, `below` before it: of the namespace around
-    /// it, whatever the file imports. No reference tells of it, so its text does.
-    bool in_own_space(const Asked& asked, Span word, std::string_view below) const {
-        constexpr std::string_view blank = " \t\r\n";
-        const auto next = text_.find_first_not_of(blank, word.end);
-        auto ahead = text_.substr(0, word.begin - below.size() - own_space.size());
-        ahead = ahead.substr(0, ahead.find_last_not_of(blank) + 1); // npos + 1 is 0
-        const bool made = same_but_for_case(
-            ahead.substr(ahead.size() - std::min<std::size_t>(ahead.size(), 3)), "new");
-        const bool called = next != std::string_view::npos && text_[next] == '(' && !made;
-        return !asked.method && called != asked.type && !prose_.at(word.begin, word.end) &&
+    /// it, whatever the file imports. No reference tells of it, so its syntax does.
+    bool in_own_space(const Asked& asked, Span word, std::string_view below) {
+        return !asked.method && !prose_.at(word.begin, word.end) &&
+               is_called(word).value_or(!asked.type) != asked.type &&
                same_but_for_case(
                    space_around(analysis::extract::definition_at(facts_, word.begin)) +
                        std::string(below),
                    space_of(asked));
+    }
+
+    /// Whether the name that ends in the word is what a call runs: not one of `new
+    /// namespace\TILL()`, or of `#[namespace\TILL(1)]`. Nothing where the text was not read.
+    std::optional<bool> is_called(Span word) {
+        if (!syntax_) {
+            syntax_.emplace(php_, snap_.languages(), text_, stop_);
+        }
+        const auto* tree = syntax_->covering(word.begin, stop_);
+        if (tree == nullptr || !tree->tree) {
+            return std::nullopt;
+        }
+        TSNode name = ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()),
+                                                        word.begin, word.end);
+        TSNode up = parent_of(name);
+        for (; type_of(up) == "relative_name" || type_of(up) == "qualified_name";
+             up = parent_of(up)) {
+            name = up;
+        }
+        return type_of(up) == "function_call_expression" &&
+               ts_node_eq(analysis::parse::field(up, "function"), name);
     }
 
     /// `Shop\` of `Shop\Till`.
@@ -229,6 +252,9 @@ private:
         }
         const auto& imports = facts_.imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            if (!is_seen(i, ref)) {
+                continue;
+            }
             const auto spec = facts_.str(imports.spec[i]);
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto bound = facts_.str(imports.bound_names[imports.first_bound[i] + k]);
@@ -243,12 +269,27 @@ private:
                same_but_for_case(space_around(facts_.refs.enclosing[ref]), space);
     }
 
-    /// The namespace around what stands in definition `def`, `Shop\`; "" for none.
-    std::string space_around(std::uint32_t def) const {
+    /// The definition of the namespace around what stands in definition `def`, kNone for none.
+    std::uint32_t namespace_of(std::uint32_t def) const {
         const auto& defs = facts_.defs;
         while (def != kNone && defs.kind[def] != DefKind::module) {
             def = defs.parent[def];
         }
+        return def;
+    }
+
+    /// Whether import `import` is of the namespace that reference `ref` stands in: a file may have
+    /// several, and what one of them imports the next does not.
+    bool is_seen(std::uint32_t import, std::uint32_t ref) const {
+        const auto at = facts_.imports.range[import].bytes.begin;
+        return namespace_of(analysis::extract::definition_at(facts_, at)) ==
+               namespace_of(facts_.refs.enclosing[ref]);
+    }
+
+    /// The name of that namespace, `Shop\`; "" for none.
+    std::string space_around(std::uint32_t def) const {
+        const auto& defs = facts_.defs;
+        def = namespace_of(def);
         return def == kNone ? std::string{}
                             : std::string(facts_.str(defs.qualified_name[def])) + '\\';
     }
@@ -260,6 +301,9 @@ private:
         const auto rest = before.substr(first.size() + 1);
         const auto& imports = facts_.imports;
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            if (!is_seen(i, ref)) {
+                continue;
+            }
             auto spec = facts_.str(imports.spec[i]);
             spec.remove_prefix(spec.starts_with('\\') ? 1 : 0);
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
@@ -273,9 +317,12 @@ private:
     }
 
     const IndexSnapshot& snap_;
+    const analysis::parse::Language& php_;
     const FileFacts& facts_;
     std::string_view text_;
     analysis::extract::ProseMap prose_;
+    std::stop_token stop_;
+    std::optional<SyntaxText> syntax_; // for the first name that needs it
 };
 
 } // namespace
@@ -311,17 +358,18 @@ void uses_in_another_case(const IndexSnapshot& snap, std::span<const std::uint32
             continue;
         }
         const FileText text(scan, record.path);
+        const auto* php = snap.languages().find(record.language());
         for (const auto& [name, asked] : by_name) {
             const auto words = spelled_in(text.view(), name);
             if (words.empty()) {
                 continue;
             }
-            if (core::hash128(text.view()) != record.content) {
+            if (php == nullptr || core::hash128(text.view()) != record.content) {
                 leave(asked, 1); // nothing is known of its places
                 continue;
             }
             const auto facts = record.extracted->full(); // of few files: none is kept
-            const PhpFile in(snap, *facts, text.view(), record.extracted->prose());
+            PhpFile in(snap, *php, *facts, text.view(), record.extracted->prose(), scan.stop);
             Lines lines(text.view());
             for (const Asked& each : asked) {
                 NameUses& uses = out[each.at];

@@ -413,9 +413,9 @@ private:
     /// Whether the resolver leaves reference `ref`, a bare name of Kotlin, between the subject and
     /// a member of some class: `with(x) { open() }`, where nobody says what `x` is.
     bool or_a_member(const NameSubject& subject, std::uint32_t ref) const;
-    /// Whether what PHP writes before the name at `begin` says that it is no symbol of the
-    /// subject's kind: `->kind` is no constant, and `::kind` no property.
-    bool of_another_kind(const NameSubject& subject, std::uint32_t begin) const;
+    /// Whether PHP says of reference `ref`, whose name is at `begin`, that it is no symbol of the
+    /// subject's kind: `->kind` is no constant, `::kind` no property, and `->kind()` neither.
+    bool of_another_kind(const NameSubject& subject, std::uint32_t ref, std::uint32_t begin) const;
     /// Whether the labels of a Swift call at `begin` are none that the subject takes.
     bool other_labels(const NameSubject& subject, std::uint32_t begin);
     /// Whether `name` is Kotlin's `Companion`, or the `Factory` of a `companion object Factory`

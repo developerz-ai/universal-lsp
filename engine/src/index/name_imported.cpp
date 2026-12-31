@@ -272,7 +272,7 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (import) {
             return listed_import(subject, begin);
         }
-        if (of_another_kind(subject, begin)) {
+        if (of_another_kind(subject, *ref, begin)) {
             return SiteMeaning::other;
         }
         // `buffer(capacity: 1)` is no `buffer(string:)`, whichever of them the edge goes to.

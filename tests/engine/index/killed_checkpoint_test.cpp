@@ -186,15 +186,16 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
                            || !refuse(SYS_link, EPERM)
 #endif
                                )) {
-                return false;
+                return Went::nowhere;
             }
             try {
-                return cache::export_snapshot(cache(), to, {}).linked == links;
+                const bool as_asked = cache::export_snapshot(cache(), to, {}).linked == links;
+                return as_asked ? Went::well : Went::wrong;
             } catch (const core::FileExists&) {
-                return true;
+                return Went::well;
             } catch (const core::Error& e) {
                 std::cerr << (over ? "" : e.what());
-                return over; // what was saved is no part of an index
+                return over ? Went::well : Went::wrong; // what was saved is no part of an index
             }
         };
         std::size_t kept = 0;
@@ -231,6 +232,50 @@ TEST_F(KilledCheckpoint, ASnapshotLeavesTheFilesThatComeInItsWay) {
         }
         EXPECT_GE(kept, names.size());
     }
+}
+
+// A checkpoint puts its index in the place of the one that is about to be linked, and takes a part
+// of that away: the link is of the new one, and goes too when no snapshot comes of it.
+TEST_F(KilledCheckpoint, ASnapshotThatComesToNothingLeavesNoIndex) {
+    ASSERT_EQ(save(0), 0);
+    const auto part = cache::checkpoint_parts(cache()).front();
+    const auto index = cache() / cache::index_file;
+    const auto to = scratch_.path() / "snapshot";
+    const auto aside = scratch_.path() / "aside";
+    const auto body = [&] {
+        try {
+            static_cast<void>(cache::export_snapshot(cache(), to, {}));
+        } catch (const core::Error&) { // some part was there no more, each time that it looked
+        }
+        return Went::well;
+    };
+    int nothing = 0;
+    for (int nth = 1;; ++nth) {
+        ASSERT_LT(nth, 100);
+        SCOPED_TRACE("before change " + std::to_string(nth));
+        fs::remove_all(to);
+        bool stopped = false;
+        const auto ended = stop_before_change(nth, body, [&] {
+            stopped = true;
+            fs::copy_file(index, scratch_.path() / "newer");
+            fs::rename(scratch_.path() / "newer", index);
+            fs::rename(cache() / part, aside);
+            return true;
+        });
+        if (ended == Ended::not_traced && nth == 1) {
+            GTEST_SKIP() << "this system lets no process be watched";
+        }
+        ASSERT_EQ(ended, Ended::by_itself);
+        if (!stopped) {
+            break; // it makes no more changes
+        }
+        fs::rename(aside, cache() / part);
+        if (!fs::exists(to / part)) {
+            EXPECT_TRUE(fs::is_empty(to)) << "an index without all of its parts";
+            ++nothing;
+        }
+    }
+    EXPECT_GE(nothing, 2) << "before the index, and before that part";
 }
 #endif
 

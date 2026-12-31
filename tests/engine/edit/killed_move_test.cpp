@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
+#include <signal.h>
 #include <sys/syscall.h>
 
 #include <algorithm>
@@ -30,6 +31,7 @@ using ulsp::edit::Replacement;
 using ulsp::test::Ended;
 using ulsp::test::slurp;
 using ulsp::test::TempDir;
+using ulsp::test::Went;
 
 struct Way {
     std::string name;
@@ -137,18 +139,34 @@ protected:
     std::optional<TempDir> dir_;
 };
 
+// Else a move that comes to the wrong end, or to none, is taken for a system that cannot watch it.
+TEST(EngineKilledProcess, SaysWhetherItWentWrongOrCouldNotBegin) {
+    const auto ends = [](const auto& body) { return ulsp::test::kill_before_change(1, body); };
+    if (ends([] { return Went::well; }) == Ended::not_traced) {
+        GTEST_SKIP() << "this system lets no process be watched";
+    }
+    EXPECT_EQ(ends([] { return Went::well; }), Ended::by_itself);
+    EXPECT_EQ(ends([] { return Went::wrong; }), Ended::failed);
+    EXPECT_EQ(ends([] { return Went::nowhere; }), Ended::not_traced);
+    EXPECT_EQ(ends([] {
+                  ::raise(SIGTERM); // as a fault does, it ends who has no handler for it
+                  return Went::well;
+              }),
+              Ended::failed);
+}
+
 TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
     const auto body = [&] {
         if ((!GetParam().links && !ulsp::test::refuse(SYS_linkat, EPERM)) ||
             (!GetParam().exclusive && !ulsp::test::refuse(SYS_renameat2, EINVAL))) {
-            return false;
+            return Went::nowhere;
         }
         const auto out = move([&](const fs::path& path) {
             if (!GetParam().ends && path == at("app/other.ts")) {
                 throw ulsp::core::IoError("test", "the disk is full", "make room");
             }
         });
-        return out.moved == GetParam().ends;
+        return out.moved == GetParam().ends ? Went::well : Went::wrong;
     };
     constexpr int far_more_than_it_makes = 1000;
     int nth = 1;
@@ -159,7 +177,8 @@ TEST_P(EngineKilledMove, BeforeEachChangeOfTheDisk) {
         if (ended == Ended::not_traced && nth == 1) {
             GTEST_SKIP() << "this system lets no process be watched, or refuses no call for one";
         }
-        ASSERT_NE(ended, Ended::not_traced);
+        ASSERT_TRUE(ended == Ended::killed || ended == Ended::by_itself)
+            << "it came to something else, or crashed";
         expect_that_it_works();
         expect_that_the_next_call_ends_it();
         if (ended == Ended::by_itself) {

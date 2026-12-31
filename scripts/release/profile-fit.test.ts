@@ -77,7 +77,7 @@ describe('the question to the compiler', () => {
   it('is the command of the build, but for what it writes and the ready header', () => {
     const command =
       'cmake -E env A=b /x/ccache.sh /usr/bin/ccache /usr/bin/clang++ -DX -I/src/include -O3 -flto=thin ' +
-      `-march=x86-64-v2 ${profile} -Wno-backend-plugin -mllvm -pgo-cold-func-opt=optsize ` +
+      `-march=x86-64-v2 ${profile} -mllvm -pgo-cold-func-opt=optsize ` +
       '-Xclang -include-pch -Xclang /b/pch.hxx.pch ' +
       '-Xclang -include -Xclang /b/pch.hxx -MD -MT o -MF o.d -o a.cpp.o -c /src/a.cpp';
     const ninja = 'build a.cpp.o: CXX_COMPILER__a_ /src/a.cpp | /b/pch.hxx || order\n';
@@ -86,7 +86,7 @@ describe('the question to the compiler', () => {
     expect(probe).toMatchObject({ cwd: '/b', profile: '/b/p.profdata' });
     const options = [
       ...['/usr/bin/clang++', '-DX', '-I/src/include', '-O3', '-flto=thin', '-march=x86-64-v2'],
-      ...['-Wno-backend-plugin', '-mllvm', '-pgo-cold-func-opt=optsize'],
+      ...['-mllvm', '-pgo-cold-func-opt=optsize'],
       ...['-Xclang', '-include', '-Xclang', '/b/pch.hxx'],
     ];
     // What would be counted, and what the build itself asks for.
@@ -229,6 +229,21 @@ describe.skipIf(clang === undefined && process.platform !== 'linux')(
       const counted = countedIn(await Bun.file(join(scratch.dir, 'profile.txt')).text());
       expect(counted.get('never')?.count).toBe(0);
       expect(counted.get('main')?.count).toBeGreaterThan(0);
+    });
+
+    it('is no warning of the build where a function changed, with every other one of LLVM an error', async () => {
+      using scratch = scratchDir('ulsp-profile-fit-');
+      const { dir } = scratch;
+      await asked(dir, source({ a: 'while (s > 100) s -= n > 4 ? 7 : 3;' }));
+      const built = (...options: string[]) => {
+        const argv = ['-O2', '-Werror', `-fprofile-use=${dir}/profdata`, ...options];
+        return run([clang ?? '', ...argv, '-o', 'a.o', '-c', join(dir, 'a.c')], dir);
+      };
+      // The group is the one of all that a pass of LLVM's says: cmake/ReleaseStatic.cmake leaves it on.
+      expect((await built()).stderr).toMatch(/\(hash mismatch\) a .*\[-Werror,-Wbackend-plugin\]/);
+      const cmake = await Bun.file(`${REPO_ROOT}/cmake/ReleaseStatic.cmake`).text();
+      expect(cmake).toContain('"SHELL:-mllvm -no-pgo-warn-mismatch"');
+      expect(await built('-mllvm', '-no-pgo-warn-mismatch')).toMatchObject({ code: 0, stderr: '' });
     });
 
     it('is red when too much of it changed, and says what to do', async () => {

@@ -582,7 +582,8 @@ is most of the time: `gh run download <id> -n unfinished-linux`, and on a machin
 **The whole profile, and not `llvm-profdata merge --sparse`.** That one is half as large and leaves out what
 never ran, and the binary is then 5 % larger: only of a function with a count of zero does the compiler know
 that it is cold. Those are compiled for size (`-mllvm -pgo-cold-func-opt=optsize`, an option of LLVM's own:
-the configure stops where a compiler refuses it).
+the configure stops where a compiler refuses it). Of a function that changed since, nothing is said
+(`-mllvm -no-pgo-warn-mismatch`), and every other warning of LLVM's passes is an error as anywhere.
 
 **When:** once for a release that changed hot code (parsing, extraction, resolving, the queries), and
 when a build says that it fits badly. Not in each pull request: code that changed since is compiled as if

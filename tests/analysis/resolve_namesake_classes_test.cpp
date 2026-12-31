@@ -332,6 +332,13 @@ TEST(NamesakeBases, WhatTheThirdOneInheritsMayBeMeant) {
     EXPECT_EQ(open("class Desk<K, V> : Desk { }\n"), "certain");
 }
 
+/// Heir.cs calls `Open` of the plain `Desk` for certain, as long as what Third.cs has, which its
+/// base may be, inherits none. It has two of the name itself, so none of them is the nearest.
+const std::string kHeirOfThird =
+    "class Desk<T> : Desk<T, int> " + kGo + "class Desk<A, B, C> { }\n";
+const std::string kThird = "class Desk<K, V> { }\n";
+const std::string kThirdOfLib = "class Desk<K, V> : Lib.Base { }\n";
+
 class NamesakeSaves : public ::testing::TestWithParam<test::Save> {};
 
 TEST_P(NamesakeSaves, LeaveWhatAFreshGraphSays) {
@@ -350,17 +357,17 @@ INSTANTIATE_TEST_SUITE_P(
                    {{"Desk.cs", kDesk}, {"DeskOfT.cs", kDeskOf}},
                    {{"DeskOfTwo.cs", "public class Desk<K, V> " + kOpen}}},
         test::Save{"a third is built on a library's",
+                   {{"Desk.cs", kDesk}, {"Third.cs", kThird}, {"Heir.cs", kHeirOfThird}},
+                   {{"Third.cs", kThirdOfLib}}},
+        test::Save{"and is not any more",
+                   {{"Desk.cs", kDesk}, {"Third.cs", kThirdOfLib}, {"Heir.cs", kHeirOfThird}},
+                   {{"Third.cs", kThird}}},
+        test::Save{"what a third is built on has the method",
                    {{"Desk.cs", kDesk},
-                    {"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + "class Desk<K, V> { }\n"}},
-                   {{"Heir.cs",
-                     "class Desk<T> : Desk<T, int> " + kGo + "class Desk<K, V> : Lib.Base { }\n"}}},
-        test::Save{
-            "what a third is built on has the method",
-            {{"Desk.cs", kDesk},
-             {"Till.cs", "class Till { }\n"},
-             {"Third.cs", "class Desk<K, V> : Till { }\n"},
-             {"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + "class Desk<A, B, C> { }\n"}},
-            {{"Till.cs", "class Till " + kOpen}}},
+                    {"Till.cs", "class Till { }\n"},
+                    {"Third.cs", "class Desk<K, V> : Till { }\n"},
+                    {"Heir.cs", kHeirOfThird}},
+                   {{"Till.cs", "class Till " + kOpen}}},
         test::Save{"a third goes",
                    {{"Desk.cs", kDesk},
                     {"DeskOfT.cs", kDeskOf},

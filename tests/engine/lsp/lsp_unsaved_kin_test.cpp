@@ -11,7 +11,8 @@ protected:
     void SetUp() override {
         show({{"hull/a/util.h", "#pragma once\nstatic inline int moor(void) { return 1; }\n"},
               {"hull/b/util.h", "#pragma once\nstatic inline int spare(void) { return 2; }\n"},
-              {"hull/a/tow.h", "#pragma once\nint tow(void);\n"},
+              {"hull/a/haul.h", "#pragma once\nint tow(void);\n"},
+              {"lib/till.rb", "class Till\n  def open\n    1\n  end\nend\n"},
               {"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
               {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\npub mod new;\n"},
               {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
@@ -54,9 +55,20 @@ TEST_F(LspUnsavedKin, AFunctionOfAHeaderThatIsNotIncludedIsAnother) {
 }
 
 TEST_F(LspUnsavedKin, AFunctionThatAnIncludedHeaderDeclaresIsThatOne) {
-    create("hull/tow.c", "#include \"a/tow.h\"\nint tow(void) { return 3; }\n");
-    for (const auto& from : all_of("tow")) {
+    create("hull/haul.c", "#include \"a/haul.h\"\nint tow(void) { return 3; }\n");
+    for (const auto& from : all_of("tow")) { // from the one that was typed too
         EXPECT_EQ(renamed(from), all_of("tow")) << refusal(from);
+    }
+}
+
+// Ruby's `class Till` again: whether it is that one, or another of its name, no text says.
+TEST_F(LspUnsavedKin, ATypeThatIsOpenedAgainStopsTheRenameFromEither) {
+    create("lib/more.rb", "class Till\n  def open\n    2\n  end\nend\n");
+    for (const std::string name : {"Till", "open"}) {
+        const auto saved = refusal(spot("lib/till.rb", name));
+        EXPECT_NE(saved.find("lib/more.rb:"), std::string::npos) << saved;
+        const auto typed = refusal(spot("lib/more.rb", name));
+        EXPECT_NE(typed.find("lib/till.rb:"), std::string::npos) << typed;
     }
 }
 

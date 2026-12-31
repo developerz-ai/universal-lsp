@@ -13,10 +13,10 @@ using analysis::graph::EdgeKind;
 
 namespace {
 
-/// The names that a file binds to all of file `file`.
+/// The names that a file, whose text says `facts`, binds to all of file `file`.
 std::vector<std::string_view> bound_whole(const IndexSnapshot& snap, std::uint32_t importer,
+                                          const analysis::extract::FileFacts& facts,
                                           std::uint32_t file, const std::filesystem::path& root) {
-    const auto& facts = snap.files()[importer]->extracted->surface();
     const auto& imports = facts.imports;
     NamedFiles named(snap, importer, root);
     std::vector<std::string_view> out;
@@ -74,16 +74,11 @@ bool has_value(std::string_view text, std::string_view name,
 
 } // namespace
 
-bool WorkspaceWords::handed_on_by(std::uint32_t importer, std::uint32_t file) const {
-    const auto names = bound_whole(snap_, importer, file, root_);
-    if (names.empty()) {
-        return false;
-    }
-    const NameScan disk{.root = root_};
-    const FileText held(disk, snap_.files()[importer]->path);
-    const auto& statements = snap_.files()[importer]->extracted->surface().imports.range;
+bool WorkspaceWords::handed_on_by(std::uint32_t importer, const analysis::extract::FileFacts& facts,
+                                  std::string_view text, std::uint32_t file) const {
     return std::ranges::any_of(
-        names, [&](std::string_view name) { return has_value(held.view(), name, statements); });
+        bound_whole(snap_, importer, facts, file, root_),
+        [&](std::string_view name) { return has_value(text, name, facts.imports.range); });
 }
 
 bool WorkspaceWords::hands_on(std::uint32_t file) {
@@ -94,10 +89,20 @@ bool WorkspaceWords::hands_on(std::uint32_t file) {
         }
     }
     const auto& g = snap_.graph();
+    const auto handed_on_as_indexed = [&](std::uint32_t importer) {
+        const auto& record = *snap_.files()[importer];
+        const auto& facts = record.extracted->surface();
+        if (bound_whole(snap_, importer, facts, file, root_).empty()) {
+            return false; // and the file need not be read
+        }
+        const NameScan disk{.root = root_};
+        const FileText held(disk, record.path);
+        return handed_on_by(importer, facts, held.view(), file);
+    };
     const bool handed = std::ranges::any_of(g.in(snap_.file_node(file)), [&](const QueryEdge& e) {
         const auto& from = g.ref(e.node);
         return analysis::graph::certain_of(e.kind) == EdgeKind::imports && from.row == kNoIndex &&
-               !snap_.files()[from.file]->is_config() && handed_on_by(from.file, file);
+               !snap_.files()[from.file]->is_config() && handed_on_as_indexed(from.file);
     });
     const std::scoped_lock lock(handed_mutex_);
     return handed_on_.emplace(file, handed).first->second;

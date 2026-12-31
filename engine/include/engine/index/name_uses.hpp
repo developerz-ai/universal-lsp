@@ -34,6 +34,7 @@
 #include <filesystem>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -163,7 +164,8 @@ struct NameScan {
     /// there is any looks no further.
     bool strings_count = false;
     /// How many threads judge the files, whoever asks among them. With more than one, `expired`,
-    /// `buffer` and `settled` are called from each of them. One where `most_parsed` is a limit.
+    /// `buffer`, `buffer_facts` and `settled` are called from each of them. One where `most_parsed`
+    /// is a limit.
     std::size_t threads = 1;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};
@@ -171,6 +173,11 @@ struct NameScan {
     /// What a file holds instead of what is on disk (an editor's buffer);
     /// nullopt: the disk. Null: always the disk.
     std::function<std::optional<std::string>(std::string_view path)> buffer{};
+    /// What that buffer declares and imports, while it holds the text with the hash `content`.
+    /// Null, or an answer that is: nobody knows where the functions of such a text are.
+    std::function<std::shared_ptr<const analysis::extract::FileFacts>(std::string_view path,
+                                                                      const core::Hash128& content)>
+        buffer_facts{};
     /// A file is not opened when none of the code indexed of it has the name and a stat shows
     /// it is still that code (index/known_words.hpp). False reads them all, for what is
     /// written on the strength of the answer.

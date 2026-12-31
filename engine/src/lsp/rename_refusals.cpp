@@ -51,13 +51,15 @@ void refuse_typed(const std::string& name, const std::vector<Symbol>& definition
             const auto at = each.view->locator().position(begin, text::PositionEncoding::utf8);
             list += each.view->uri() + ":" + std::to_string(at.line + 1);
         } else {
-            list += each.snap->files()[each.snap->row_file(each.row)]->path;
+            const auto v = indexer::view(*each.snap, each.snap->row_node(each.row));
+            list += v.path + ":" + std::to_string(v.line);
         }
     }
     refuse("rename of `" + name + "` refused: " + std::to_string(definitions.size()) +
-               " definition(s) of that name that were typed and not saved may go with it (" + list +
-               (definitions.size() > uses_named ? ", ..." : "") + "); nothing was changed",
-           "save those files and retry, or edit them by hand first");
+               " definition(s) of that name may go with it, of a text that is not saved or with "
+               "one (" +
+               list + (definitions.size() > uses_named ? ", ..." : "") + "); nothing was changed",
+           "save the open files and retry, or edit them by hand first");
 }
 
 void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,

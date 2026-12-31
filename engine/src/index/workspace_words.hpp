@@ -48,8 +48,10 @@ public:
     /// `{ ...till }` or `run(till)`: what it has is then a member of whatever took it. By the text
     /// of those files, comments too (module_values.cpp). From any thread.
     bool hands_on(std::uint32_t file);
-    /// Whether file `importer` is one that does.
-    bool handed_on_by(std::uint32_t importer, std::uint32_t file) const;
+    /// Whether file `importer` is one that does, whose text `text` is with what `facts` say of it:
+    /// the one that was indexed, or a later one.
+    bool handed_on_by(std::uint32_t importer, const analysis::extract::FileFacts& facts,
+                      std::string_view text, std::uint32_t file) const;
 
     /// handed_aliases() (elixir_files.hpp) of the workspace. From any thread.
     const std::vector<HandedAlias>& aliases_handed();

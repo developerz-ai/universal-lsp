@@ -320,9 +320,12 @@ the others where its own text and the types around it prove that it belongs to t
 (`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
 may satisfy an interface. What proves it is what the text means: a C function is the one that a header
 declares where the file includes that header, by the path and not by its last name; the method of a Rust
-`impl` is of the trait that its path leads to. A method that was typed a moment ago is renamed as any
-other, from its definition or from a use. A definition that the open text no longer has, or has by
-another name, is not left behind while its uses are written: that is refused.
+`impl` is of the trait that its path leads to. It is the same from whichever of them the rename is
+asked: from the body that was typed the header goes along, and where a type is opened again (`class
+Till` in a second file of Ruby, a `partial` of C#) each stops the rename of the other. A method that was
+typed a moment ago is renamed as any other, from its definition or from a use. A definition that the
+open text no longer has, or has by another name, is not left behind while its uses are written: that is
+refused.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,

@@ -198,6 +198,15 @@ indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t 
             .buffer = [&service, &symbol](std::string_view path) -> std::optional<std::string> {
                 const ViewPtr open = open_view(service, *symbol.folder, path);
                 return open ? std::optional(std::string(open->text())) : std::nullopt;
+            },
+            .buffer_facts = [&service, &symbol, stop](
+                                std::string_view path,
+                                const core::Hash128& content) -> std::shared_ptr<const FileFacts> {
+                const ViewPtr open = open_view(service, *symbol.folder, path);
+                if (!open || open->content() != content || open->facts(stop).unparsed) {
+                    return nullptr;
+                }
+                return {open, &open->facts(stop)}; // it lives as long as the document
             }};
 }
 

@@ -26,7 +26,7 @@ inline constexpr std::size_t uses_named = 10;
 /// Whether a site is the name alone, as an edit needs it.
 bool spelled(const Site& site, std::string_view name);
 
-/// While one of `definitions`, which were typed and not saved, may be renamed with `name`.
+/// While one of `definitions` may be renamed with `name`: it, or that one, is typed and not saved.
 void refuse_typed(const std::string& name, const std::vector<Symbol>& definitions);
 
 /// While what `definition` defines keeps its name: it is not where the index has it in the text

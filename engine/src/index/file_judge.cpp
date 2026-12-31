@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <set>
 #include <utility>
 
@@ -127,17 +128,13 @@ private:
     /// Whether what stands around a place that is presumed to be another's says that the value may
     /// have the subject: the function names its type, or the file hands on the module that has it.
     bool may_be_after_all(std::size_t symbol, const NameSubject& subject, std::uint32_t begin) {
-        const auto& record = *j_.snap_.files()[out_.file];
-        if (!as_indexed_) {
-            as_indexed_ = core::hash128(text_) == record.content;
-        }
-        if (!*as_indexed_) {
+        const auto* facts = facts_of_text();
+        if (facts == nullptr) {
             return true; // nobody knows where its functions are
         }
         const auto size = static_cast<std::uint32_t>(text_.size());
-        const auto around = subject.member
-                                ? function_around(record.extracted->surface(), begin, size)
-                                : analysis::extract::Span{0, size};
+        const auto around = subject.member ? function_around(*facts, begin, size)
+                                           : analysis::extract::Span{0, size};
         const auto [known, fresh] = asks_.try_emplace({symbol, around.begin}, false);
         if (fresh) {
             known->second =
@@ -145,10 +142,27 @@ private:
                     ? names_its_type(j_.snap_,
                                      text_.substr(around.begin, around.end - around.begin), subject)
                     : std::ranges::any_of(subject.files, [&](std::uint32_t file) {
-                          return j_.workspace_.handed_on_by(out_.file, file);
+                          return j_.workspace_.handed_on_by(out_.file, *facts, text_, file);
                       });
         }
         return known->second;
+    }
+
+    /// What was extracted of the text that is judged: when it was indexed, or by the editor that
+    /// shows it. Null: of neither.
+    const analysis::extract::FileFacts* facts_of_text() {
+        if (!facts_) {
+            const auto& record = *j_.snap_.files()[out_.file];
+            const auto content = core::hash128(text_);
+            if (content == record.content) {
+                facts_ = &record.extracted->surface();
+            } else {
+                shown_ =
+                    j_.scan_.buffer_facts ? j_.scan_.buffer_facts(record.path, content) : nullptr;
+                facts_ = shown_.get();
+            }
+        }
+        return *facts_;
     }
 
     /// Where `told` belongs; null for what no answer tells of.
@@ -181,7 +195,8 @@ private:
     std::optional<FileNames> names_;
     analysis::FlatMap<std::size_t, std::size_t> counted_; // by symbol: those of FileJudge::counted
     analysis::FlatMap<const AskedName*, std::vector<std::size_t>> open_;
-    std::optional<bool> as_indexed_;
+    std::shared_ptr<const analysis::extract::FileFacts> shown_; // what holds those of a buffer
+    std::optional<const analysis::extract::FileFacts*> facts_;  // facts_of_text(), once asked
     /// may_be_after_all(), by symbol and by where the function begins.
     std::map<std::pair<std::size_t, std::uint32_t>, bool> asks_;
 };

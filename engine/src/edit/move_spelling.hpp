@@ -105,6 +105,13 @@ std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& fac
                                          std::string_view from, std::string_view to,
                                          const Layouts& layouts);
 
+/// Adds to MovePlan::changes each Go file among `moves` whose `init` changes places with one of
+/// another file of its package.
+void tell_init_order(
+    const indexer::IndexSnapshot& snap, const std::vector<PathMove>& moves,
+    const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
+    MovePlan& plan);
+
 /// A file as its text is searched.
 struct SearchedFile {
     std::string_view path;

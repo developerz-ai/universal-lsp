@@ -245,6 +245,9 @@ void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edi
                      return (*shut)[i].path + " (" + (*shut)[i].reason + ")";
                  }));
     }
+    for (const auto& change : plan.changes) {
+        show(service, Tone::warning, change);
+    }
     if (!plan.own.empty()) {
         show(service, Tone::warning,
              core::counted(plan.own.size(), "path") + " in what moves " +

@@ -93,6 +93,8 @@ std::string written(const indexer::IndexSnapshot& snap, const edit::MovePlan& pl
     }
     out.list("imports that nothing here can place, and that may be of it", plan.may_be.size(),
              [&](std::size_t i) { return out.line_of(plan.may_be[i]); });
+    out.list("what changes with the new name, whatever imports it", plan.changes.size(),
+             [&](std::size_t i) { return "- " + core::visible(plan.changes[i]) + "\n"; });
     out.list("paths in what moves that lead elsewhere from the new place", plan.own.size(),
              [&](std::size_t i) { return Notes::line_of(plan.own[i]); });
     out.list("imports that led nowhere, and will lead to it", plan.ahead.size(),
@@ -145,8 +147,8 @@ std::string move_notes(const indexer::IndexSnapshot& snap, const edit::MovePlan&
 }
 
 std::size_t to_look_at(const edit::MovePlan& plan) {
-    return plan.may_be.size() + plan.own.size() + plan.mentions.size() + plan.more_mentions +
-           plan.not_read.size();
+    return plan.may_be.size() + plan.changes.size() + plan.own.size() + plan.mentions.size() +
+           plan.more_mentions + plan.not_read.size();
 }
 
 } // namespace ulsp::mcp::detail

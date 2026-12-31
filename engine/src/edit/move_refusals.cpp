@@ -1,10 +1,11 @@
 // The files whose place says what they are: to move one is to change what it declares, and who
-// uses that, which no edit of an import does.
+// uses that, which no edit of an import does. And what the name of one says beside that.
 #include "edit/move_spelling.hpp"
 #include "engine/index/extract_job.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <utility>
 
 namespace ulsp::edit::detail {
@@ -93,7 +94,61 @@ GoBuilds go_builds(std::string_view path) {
     return out;
 }
 
+/// Whether one build may have both: `a_linux.go` and `b_windows.go` never meet, and those of a test
+/// come behind all others, whatever they are called.
+bool are_built_together(const GoBuilds& a, const GoBuilds& b) {
+    const auto agree = [](std::string_view one, std::string_view other) {
+        return one.empty() || other.empty() || one == other;
+    };
+    return !a.ignored && !b.ignored && a.test == b.test && agree(a.system, b.system) &&
+           agree(a.machine, b.machine);
+}
+
+bool has_init(const analysis::extract::FileFacts& facts) {
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.kind[d] == analysis::extract::DefKind::function &&
+            defs.parent[d] == analysis::extract::kNone && facts.str(defs.name[d]) == "init") {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
+
+void tell_init_order(
+    const indexer::IndexSnapshot& snap, const std::vector<PathMove>& moves,
+    const std::function<const analysis::extract::FileFacts&(std::uint32_t file)>& facts,
+    MovePlan& plan) {
+    const auto& files = snap.files();
+    const auto is_go = [&](std::uint32_t f) {
+        return !files[f]->is_config() && files[f]->language() == "go";
+    };
+    for (std::uint32_t f = 0; f < files.size(); ++f) {
+        const auto& from = files[f]->path;
+        const auto to = path_after(moves, from);
+        if (to == from || !is_go(f) || !has_init(facts(f))) {
+            continue;
+        }
+        for (std::uint32_t o = 0; o < files.size(); ++o) {
+            const auto& other = files[o]->path;
+            const auto there = path_after(moves, other);
+            const bool first = from < other;
+            if (o == f || !is_go(o) || directory_of(other) != directory_of(from) ||
+                first == (to < there) || !are_built_together(go_builds(to), go_builds(there)) ||
+                facts(o).package != facts(f).package || !has_init(facts(o))) {
+                continue;
+            }
+            plan.changes.push_back("the `init` of " + to + " will run " +
+                                   (first ? "after" : "before") + " that of " + there +
+                                   ", and runs " + (first ? "before" : "after") +
+                                   " it now: Go takes the files of a package in the order of "
+                                   "their names");
+            break; // one is enough to look at the package
+        }
+    }
+}
 
 std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& facts,
                                          std::string_view from, std::string_view to,

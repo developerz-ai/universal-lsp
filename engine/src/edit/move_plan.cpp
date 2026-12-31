@@ -119,6 +119,9 @@ public:
                 }
             }
         }
+        tell_init_order(
+            snap_, moves_, [this](std::uint32_t f) -> const FileFacts& { return facts_of(f); },
+            out_);
         WorkspaceLinks links;
         if (request_.mentions != 0) {
             links = read_links(root_, sources_.enough_told);

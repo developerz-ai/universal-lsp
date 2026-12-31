@@ -116,6 +116,8 @@ struct MovePlan {
     /// The strings of the files that move which name something from the old place, and not from the
     /// new one.
     std::vector<PathMention> own;
+    /// What becomes of the moved files by their new names, whatever imports them: a sentence each.
+    std::vector<std::string> changes;
     std::vector<PathMention> mentions;
     std::size_t more_mentions = 0;
     /// What each of them has in it, but for a link and a path that is made at run time.

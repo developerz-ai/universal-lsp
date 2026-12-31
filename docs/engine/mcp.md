@@ -927,8 +927,9 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
   indentation is the syntax and the text is written from the first column, its lines get the
   indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). Where neither puts
   it there, for its lines are indented by two rules, it is refused: it would be part of the function
-  above. The lines of a string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
-  the parser takes, counts as a parse error.
+  above, or of the module. That holds for a statement that defines nothing too. The lines of a string of
+  several lines are its value and stay. A Python `def`, `class` or `if` without a body, which the parser
+  takes, counts as a parse error.
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
 the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the

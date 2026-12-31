@@ -44,6 +44,12 @@ std::vector<String> strings_of(const TSTree* tree) {
     }
 }
 
+/// Whether the statements of Python or GDScript stand in a node of `type`, one under the other.
+bool suite(std::string_view type) {
+    return type == "module" || type == "block" || type == "source" || type == "class_body" ||
+           type == "body";
+}
+
 } // namespace
 
 bool indentation_nests(std::string_view language) {
@@ -88,6 +94,40 @@ std::optional<std::string> reindented(const analysis::parse::Language& language,
         at += line.size();
     }
     return out;
+}
+
+std::string_view misplaced_statement(const analysis::parse::Language& language,
+                                     std::string_view text, analysis::extract::Span put,
+                                     std::string_view indent, const std::stop_token& stop) {
+    if (!indentation_nests(language.id())) {
+        return {};
+    }
+    const auto tree = analysis::parse::parse({language.ts_language(), text, nullptr, {}}, stop);
+    if (!tree) {
+        return {};
+    }
+    std::vector<TSNode> around{ts_tree_root_node(tree.value().get())}; // `put`, or a part of it
+    while (!around.empty()) {
+        const TSNode node = around.back();
+        around.pop_back();
+        const bool statements = suite(ts_node_type(node));
+        analysis::parse::TreeCursor cursor(node);
+        for (bool more = ts_tree_cursor_goto_first_child(cursor.get()); more;
+             more = ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            const TSNode child = cursor.node();
+            const std::string_view type = ts_node_type(child);
+            const auto begin = ts_node_start_byte(child);
+            if (ts_node_end_byte(child) <= put.begin || begin >= put.end || type == "comment") {
+                continue;
+            }
+            if (begin < put.begin || suite(type)) {
+                around.push_back(child);
+            } else if (statements && indentation(text, begin) != indent) {
+                return text.substr(begin, text.find_first_of("\r\n", begin) - begin);
+            }
+        }
+    }
+    return {};
 }
 
 } // namespace ulsp::edit

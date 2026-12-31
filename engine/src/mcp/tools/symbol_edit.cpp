@@ -2,6 +2,7 @@
 
 #include "edit/reindent.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -77,11 +78,12 @@ std::vector<DefHead> heads_in(const edit::Definitions& after, Span text) {
 
 constexpr const char* indented_note = "its lines are indented as those of the place are\n";
 
-/// What the text defines, a part of `after`, that is not in the definition `row` of `before` is in:
-/// "" where all of it is. Where indentation is the syntax, a method that is written from the first
-/// column is not.
-std::string astray(const edit::Definitions& before, std::uint32_t row,
-                   const edit::Definitions& after, Span text) {
+/// What of the text, a part of `after`, is not in what the definition `row` of `before` is in: ""
+/// where all of it is. Where indentation is the syntax, a method that is written from the first
+/// column is not, and nor is a statement that defines nothing.
+std::string astray(const analysis::parse::Language& language, const edit::Definitions& before,
+                   std::uint32_t row, const edit::Definitions& after, Span text,
+                   const std::stop_token& stop) {
     const auto owner = [](const edit::Definitions& in, std::uint32_t of) {
         const auto parent = in.facts.defs.parent[of];
         return parent == analysis::extract::kNone
@@ -106,7 +108,16 @@ std::string astray(const edit::Definitions& before, std::uint32_t row,
                    place(owner(before, row));
         }
     }
-    return {};
+    constexpr std::size_t longest = 60;
+    const auto statement = edit::misplaced_statement(
+        language, after.text, text, edit::indentation(before.text, before.extents.target.own.begin),
+        stop);
+    return statement.empty()
+               ? std::string()
+               : "`" + core::one_line(std::string(core::utf8::head(statement, longest))) +
+                     "` would not be beside `" +
+                     std::string(before.facts.str(before.facts.defs.name[row])) +
+                     "`, for its line does not begin as that one's";
 }
 
 /// Puts a text in the place of a definition. What stands before it (`export`, a decorator, its
@@ -168,7 +179,7 @@ private:
                 continue;
             }
             PlannedEdit out{{e}, {before_.extents.row}, dropped(begin, brought), {}};
-            auto stray = astray(before_, before_.extents.row, after, its);
+            auto stray = astray(language_, before_, before_.extents.row, after, its, stop_);
             if (stray.empty()) {
                 return out;
             }
@@ -231,8 +242,8 @@ PlannedEdit insertion(const analysis::parse::LanguageRegistry& languages,
         if (after.syntax_errors > before.syntax_errors) {
             return false; // which is told first
         }
-        plan.astray = astray(before, row, after,
-                             {e.begin, e.begin + static_cast<std::uint32_t>(e.text.size())});
+        plan.astray = astray(language, before, row, after,
+                             {e.begin, e.begin + static_cast<std::uint32_t>(e.text.size())}, stop);
         return plan.astray.empty();
     };
     auto as_given = put(asked.text);

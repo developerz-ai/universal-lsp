@@ -103,6 +103,37 @@ TEST_F(EngineMcpIndent, AnInsertionStandsBesideTheDefinition) {
             kHead + "def zero(self):\n        return 0\n\n    " + kLoad + kTwo + kTail);
 }
 
+// What defines nothing was put as it is given: after the last method into the module, where
+// `__module__` is no name, and after a function of the module into its body.
+TEST_F(EngineMcpIndent, AStatementStandsBesideTheDefinitionToo) {
+    serve("app/a.py", kHead + kLoad + kTwo + kTail);
+    const std::string all = kHead + kLoad + kTwo;
+    becomes(edit("A.two", "insert_after", "assert __module__"),
+            all + "    assert __module__\n" + kTail);
+    becomes(edit("A.two", "insert_after", "\ndef three(self):\n    return 3\n\nassert three"),
+            all + "\n    def three(self):\n        return 3\n\n    assert three\n" + kTail);
+    becomes(edit("A.two", "replace_body", "def two(self): return 2\nassert two"),
+            kHead + kLoad + "\n\n    def two(self): return 2\n    assert two\n" + kTail);
+    // No line of these begins a statement elsewhere.
+    for (const std::string text :
+         {"    print(\n1)\n", "# note\n    assert __module__\n", "    print('''\na''')\n",
+          "    if __module__:\n        pass\n"}) {
+        becomes(edit("A.two", "insert_after", text), all + text + kTail);
+    }
+    const auto r =
+        edit("A.two", "insert_after", "    def three(self):\n        return 3\nassert 1");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("`assert 1` would not be beside `two`"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "app/a.py"), all + kTail);
+}
+
+TEST_F(EngineMcpIndent, AStatementIsNotPutIntoTheFunctionBeforeIt) {
+    const std::string one = "def one():\n    return 1\n";
+    serve("app/b.py", one + "\n\none()\n");
+    becomes(edit("one", "insert_after", "\n    print(one())"),
+            one + "\nprint(one())\n" + "\n\none()\n");
+}
+
 TEST_F(EngineMcpIndent, AnIndentedTextBesideAFunctionOfTheModule) {
     const std::string one = "def one():\n    return 1\n";
     const std::string two = "\n\ndef two():\n    return 2\n";

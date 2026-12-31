@@ -60,8 +60,8 @@ std::string tests_open(const indexer::TestEvidence& tests) {
         add("a name stands in more places than are looked at");
     }
     if (out.empty() && tests.known() == indexer::TestsKnown::unknown) {
-        out = "no edge leads to a test, and no code of a test file writes a changed name. A test "
-              "of what depends on it may still run it";
+        out = "no edge leads to a test, and no code of a test file in the index writes a changed "
+              "name. A test of what depends on it may still run it";
     }
     return out;
 }

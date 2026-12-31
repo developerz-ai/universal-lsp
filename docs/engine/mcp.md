@@ -296,7 +296,8 @@ A frame's line is one of the text that ran. Where the trace also names the funct
 Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
 is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
 of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
-JavaScript frame, where V8 makes names up (`_onTimeout`).
+JavaScript frame, where V8 makes names up (`_onTimeout`). A `get_Total` of .NET is the method of that
+name where the file has one, and else the property `Total`.
 
 A file that the question of `explore` names is found however it is written (`./src//till.py`, an
 absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
@@ -418,12 +419,16 @@ name: a library may have another `Client`
 A diff is held against the text that was indexed by the lines it has, for its numbers may be those of
 another text: `impact` finds the changed definitions after the edit, before it (a patch that is not
 applied, an index that is behind), and by the one place where a hunk's lines stand when its numbers
-are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
+are wrong. Where they stand nowhere, or in several places, or the lines that go stand in one and those
+that come in another (a diff without context, of old numbers), which definition changed is not known.
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
-counts. What is there is judged, and the summary ends in `the diff is cut short`.
+counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
+summary ends in `the diff is cut short`. One cut stays unseen: a diff that ends with a whole
+line, at most three lines of context short, where the file has blank lines there. It reads as one whose
+last blank lines were stripped, as editors and mail do.
 
 What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
 no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
@@ -436,6 +441,14 @@ gone (1):
 
 Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
 them to it. `list: "tests"` has them too.
+
+It says no more than was looked at. Of a definition with no such place no use `was found`, and where
+the deadline ended the search `in the files that there was time for`: the answer is `partial`, and
+`list: "tests"` is every test file. A file that the diff only moves has its definitions still: one is
+listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
+not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
+the file has another of the name, it `may be gone`; and where they do not parse without the class around
+them (a method of TypeScript) nothing is said of it.
 
 ### What a zero says
 
@@ -478,8 +491,9 @@ Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
-`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
-it leaves as they are.
+`unreferenced` what such a file may use, and a rename names those it leaves as they are. `affected`
+lists a test that was not parsed. One over the size limit it cannot list, for the index does not have
+it: it names the file, and ends with exit 1 for a pipeline to run every test.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
@@ -602,7 +616,7 @@ where the language goes by something else. Four uses are still taken for another
 does not know them: a keyword that Python gives to a function which hands it on
 (`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
 object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
-field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
+field in the options of a `.proto`.
 
 ### Writes that cannot be proven
 
@@ -1157,7 +1171,8 @@ listed under the first of them. The others say how many there are and under whic
 - 13 of the uncertain uses of `Registration::clear_readiness`: each may mean this one too
 ```
 
-They are in the number of the heading, and a list that is not whole is not referred to.
+They are in the number of the heading, and a list that is not whole is not referred to. Where the
+budget cuts the one that is, the section that names it ends in `cut to the budget` as well.
 
 What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
 `unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
@@ -1178,7 +1193,10 @@ definitions that write the most of what is asked come first, a name as typed cou
 the question and what is on one line together counting twice. No word of the question that is a name
 elsewhere comes before them. The summary says where such a name stands: `no symbol is called
 "incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. What names more than eight files names none, and
-two names that the file defines need no reading of it. A path alone is answered by what is in the file,
+two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
+changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
+may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
+A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
 lines, and one that was not read by why.
 
@@ -1236,7 +1254,8 @@ classes, then the heading).
 
 When no word of the query is known here, nor close to a name of six letters or more, the
 answer is `not_found` with the nearest names, never a page of guesses. Of a question some words
-of which are known, the summary names the others: `nothing here says "flurb"`.
+of which are known, the summary names the others: `no name, path or doc comment here has "flurb"`. The
+code itself is not searched for them, but in the files that the query names.
 
 Two shapes. **Focused** — a query term names a symbol exactly, or the query is a question
 (its best answers, up to 5): these symbols'

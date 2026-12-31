@@ -149,7 +149,7 @@ TEST_F(EngineMcpImpactTests, WhatTheDiffRenamesIsLookedForByTheNameItHad) {
         << r.text;
     EXPECT_TRUE(has(r, "- possible: tests/test_aid.py:1, 5\n")) << r.text;
     EXPECT_TRUE(has(r, "1 definition is gone, still written in 1 file")) << r.text;
-    EXPECT_FALSE(has(r, "no code of a test file writes")) << r.text;
+    EXPECT_FALSE(has(r, "no code of a test file in the index writes")) << r.text;
     const auto tests = call("impact", "{" + diff + R"(,"list":"tests"})");
     EXPECT_TRUE(has(tests, "\n- tests/test_aid.py\n")) << tests.text;
     // Followed, it is a dependent like any other guess, and so is what the test is asked with.
@@ -202,12 +202,13 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     EXPECT_TRUE(has(impact, "; tests: unknown")) << impact.text;
     EXPECT_TRUE(has(impact, ", tests unknown)\n")) << impact.text;
     EXPECT_TRUE(has(impact, "\ntests (unknown):\n- no edge leads to a test, and no code of a test "
-                            "file writes a changed name."))
+                            "file in the index writes a changed name."))
         << impact.text;
     expect_no_zero(impact);
     const auto open = call("explore", R"({"query":"Crew._aid"})");
-    EXPECT_TRUE(
-        has(open, "; tests unknown: no proven call leads to one, and none writes the name  #"))
+    EXPECT_TRUE(has(
+        open,
+        "; tests unknown: no proven call leads to one, and none in the index writes the name  #"))
         << open.text;
     expect_no_zero(open);
 }

@@ -89,6 +89,7 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
+    d.set(s.data(), "too_large", strings(d, tests.too_large));
     d.set(s.data(), "unlisted", strings(d, tests.unlisted));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
@@ -160,8 +161,8 @@ Answer verb_affected(Session& s) {
         }
     } else {
         if (tests.all) {
-            const auto because =
-                render::why_every_test(*snap, unknown, tests.doubts, ask.outside.has_value());
+            const auto because = render::why_every_test(*snap, unknown, changed.gone, tests.doubts,
+                                                        ask.outside.has_value());
             a.summary += ": " + because;
             err << "ulsp: every test file is "
                 << (tests.files.size() > limit ? "selected" : "listed") << ": " << because << "; "
@@ -209,15 +210,13 @@ Answer verb_affected(Session& s) {
         misses("more depends on the change beyond --depth " + args.text("--depth") +
                ": a test there is not listed");
     }
+    if (const auto large = render::too_large(tests.too_large); !large.empty()) {
+        misses(large);
+    }
     if (const auto cut = note_cut(s, changed.cut); !cut.empty()) {
         misses(cut);
     }
-    if (changed.gone_unread != 0) {
-        misses("a definition that the diff takes out of one of " +
-               core::counted(changed.gone_unread, "file") +
-               " was not looked for: the file took too long to read");
-    }
-    render::add_gone(*snap, changed, {s.doc(), s.data()});
+    render::add_gone(*snap, changed.gone, {s.doc(), s.data()});
     set_fields(s, *snap, tests, unknown, unseen, read);
     return a;
 }

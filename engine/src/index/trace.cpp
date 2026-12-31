@@ -4,6 +4,7 @@
 #include "engine/render/source_block.hpp"
 #include "engine/text/position.hpp"
 #include "index/trace_path_win.hpp"
+#include "index/workspace_words.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -202,18 +203,32 @@ bool is_called(const IndexSnapshot& snap, Row row, std::string_view name) {
 void hold_to_name(const IndexSnapshot& snap, ResolvedFrame& r) {
     const auto& t = snap.symbols();
     const std::string_view name = r.frame.function;
+    const std::string_view compiled = r.frame.compiled;
     for (Row row = r.symbol.value_or(kNoIndex); row != kNoIndex; row = t.parent[row]) {
-        if (is_called(snap, row, name)) {
+        if (is_called(snap, row, name) || (!compiled.empty() && is_called(snap, row, compiled))) {
             return; // `new Till()` is in its constructor, a callback in who has it
         }
     }
     const auto line = std::int64_t{r.frame.line} - 1;
-    std::optional<Row> nearest;
-    for (const Row row : snap.rows_of_file(*r.file)) {
-        const auto away = [&](Row of) { return std::abs(std::int64_t{t.start_line[of]} - line); };
-        if (t.live(row) && is_called(snap, row, name) && (!nearest || away(row) < away(*nearest))) {
-            nearest = row;
+    const auto nearest_called = [&](std::string_view called) {
+        std::optional<Row> nearest;
+        for (const Row row : snap.rows_of_file(*r.file)) {
+            const auto away = [&](Row of) {
+                return std::abs(std::int64_t{t.start_line[of]} - line);
+            };
+            if (t.live(row) && is_called(snap, row, called) &&
+                (!nearest || away(row) < away(*nearest))) {
+                nearest = row;
+            }
         }
+        return nearest;
+    };
+    // A method that is called `get_Total` itself is what the trace says, before a property.
+    auto nearest = compiled.empty() ? std::nullopt : nearest_called(compiled);
+    if (nearest) {
+        r.frame.function = r.frame.compiled;
+    } else {
+        nearest = nearest_called(name);
     }
     if (nearest) {
         r.named = ResolvedFrame::Named::elsewhere;
@@ -278,9 +293,11 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
                 frame.line > source().line_count()) {
                 r.lines = source().line_count();
             }
-            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's.
+            // Ruby gives a method of its own (`each`) the place that calls it, the next frame's. In
+            // any other language two frames of one line are two functions of the file.
             const bool runtime = i + 1 < frames.size() && frames[i + 1].path == frame.path &&
-                                 frames[i + 1].line == frame.line;
+                                 frames[i + 1].line == frame.line &&
+                                 speech(snap.files()[file]->language()) == speech("ruby");
             if (!frame.function.empty() && !runtime) {
                 hold_to_name(snap, r);
             }

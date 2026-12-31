@@ -9,9 +9,11 @@
 #include "engine/index/queries.hpp"
 #include "index/unified_diff.hpp"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::indexer {
 
@@ -20,6 +22,18 @@ struct EarlierText {
     std::string text;
     /// False: the lines that the hunks have of it alone, for want of the others.
     bool whole = true;
+
+    /// Of a line of a text that is not whole.
+    struct Line {
+        std::size_t hunk = 0; // between two hunks nobody knows what is missing
+        bool goes = false;    // the diff takes it out
+
+        friend bool operator==(const Line&, const Line&) = default;
+    };
+
+    std::vector<Line> lines{};
+    /// Beside a text that is not whole: what the hunks have of the one after the diff.
+    std::string after{};
 
     friend bool operator==(const EarlierText&, const EarlierText&) = default;
 };
@@ -34,20 +48,22 @@ struct ChangedLines {
     std::optional<EarlierText> before;
 };
 
-/// What the hunks of `diff` have of the text before it.
+/// What the hunks of `diff` have of the text before it, and of the one after.
 EarlierText lines_before(const DiffFile& diff);
 
 /// Whether `diff` has fewer lines than its headers count, so that it is cut there, or they are
-/// wrong. Not where all it lacks are blank lines at the end of a hunk, as `text` has them there:
-/// they are lost with the space at the end of a text, and changed nothing.
+/// wrong. Not where all it lacks are blank lines of context at the end of a hunk, as `text` has
+/// them there: they are lost with the space at the end of a text, and changed nothing. That `text`
+/// has blank lines there proves little: a cut hunk may have gone on with what they replace. So they
+/// are no more than a hunk has of context, and a diff that ends with a line end lost no space.
 bool cut_short(const DiffFile& diff, std::string_view text);
 
 /// What `diff` changes in the text of the hash `indexed`: `text`, which is the file as it is now,
 /// or what it was before `diff`. Lines, not hunks: context did not change.
 ///
 /// By the numbers of one side where all of its lines stand at them, else each hunk by the one place
-/// its lines have. nullopt: some have none, or several, or no line has a mark, and nobody knows
-/// what changed.
+/// its lines have. nullopt: some have none, or several, or the lines of the one side stand here and
+/// those of the other there, or no line has a mark, and nobody knows what changed.
 std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view text,
                                           const core::Hash128& indexed);
 

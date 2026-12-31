@@ -36,6 +36,20 @@ std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::ui
     return out.empty() ? out : out + ". No symbol and no use in it is known.\n\n";
 }
 
+std::string not_searched(const indexer::IndexSnapshot& snap,
+                         std::span<const indexer::UnsearchedFile> files) {
+    std::string out;
+    for (const auto& [file, changed] : files | std::views::take(files_shown)) {
+        out += (out.empty() ? "Text not searched: `" : ", `") + snap.files()[file]->path + "` (" +
+               (changed ? "changed on disk since it was indexed"
+                        : "the files before it are all that one answer reads") +
+               ")";
+    }
+    out += files.size() > files_shown ? ", +" + std::to_string(files.size() - files_shown) + " more"
+                                      : "";
+    return out.empty() ? out : out + ". What is asked may stand there.\n\n";
+}
+
 static std::string sentence(const indexer::AbsentFile& file) {
     return "`" + core::one_line(file.path) + "` is not indexed: " + file.why;
 }
@@ -89,7 +103,16 @@ render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> fil
                          ? " defines no symbol"
                          : " was not read: " + indexer::why_unread(*snap.files()[files.front()]));
     } else {
-        f.summary = std::to_string(files.size()) + " files, none of which defines a symbol";
+        const auto dark = static_cast<std::size_t>(std::ranges::count_if(
+            files, [&](auto file) { return !indexer::why_unread(*snap.files()[file]).empty(); }));
+        const auto read = files.size() - dark; // of these alone it is known what they define
+        f.summary =
+            std::to_string(files.size()) + " files" +
+            (dark == 0   ? ", none of which defines a symbol"
+             : read == 0 ? ", none of which was read"
+                         : ": " + std::to_string(read) +
+                               (read == 1 ? " defines no symbol, " : " define no symbol, ") +
+                               std::to_string(dark) + (dark == 1 ? " was" : " were") + " not read");
     }
     f.body = std::move(head) + unread;
     std::size_t shown = 0;

@@ -8,11 +8,16 @@
 
 namespace ulsp::indexer::trace_detail {
 
+struct FrameFunction {
+    std::string name;     // TraceFrame::function
+    std::string compiled; // TraceFrame::compiled
+};
+
 /// The last part of the name, as code spells it: `open` of `at Desk.open (src/till.ts:8:3)`. ""
 /// where the trace says none, or what no definition is called: `<module>`, a lambda, a constructor
 /// of Java's. `path`: the frame's. `before`: the line above `line`, where Go and Rust have the
 /// name.
-std::string function_of(std::string_view line, std::string_view before, std::string_view path);
+FrameFunction function_of(std::string_view line, std::string_view before, std::string_view path);
 
 } // namespace ulsp::indexer::trace_detail
 

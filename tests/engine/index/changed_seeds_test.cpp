@@ -2,7 +2,10 @@
 #include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
+#include "index/affected_walk.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/program_starts.hpp"
+#include "index/test_files.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -92,6 +95,24 @@ TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
     const auto seeds = indexer::seeds_for_changes(*snap_, {{"app/pool.py", {{1, 1}}}}, unknown);
     const auto tests = indexer::affected_tests(*snap_, seeds, repo());
     EXPECT_EQ(tests.files, Names{"tests/test_pool.py"});
+}
+
+// "Nothing indexed uses the changed file" was said when the time was over before anybody looked.
+TEST_F(ChangedSeeds, ThatNothingUsesAFileIsNotSaidOfALookThatWasCut) {
+    const auto file = *snap_->file_index("app/pool.py");
+    const indexer::TestFiles tests(*snap_);
+    indexer::ProgramStarts starts(*snap_);
+    for (const bool late : {false, true}) {
+        indexer::AffectedAsk ask;
+        ask.expired = [late] { return late; };
+        indexer::AffectedWalk walk(*snap_, repo(), tests, starts, ask);
+        for (const auto row : indexer::resolve_symbol(*snap_, "Pool.grow")) {
+            walk.start(snap_->row_node(row));
+        }
+        walk.follow();
+        ASSERT_FALSE(walk.reached().empty());
+        EXPECT_EQ(walk.leaves(file) == false, !late) << "nobody grows one here";
+    }
 }
 
 TEST_F(ChangedSeeds, APathTheIndexDoesNotHoldIsNamed) {

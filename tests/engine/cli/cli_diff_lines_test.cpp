@@ -182,6 +182,30 @@ TEST_F(CliDiffLines, ADiffThatIsCutInAHunkIsNoWholeOne) {
     EXPECT_NE(name.err.find("the diff is cut short at core.py"), std::string::npos) << name.err;
 }
 
+// The same where the file has blank lines behind the cut: what was cut off may have replaced them.
+TEST_F(CliDiffLines, BlankLinesBehindACutAreNoContext) {
+    spit(repo() / "app.py", "def one():\n    return 11\n\n\n\n\n\n\n\n\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"affected", "--diff", "-"},
+                       kFile + "@@ -1,10 +1,10 @@\n def one():\n-    return 1\n+    return 11\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("the diff is cut short at app.py"), std::string::npos) << r.err;
+}
+
+TEST_F(CliDiffLines, ADiffThatIsCutInAHeadIsNoWholeOne) {
+    const auto r = run({"affected", "--diff", "-"}, "diff --git a/app.py b/app.py\n--- a/app.py\n");
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_NE(r.err.find("the diff is cut short at app.py"), std::string::npos) << r.err;
+}
+
+// A patch without context, not applied, whose numbers are old: `two` has the line that `one` is to
+// get, and it was `two` that changed.
+TEST_F(CliDiffLines, WhereEachSideStandsInAnotherDefinitionAllOfTheFileChanges) {
+    const std::string diff = kFile + "@@ -40 +40 @@\n-    return 1\n+    return 2\n";
+    EXPECT_EQ(changed(diff), "app.py one two three");
+    EXPECT_NE(run({"impact", "--diff", "-"}, diff).out.find(kNote), std::string::npos);
+}
+
 // `diff.strip()`: the blank line of context at the end is gone, and nothing with it.
 TEST_F(CliDiffLines, ABlankLineAtTheEndIsNoLoss) {
     const auto strip = [](std::string diff) {

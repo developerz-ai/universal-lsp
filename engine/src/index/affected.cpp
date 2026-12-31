@@ -43,13 +43,14 @@ public:
                 }
             }
         }
-        for (const GoneDefinition& each : ask_.gone) {
+        for (const GoneDefinition& each : ask_.gone.definitions) {
             walk_.start(each);
         }
         AffectedTests out;
-        out.all = ask_.unknown;
+        out.all = unbounded();
         walk(out);
         out.deeper = walk_.deeper();
+        out.too_large.assign(walk_.too_large().begin(), walk_.too_large().end());
         auto every = tests_.all();
         out.known = every.size();
         if (out.all) {
@@ -99,6 +100,9 @@ private:
             }
         }
     }
+
+    /// Whether what changed is not all known, so that nothing bounds the list.
+    bool unbounded() const { return ask_.unknown || !ask_.gone.whole(); }
 
     bool bounded(const std::vector<Doubt>& doubts) const {
         return doubts.empty() ||
@@ -255,7 +259,7 @@ private:
         }
         // Whoever starts one is looked for in all the text there is, and beside a doubt that
         // nothing bounds it changes no list.
-        if (ask_.unknown || !bounded(out)) {
+        if (unbounded() || !bounded(out)) {
             out.insert(out.end(), by_name.begin(), by_name.end());
         } else {
             follow_names(by_name, out);
@@ -323,13 +327,17 @@ private:
         for (const auto file : changed_) {
             if (doubted.contains(file) || walk_.left(file) || tests_.has(file) ||
                 (tests_.by_path(file) && tests_.is_test(file)) || named_from_.contains(file) ||
-                analysis::index::is_document(snap_.files()[file]->language()) || hand(file) ||
-                walk_.leaves(file)) {
+                analysis::index::is_document(snap_.files()[file]->language()) || hand(file)) {
                 continue;
             }
-            out.push_back(
-                {.node = snap_.file_node(file),
-                 .kind = tests_.by_path(file) ? DoubtKind::test_support : DoubtKind::unused_file});
+            const auto leaves = walk_.leaves(file);
+            if (leaves.value_or(false)) {
+                continue;
+            }
+            out.push_back({.node = snap_.file_node(file),
+                           .kind = !leaves                ? DoubtKind::unread_uses
+                                   : tests_.by_path(file) ? DoubtKind::test_support
+                                                          : DoubtKind::unused_file});
         }
         out.insert(out.end(), walk_.unread().begin(), walk_.unread().end());
         sort(out);

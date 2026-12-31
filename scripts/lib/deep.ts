@@ -61,7 +61,7 @@ export const DEEP_GROUPS = {
   answers: { title: 'Answers on real code', ...RELEASE },
   scip: { title: 'SCIP ground truth', ...RELEASE },
   'oldest-gcc': { title: `GCC ${OLDEST_GCC}`, cc: 'gcc', packages: `g++-${OLDEST_GCC}` },
-  soak: { title: 'Soak', ...RELEASE },
+  soak: { title: 'Soak', ...RELEASE, packages: 'gdb' }, // reads the live heap
   tsan: { title: 'ThreadSanitizer', cc: 'clang' },
   shuffle: { title: 'Shuffled tests', ...DEV },
   'random-saves': { title: 'Random saves', ...DEV },

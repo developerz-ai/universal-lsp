@@ -168,9 +168,12 @@ reported, not gated.
   asked: replaced rows gather until the next checkpoint (2 to 4 MiB in one of its 5 minutes'
   cycles here), and the first answer of each tool makes what stays (5 MiB). That takes up to
   5 minutes more at each end. They are read from
-  mimalloc's own pages by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
-  1 MiB/min. RSS that grows over a flat live heap is holes or a purge delay; both growing is
-  a leak. Without Linux, gdb, passwordless sudo and symbols the check is a gap, not a pass.
+  mimalloc's own segments by a debugger (`scripts/qa/lib/live-heap.ts`), and held to the same
+  1 MiB/min. RSS that grows over a flat live heap is holes, a purge delay, or what the row
+  counts beside it: blocks that another thread freed and their owner did not take back, and
+  the pages of threads that have ended. Both growing is a leak. Without Linux, gdb and
+  passwordless sudo the check is a gap, not a pass. With them, a heap that cannot be read
+  fails the run.
 
 The p99 is judged over all calls, and a second table has it by tool, with each tool's calls
 over the 300 ms: the clients ask every read-only tool in turn, so one slow tool of twelve is

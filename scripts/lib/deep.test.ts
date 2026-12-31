@@ -72,7 +72,7 @@ describe('the deep run', () => {
   });
 
   it('soaks, and runs the concurrency suites under the tsan preset, whole', () => {
-    at('env ULSP_BIN=build/release/ulsp bin/qa soak 10 --repo universal-lsp');
+    at('env ULSP_BIN=build/release/ulsp bin/qa soak 30 --repo universal-lsp');
     const order = [
       'cmake --preset tsan',
       'cmake --build --preset tsan',

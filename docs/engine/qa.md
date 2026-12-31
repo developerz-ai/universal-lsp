@@ -161,8 +161,8 @@ reported, not gated.
   that still rises after 6 passes fails the run: that is a leak per edit. The report has
   the level after each pass. Measured on 2026-12-24 over 30 minutes from the bulk index,
   slope of the floor by ten minutes: 4.7, 1.1, -0.6 MiB/min.
-- **Half an hour for a verdict.** Over ten minutes the slope of one and the same binary went
-  from -0.2 to 1.7 MiB/min on a runner (seven runs), and 1.6.0 from -0.3 to 0.9 (three), so a
+- **Half an hour for a verdict.** Over ten minutes on a runner the slope of this server went
+  from -0.2 to 1.7 MiB/min (five runs), and that of 1.6.0 from -0.3 to 0.9 (three), so a
   release would hang on luck. Over 27 and 30 minutes it was 0.2, 0.6 and 0.7. `deep.yml` takes
   30; ten are enough to look for something that grows by 3 or more.
 - **The live heap beside it.** RSS also moves with what the allocator does about freed

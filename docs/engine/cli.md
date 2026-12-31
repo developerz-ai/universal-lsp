@@ -175,14 +175,14 @@ A list that is not every test file and is over half of them, 20 or more, says so
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 
-| Why                                                                                                                      | `--json`              |
-| ------------------------------------------------------------------------------------------------------------------------ | --------------------- |
-| files changed on disk since the last `ulsp sync`: one may be a test                                                      | `index.pending_files` |
-| `--limit` cut the list; `--depth` stopped the walk                                                                       | `truncated`, `deeper` |
-| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded                      | `tests_not_indexed`   |
-| the diff is cut in a hunk, or in the head of one (`\| head`, an output limit): it has fewer lines than its header counts | `cut`                 |
-| what the diff takes out of a file was not looked for: the file took too long to read                                     | `gone_unread`         |
-| it should be every test file, and the index knows none                                                                   | `all`, `total` 0      |
+| Why                                                                                                          | `--json`              |
+| ------------------------------------------------------------------------------------------------------------ | --------------------- |
+| files changed on disk since the last `ulsp sync`: one may be a test                                          | `index.pending_files` |
+| `--limit` cut the list; `--depth` stopped the walk                                                           | `truncated`, `deeper` |
+| a changed file that may be a test is not in the index: no plugin reads its language, it is excluded          | `tests_not_indexed`   |
+| the diff is cut in a hunk, or in a head, of a hunk or a file (`\| head`, an output limit): lines are missing | `cut`                 |
+| what the diff takes out of a file was not looked for: the file took too long to read                         | `gone_unread`         |
+| it should be every test file, and the index knows none                                                       | `all`, `total` 0      |
 
 ### Which tests start the program
 

@@ -118,7 +118,7 @@ std::string taken_whole(const std::vector<std::string>& files) {
 std::string cut_short(const std::vector<std::string>& files) {
     return files.empty() ? ""
                          : "the diff is cut short at " + some_of(files) +
-                               ": it has fewer lines than its header counts, and what came after "
+                               ": lines that its headers call for are missing, and what came after "
                                "them is not judged";
 }
 

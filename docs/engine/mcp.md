@@ -419,12 +419,14 @@ name: a library may have another `Client`
 A diff is held against the text that was indexed by the lines it has, for its numbers may be those of
 another text: `impact` finds the changed definitions after the edit, before it (a patch that is not
 applied, an index that is behind), and by the one place where a hunk's lines stand when its numbers
-are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
+are wrong. Where they stand nowhere, or in several places, or the lines that go stand in one and those
+that come in another (a diff without context, of old numbers), which definition changed is not known.
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
-counts. What is there is judged, and the summary ends in `the diff is cut short`.
+counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
+summary ends in `the diff is cut short`.
 
 What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
 no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)

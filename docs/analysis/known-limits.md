@@ -349,7 +349,7 @@ a rename of one neither takes the other along nor refuses for it:
   what names the protocol in the type's own file counts.
 - **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
   `Save(User)` without `override`) are guesses. Which `T` stands for what is not worked out.
-- **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
+- **PHP's names in another case** (`function STEP()`), about which a rename asks, a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
 
 A base that is not indexed and may declare the method stops a rename that would be right, too: of
@@ -882,6 +882,15 @@ Each of these breaks the program, and nothing in the answer says so.
   `[Shop.AuditAttribute]` asked about.
 - **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
   every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`
+  in a docstring. A rename writes none of them and lists none. Where a tool reads them, `checkJs` of
+  TypeScript or doctest, it fails from then on.
+- **A method that an object is given from outside, when that one is renamed.** `t.open = () => 5` of a script
+  or Lua, `def s.area` of Ruby: the method of the class that it runs in place of stays, and `t.open()` with
+  it. The other way round, from the method of the class, a rename asks (`GivenFromOutside`).
+- **JavaScript: a second function for an object whose class is a function.** `Till.prototype.open =
+  function () {}` is no method to the index, and `t.open = () => 5` in another file is not told when that
+  one is renamed. Of a `class Till` it is asked about, as Ruby's and Lua's are.
 - **TypeScript: a member that `declare global` gives a library's type**, on a value of another type of a
   library that is built on it.
 - **The new name taken in another file**: by a top-level method of Ruby, a function of a header of C, a

@@ -63,6 +63,7 @@ set(_suites
     naming
     new_name
     next
+    other_case
     overrides
     own_file
     paging
@@ -78,6 +79,7 @@ set(_suites
     rival_scopes
     rival_types
     root
+    rust_rename
     same_name_rename
     short_attribute
     struct_key_rename

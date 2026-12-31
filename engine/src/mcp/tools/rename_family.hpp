@@ -10,7 +10,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -19,6 +21,16 @@ namespace ulsp::mcp::detail {
 /// whoever asks said it of the rest (indexer::take_in).
 std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,
                             std::size_t proven);
+
+/// The definitions that are renamed, by file and offset, each with its line.
+using DefinitionLines = std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t>;
+/// That of the one that was asked for.
+inline constexpr std::uint32_t kOwnLine = 0;
+
+/// Those of the others that `keep` names: what overrides it is renamed with it, wherever that
+/// stands. "" when it names none.
+std::string renamed_all_the_same(const indexer::IndexSnapshot& snap,
+                                 const DefinitionLines& definitions, const Keep& keep);
 
 /// The bases that are not indexed and may declare the method, a line each with one that has it, and
 /// where they stop the rename (`blocked`) how to go on; "" for none.

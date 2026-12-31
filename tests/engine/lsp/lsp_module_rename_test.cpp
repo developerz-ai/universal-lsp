@@ -94,5 +94,24 @@ TEST_F(LspModuleRename, TakesTheNameOfAModuleAlone) {
     EXPECT_NE(rename("Shop..One").error(), 0);
 }
 
+// Rust finds title.rs by the name in `mod title;`, and the edits of an editor move no file.
+TEST_F(LspModuleRename, IsRefusedForAModuleOfRustThatHasAFile) {
+    const std::string lib = "mod title;\nmod inner {\n    pub fn deep() {}\n}\n";
+    spit(repo() / "Cargo.toml", "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n");
+    spit(repo() / "src/lib.rs", lib);
+    spit(repo() / "src/title.rs", "pub fn text() {}\n");
+    LspNavigation::SetUp();
+    open(uri("src/lib.rs"), lib, "rust");
+    const auto named = [&](std::uint32_t line) {
+        return request("textDocument/rename", R"({"textDocument":{"uri":")" + uri("src/lib.rs") +
+                                                  R"("},"position":)" + position(line, 5) +
+                                                  R"(,"newName":"heading"})");
+    };
+    const auto refused = named(0);
+    EXPECT_NE(refused.error(), 0);
+    EXPECT_NE(refused.message().find("src/title.rs"), std::string::npos) << refused.message();
+    EXPECT_EQ(named(1).error(), 0); // its items are in it
+}
+
 } // namespace
 } // namespace ulsp::test

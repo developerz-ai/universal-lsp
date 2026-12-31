@@ -61,6 +61,10 @@ std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
 /// tells then.
 bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length);
 
+/// Rust: whether `name` is one among what a macro is given, `vec![Till { run }]`, for which the
+/// grammar has no node: the extraction reads the same (rust_token_refs).
+bool shorthand_in_a_macro(std::string_view text, TSNode name);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
 bool projected(TSNode name);
@@ -99,6 +103,13 @@ struct SwiftArgument {
     std::string label; // "" for none
     /// What the grammar calls it, as `line_string_literal`; "" for what is no literal.
     std::string_view literal;
+};
+
+/// What a method is given to that stands in no type (index/name_given.hpp): `till` of Ruby's `def
+/// till.open`, `Till` of `Till.class_eval { def open }`.
+struct GivenTo {
+    std::string_view object; // as written
+    bool itself = true;      // else it is a type, whose objects have the method
 };
 
 /// A variable that is in sight somewhere.
@@ -174,6 +185,10 @@ public:
     /// What JavaScript, TypeScript or Lua hands out by the name spelled at bytes [begin, end).
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
+
+    /// What the method of Ruby whose name is at bytes [begin, end) is given to; nothing where that
+    /// is the class around it, or nobody. Read from the tree each time (name_given.cpp).
+    std::optional<GivenTo> given_to(std::uint32_t begin, std::uint32_t end);
 
     /// What Swift's call of the name at bytes [begin, end) gives in parentheses; nothing where it
     /// is not called so. Read from the tree each time.

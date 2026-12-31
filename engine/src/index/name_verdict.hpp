@@ -130,6 +130,7 @@ public:
                                           const std::vector<std::string>& names);
 
 private:
+    friend class GivenMethods; // name_given.hpp
     using Row = analysis::index::Row;
     using Place = NamePlace;
     using Reach = ScopeReach;
@@ -462,9 +463,8 @@ private:
     std::vector<std::uint32_t> next_;
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
-    std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
-    /// Of the import statements, by row: a file may call what one brings ten thousand times.
-    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    std::optional<std::set<std::string_view>> written_;               // the names assigned to, bare
+    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_; // targets(), by import
     std::map<std::string, bool> outside_;
     NamedFiles files_;
     std::unique_ptr<PythonFiles> python_;

@@ -3,6 +3,7 @@
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/uses.hpp"
+#include "index/module_file.hpp"
 #include "index/reserved_words.hpp"
 #include "lsp/rename_local.hpp"
 
@@ -219,6 +220,20 @@ void refuse_accessors(const Symbol& symbol, const indexer::NameFamily& family,
                " place(s) name it by an accessor of another language (" + list +
                (sites.size() > uses_named ? ", ..." : "") + "); nothing was changed",
            "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
+}
+
+void refuse_module_file(const Symbol& symbol) {
+    const auto its = symbol.snap && symbol.row != kNoRow
+                         ? indexer::module_file(*symbol.snap, symbol.row)
+                         : std::nullopt;
+    if (its) {
+        refuse("rename of `" + symbol.name + "` refused: `mod " + symbol.name +
+                   ";` finds its file " + symbol.snap->files()[its->file]->path +
+                   " by that name, which this rename does not move; nothing was changed",
+               its->alone ? "use the MCP rename tool, which renames the file too"
+                          : "rename the file, its folder and the `mod` by hand, or use the MCP "
+                            "rename tool for the names and move the file in the same change");
+    }
 }
 
 void refuse_reserved(const Symbol& symbol, const DocView& view, const std::string& new_name) {

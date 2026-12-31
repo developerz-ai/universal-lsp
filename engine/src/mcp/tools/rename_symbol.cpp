@@ -17,6 +17,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/session/workspace_host.hpp"
+#include "index/other_case.hpp"
 #include "index/short_names.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/bounded_lists.hpp"
@@ -78,7 +79,7 @@ public:
         request.apply = p_.apply;
         request.again = again();
         request.keeps_edits = std::ranges::any_of(kept_, is_proven);
-        std::string notes = renamed_all_the_same();
+        std::string notes = renamed_all_the_same(snap_, definitions_, p_.keep);
         taken_ = taken_name(env_, p_, family_, written_places(open));
         if (!unread) {
             ask_of_what_stays();
@@ -124,10 +125,15 @@ public:
             return f;
         }
         request.notes = std::move(notes);
-        request.last = snap_.row_file(row_);
-        request.last_to = own_file_after(snap_, row_, p_.new_name);
+        auto own = own_file_after(snap_, row_, p_.new_name);
+        auto all = edits_of(open);
+        if (!own.to.empty() && all.try_emplace(own.file).second && !text_of(own.file, f)) {
+            return f; // of a `mod title;` the file goes along that none of the edits may be in
+        }
+        request.last = own.file;
+        request.last_to = std::move(own.to);
         request.fault = p_.fault;
-        for (auto& [file, edits] : edits_of(open)) {
+        for (auto& [file, edits] : all) {
             request.files.push_back({file, texts_.at(file), std::move(edits)});
         }
         f = commit(env_, request);
@@ -176,7 +182,7 @@ private:
                 const auto at = indexer::identifier_in(*text, name.bytes, old_name_); // `"name"`
                 found[{file, at.begin}] = {
                     file, at.begin, name.start_line + 1, Site::Kind::proven, {}};
-                definitions_[{file, at.begin}] = row == row_ ? own_line : name.start_line + 1;
+                definitions_[{file, at.begin}] = row == row_ ? kOwnLine : name.start_line + 1;
             }
         }
         for (const auto& s : indexer::family_sites(snap_, family_, name_scan(env_, rename_limit))) {
@@ -230,9 +236,19 @@ private:
         const std::string brief(indexer::short_name(snap_, row_));
         for (const auto& use : uses_.unexplained) {
             const bool is_brief = !brief.empty() && use.end - use.begin == brief.size();
-            found.try_emplace({use.file, use.begin},
-                              Site{use.file, use.begin, use.line + 1, Site::Kind::unexplained,
-                                   use.code, is_brief ? brief : std::string()});
+            Site site{use.file,     use.begin,
+                      use.line + 1, Site::Kind::unexplained,
+                      use.code,     is_brief ? brief : std::string()};
+            const auto* text = text_of(use.file, f);
+            if (text == nullptr) {
+                return false;
+            }
+            if (auto word = text->substr(use.begin, use.end - use.begin);
+                word != old_name_ && indexer::same_but_for_case(word, old_name_)) {
+                site.as = std::move(word); // `OPEN()` of PHP
+                site.now = p_.new_name;
+            }
+            found.try_emplace({use.file, use.begin}, std::move(site));
         }
         for (const auto& use : uses_.again) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
@@ -306,20 +322,6 @@ private:
         for (const Site& site : elsewhere_) {
             static_cast<void>(keeps(site.file, site.line));
         }
-    }
-
-    /// What overrides it is renamed with it, wherever that stands. "" when `keep` names none.
-    std::string renamed_all_the_same() const {
-        std::string out;
-        for (const auto& [place, line] : definitions_) {
-            if (line != own_line && keeps(place.first, line)) {
-                out += "- " + snap_.files()[place.first]->path + ":" + std::to_string(line) + "\n";
-            }
-        }
-        return out.empty() ? out
-                           : "renamed all the same, for what keep names there is a definition that "
-                             "goes with this one:\n" +
-                                 out;
     }
 
     /// Moves the names that files hand it out by along with who takes it from them.
@@ -476,9 +478,8 @@ private:
     indexer::NameUses uses_;
     std::vector<Site> sites_; // by file, then offset; not the kept ones
     SitesByPlace kept_;
-    static constexpr std::uint32_t own_line = 0; // of the definition that was asked for
-    std::map<Place, std::uint32_t> definitions_; // each with its line
-    std::vector<Site> elsewhere_;                // that are another's, whoever took them for ours
+    DefinitionLines definitions_;
+    std::vector<Site> elsewhere_; // that are another's, whoever took them for ours
     std::vector<indexer::NameUse> accessors_;
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     std::vector<indexer::NameUse> hidden_;    // where the new name is something else

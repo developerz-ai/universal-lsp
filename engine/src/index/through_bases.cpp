@@ -40,7 +40,8 @@ void ThroughBases::tell(std::uint32_t node, NameUses& out) {
             const auto def = snap_.row_def(ref.row);
             // What a Rust `impl Drop for Till` has, the trait has.
             return (facts.defs.modifiers[def] & analysis::extract::modifier::override_) != 0 ||
-                   (facts.language == "rust" && !facts.receiver_of(def).empty());
+                   (facts.language == "rust" && !facts.receiver_of(def).empty() &&
+                    facts.defs.kind[def] != analysis::extract::DefKind::module); // `#[path]`
         });
     out.implicit = std::ranges::any_of(
         g.entity(node), [&](std::uint32_t twin) { return runs_unnamed(snap_, g.ref(twin).row); });

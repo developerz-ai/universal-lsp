@@ -2,6 +2,7 @@
 
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/name_family.hpp"
+#include "index/module_file.hpp"
 
 #include <string_view>
 
@@ -25,21 +26,30 @@ bool has_its_name(const indexer::IndexSnapshot& snap, analysis::index::Row row,
 
 } // namespace
 
-std::string own_file_after(const indexer::IndexSnapshot& snap, analysis::index::Row row,
-                           const std::string& new_name) {
-    const auto& record = *snap.files()[snap.row_file(row)];
+OwnFile own_file_after(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                       const std::string& new_name) {
+    const auto file = snap.row_file(row);
+    if (const auto its = indexer::module_file(snap, row); its && its->alone) {
+        return {its->file, indexer::module_path(snap.files()[its->file]->path, new_name)};
+    }
+    const auto& record = *snap.files()[file];
     const bool open = record.extracted->surface().defs.visibility[snap.row_def(row)] ==
                       analysis::extract::Visibility::public_;
     if (snap.symbols().language(row) != "java" || !open || !has_its_name(snap, row, ".java")) {
-        return {};
+        return {file, {}};
     }
-    return record.path.substr(0, record.path.rfind('/') + 1) + new_name + ".java";
+    return {file, record.path.substr(0, record.path.rfind('/') + 1) + new_name + ".java"};
 }
 
 std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row) {
     const auto& path = snap.files()[snap.row_file(row)]->path;
     if (indexer::loaded_by_its_file(snap, row)) {
         return "its file is found by its name: rename " + path + " in the same change\n";
+    }
+    if (const auto its = indexer::module_file(snap, row); its && !its->alone) {
+        return "its file is found by its name: rename " + snap.files()[its->file]->path +
+               ", with the folder that is called after it and each other `mod` that declares it, "
+               "in the same change\n";
     }
     return snap.symbols().language(row) == "php" && has_its_name(snap, row, ".php")
                ? "its file is called after it: where an autoloader finds it by that (PSR-4), "

@@ -463,11 +463,14 @@ add_library(ulsp_index
     src/index/scanned_files.cpp
     src/index/name_verdict.cpp
     src/index/name_imported.cpp
+    src/index/module_file.cpp
+    src/index/name_given.cpp
     src/index/name_labels.cpp
     src/index/name_linked.cpp
     src/index/name_renamed.cpp
     src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
+    src/index/other_case.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp
     src/index/paths.cpp
@@ -502,6 +505,7 @@ add_library(ulsp_index
     src/index/syntax_text.cpp
     src/index/far_tests.cpp
     src/index/test_evidence.cpp
+    src/index/shape_kin.cpp
     src/index/shapes.cpp
     src/index/through_bases.cpp
     src/index/test_files.cpp

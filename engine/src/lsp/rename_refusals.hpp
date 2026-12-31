@@ -50,6 +50,10 @@ void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses);
 void refuse_accessors(const Symbol& symbol, const indexer::NameFamily& family,
                       const indexer::NameUses& uses);
 
+/// For Rust's `mod title;`, whose file goes by its name (indexer::module_file): the edits of an
+/// editor move none.
+void refuse_module_file(const Symbol& symbol);
+
 /// While `new_name` is a word that the language keeps for itself, where such a thing as `symbol` is
 /// called so. `view`: the document that it was asked for in.
 void refuse_reserved(const Symbol& symbol, const DocView& view, const std::string& new_name);

@@ -220,7 +220,7 @@ MovedDirectories::~MovedDirectories() {
         return;
     }
     for (const auto& path : made_ | std::views::reverse) {
-        static_cast<void>(remove_dir(root_, path)); // unless somebody put something in it
+        [[maybe_unused]] const auto kept = remove_dir(root_, path); // somebody put something in it
     }
 }
 

@@ -304,7 +304,7 @@ PythonLead lead(const ImportRequest& r, const ModuleFileLookup& files) {
     out.outside = out.outside || out.places.empty();
     if (alone && r.facts != nullptr) {
         watch_packages(r);
-        if (means_itself(asked)) {
+        if (asked.itself && means_itself(asked)) {
             place({*asked.itself});
             out.outside = true;
         }

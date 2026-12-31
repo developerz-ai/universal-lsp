@@ -43,12 +43,15 @@ public:
             return;
         }
         if (files_ == 0 && diffs_.empty() && room_ >= worth_showing) {
-            const auto end = diff.rfind('\n', room_ - 1) + 1; // 0 for a line longer than that
-            const auto rest =
-                std::count(diff.begin() + static_cast<std::ptrdiff_t>(end), diff.end(), '\n');
+            const auto lines = [&](std::size_t from) {
+                return static_cast<std::size_t>(
+                    std::count(diff.begin() + static_cast<std::ptrdiff_t>(from), diff.end(), '\n'));
+            };
+            // What says that it goes on has its room first: behind the cap it is cut with the rest.
+            const auto room = room_ - left_out(lines(0)).size();
+            const auto end = diff.rfind('\n', room - 1) + 1; // 0 for a line longer than that
             if (end != 0) {
-                diffs_ = diff.substr(0, end) + "[not shown, for want of room: " +
-                         core::counted(static_cast<std::size_t>(rest), "line") + " of this diff]\n";
+                diffs_ = diff.substr(0, end) + left_out(lines(end));
                 return;
             }
         }
@@ -70,6 +73,10 @@ public:
 
 private:
     static constexpr std::size_t worth_showing = 500;
+
+    static std::string left_out(std::size_t lines) {
+        return "[not shown, for want of room: " + core::counted(lines, "line") + " of this diff]\n";
+    }
 
     std::size_t room_;
     std::string diffs_;

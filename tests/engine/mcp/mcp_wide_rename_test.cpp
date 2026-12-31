@@ -82,6 +82,31 @@ TEST_F(EngineMcpWideRename, ThatIsRefusedSaysHowToGoOn) {
         << done;
 }
 
+// The line that says so stood behind the room, and the cap of the answer cut it: what was left read
+// like a whole diff.
+TEST(EngineMcpBoundedDiff, SaysThatItGoesOnWithinItsRoom) {
+    constexpr std::size_t room = 1000;
+    for (const std::size_t line : {std::size_t{10}, std::size_t{40}, room / 2}) {
+        SCOPED_TRACE(line);
+        std::string diff; // one of its lines ends with the last byte that there is room for
+        while (diff.size() < 4 * room) {
+            diff += std::string(line - 1, '+') + "\n";
+        }
+        ASSERT_EQ(diff[room - 1], '\n');
+        mcp::detail::BoundedDiff shown(room);
+        shown.add("a.py", diff, 1);
+        const auto text = shown.text();
+        EXPECT_LE(text.size(), room);
+        const auto end = text.find("[not shown, for want of room: ");
+        ASSERT_NE(end, std::string::npos) << text;
+        EXPECT_EQ(text.substr(end),
+                  "[not shown, for want of room: " + std::to_string((diff.size() - end) / line) +
+                      " lines of this diff]\n");
+        EXPECT_EQ(text.substr(0, end), diff.substr(0, end)) << "whole lines of it";
+        EXPECT_GT(end, room / 4) << "and many of them";
+    }
+}
+
 // Three lists of 60 long lines are more than an answer has: each stays, with what it is of.
 TEST(EngineMcpBoundedNotes, HaveFewerLinesOfEachList) {
     std::string notes;

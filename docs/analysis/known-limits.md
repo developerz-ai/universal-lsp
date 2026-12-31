@@ -542,6 +542,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
   `@import "a", "b"` is one too, the grammar having no list there, but each of the two is an import.
+- **Astro and Svelte: a regex with a lone quote or brace in it, behind a word or a parenthesis**:
+  `return /"/.test(a)`, `if (a) /'/.test(b)`. There the `/` is taken to divide and the quote to open a
+  string, and what stands behind it in the file may be lost. Behind `(`, `=`, `=>`, `,`, `&&`, `?` and
+  their like a regex is read as one. A `<script>` of either is read by its own grammar, which knows.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
   in the index, so "none found in the indexed files" is not about it.
 - **A name in a data file**: `handler: src/index.run` in YAML names a function. It is not looked for.

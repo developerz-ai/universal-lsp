@@ -27,7 +27,7 @@ std::string gone_count(const indexer::Gone& gone);
 /// who writes it, or both; "" of a search that is whole.
 std::string gone_unread(const indexer::Gone& gone);
 
-/// `data.gone` and `gone_unread`.
+/// `data.gone`, `gone_unread` and `gone_cut`.
 void add_gone(const indexer::IndexSnapshot& snap, const indexer::Gone& gone, JsonOut out);
 
 } // namespace ulsp::render

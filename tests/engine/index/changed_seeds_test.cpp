@@ -3,6 +3,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
 #include "engine/render/gone.hpp"
+#include "engine/rpc/json.hpp"
 #include "index/affected_walk.hpp"
 #include "index/innermost_rows.hpp"
 #include "index/program_starts.hpp"
@@ -141,6 +142,15 @@ TEST_F(ChangedSeeds, WhatADiffTakesAwayAndWhoWritesItAreTwoSearches) {
         const auto told = render::gone_unread(gone);
         EXPECT_EQ(told.find("takes out of 1 file") != std::string::npos, looks == 0) << told;
         EXPECT_NE(told.find("who still writes"), std::string::npos) << told;
+        // A script reads the fields, and `gone_unread` 0 alone would say that all was looked at.
+        rpc::MutDoc doc;
+        const auto data = doc.object();
+        render::add_gone(*snap_, gone, {doc, data});
+        const auto json = doc.write(data);
+        EXPECT_NE(json.find(looks == 0 ? R"("gone_unread":1,"gone_cut":true)"
+                                       : R"("gone_unread":0,"gone_cut":true)"),
+                  std::string::npos)
+            << json;
     }
 }
 

@@ -161,6 +161,7 @@ It is listed, and `all` of `--json` is true, when
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
 | the diff is cut short (below): what else changed is not known                                                                    | `cut`                          |
 | what the diff takes out of a file was not looked for: the file took too long to read                                             | `gone_unread`                  |
+| who still writes the names that the diff takes away was not asked of every file in time                                          | `gone_cut`                     |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
 | it reaches what helps the tests, no test names it, and no plugin says which tests get it                                         | `doubts[].why`: `test_support` |

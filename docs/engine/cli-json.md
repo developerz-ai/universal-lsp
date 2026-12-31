@@ -307,6 +307,7 @@ Exit 1: no such symbol, or `not_indexed` or `cut` is not empty. The rest of the 
 | `gone[].uses[].path`       | string                      | a path                                                                                                                 |
 | `gone[].uses[].line`       | integer                     | a line                                                                                                                 |
 | `gone_unread`              | integer                     | files of the diff that took too long to read for that: what is gone from them is not in `gone`                         |
+| `gone_cut`                 | boolean                     | the time ended before every file was asked who still writes those names: `gone[].uses` may lack some                   |
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
@@ -348,6 +349,7 @@ true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is
 | `gone[].uses[].path`  | string            | a path                                                                                                           |
 | `gone[].uses[].line`  | integer           | a line                                                                                                           |
 | `gone_unread`         | integer           | files of the diff that took too long to read for that: with one `all` is true                                    |
+| `gone_cut`            | boolean           | the time ended before every file was asked who still writes those names: `all` is true then                      |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                                     |
 | `tests_not_indexed[]` | string            | a path                                                                                                           |
 | `too_large`           | array             | source over the size limit that has the name of something the change reaches: a test there is not in `paths`     |

@@ -138,6 +138,7 @@ void add_gone(const IndexSnapshot& snap, const indexer::Gone& gone, JsonOut out)
     }
     doc.set(out.data, "gone", list);
     doc.set(out.data, "gone_unread", doc.integer(static_cast<std::int64_t>(gone.unread)));
+    doc.set(out.data, "gone_cut", doc.boolean(gone.cut));
 }
 
 } // namespace ulsp::render

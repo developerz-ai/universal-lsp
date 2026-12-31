@@ -1,7 +1,9 @@
 #include "engine/edit/move_plan.hpp"
 
+#include "edit/disjoint_edits.hpp"
 #include "edit/move_respell.hpp"
 #include "edit/text_places.hpp"
+#include "edit/unread_imports.hpp"
 #include "engine/edit/definition_guard.hpp"
 #include "engine/index/unread_files.hpp"
 #include "index/index_layout.hpp"
@@ -114,16 +116,18 @@ public:
                 out_.unread = files.size() - f;
                 break;
             }
-            const auto style = import_style(files[f]->language());
-            if (files[f]->is_config() || style == ImportStyle::none) {
-                continue;
-            }
-            const auto stale = leads_.stale_in(facts_of(f), files[f]->path, style);
-            if (!stale.empty() && !edit(f, stale, style)) {
+            const bool may = !files[f]->is_config() && imports_files(files[f]->language());
+            if (may && !follow(f, files[f]->path, facts_of(f), [&] { return sources_.text(f); })) {
                 out_.drifted = f;
                 break;
             }
         }
+        for (std::uint32_t d = 0; const auto& draft : request_.drafts) {
+            follow(static_cast<std::uint32_t>(files.size()) + d++, draft.path, *draft.facts,
+                   [&] { return std::optional(draft.text); });
+        }
+        std::ranges::stable_sort(
+            out_.open, {}, [](const OpenImport& each) { return std::pair(each.file, each.line); });
         if (!out_.drifted && out_.unread == 0) {
             own_paths();
         }
@@ -141,6 +145,9 @@ private:
     const indexer::IndexSnapshot& filled() {
         for (const auto& path : request_.beside) {
             add(path);
+        }
+        for (const auto& draft : request_.drafts) {
+            add(draft.path);
         }
         for (const auto& file : snap_.files()) {
             add(file->path);
@@ -166,29 +173,12 @@ private:
         return here == read_here_.end() ? sources_.facts(file) : here->second;
     }
 
-    /// What a text that imports something that moves has in it, but for one that says it by a name
-    /// of a package or an alias.
-    std::vector<std::string> words() const {
-        std::vector<std::string> out;
-        for (const auto& move : moves_) {
-            auto name = name_of(move.from);
-            if (snap_.file_index(move.from)) {
-                name = name.substr(0, name.rfind('.'));
-                const bool of_directory = name == "index" || name == "__init__" || name == "_index";
-                name = of_directory ? name_of(directory_of(move.from)) : name;
-                name.remove_prefix(name.starts_with('_') ? 1 : 0); // a partial of Sass
-            }
-            out.emplace_back(name);
-        }
-        return out;
-    }
-
     /// Reads the files that move, or may import what does, and that the index left out for a line
     /// that is too long: a bundle, or a source with an icon in it. Their runtime reads them all the
     /// same. Those that are left out for something else are told. False: the plan is at its end.
     bool read_unread() {
         const auto& files = snap_.files();
-        const auto named = words();
+        const UnreadImports imports(snap_, layouts_);
         for (std::uint32_t f = 0; f < files.size(); ++f) {
             const auto& file = *files[f];
             if (file.is_config() || import_style(file.language()) == ImportStyle::none ||
@@ -204,14 +194,15 @@ private:
                 out_.drifted = f;
                 return false;
             }
-            if (now(file.path) == file.path &&
-                std::ranges::none_of(named, [&](const std::string& name) {
-                    return text->find(name) != std::string::npos;
-                })) {
+            const auto& none = file.extracted->facts();
+            const bool stays = now(file.path) == file.path;
+            if (none.skip != analysis::extract::SkipReason::minified) {
+                if (!stays || imports.named_in(*text)) {
+                    out_.not_read.push_back({file.path, 0, indexer::why_unread(file)});
+                }
                 continue;
             }
-            if (file.extracted->facts().skip != analysis::extract::SkipReason::minified) {
-                out_.not_read.push_back({file.path, 0, indexer::why_unread(file)});
+            if (stays && !imports.may_be_in(file.language(), none, file.path, *text)) {
                 continue;
             }
             const auto* language = snap_.languages().find(file.language());
@@ -253,31 +244,48 @@ private:
         }
     }
 
-    /// False: its text is not to be had.
-    bool edit(std::uint32_t file, const std::vector<Stale>& stale, ImportStyle style) {
-        auto text = sources_.text(file);
-        if (!text) {
+    /// Has the imports of `file`, which is at `path`, lead where they have to. False: its text is
+    /// not to be had.
+    template <class Text>
+    bool follow(std::uint32_t file, const std::string& path, const FileFacts& facts,
+                const Text& text) {
+        const auto style = import_style(facts.language);
+        if (style == ImportStyle::none) {
+            return true;
+        }
+        const auto stale = leads_.stale_in(facts, path, style);
+        if (stale.empty()) {
+            return true;
+        }
+        auto its = text();
+        if (!its) {
             return false;
         }
-        const auto& record = *snap_.files()[file];
-        const auto* language = snap_.languages().find(record.language());
-        const auto there = now(record.path);
+        const auto* language = snap_.languages().find(facts.language);
+        edit(file, path, *language, *std::move(its), stale, style);
+        return true;
+    }
+
+    void edit(std::uint32_t file, const std::string& path,
+              const analysis::parse::Language& language, std::string text,
+              const std::vector<Stale>& stale, ImportStyle style) {
+        const auto there = now(path);
         // Of this text, the references too, which the index may not have at hand.
-        const auto read = read_definitions(snap_.languages(), *language, *text);
+        const auto read = read_definitions(snap_.languages(), language, text);
         const auto& facts = read.facts;
-        std::vector<TextEdit> edits;
+        DisjointEdits edits;
         std::map<std::uint32_t, std::vector<Lead>> due; // of the rows that change
         for (const auto& each : stale) {
             if (each.what != Stale::What::broken) {
                 tell(each.what == Stale::What::ahead ? out_.ahead : out_.may_be, file, facts,
-                     each.row, *text, {});
+                     each.row, text, {});
                 continue;
             }
             auto why = each.why;
             std::vector<TextEdit> own;
             std::vector<Lead> leads{each.expected};
             if (why.empty() && style == ImportStyle::python) {
-                auto python = python_edit(facts, each.row, *text, record.path, there, layouts_);
+                auto python = python_edit(facts, each.row, text, path, there, layouts_);
                 why = std::move(python.why);
                 own = std::move(python.edits);
                 leads.clear();
@@ -288,66 +296,70 @@ private:
                     leads[0].at = each.expected.at;
                 }
             } else if (why.empty()) {
-                why = respelling_.respell(facts, each, *text, record.path, style, own);
+                why = respelling_.respell(facts, each, text, path, style, own);
+            }
+            if (why.empty() && !edits.add(own)) {
+                why = "its new text and that of another import would be in one place";
             }
             if (!why.empty()) {
-                tell(out_.open, file, facts, each.row, *text, std::move(why));
+                tell(out_.open, file, facts, each.row, text, std::move(why));
                 continue;
             }
             due.emplace(each.row, std::move(leads));
-            for (auto& one : own) { // two imports of one module say one thing of its uses
-                const bool there_already = std::ranges::any_of(edits, [&](const TextEdit& e) {
-                    return e.begin == one.begin && e.end == one.end && e.text == one.text &&
-                           one.begin != one.end;
-                });
-                if (!there_already) {
-                    edits.push_back(std::move(one));
-                }
+        }
+        if (due.empty()) {
+            return;
+        }
+        // An import that no edit is for has to lead there too: then it was right as it is.
+        auto made = edits.all();
+        if (const auto wrong = misread(read, path, text, made, due, language, style);
+            !wrong.empty()) {
+            for (const auto& [row, leads] : due) { // they are written together or not at all
+                tell(out_.open, file, facts, row, text, wrong);
             }
+        } else if (!made.empty()) {
+            out_.files.push_back({file, std::move(text), std::move(made)});
         }
-        if (edits.empty()) {
-            return true;
-        }
-        if (const auto wrong = misread(facts, record.path, *text, edits, due, *language, style)) {
-            tell(out_.open, file, facts, *wrong, *text,
-                 "its new text is not read as the file it is for");
-            return true;
-        }
-        out_.files.push_back({file, std::move(*text), std::move(edits)});
-        return true;
     }
 
-    /// Reads the text with `edits` as the index will, and resolves what it imports: the first row
-    /// of the file before that does not lead where it has to.
-    std::optional<std::uint32_t> misread(const FileFacts& facts, std::string_view importer,
-                                         std::string_view before,
-                                         const std::vector<TextEdit>& edits,
-                                         const std::map<std::uint32_t, std::vector<Lead>>& due,
-                                         const analysis::parse::Language& language,
-                                         ImportStyle style) const {
-        const auto then = read_definitions(snap_.languages(), language, apply_edits(before, edits));
+    /// Reads the text with `edits` as the index will, and resolves what it imports: why one of
+    /// `due` does not lead where it has to. Empty: each does, and the file parses as it did.
+    std::string misread(const Definitions& read, std::string_view importer, std::string_view before,
+                        const std::vector<TextEdit>& edits,
+                        const std::map<std::uint32_t, std::vector<Lead>>& due,
+                        const analysis::parse::Language& language, ImportStyle style) const {
+        const auto text = apply_edits(before, edits);
+        const auto then = read_definitions(snap_.languages(), language, text);
+        if (then.syntax_errors > read.syntax_errors) {
+            return "with the new text of this file's imports it would not parse";
+        }
+        const auto wrong = [&](std::uint32_t row) {
+            return "the new text of the import in line " +
+                   std::to_string(read.facts.imports.range[row].start_line + 1) +
+                   " is not read as the file it is for";
+        };
         const auto there = now(importer);
         std::uint32_t at = 0; // in `then`
-        for (std::uint32_t row = 0; row < facts.imports.size(); ++row) {
+        for (std::uint32_t row = 0; row < read.facts.imports.size(); ++row) {
             const auto changed = due.find(row);
             const std::size_t rows = changed == due.end() ? 1 : changed->second.size();
             for (std::size_t i = 0; i < rows; ++i, ++at) {
                 if (at >= then.facts.imports.size()) {
-                    return row;
+                    return wrong(row);
                 }
                 if (changed == due.end()) {
                     continue; // as it was, or told
                 }
                 const auto taken = analysis::resolve::taken_names(then.facts, at);
                 const auto& want = changed->second[i];
-                const auto text = Leads::text_of(then.facts, at, there, taken);
-                if (!leads_.same(Leads::lead(after_, text, style, !want.at.empty()), want, text,
+                const auto import = Leads::text_of(then.facts, at, there, taken);
+                if (!leads_.same(Leads::lead(after_, import, style, !want.at.empty()), want, import,
                                  style)) {
-                    return row;
+                    return wrong(row);
                 }
             }
         }
-        return at == then.facts.imports.size() ? std::nullopt : std::optional(due.begin()->first);
+        return at == then.facts.imports.size() ? std::string{} : wrong(due.begin()->first);
     }
 
     const indexer::IndexSnapshot& snap_;

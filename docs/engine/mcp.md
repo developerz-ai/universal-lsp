@@ -894,9 +894,11 @@ rename to src/desk/till.ts
   spelling keeps does, and `keep` gets past it. One word (`import debug from "debug"` beside a
   `debug.js`) is listed only. A package that a package.json or `node_modules` has is neither.
 - **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do and `till.pyi` beside `till.py`:
-  a type checker reads the declarations for the file. Alone they are refused.
-- **A file that the index left out for a long line** (an icon, a bundle) is read for the move, and its
-  imports follow. One that is in the index and that nobody can read (a zero byte behind its first 8,000, its extraction failed) and that has the name in it
+  a type checker reads the declarations for the file. Alone they are refused. Beside a `till.ts` they
+  stay: TypeScript reads the source first.
+- **A file that the index left out for a long line** (an icon, a bundle) is read for the move where it
+  has the name of what moves in it, or an import that leads there by another (an alias, a package's
+  name), and its imports follow. One that is in the index and that nobody can read (a zero byte behind its first 8,000, its extraction failed) and that has the name in it
   is listed under `not read, and may import it`.
 - **A directory** goes with all that is in it, up to 5,000 files and 64 MiB, empty directories too, each
   with its mode. With a symbolic link or a repository in it, it is refused. The answer names the
@@ -914,8 +916,11 @@ Refused, with the reason and nothing written:
   answer says `there before`), a path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
-  or a page, whose paths are URLs, and `\` anywhere. And one that names the moved file so already
-  (`./a%20b.js`, `./till.js#top`);
+  or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
+  (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
+- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`);
+- an import whose file, read again with its new text, would not parse or would lead elsewhere: with it
+  each other that was to change in that file, for they are written together;
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
   one of Python's own library (`time.py`);
 - an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
@@ -961,7 +966,8 @@ Not seen, and so to be looked at:
 - what imports or names the path in a file that the index leaves out: ignored, binary to git (UTF-16 is), over 4 MiB, a kind that no
   plugin reads (`.txt`, `.ini`, a `justfile`). Every answer says so in one line. In such a file that goes
   with its directory, paths to what stays are not listed either;
-- a path with an escape of the language in it (`"./t\u0069ll"`): nothing says what it names;
+- a path with an escape of the language in it in a style, PHP, Ruby or Lua (`"./t\x69ll.rb"`): nothing
+  says what it names;
 - that git ignores the new place, where the index does not look, and that a script finds a module only
   because both stand in the workspace's root;
 - another process that moves the same files at that moment. Neither takes a file from the other: one of

@@ -35,7 +35,8 @@ struct PathMove {
 std::string path_after(const std::vector<PathMove>& moves, std::string_view path);
 
 /// What a type checker reads in place of `path` where it is there: `src/till.d.ts` for
-/// `src/till.js`, `app/till.pyi` for `app/till.py`; empty: there is no such file for it.
+/// `src/till.js`, `app/till.pyi` for `app/till.py`; empty: there is no such file for it. None for
+/// `src/till.ts`: TypeScript takes that before a till.d.ts beside it, which is of something else.
 std::string declarations_of(std::string_view path);
 
 /// Whether an import of `language` names a file, so that a move of one is planned here.
@@ -52,24 +53,34 @@ struct MoveSources {
     std::function<bool()> enough_told;
 };
 
+/// A text that an editor has open, of a file that the index has not: one that was never saved, or
+/// that is ignored.
+struct Draft {
+    std::string path; // where it is, or would be
+    const analysis::extract::FileFacts* facts = nullptr;
+    std::string text;
+};
+
 struct MoveRequest {
     std::vector<PathMove> moves;
     /// The files that move and are not indexed, by where they are now: an import can name them.
     std::vector<std::string> beside;
+    /// Whose imports follow too. In the plan each has the number behind the files of the snapshot.
+    std::vector<Draft> drafts;
     /// How many mentions to look for; none for 0.
     std::size_t mentions = 0;
 };
 
 /// An indexed file whose imports change.
 struct ImportEdits {
-    std::uint32_t file = 0;
-    std::string text; // the one the edits are of
+    std::uint32_t file = 0; // of the snapshot, or a draft
+    std::string text;       // the one the edits are of
     std::vector<TextEdit> edits;
 };
 
 /// An import that the move breaks, and no edit mends for certain; `why` not.
 struct OpenImport {
-    std::uint32_t file = 0;
+    std::uint32_t file = 0; // as of ImportEdits
     std::uint32_t line = 0; // 1-based
     std::string code;
     std::string why;
@@ -90,7 +101,7 @@ struct MoveRefusal {
 };
 
 struct MovePlan {
-    std::vector<ImportEdits> files; // by file
+    std::vector<ImportEdits> files; // by file, and no two edits of one meet
     std::vector<OpenImport> open;   // by file, then line
     /// Imports that name nothing now and what moves then: they were written ahead of it. `why` is
     /// empty, and nothing is to be done.

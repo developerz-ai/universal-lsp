@@ -90,8 +90,9 @@ bool script_names(std::string_view spec, std::string_view target);
 /// How an include finds its file: the first that does decides, so a later one is a weaker claim.
 enum class IncludeWay : std::uint8_t { beside, directory, only_one, none };
 
-IncludeWay include_way(std::string_view spec, std::string_view importer, std::string_view target,
-                       const analysis::resolve::ProjectConfig& project);
+/// `angled`: `#include <...>`, for which no compiler looks beside the file.
+IncludeWay include_way(std::string_view spec, bool angled, std::string_view importer,
+                       std::string_view target, const analysis::resolve::ProjectConfig& project);
 
 /// Why the file at `from`, whose facts those are, cannot go to `to` whatever is done to imports:
 /// its place says what it declares, or nothing here knows how its language names files.

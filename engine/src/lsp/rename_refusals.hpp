@@ -14,6 +14,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -29,10 +30,28 @@ bool spelled(const Site& site, std::string_view name);
 /// While one of `definitions` may be renamed with `name`: it, or that one, is typed and not saved.
 void refuse_typed(const std::string& name, const std::vector<Symbol>& definitions);
 
+/// Edits by where they write: who renames a method asks for each definition that goes with it, and
+/// those may be thousands.
+class EditedPlaces {
+public:
+    /// `edits` must outlive it.
+    explicit EditedPlaces(const std::vector<Edit>& edits);
+
+    const std::vector<Edit>& edits() const noexcept { return edits_; }
+
+    /// Whether one of them writes at a byte of `span` in document `uri`.
+    bool any_in(std::string_view uri, analysis::extract::Span span) const;
+
+private:
+    const std::vector<Edit>& edits_;
+    /// By document, in the order of where they begin; each ends where the furthest up to it does.
+    std::unordered_map<std::string_view, std::vector<analysis::extract::Span>> spans_;
+};
+
 /// While what `definition` defines keeps its name: it is not where the index has it in the text
 /// that the editor shows, and the places of `edits` say what would go without it, or none of them
 /// is of it. `stay`: whether the name at an offset of a document has to.
-void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,
+void refuse_left(Places& places, const Symbol& definition, const EditedPlaces& edits,
                  const std::function<bool(const std::string& uri, std::uint32_t begin)>& stay,
                  const std::stop_token& stop);
 

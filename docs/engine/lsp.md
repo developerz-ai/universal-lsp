@@ -227,7 +227,7 @@ one that no other client uses is unloaded after the grace period.
 | L3   | `documentHighlight`                                         | the uses of a local; else the name's occurrences in the document that mean no local; definitions and writes `Write`, uses `Read`                                                                                                                                                               |
 | L3   | `prepareRename`, `rename`                                   | refuses (`RequestFailed`, sites listed) unless every site is proven; see below                                                                                                                                                                                                                 |
 | L3   | `workspace/willRenameFiles`                                 | the edits that keep the imports on a file or folder an editor is about to move, or null; see below                                                                                                                                                                                             |
-| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder; for an empty query, which asks for every symbol, the 100 that the code uses most                                                                                                                                        |
+| L3   | `workspace/symbol`                                          | the index's ranked search (trigram, BM25, prefix) across every folder, 100 at most, and the protocol has no field that says there are more; for an empty query, which asks for every symbol, the 100 that the code uses most                                                                   |
 | L3   | `callHierarchy/*`, `typeHierarchy/*`                        | `calls` / `instantiates` and `extends` / `implements` edges, of a buffer what its text says; items carry `data` (file, qualified name, kind, ordinal) to re-find them in a newer text                                                                                                          |
 | L4   | `hover`                                                     | the definition's signature and doc comment, or the line that declares a local; a type only when a Tier 3 rule knows it — never a guess                                                                                                                                                         |
 | L4   | `signatureHelp`                                             | the callee's signature span, parameters split at top-level commas, active parameter by comma count                                                                                                                                                                                             |
@@ -263,6 +263,13 @@ may mean something else at a place (`sizes{total: 1}` in Go), one that is a memb
 (`constructor(private store: Store)`), and a name of the whole file. A parameter that
 callers name (`total(items=1)`) is renamed in the calls proven to be of its function,
 and refused when one is not.
+
+**The file of a public type of Java goes along**, as [the MCP tool](mcp.md) renames it: the answer has
+`{"kind": "rename"}` behind the edits in `documentChanges`, for a client that says in `initialize` that it
+renames files (`workspace.workspaceEdit.resourceOperations`: VS Code, Neovim, Helix). For any other the
+rename is refused, and so it is where the file is not saved yet or another has its new name. The file of
+Rust's `mod title;` is not moved: that rename is refused and the tool does it. What an autoloader finds
+by its file (Rails, PSR-4) is not moved either, and not told of here as the tool does.
 
 **A name that says two things.** `path` of `const { path } = route` binds a variable and
 reads a property. `definition` goes to the property when the type of `route` is known (from
@@ -348,7 +355,8 @@ of the two in `lib.open() + open()`), or a use of the name no edge explains
 refuse with the sites listed and nothing changed; so does a use by an accessor of another language
 (Java's `getSize()` of Kotlin's `size`), or by a framework's rule (`belongs_to :customer`), and a new name
 that makes something else of the definition (`type` in Rust, `__len__`, Go's `open` where another package
-uses `Open`). The MCP `rename` tool shares both
+uses `Open`) or that another definition has beside it, where one of the two would hide the other: in the
+same scope, a type above or below, or the package, not an overload. The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one

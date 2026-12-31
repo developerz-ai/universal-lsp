@@ -204,6 +204,15 @@ const std::vector<Case>& cases() {
          "}\nfunction run() {\n  Page2::|\n}\n",
          {"make"},
          ""},
+        {"PhpSelf", // the class, in a method of its objects too
+         "src/t.php",
+         "php",
+         "<?php\nclass Page3 {\n  const WIDE = 1;\n  public function render(): string { return ''; "
+         "}\n"
+         "  public static function make(): Page3 { return new Page3(); }\n"
+         "  public function show() {\n    self::|\n  }\n}\n",
+         {"WIDE", "make"},
+         ""},
         {"Ruby",
          "lib/m.rb",
          "ruby",

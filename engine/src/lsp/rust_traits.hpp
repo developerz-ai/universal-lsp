@@ -30,9 +30,8 @@ public:
     /// Whether one of the two, `load` of `impl Load for Store`, is of the trait that has the other.
     Fit implements(const Def& a, const Def& b);
 
-    /// Whether an `impl` of what may be called `trait` has `of`, by the path as it is written: its
-    /// last word, or that of the `use` which brings that, `use far::Load as Other;`.
-    static bool may_implement(const Def& of, std::string_view trait);
+    /// Whether `of` stands in the `impl` of a trait.
+    static bool in_an_impl(const Def& of);
 
 private:
     class Paths;

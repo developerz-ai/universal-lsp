@@ -25,6 +25,9 @@ struct ClientFeatures {
     bool hierarchical_symbols = true;
     /// It takes the edits of an answer with the version each document must have.
     bool document_changes = false;
+    /// It renames a file where an answer says so (`resourceOperations`), among those edits: who
+    /// says that takes them too, whatever it says of them.
+    bool renames_files = false;
     /// It asks for diagnostics itself: none are pushed.
     bool pulls_diagnostics = false;
     /// The same, and it asks again when it is told to.

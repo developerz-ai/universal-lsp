@@ -282,11 +282,13 @@ private:
     }
 
     /// A file with a name asked about that is not what was indexed: nothing is known of its places.
-    void leave(std::string_view language, std::string_view text) {
+    void leave(std::string_view language, const FileText& text) {
+        const bool short_told = scan_.short_told && text.shown();
         for (const NamedElsewhere& each : asked_) {
             NameUses& uses = out_[each.at];
             if (!uses.more && std::ranges::any_of(each.names, [&](const auto& name) {
-                    return speaks_of(each, language, name) && has_word(text, name);
+                    return speaks_of(each, language, name) && !(short_told && name == each.brief) &&
+                           has_word(text.view(), name);
                 })) {
                 uses.complete = false;
                 uses.left = false;
@@ -302,7 +304,7 @@ private:
             return;
         }
         if (core::hash128(text.view()) != record.content) {
-            leave(record.language(), text.view());
+            leave(record.language(), text);
             return;
         }
         const auto held = record.extracted->full(); // of thousands of files: none is kept

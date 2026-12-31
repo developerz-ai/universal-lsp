@@ -30,7 +30,7 @@ void OpenTexts::check() const {
 }
 
 rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector<Edit>& edits,
-                           const OpenTexts& texts) {
+                           const OpenTexts& texts, const std::optional<FileRename>& renamed) {
     texts.check();
 
     struct File {
@@ -54,7 +54,7 @@ rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector
         out.push(at->second.edits, item);
     }
     rpc::MutVal result = out.object();
-    if (!service.client().document_changes) {
+    if (!service.client().document_changes && !renamed) {
         rpc::MutVal changes = out.object();
         for (const auto& [uri, file] : files) {
             out.set(changes, uri, file.edits);
@@ -70,6 +70,13 @@ rpc::MutVal workspace_edit(Service& service, rpc::MutDoc& out, const std::vector
         rpc::MutVal change = out.object();
         out.set(change, "textDocument", document);
         out.set(change, "edits", file.edits);
+        out.push(changes, change);
+    }
+    if (renamed) { // the edits are of the file by the name that it has yet
+        rpc::MutVal change = out.object();
+        out.set(change, "kind", out.string("rename"));
+        out.set(change, "oldUri", out.string(renamed->from));
+        out.set(change, "newUri", out.string(renamed->to));
         out.push(changes, change);
     }
     out.set(result, "documentChanges", changes);

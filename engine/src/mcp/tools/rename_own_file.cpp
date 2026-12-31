@@ -1,27 +1,20 @@
 #include "mcp/tools/rename_own_file.hpp"
 
-#include "analysis/extract/vocabulary.hpp"
 #include "engine/index/name_family.hpp"
 #include "index/module_file.hpp"
+#include "index/own_file.hpp"
 
 #include <string_view>
 
 namespace ulsp::mcp::detail {
 namespace {
 
-/// Whether `row` is a type of its file's top, and that is called `<name><ending>`.
+/// Whether the file of `row` is called `<name><ending>` after it.
 bool has_its_name(const indexer::IndexSnapshot& snap, analysis::index::Row row,
                   std::string_view ending) {
     const auto& record = *snap.files()[snap.row_file(row)];
-    const auto& defs = record.extracted->surface().defs;
-    const auto def = snap.row_def(row);
-    const auto around = defs.parent[def];
-    const std::string_view path = record.path;
-    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
-    return analysis::extract::names_type(defs.kind[def]) &&
-           (around == analysis::extract::kNone ||
-            defs.kind[around] == analysis::extract::DefKind::module) &&
-           file == std::string(snap.symbols().name(row)).append(ending);
+    return indexer::has_its_name(record.extracted->surface(), snap.row_def(row), record.path,
+                                 ending);
 }
 
 } // namespace
@@ -33,12 +26,8 @@ OwnFile own_file_after(const indexer::IndexSnapshot& snap, analysis::index::Row 
         return {its->file, indexer::module_path(snap.files()[its->file]->path, new_name)};
     }
     const auto& record = *snap.files()[file];
-    const bool open = record.extracted->surface().defs.visibility[snap.row_def(row)] ==
-                      analysis::extract::Visibility::public_;
-    if (snap.symbols().language(row) != "java" || !open || !has_its_name(snap, row, ".java")) {
-        return {file, {}};
-    }
-    return {file, record.path.substr(0, record.path.rfind('/') + 1) + new_name + ".java"};
+    return {file, indexer::java_file_after(record.extracted->surface(), snap.row_def(row),
+                                           record.path, new_name)};
 }
 
 std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row) {

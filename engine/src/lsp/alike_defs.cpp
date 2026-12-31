@@ -58,10 +58,14 @@ std::string type_of_parameter(std::string_view parameter) {
     return named ? out.substr(0, last) : out;
 }
 
-/// The types that a declaration's parameters have, as C++ tells functions of one name apart.
+/// What a declaration takes, as C++ tells functions of one name apart.
+struct Written {
+    std::vector<std::string> types; // of its parameters
+    std::string_view behind;        // the text after their brackets
+};
+
 /// nullopt: it has no brackets.
-std::optional<std::vector<std::string>> parameter_types(std::string_view signature,
-                                                        std::string_view name) {
+std::optional<Written> written(std::string_view signature, std::string_view name) {
     const auto at = signature.find(name);
     const auto open = at == std::string_view::npos ? at : signature.find('(', at + name.size());
     if (open == std::string_view::npos) {
@@ -69,7 +73,7 @@ std::optional<std::vector<std::string>> parameter_types(std::string_view signatu
     }
     constexpr std::string_view kOpens = "(<[{";
     constexpr std::string_view kCloses = ")>]}";
-    std::vector<std::string> out;
+    Written out;
     int depth = 0;
     std::size_t begin = open + 1;
     for (std::size_t i = begin; i < signature.size(); ++i) {
@@ -78,9 +82,10 @@ std::optional<std::vector<std::string>> parameter_types(std::string_view signatu
             const auto whole = signature.substr(begin, i - begin);
             auto type = type_of_parameter(whole.substr(0, whole.find('='))); // its default
             if (!type.empty() && type != "void") {
-                out.push_back(std::move(type));
+                out.types.push_back(std::move(type));
             }
             if (c == ')') {
+                out.behind = signature.substr(i + 1);
                 return out;
             }
             begin = i + 1;
@@ -92,18 +97,40 @@ std::optional<std::vector<std::string>> parameter_types(std::string_view signatu
     return std::nullopt;
 }
 
+/// What a member function of C++ says of the object that it is called on, `const` and `&`, behind
+/// its parameters: it is another function without it, and overrides none that has it.
+std::string on_what(std::string_view behind) {
+    constexpr std::array<std::string_view, 4> words{"const", "volatile", "&&", "&"};
+    std::string out;
+    for (;;) {
+        behind.remove_prefix(std::min(behind.find_first_not_of(' '), behind.size()));
+        const auto said = std::ranges::find_if(
+            words, [&](std::string_view word) { return behind.starts_with(word); });
+        if (said == words.end()) {
+            return out;
+        }
+        out.append(*said).push_back(' ');
+        behind.remove_prefix(said->size());
+    }
+}
+
 Fit parameters_alike(const Def& a, const Def& b) {
     const auto types = a.facts->parameters_of(a.def);
     if (!types.empty() && types == b.facts->parameters_of(b.def)) {
         return Fit::same;
     }
-    const auto one = parameter_types(a.signature, a.symbol.name);
-    const auto other = parameter_types(b.signature, b.symbol.name);
-    if (!one || !other) {
-        return one || other ? Fit::another : Fit::perhaps;
+    const auto of_a = written(a.signature, a.symbol.name);
+    const auto of_b = written(b.signature, b.symbol.name);
+    if (!of_a || !of_b) {
+        return of_a || of_b ? Fit::another : Fit::perhaps;
     }
-    if (*one == *other || one->size() != other->size()) {
-        return *one == *other ? Fit::same : Fit::another;
+    if (b.language() == "cpp" && on_what(of_a->behind) != on_what(of_b->behind)) {
+        return Fit::another;
+    }
+    const auto& one = of_a->types;
+    const auto& other = of_b->types;
+    if (one == other || one.size() != other.size()) {
+        return one == other ? Fit::same : Fit::another;
     }
     // Java has no other name for a type, but for `T` of a base, which is `String` in what is built
     // on it.
@@ -112,9 +139,8 @@ Fit parameters_alike(const Def& a, const Def& b) {
                of.owner_signature.find('<') != std::string::npos &&
                indexer::has_word(of.owner_signature, type);
     };
-    for (std::size_t i = 0; b.language() == "java" && i < one->size(); ++i) {
-        if ((*one)[i] != (*other)[i] && !stands_for_any(a, (*one)[i]) &&
-            !stands_for_any(b, (*other)[i])) {
+    for (std::size_t i = 0; b.language() == "java" && i < one.size(); ++i) {
+        if (one[i] != other[i] && !stands_for_any(a, one[i]) && !stands_for_any(b, other[i])) {
             return Fit::another;
         }
     }
@@ -250,12 +276,15 @@ Fit in_one_type(const Def& a, const Def& b) {
         return fixed(a) == fixed(b) ? Fit::same : Fit::another;
     }
     if (indexer::overloads(language)) {
-        if (parameters_alike(a, b) == Fit::same) {
+        const auto alike = parameters_alike(a, b);
+        if (alike == Fit::same) {
             return Fit::same;
         }
         // Where the facts have no parameters, a function typed above another of its name has the
         // place of that one (def_like): which of the two is the one that was indexed nobody tells.
-        const bool told = !a.facts->called_with(a.def).empty();
+        // C++ and Scala: they have how many it takes, and one type may be written in two ways.
+        const bool told = !a.facts->called_with(a.def).empty() ||
+                          (alike == Fit::another && told_by_what_it_takes(*a.facts, a.def));
         return told || a.symbol.view != b.symbol.view ? Fit::another : Fit::perhaps;
     }
     return a.facts->arguments_of(a.def) == b.facts->arguments_of(b.def) ? Fit::perhaps
@@ -268,6 +297,10 @@ Fit overrides(const Def& a, const Def& b) {
                                                      "swift", "php",    "typescript", "tsx"};
     if (fixed(a) != fixed(b) || (one_of(language, closed) && (hidden(a) || hidden(b)))) {
         return Fit::another;
+    }
+    constexpr std::array<std::string_view, 3> hiding{"java", "csharp", "cpp"};
+    if (fixed(b) && one_of(language, hiding)) {
+        return Fit::another; // `static void run()` hides that of the base
     }
     const bool calls = analysis::extract::callable(a.kind());
     if (calls != analysis::extract::callable(b.kind())) {

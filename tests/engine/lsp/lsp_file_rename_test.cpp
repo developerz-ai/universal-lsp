@@ -27,7 +27,7 @@ protected:
         return request("workspace/willRenameFiles", R"({"files":[)" + files + "]}");
     }
 
-    /// `line:from-to text` of each edit, by file.
+    /// `line:from-to text` of each edit, by file; `line:from-line:to` of one that crosses lines.
     std::map<std::string, std::vector<std::string>> edits(const Reply& r) const {
         std::map<std::string, std::vector<std::string>> out;
         const auto changes = r.result().require("changes");
@@ -41,6 +41,9 @@ protected:
                 const auto end = range.require("end");
                 out[file].push_back(std::to_string(begin.require("line").as_int()) + ":" +
                                     std::to_string(begin.require("character").as_int()) + "-" +
+                                    (begin.require("line").as_int() == end.require("line").as_int()
+                                         ? ""
+                                         : std::to_string(end.require("line").as_int()) + ":") +
                                     std::to_string(end.require("character").as_int()) + " " +
                                     std::string(edit.require("newText").as_string()));
             }
@@ -220,7 +223,7 @@ TEST_F(LspStatementRename, IsWrittenForEach) {
     ASSERT_EQ(r.error(), 0) << r.message();
     EXPECT_EQ(edits(r),
               (Edits{{"some.py",
-                      {"0:22-23 ,\n)\nfrom shop.core import till\nfrom shop.desk import bell"}},
+                      {"0:22-2:23 ,\n)\nfrom shop.core import till\nfrom shop.desk import bell"}},
                      {"all.py", {"0:5-23 shop.core import till\nfrom shop.desk import "}}}));
 }
 

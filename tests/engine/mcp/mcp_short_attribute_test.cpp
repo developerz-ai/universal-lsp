@@ -51,6 +51,17 @@ TEST_F(EngineMcpShortAttribute, IsNamedWholeWhereTheNewNameHasNoSuffix) {
     EXPECT_EQ(slurp(repo() / "Use.cs"), "using Shop;\n[Trace]\nclass A { }\n") << done;
 }
 
+// Which of a `Trace` and a `TraceAttribute` `[Trace]` is no compiler says: it is an error.
+TEST_F(EngineMcpShortAttribute, IsNamedWholeWhereItsNewShortNameIsTaken) {
+    spit(repo() / "Audit.cs", kAudit);
+    spit(repo() / "Trace.cs", "namespace Shop;\npublic class Trace : System.Attribute { }\n");
+    spit(repo() / "Use.cs", "using Shop;\n[Audit]\nclass A { }\n");
+    start();
+    const auto done = renamed("TraceAttribute");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    EXPECT_EQ(slurp(repo() / "Use.cs"), "using Shop;\n[TraceAttribute]\nclass A { }\n") << done;
+}
+
 TEST_F(EngineMcpShortAttribute, IsAskedAboutWhereItIsNotProven) {
     const std::string use = "namespace Web;\n[Audit]\nclass A { }\n"; // which namespace?
     spit(repo() / "Audit.cs", kAudit);

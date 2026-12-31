@@ -29,13 +29,11 @@ void prefer(std::vector<Symbol>& found, const auto& wanted) {
 
 /// A method and a field of one name, which Java and Kotlin have side by side: the place says which
 /// it wants.
-void by_use(const Asked& ask, std::uint32_t ref, std::vector<Symbol>& found) {
-    const FileFacts& facts = ask.facts;
+void by_use(const FileFacts& facts, std::uint32_t ref, std::vector<Symbol>& found) {
     const auto calls = [&](const Symbol& each) {
         return analysis::extract::callable(facts.defs.kind[each.def]);
     };
-    const auto before = ask.view->text().substr(0, facts.refs.range[ref].bytes.begin);
-    const bool handed = before.ends_with("::"); // `this::total`: in Java a method
+    const bool handed = facts.refs.behind_colons(ref); // `this:: total`: in Java a method
     const auto context = facts.refs.context[ref];
     if (context == RefContext::call || (handed && facts.language == "java")) {
         prefer(found, calls);
@@ -129,7 +127,7 @@ void tell_apart(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found) {
     }
     const auto ref = cursor.kind == Cursor::Kind::reference ? cursor.index : kNone;
     if (ref != kNone && (facts.language == "java" || facts.language == "kotlin")) {
-        by_use(ask, ref, found);
+        by_use(facts, ref, found);
     }
     by_overload(ask, ref, found);
 }

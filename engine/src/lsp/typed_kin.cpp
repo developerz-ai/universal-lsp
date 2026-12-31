@@ -137,7 +137,8 @@ private:
             if ((typed && t.qualified_name(row) == member.qualified()) ||
                 (type != kNoRow && !line.indexed.contains(type) &&
                  (of_any || type == own || !line.types.empty() ||
-                  RustTraits::may_implement(member, t.name(type))))) {
+                  (t.kind[type] == analysis::graph::NodeKind::interface &&
+                   RustTraits::in_an_impl(member))))) {
                 rows.push_back(row);
             }
             return true;

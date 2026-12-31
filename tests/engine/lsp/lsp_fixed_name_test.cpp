@@ -2,6 +2,8 @@
 // whether there is one nor when it sends it.
 #include "lsp_navigation_fixture.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -104,6 +106,53 @@ TEST_F(LspFixedName, ANewNameThatSaysMoreIsRefused) {
         EXPECT_NE(sent.error(), 0) << at.path;
         EXPECT_NE(std::string(sent.message()).find("`" + now + "` " + at.said), std::string::npos)
             << at.path << ": " << sent.message();
+    }
+}
+
+// `void later() {}` twice in a class was the answer. Of a file that is saved and of one that is
+// not.
+TEST_F(LspFixedName, ANewNameThatIsAnothersThereIsRefused) {
+    struct Case {
+        Pointed at; // `old`, which is to be `later`
+        bool refused = true;
+    };
+
+    const std::vector<Case> all{
+        {{"cs", "csharp", "class $ {\n  void old() {}\n  void later() {}\n}\n", 1, 7, ":3"}},
+        {{"py", "python", "class $:\n    def old(self): pass\n    def later(self): pass\n", 1, 8,
+          ":3"}},
+        {{"ts", "typescript", "export function old() {}\nexport function later() {}\n", 0, 16,
+          ":2"}},
+        {{"rs", "rust", "pub fn old() {}\npub fn later() {}\n", 0, 7, ":2"}},
+        {{"java", "java", "class $ {\n  void old(int a) {}\n  void later(int b) {}\n}\n", 1, 7,
+          ":3"}},
+        // An overload, and a field beside a method.
+        {{"java", "java", "class $ {\n  void old(int a) {}\n  void later(String b) {}\n}\n", 1, 7,
+          ""},
+         false},
+        {{"java", "java", "class $ {\n  int old;\n  void later() {}\n}\n", 1, 6, ""}, false},
+    };
+    for (const bool saved : {true, false}) {
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            auto at = all[i].at;
+            if (const auto name = at.text.find('$'); name != std::string::npos) {
+                at.text.replace(name, 1, (saved ? "Held" : "Typed") + std::to_string(i));
+            }
+            at.path = (saved ? "held/one" : "typed/one") + std::to_string(i) + "." + at.path;
+            if (saved) {
+                spit(repo() / at.path, at.text);
+                settle_index();
+            }
+            open(uri(at.path), at.text, at.language);
+            const auto sent = ask("rename", at, R"(,"newName":"later")");
+            EXPECT_EQ(sent.error() != 0, all[i].refused) << at.path << ": " << sent.message();
+            if (all[i].refused) {
+                const auto said =
+                    "`later` is something else there already (" + uri(at.path) + at.said;
+                EXPECT_NE(sent.message().find(said), std::string::npos)
+                    << at.path << ": " << sent.message();
+            }
+        }
     }
 }
 

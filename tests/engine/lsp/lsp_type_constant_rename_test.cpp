@@ -135,6 +135,48 @@ TEST_F(LspShortAttribute, IsRenamedInAFileThatWasNeverSaved) {
         << refused.message();
 }
 
+// `[Trace]` is no compiler's to say where a type has each of the two names. The whole name is.
+TEST_F(LspShortAttribute, IsNamedWholeWhereItsNewShortNameIsTaken) {
+    open(uri("Audit.cs"), kAudit, "csharp");
+    const std::string use = "using Shop;\nclass New {\n  [Audit] void A() { }\n}\n";
+    open(uri("New.cs"), use, "csharp");
+    const auto written = [&](const std::string& now) {
+        std::string params = at(uri("Audit.cs"), 2, 13);
+        params.pop_back();
+        const auto reply =
+            request("textDocument/rename", params + R"(,"newName":")" + now + R"("})");
+        EXPECT_EQ(reply.error(), 0) << reply.message();
+        std::set<std::string> out;
+        for (const auto* path : {"New.cs", "Use.cs"}) {
+            for (const auto& edit :
+                 reply.result().require("changes").require(uri(path)).elements()) {
+                out.emplace(edit.require("newText").as_string());
+            }
+        }
+        return out;
+    };
+    EXPECT_EQ(written("TraceAttribute"), std::set<std::string>{"Trace"});
+    open(uri("Trace.cs"), "using System;\nnamespace Shop;\npublic class Trace : Attribute { }\n",
+         "csharp");
+    EXPECT_EQ(written("TraceAttribute"), std::set<std::string>{"TraceAttribute"}); // not saved
+    spit(repo() / "Mark.cs", "using System;\nnamespace Shop;\npublic class Mark : Attribute { }\n");
+    settle_index();
+    EXPECT_EQ(written("MarkAttribute"), std::set<std::string>{"MarkAttribute"});
+}
+
+// Any edit in a file that has one stopped the rename.
+TEST_F(LspShortAttribute, IsRenamedWhereItStandsInATextThatWasEdited) {
+    open(uri("Audit.cs"), kAudit, "csharp");
+    open(uri("Use.cs"), "// said\nusing Shop;\n\nclass Use {\n  [Audit] void A() { }\n}\n",
+         "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"TraceAttribute"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited_places(reply), (std::vector<Loc>{{"Audit.cs", 2, 13}, {"Use.cs", 4, 3}}))
+        << dump(reply);
+}
+
 // Where it stood in the text that was indexed another may stand now.
 TEST_F(LspShortAttribute, StopsTheRenameInATextThatWasEdited) {
     open(uri("Audit.cs"), kAudit, "csharp");

@@ -36,6 +36,26 @@ bool shares_types(std::string_view language) {
     return one_of(language, those);
 }
 
+/// Whether two of one parent are in one scope for certain. An object of a script is no
+/// definition, and `[{ load() {} }, { fetch() {} }]` are two; nor is a group of examples of
+/// Ruby.
+bool one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a, std::uint32_t b) {
+    const auto& defs = facts.defs;
+    if (facts.language == "ruby") {
+        const analysis::extract::BlockScopes blocks(facts);
+        return blocks.at(defs.name_range[a].bytes.begin) ==
+               blocks.at(defs.name_range[b].bytes.begin);
+    }
+    const auto member = [&](std::uint32_t def) {
+        return defs.kind[def] == analysis::extract::DefKind::method ||
+               defs.kind[def] == analysis::extract::DefKind::field;
+    };
+    const auto around = defs.parent[a];
+    return !member(a) || !member(b) ||
+           (around != analysis::extract::kNone &&
+            analysis::extract::owns_members(defs.kind[around]));
+}
+
 class Beside {
 public:
     Beside(const IndexSnapshot& snap, std::string_view name)
@@ -193,27 +213,6 @@ private:
         return out;
     }
 
-    /// Whether two of one parent are in one scope for certain. An object of a script is no
-    /// definition, and `[{ load() {} }, { fetch() {} }]` are two; nor is a group of examples of
-    /// Ruby.
-    static bool one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
-                          std::uint32_t b) {
-        const auto& defs = facts.defs;
-        if (facts.language == "ruby") {
-            const analysis::extract::BlockScopes blocks(facts);
-            return blocks.at(defs.name_range[a].bytes.begin) ==
-                   blocks.at(defs.name_range[b].bytes.begin);
-        }
-        const auto member = [&](std::uint32_t def) {
-            return defs.kind[def] == analysis::extract::DefKind::method ||
-                   defs.kind[def] == analysis::extract::DefKind::field;
-        };
-        const auto around = defs.parent[a];
-        return !member(a) || !member(b) ||
-               (around != analysis::extract::kNone &&
-                analysis::extract::owns_members(defs.kind[around]));
-    }
-
     /// Whether the same code sees both; false where only a program that has both files would.
     std::optional<bool> seen_together(Row row, Row other) const {
         const auto before = [&](Row of) { // `shop.` of `shop.load`
@@ -271,6 +270,19 @@ private:
 };
 
 } // namespace
+
+bool hidden_in_one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
+                         std::uint32_t b) {
+    const auto& defs = facts.defs;
+    const auto before = [&](std::uint32_t def) { // `shop.` of `shop.load`
+        const auto whole = facts.str(defs.qualified_name[def]);
+        return whole.substr(0, whole.size() -
+                                   std::min<std::size_t>(whole.size(), defs.name[def].length));
+    };
+    return defs.parent[a] == defs.parent[b] && before(a) == before(b) &&
+           analysis::extract::seen_within(facts, a) == analysis::extract::seen_within(facts, b) &&
+           one_scope(facts, a, b) && side_by_side({&facts, a}, {&facts, b}) == SideBySide::hidden;
+}
 
 std::vector<TakenBeside> taken_beside(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, std::string_view name) {

@@ -255,6 +255,14 @@ void hold_to_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
         std::vector<Symbol> its;
         std::ranges::copy_if(found, std::back_inserter(its),
                              [&](const Symbol& each) { return sight.is_its(each.def); });
+        // An object has none of the static functions of its class: `it.veer()` is the base's.
+        const auto of_class = [&](const Symbol& each) {
+            return (facts.defs.modifiers[each.def] & analysis::extract::modifier::static_) != 0;
+        };
+        if (static_apart(facts.language) && std::ranges::any_of(its, of_class) &&
+            asked_of_instance(ask, cursor).value_or(false)) {
+            std::erase_if(its, of_class);
+        }
         if (!its.empty()) {
             found = std::move(its);
             tell_apart(ask, cursor, found);

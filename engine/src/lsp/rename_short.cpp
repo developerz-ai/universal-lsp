@@ -8,12 +8,14 @@
 #include "lsp/ends.hpp"
 #include "lsp/owners.hpp"
 #include "lsp/rename_refusals.hpp"
+#include "lsp/unsaved.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -71,6 +73,51 @@ void refuse_ahead(const indexer::IndexSnapshot& snap, const Symbol& symbol, std:
     }
 }
 
+/// What an attribute has to write once `symbol` is called `new_name`: indexer::shortened(), and the
+/// whole name too where one of `documents` has a type of the short one.
+std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, const Symbol& symbol,
+                                    std::string_view language, const std::string& new_name,
+                                    const std::vector<Unsaved>& documents,
+                                    const std::stop_token& stop) {
+    const auto* its = snap.languages().find(language);
+    const std::string brief(symbol.row != kNoRow ? indexer::shortened(snap, symbol.row, new_name)
+                            : its != nullptr     ? indexer::shortened(its->rules(), new_name)
+                                                 : new_name);
+    const bool taken = std::ranges::any_of(documents, [&](const Unsaved& document) {
+        const auto& defs = document.view->facts(stop).defs;
+        return std::ranges::any_of(
+            document.view->declared(stop).called(brief),
+            [&](std::uint32_t def) { return analysis::extract::names_type(defs.kind[def]); });
+    });
+    return taken ? new_name : brief;
+}
+
+/// Whether reference `ref` of `document`, whose file has another text in the index, stands as those
+/// did there which that proves to mean the type: `sites`, all that it knows, by file and offset.
+bool stands_as_proven(const indexer::IndexSnapshot& snap, const Unsaved& document,
+                      std::uint32_t ref, const std::vector<indexer::ReferenceSite>& sites,
+                      const std::stop_token& stop) {
+    const auto compared = document.view->compared(snap.files()[*document.file], stop);
+    const auto* were = compared->as(ref);
+    const auto place = [](const indexer::ReferenceSite& s) { return std::pair(s.file, s.begin); };
+    return were != nullptr && std::ranges::all_of(*were, [&](std::uint32_t begin) {
+               const std::pair at(*document.file, begin);
+               const auto site = std::ranges::lower_bound(sites, at, {}, place);
+               return site != sites.end() && place(*site) == at && site->certain;
+           });
+}
+
+/// The same of a document that the index has no file of, by what its own text says.
+bool means(Service& service, const indexer::SnapshotPtr& snap, const Unsaved& document,
+           std::uint32_t ref, const Symbol& symbol, const std::stop_token& stop) {
+    const FileFacts& facts = document.view->facts(stop);
+    Owners owners(service, document.view,
+                  Context{symbol.folder, document.relative, snap, std::nullopt}, stop);
+    const std::string on(facts.str(facts.refs.receiver[ref]));
+    const auto its = owners.named(on.empty() ? symbol.name : on + "." + symbol.name, owners.here());
+    return its && same_definition(owners.symbol(*its), symbol);
+}
+
 } // namespace
 
 void add_short(Service& service, Places& places, const Symbol& symbol,
@@ -86,14 +133,18 @@ void add_short(Service& service, Places& places, const Symbol& symbol,
     const std::string language(symbol.row != kNoRow
                                    ? snap->symbols().language(symbol.row)
                                    : std::string_view(symbol.view->facts(stop).language));
-    const std::string becomes(symbol.row != kNoRow
-                                  ? indexer::shortened(*snap, symbol.row, new_name)
-                                  : indexer::shortened(symbol.view->language()->rules(), new_name));
+    const auto documents = unsaved_documents(service, symbol.folder, *snap, language);
+    const std::string becomes =
+        written_in_an_attribute(*snap, symbol, language, new_name, documents, stop);
     if (symbol.row == kNoRow) {
         refuse_ahead(*snap, symbol, brief, language);
     }
-    for (const auto& site : family.nodes.empty() ? std::vector<indexer::ReferenceSite>{}
-                                                 : indexer::family_short_sites(*snap, family)) {
+    const auto sites = family.nodes.empty() ? std::vector<indexer::ReferenceSite>{}
+                                            : indexer::family_short_sites(*snap, family);
+    for (const auto& site : sites) {
+        if (shown_otherwise(documents, site.file)) {
+            continue; // its text is asked below
+        }
         const auto& path = snap->files()[site.file]->path;
         const auto text = places.file(*symbol.folder, path);
         const auto size = site.end - site.begin;
@@ -104,19 +155,12 @@ void add_short(Service& service, Places& places, const Symbol& symbol,
         }
         edits.push_back({*text, {site.begin, site.end}, becomes});
     }
-    for (const auto& document : unsaved_documents(service, symbol.folder, *snap, language)) {
+    for (const auto& document : documents) {
         const FileFacts& facts = document.view->facts(stop);
         for (const auto ref : written_as(facts, brief)) {
             const auto range = facts.refs.range[ref];
-            Context ctx{symbol.folder, document.relative, snap, document.file};
-            Owners owners(service, document.view, std::move(ctx), stop);
-            const std::string on(facts.str(facts.refs.receiver[ref]));
-            // The edges of a file that has another text are of what it said of the name then.
-            const auto its = document.file
-                                 ? std::nullopt
-                                 : owners.named(on.empty() ? symbol.name : on + "." + symbol.name,
-                                                owners.here());
-            if (!its || !same_definition(owners.symbol(*its), symbol)) {
+            if (!(document.file ? stands_as_proven(*snap, document, ref, sites, stop)
+                                : means(service, snap, document, ref, symbol, stop))) {
                 refuse_brief(symbol, brief, document.relative, range.start_line);
             }
             edits.push_back({places.doc(document.view),

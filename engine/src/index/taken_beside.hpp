@@ -4,6 +4,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_TAKEN_BESIDE_HPP
 #define ULSP_ENGINE_SRC_INDEX_TAKEN_BESIDE_HPP
 
+#include "analysis/extract/file_facts.hpp"
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstdint>
@@ -25,6 +26,11 @@ struct TakenBeside {
     /// is not told whether they are of one program.
     bool one = true;
 };
+
+/// Whether two definitions of one text stand in one scope, where one would hide the other once they
+/// are called the same: for a text that no index has.
+bool hidden_in_one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
+                         std::uint32_t b);
 
 /// Those called `name` beside `nodes`, a symbol and what is renamed with it: each once, by row.
 std::vector<TakenBeside> taken_beside(const IndexSnapshot& snap,

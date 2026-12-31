@@ -50,6 +50,12 @@ std::optional<bool> type_is_this(const FileFacts& facts, std::uint32_t def) {
     return std::nullopt;
 }
 
+/// Whether own_word() `word` is the type wherever it stands: `self::make()` of PHP, whose object is
+/// `$this`.
+bool names_the_type(std::string_view word, std::string_view language) {
+    return word == "Self" || word == "static" || (word == "self" && language == "php");
+}
+
 /// `this` and `super`: what the code around is of, or what that is built on.
 bool of_around(std::string_view word, std::string_view language) {
     return own_word(word, language) || word == "super()" || indexer::base_word(word, language);
@@ -72,7 +78,7 @@ Receiver Reader::receiver() {
     const auto type = analysis::extract::held(facts_.str(facts_.refs.receiver_type[ref_])).type;
     const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
     if (own_word(text, facts_.language)) {
-        return enclosing ? of(*enclosing, !in_static() && text != "Self" && text != "static")
+        return enclosing ? of(*enclosing, !in_static() && !names_the_type(text, facts_.language))
                          : Receiver{};
     }
     if (text == "super()" || indexer::base_word(text, facts_.language)) {
@@ -117,8 +123,13 @@ Receiver Reader::result(const std::optional<Declared>& function,
 }
 
 std::optional<Declared> Reader::member(const Receiver& on, std::string_view name) {
+    const auto other_side = [&](const Declared& m) {
+        const auto modifiers = m.in.facts->defs.modifiers[m.def];
+        return ((modifiers & analysis::extract::modifier::static_) != 0) == on.instance;
+    };
     std::set<std::pair<const FileFacts*, std::uint32_t>> walked;
     std::vector<Declared> level = on.types;
+    std::optional<Declared> of_type; // `Red` of an enum, which no `static` marks
     while (!level.empty()) {
         std::vector<Declared> found;
         std::vector<Declared> next;
@@ -130,19 +141,20 @@ std::optional<Declared> Reader::member(const Receiver& on, std::string_view name
                                  [&](const Declared& m) { return m.name() == name; });
             std::ranges::move(owners_.bases(type), std::back_inserter(next));
         }
-        if (!found.empty()) {
-            const auto other = [&](const Declared& m) {
-                const auto modifiers = m.in.facts->defs.modifiers[m.def];
-                return ((modifiers & analysis::extract::modifier::static_) != 0) == on.instance;
-            };
-            if (found.size() > 1 && static_apart(facts_.language)) {
-                std::erase_if(found, other);
+        if (static_apart(facts_.language) && std::ranges::all_of(found, other_side)) {
+            // `new B().run()` of a B with a `static run()` alone is its base's.
+            if (found.size() == 1 && !on.instance && !of_type) {
+                of_type = std::move(found.front());
+            }
+        } else if (!found.empty()) {
+            if (static_apart(facts_.language)) {
+                std::erase_if(found, other_side);
             }
             return found.size() == 1 ? std::optional(std::move(found.front())) : std::nullopt;
         }
         level = std::move(next);
     }
-    return std::nullopt;
+    return of_type;
 }
 
 bool Reader::in_static() const {
@@ -253,7 +265,7 @@ std::optional<bool> asked_of_instance(Asked& ask, const Cursor& cursor) {
     const FileFacts& facts = ask.facts;
     const bool asked = has_receiver(ask, cursor);
     const auto on = asked ? facts.str(facts.refs.receiver[cursor.index]) : std::string_view{};
-    if (!asked || (of_around(on, facts.language) && on != "Self")) {
+    if (!asked || (of_around(on, facts.language) && !names_the_type(on, facts.language))) {
         const auto type = type_is_this(facts, cursor.enclosing);
         return type ? std::optional(!*type) : std::nullopt;
     }

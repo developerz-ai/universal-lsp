@@ -1,5 +1,6 @@
 #include "lsp/navigation.hpp"
 
+#include "analysis/extract/arity.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -9,6 +10,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <optional>
 #include <string_view>
 
 namespace ulsp::lsp::detail {
@@ -167,15 +170,51 @@ static std::uint32_t def_at_place(const FileFacts& from, std::uint32_t def, cons
     return kNone;
 }
 
+namespace {
+
+/// What tells a definition from another of its name: how it is called as its facts say it, else how
+/// many arguments it takes, and in C and C++ of which types. Nothing where none of them does.
+struct Taken {
+    std::string_view called_with;
+    std::uint8_t least = 0;
+    std::uint8_t most = 0;
+    analysis::extract::CppTypes types = 0;
+
+    friend bool operator==(const Taken&, const Taken&) = default;
+};
+
+std::optional<Taken> taken(const FileFacts& facts, std::uint32_t def) {
+    if (const auto said = facts.called_with(def); !said.empty()) {
+        return Taken{.called_with = said};
+    }
+    const auto& arity = *facts.arity;
+    const auto at = std::ranges::lower_bound(arity.function, def);
+    if (at == arity.function.end() || *at != def) {
+        return std::nullopt;
+    }
+    const auto row = static_cast<std::size_t>(at - arity.function.begin());
+    return Taken{.called_with = {},
+                 .least = arity.least[row],
+                 .most = arity.most[row],
+                 .types = arity.types(row)};
+}
+
+} // namespace
+
+bool told_by_what_it_takes(const FileFacts& facts, std::uint32_t def) {
+    return taken(facts, def).has_value();
+}
+
 /// The definition of `in` that has the full name, the kind and the parameters of `def`, which is
 /// told from others of its name by those; kNone for none, `but` among them.
 static std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const FileFacts& in,
                                std::uint32_t but = kNone) {
     const Identity want = identity(from, def);
+    const auto takes = taken(from, def);
     for (std::uint32_t d = 0; d < in.defs.size(); ++d) {
         const Identity each = identity(in, d);
         if (d != but && each.qualified_name == want.qualified_name && each.kind == want.kind &&
-            in.called_with(d) == from.called_with(def)) {
+            taken(in, d) == takes) {
             return d;
         }
     }
@@ -184,8 +223,8 @@ static std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const F
 
 std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
     const auto placed = def_at_place(from, def, in);
-    if (from.called_with(def).empty() ||
-        (placed != kNone && in.called_with(placed) == from.called_with(def))) {
+    const auto takes = taken(from, def);
+    if (!takes || (placed != kNone && taken(in, placed) == takes)) {
         return placed;
     }
     // An overload that was typed above another has the place that this one had.

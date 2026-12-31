@@ -862,6 +862,13 @@ What a request about one place leaves out. Each answers less and nothing wrong, 
   ten shares its name and number with another of its file in spark, spring-boot and aspnetcore.
 - **C#'s `[Audit]` in a file that was never saved means the `AuditAttribute` of the workspace where it
   has one**: of two, which `using` brings which is not asked, and the rename is refused until the save.
+  In a file that was edited it is renamed where it stands as it was indexed, below the same `using`s; one
+  that was typed since stops the rename.
+- **C#: a type that is given the short name of another attribute.** `AuditAttribute` called `Trace`, beside
+  a `TraceAttribute`: `[Trace]` is an error to the compiler then, and nothing asks. The other way round,
+  `TraceAttribute` beside a `Trace`, the attribute is written whole.
+- **A label of a Python call that was typed since has no definition until the save**, `rope` in
+  `tow(rope=1)`. In a call that stands as it was indexed it has, wherever in the file that is by now.
 - **A call that only its name speaks for is in no call hierarchy until the save**: `other.moor()` on a
   value whose type no declaration spells. The jump at it offers what is called so.
 - **`codeLens` counts what the index has, by its edges**: in a buffer that is not saved, and where one
@@ -897,7 +904,9 @@ Each of these breaks the program, and nothing in the answer says so.
 - **C and C++: a macro of a header outside the workspace** whose text names a local of the function
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
-  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+  parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename. Not
+  where the file calls the function by a variable of another one, `f = total` there and `f(**opts)` here: that
+  file names neither the function nor the parameter.
 - **Ruby: a label in quotes**, `area('w': 1)`, where the parameter `w:` is renamed. Of `area(w: 1)`,
   `area(:w => 1)` and `area(w:)` each is written or asked about.
 - **Python: a class that a call makes**, `type("Small", (Shape,), {"area": area})`. Its `area` is the

@@ -22,9 +22,11 @@
 #include "lsp/rename_family.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_modules.hpp"
+#include "lsp/rename_own_file.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/rename_short.hpp"
 #include "lsp/rename_sites.hpp"
+#include "lsp/rename_taken.hpp"
 #include "lsp/rename_target.hpp"
 #include "lsp/unsaved_uses.hpp"
 #include "lsp/workspace_edit.hpp"
@@ -155,6 +157,7 @@ indexer::NameUses text_uses(Service& service, const Symbol& symbol,
     auto scan = name_scan(service, symbol, uses_named + scoped + placed.size(), stop);
     scan.again = true;
     scan.modules_told = true; // module_edits()
+    scan.short_told = true;   // add_short()
     if (!led.empty()) {
         scan.settled = [&led](std::uint32_t file, std::uint32_t) { return led.contains(file); };
     }
@@ -322,12 +325,14 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     refuse_unexplained(symbol, uses);
     refuse_accessors(symbol, family, uses);
     refuse_module_file(symbol);
+    const auto file = rename_own_file(service, places, symbol, new_name, stop);
     if (!keys.stay.contains({view->uri(), cursor.begin}) &&
         !writes(edits, view->uri(), cursor.begin)) {
         refuse_another(cursor, symbol, view->uri(), sites);
     }
     refuse_new_name(symbol, indexed_places(files, symbol, sites).places, new_name,
                     name_scan(service, symbol, 0, stop));
+    refuse_taken(service, places, renamed, family, new_name, stop);
     const auto names = new_texts(service, files, symbol, sites, new_name, stop);
     edits.reserve(edits.size() + sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {
@@ -338,13 +343,14 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                                           : written(use->rename, cursor.name, new_name).text});
     }
     add_short(service, places, symbol, family, new_name, edits, stop);
+    const EditedPlaces edited(edits);
+    const auto stay = [&](const std::string& uri, std::uint32_t begin) {
+        return keys.stay.contains({uri, begin});
+    };
     for (const Symbol& each : renamed) {
-        const auto stay = [&](const std::string& uri, std::uint32_t begin) {
-            return keys.stay.contains({uri, begin});
-        };
-        refuse_left(places, each, edits, stay, stop);
+        refuse_left(places, each, edited, stay, stop);
         for (const Symbol& twin : twins(service, each, stop)) {
-            refuse_left(places, twin, edits, stay, stop);
+            refuse_left(places, twin, edited, stay, stop);
         }
     }
     refuse_other_folders(service, renamed, stop);
@@ -358,7 +364,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                             "changed",
                             "ask again");
     }
-    return workspace_edit(service, context.out(), edits, texts);
+    return workspace_edit(service, context.out(), edits, texts, file);
 }
 
 } // namespace

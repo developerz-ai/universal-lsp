@@ -79,25 +79,31 @@
 ([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
 ; Constants of a module: `const` at its top level, exported or not. Functions
-; are functions (tags.scm) and `require` is an import. What starts at `(program ...)` is run
-; apart from the rest, and only as deep as it reaches (parse/rooted_patterns.hpp).
+; are functions (tags.scm). What starts at `(program ...)` is run apart from the rest, and only as
+; deep as it reaches (parse/rooted_patterns.hpp).
 (program [
   (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.constant)
+    (parenthesized_expression) (call_expression)]) @definition.constant)
   (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.constant))])
+    (parenthesized_expression) (call_expression)]) @definition.constant))])
+; What `require("./api")` gives is an import, by the pattern above, and no constant or variable of the
+; file. What `require(path)` gives is one, and in a TypeScript namespace it is both: `N.fs`.
 ((program [
-  (lexical_declaration "const" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.constant)
-  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.constant))])
-  (#not-eq? @_callee "require"))
+  (lexical_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+  (variable_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip)
+  (export_statement (lexical_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip))
+  (export_statement (variable_declaration (variable_declarator name: (identifier)
+    value: (call_expression function: (identifier) @_req arguments: (arguments . [(string) (template_string . (string_fragment) .)]))) @definition.skip))])
+  (#eq? @_req "require"))
 
 ; `const Square = class extends Shape { ... }` declares a class.
 (program [
@@ -185,36 +191,26 @@
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable)
+    (parenthesized_expression) (call_expression)]) @definition.variable)
   (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable)
+    (parenthesized_expression) (call_expression)]) @definition.variable)
   (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable)
   (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable))
+    (parenthesized_expression) (call_expression)]) @definition.variable))
   (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name !value) @definition.variable))
   (export_statement (variable_declaration (variable_declarator name: (identifier) @name value: [
     (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
     (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
     (binary_expression) (unary_expression) (ternary_expression) (await_expression)
-    (parenthesized_expression)]) @definition.variable))
+    (parenthesized_expression) (call_expression)]) @definition.variable))
   (export_statement (variable_declaration (variable_declarator name: (identifier) @name !value) @definition.variable))])
-((program [
-  (lexical_declaration "let" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)
-  (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable)
-  (export_statement (lexical_declaration "let" (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable))
-  (export_statement (variable_declaration (variable_declarator name: (identifier) @name
-    value: (call_expression function: (_) @_callee)) @definition.variable))])
-  (#not-eq? @_callee "require"))
 ; `const { a, b: c, ...rest } = load()`, `const [x, ...ys] = pair` at the top
 ; level: each name it binds. Those of `require("./api")` and `await import("./api")` are imports
 ; instead, by the patterns below that take them as that and no others (`@definition.skip`): not of

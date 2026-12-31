@@ -1,6 +1,7 @@
-// What `const { load } = ...` at the top level of a module declares: a name of the file, or one
-// that it imports. Each of them is one of the two, and none is neither: a declarator whose module
-// no import knows (`import(`./${name}`)`) once lost its names.
+// What `const { load } = ...` and `const all = ...` at the top level of a module declare: a name of
+// the file, or one that it imports. Each of them is one of the two, and none is neither: a
+// declarator whose module no import knows (`import(`./${name}`)`, `require(path)`) once lost its
+// names.
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -55,8 +56,28 @@ TEST_P(DestructuredModules, GiveEachNameToTheFileOrToAnImport) {
              Case{"const { a } = require('./x').b;\n", "a < "},
              Case{"const { a } = require('./x')(1);\n", "a < "},
              Case{"let { a } = await import('./x').then(pick);\n", "a < "},
+             Case{"const a = require('./x');\n", "< a"},
+             Case{"export var a = require(`./x`);\n", "< a"},
+             Case{"let a = require('./x'), b = require(path);\n", "b < a"},
+             Case{"const a = require(path);\n", "a < "},
+             Case{"export const a = require(`./x/${name}`);\n", "a < "},
+             Case{"var a = require(join(root, 'x'));\n", "a < "},
+             Case{"const a = load('./x');\n", "a < "},
          }) {
         EXPECT_EQ(names(text), wanted) << text;
+    }
+}
+
+// `N.fs` of another function is a member of the namespace, whatever gives it.
+TEST(NamespaceModules, AreItsMembersToo) {
+    for (const std::string_view language : {"typescript", "tsx"}) {
+        const auto facts =
+            test::extract(language, "namespace N { export const fs = require('fs'); }\n");
+        std::string defs;
+        for (const auto name : facts.defs.qualified_name) {
+            defs += std::string(facts.str(name)) + ";";
+        }
+        EXPECT_EQ(defs, "N;N.fs;") << language;
     }
 }
 

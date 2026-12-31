@@ -3,8 +3,9 @@
  * a suite without a test there ends (scripts/suite-shard.ts): half an hour of a build, to say what the
  * text says at once.
  *
- * SCANNED: every test file that an `ulsp_add_test` builds a suite from (scripts/lib/cmake-read.ts),
- * alone or with others that have none on Windows either.
+ * SCANNED: every source below tests/ and graph-lite/ that an `ulsp_add_test` builds a suite from
+ * (scripts/lib/cmake-read.ts), but for a suite that is not registered on Windows. One file with a test
+ * there is enough for a suite, whatever it is called.
  * Fix: say it to CMake: register the suite in `if(NOT WIN32)`, or append its word to the loop's list
  * there, and take the `#if` out of the file.
  */
@@ -18,15 +19,15 @@ import { sourceTree } from '../lib/source-tree.ts';
 export const name = 'empty-suites';
 export const describe = 'a suite has a test on Windows, or is not built there';
 
-const TEST_FILE = /_test\.(?:c|cc|cpp)$/;
+const SOURCE = /\.(?:c|cc|cpp)$/;
 const DIRECTIVE = /^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$/;
 const NAMED = /^\s*_WIN32\b/;
 const ON_WINDOWS = /^\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)\s*(?:$|\/[/*]|\|\|(?!.*&&))/;
 const OFF_WINDOWS = /^\s*!\s*defined\s*(?:\(\s*_WIN32\s*\)|_WIN32\b)\s*(?:$|\/[/*]|&&(?!.*\|\|))/;
 const TEST = /^\s*(?:TYPED_)?TEST(?:_F|_P)?\(/;
 
-/** Whether `text` has tests, and none that Windows compiles. */
-export function noneOnWindows(text: string): boolean {
+/** Whether Windows compiles a test of `text`; undefined of one that has none anywhere. */
+function testOnWindows(text: string): boolean | undefined {
   /** Of each `#if` that is open: whether Windows passes over what it is at, and over its `#else`. */
   const over: Array<{ here: boolean; behind: boolean }> = [];
   let any = false;
@@ -41,41 +42,48 @@ export function noneOnWindows(text: string): boolean {
       const taken = (word === 'else' || word === 'elif') && over.pop()?.behind === true;
       over.push({ here: taken || isNot, behind: taken || isWindows });
     } else if (TEST.test(line)) {
-      if (!over.some(({ here }) => here)) return false;
+      if (!over.some(({ here }) => here)) return true;
       any = true;
     }
   }
-  return any;
+  return any ? false : undefined;
 }
 
-const testsIn = (args: string[][]) =>
-  args.filter((words) => words.some((word) => TEST_FILE.test(word)));
+/** Whether `text` has tests, and none that Windows compiles. */
+export const noneOnWindows = (text: string): boolean => testOnWindows(text) === false;
+
+const variables = (word = ''): string[] => word.match(/\$\{\w+\}/g) ?? [];
 
 /**
- * The test files of each suite that one command adds: in a loop, one for each of its names. With
- * those that a `target_sources` of `commands` puts to it.
+ * The sources of each suite that one command adds: in a loop, one for each of its names. A source that
+ * is written with the variable of the name goes with that name, `${suite}_test.cpp`, and any other one
+ * with all of them. With those that a `target_sources` of `commands` puts to it.
  */
-function suitesOf({ args: [names = [], ...args] }: Command, commands: Command[]): string[][] {
-  const files = testsIn(args);
+function suitesOf({ args: [names = [], ...args], written }: Command, commands: Command[]) {
+  const [name, ...words] = written;
+  const loop = variables(name);
+  const goesAlong = (at: number, files: string[]) =>
+    files.length === names.length && variables(words[at]).some((each) => loop.includes(each));
   return names.map((suite, i) => [
-    ...files.flatMap((words) => (words.length === names.length ? words.slice(i, i + 1) : words)),
+    ...args.flatMap((files, at) => (goesAlong(at, files) ? files.slice(i, i + 1) : files)),
     ...commands
       .filter(({ name, args: [target] }) => name === 'target_sources' && target?.includes(suite))
-      .flatMap((more) => testsIn(more.args.slice(1)).flat()),
+      .flatMap((more) => more.args.slice(1).flat()),
   ]);
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const tree = sourceTree(root);
-  const there = new Set(tree.files('{tests,graph-lite}/**/*_test.{c,cc,cpp}'));
+  const there = new Set(tree.files('{tests,graph-lite}/**/*.{c,cc,cpp}'));
   return [...filesRead(tree)].flatMap(([list, commands]) =>
     commands
-      .filter(({ name, called }) => name === 'ulsp_add_test' && !called)
+      .filter(({ name, called, offWindows }) => name === 'ulsp_add_test' && !called && !offWindows)
       .flatMap((suite) => suitesOf(suite, commands))
       .map((files) =>
         files
+          .filter((file) => SOURCE.test(file))
           .map((file) => posix.join(posix.dirname(list), file))
-          .filter((file) => there.has(file)),
+          .filter((file) => there.has(file) && testOnWindows(tree.text(file)) !== undefined),
       )
       .filter((files) => files.length > 0 && files.every((file) => noneOnWindows(tree.text(file))))
       .map(([file = '']) => ({

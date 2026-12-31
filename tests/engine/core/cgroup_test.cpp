@@ -19,10 +19,17 @@ using ulsp::core::parse_cgroup_cpu_max;
 
 constexpr std::uint64_t mib = std::uint64_t{1} << 20;
 
-/// A line of mountinfo: the group `root` of the tree of v2 stands at `at`.
-std::string v2_mount(const std::string& root, const std::string& at = "/sys/fs/cgroup") {
-    return "37 27 0:31 " + root + " " + at +
+/// A line of mountinfo: the group `root` of the tree of v2 stands at `at`. `ids`: its own, and that
+/// of the mount it is mounted on, /sys here.
+std::string v2_mount(const std::string& root, const std::string& at = "/sys/fs/cgroup",
+                     const std::string& ids = "37 27") {
+    return ids + " 0:31 " + root + " " + at +
            " rw,nosuid shared:9 - cgroup2 cgroup2 rw,nsdelegate\n";
+}
+
+/// An empty directory in memory at `at`.
+std::string tmpfs(const std::string& ids, const std::string& at) {
+    return ids + " 0:40 / " + at + " rw - tmpfs tmpfs rw\n";
 }
 
 /// The same of the tree of v1 that has `controllers`, where a distribution mounts it.
@@ -36,7 +43,7 @@ public:
     /// This process is in `groups` (/proc/self/cgroup), and sees `mounts` beside its disk.
     Machine(const std::string& groups, const std::string& mounts) {
         put("/proc/self/cgroup", groups);
-        put("/proc/self/mountinfo", "27 1 0:23 / /sys rw - sysfs sysfs rw\n" + mounts +
+        put("/proc/self/mountinfo", "27 28 0:23 / /sys rw - sysfs sysfs rw\n" + mounts +
                                         "28 1 8:1 / / rw - ext4 /dev/sda1 rw\n");
     }
 
@@ -136,12 +143,50 @@ TEST(EngineCgroup, TheMountMayBeginAnywhereAboveTheGroup) {
 
 // Docker in Docker mounts its own tree over the one it was given: both are listed, one is seen.
 TEST(EngineCgroup, AMountThatLiesUnderAnotherSaysNothing) {
-    const Machine box("0::/tenant/job\n", v2_mount("/tenant") + v2_mount("/other"));
+    const std::string on_the_first = "40 37";
+    const Machine box("0::/tenant/job\n",
+                      v2_mount("/tenant") + v2_mount("/other", "/sys/fs/cgroup", on_the_first));
     box.put("/sys/fs/cgroup/memory.max", "1024\n");
     EXPECT_EQ(box.memory(), std::nullopt);
-    const Machine seen("0::/tenant/job\n", v2_mount("/other") + v2_mount("/tenant"));
+    const Machine seen("0::/tenant/job\n",
+                       v2_mount("/other") + v2_mount("/tenant", "/sys/fs/cgroup", on_the_first));
     seen.put("/sys/fs/cgroup/job/memory.max", "536870912\n");
     EXPECT_EQ(seen.memory(), 512 * mib);
+}
+
+// The path of a mount goes through all that is mounted above it, and may lead into another tree.
+TEST(EngineCgroup, AMountUnderADirectoryThatWasMountedOverSaysNothing) {
+    for (const std::string& over : {tmpfs("40 27", "/sys/fs"), tmpfs("40 27", "/sys")}) {
+        for (const std::string& mounts : {v2_mount("/") + over, over + v2_mount("/")}) {
+            const Machine box("0::/job\n", mounts);
+            box.put("/sys/fs/cgroup/job/memory.max", "1024\n");
+            box.put("/sys/fs/cgroup/job/cpu.max", "100000 100000\n");
+            EXPECT_EQ(box.memory(), std::nullopt) << mounts;
+            EXPECT_EQ(box.cpus(), std::nullopt) << mounts;
+        }
+    }
+    // One it stands on, one beside it, and one over "/", which no path goes through.
+    for (const std::string& beside :
+         {tmpfs("40 27", "/sys/fs"), tmpfs("40 27", "/sys/fs/cg"), tmpfs("40 28", "/")}) {
+        const std::string ids = beside.find(" /sys/fs ") == std::string::npos ? "41 27" : "41 40";
+        const Machine box("0::/job\n", beside + v2_mount("/", "/sys/fs/cgroup", ids));
+        box.put("/sys/fs/cgroup/job/memory.max", "536870912\n");
+        EXPECT_EQ(box.memory(), 512 * mib) << beside;
+    }
+}
+
+TEST(EngineCgroup, AGroupThatAnotherIsMountedOverSaysNothing) {
+    const Machine box("0::/tenant/job/part\n",
+                      v2_mount("/") + v2_mount("/other", "/sys/fs/cgroup/tenant/job", "40 37"));
+    box.put("/sys/fs/cgroup/tenant/cpu.max", "400000 100000\n");
+    box.put("/sys/fs/cgroup/tenant/job/cpu.max", "100000 100000\n");
+    box.put("/sys/fs/cgroup/tenant/job/part/cpu.max", "200000 100000\n");
+    EXPECT_EQ(box.cpus(), 4U) << "what is above it still holds";
+    const Machine own("0::/tenant/job\n",
+                      v2_mount("/") +
+                          v2_mount("/tenant/job", "/sys/fs/cgroup/tenant/job", "40 37"));
+    own.put("/sys/fs/cgroup/tenant/job/cpu.max", "100000 100000\n");
+    EXPECT_EQ(own.cpus(), 1U) << "its own group, by another mount";
 }
 
 #if !defined(_WIN32) // which has no groups, nor a directory whose name ends in a space
@@ -205,6 +250,25 @@ TEST(EngineCgroup, NoLimitOfV1IsNone) {
     EXPECT_EQ(box.memory(), 2048 * mib) << "but the group above has one";
 }
 
+// The limit is of a group above it, which is not mounted: the kernel says it of each group below
+// too.
+TEST(EngineCgroup, ALimitOfV1AboveWhatIsMountedHolds) {
+    const Machine box("9:memory:/tenant/job\n", v1_mount("/tenant/job", "memory"));
+    box.put("/sys/fs/cgroup/memory/memory.limit_in_bytes", "9223372036854771712\n");
+    const auto stat = [](const std::string& limit) {
+        return "cache 4096\nhierarchical_memory_limit " + limit +
+               "\nhierarchical_memsw_limit 1024\ntotal_cache 4096\n";
+    };
+    box.put("/sys/fs/cgroup/memory/memory.stat", stat("9223372036854771712"));
+    EXPECT_EQ(box.memory(), std::nullopt);
+    box.put("/sys/fs/cgroup/memory/memory.stat", stat("536870912"));
+    EXPECT_EQ(box.memory(), 512 * mib);
+    box.put("/sys/fs/cgroup/memory/memory.limit_in_bytes", "268435456\n");
+    EXPECT_EQ(box.memory(), 256 * mib) << "the kernel's own least one, read at another moment";
+    box.put("/sys/fs/cgroup/memory/memory.stat", stat("1g"));
+    EXPECT_THROW((void)box.memory(), ConfigError);
+}
+
 // systemd's hybrid: the tree of v2 is there, and has neither controller.
 TEST(EngineCgroup, TheControllersOfV1AreFoundBesideATreeOfV2) {
     const Machine box("9:memory:/job\n0::/job\n",
@@ -215,7 +279,7 @@ TEST(EngineCgroup, TheControllersOfV1AreFoundBesideATreeOfV2) {
 }
 
 TEST(EngineCgroup, AMountPointMayHaveASpace) {
-    const Machine box("0::/my job\n", v2_mount("/my\\040job", "/run/my\\040groups"));
+    const Machine box("0::/my job\n", v2_mount("/my\\040job", "/run/my\\040groups", "37 28"));
     box.put("/run/my groups/memory.max", "536870912\n");
     EXPECT_EQ(box.memory(), 512 * mib);
 }

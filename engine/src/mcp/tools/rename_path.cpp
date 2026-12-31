@@ -94,9 +94,8 @@ std::optional<render::Frame> closed(const ToolEnv& env, const std::optional<std:
     return std::nullopt;
 }
 
-} // namespace
-
-std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& asked) {
+std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& asked,
+                                          LeftStagings& left) {
     if (asked.from.starts_with('#')) {
         return std::nullopt;
     }
@@ -125,6 +124,10 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
             return refused;
         }
     }
+    left.look_beside(*from);
+    if (to) {
+        left.look_beside(*to);
+    }
     if (!file && !directory) {
         if (asked.apply && to) {
             const auto now =
@@ -132,6 +135,11 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
             if (auto ended = end_stopped_call(env, *from, now)) {
                 return ended;
             }
+        }
+        if (const auto aside = left.that_has(*from); !aside.empty()) {
+            return move_refused(*from + " is out of its place: a call that was stopped has it in " +
+                                    aside,
+                                "the same call with apply goes on from there, or puts it back");
         }
         if (!slashed && kind == fs::file_type::not_found) {
             return std::nullopt; // a symbol's name, as `src/a.ts:open` is
@@ -185,7 +193,18 @@ std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& a
         f.next.push_back(again.with("new_name", render::quote(*to + "/")));
         return f;
     }
-    return move_path(env, asked, *from, *to);
+    return move_path(env, asked, *from, *to, left);
+}
+
+} // namespace
+
+std::optional<render::Frame> rename_path(const ToolEnv& env, const PathRename& asked) {
+    LeftStagings left(env);
+    auto f = path_renamed(env, asked, left);
+    if (f) {
+        left.tell(*f);
+    }
+    return f;
 }
 
 } // namespace ulsp::mcp::detail

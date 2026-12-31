@@ -160,6 +160,19 @@ Target target_of(const fs::path& root, const FileMove& move) {
                                  "remove it if it is not needed, settle, then make the same call");
         }
     }
+    if (const auto as_put = is_as_it_was_put(move.to)) {
+        const auto old = core::path_beneath(root, move.from);
+        return *as_put ? blocked(name + " is there already: a call that was stopped has put it "
+                                        "there, and nobody has written to it since",
+                                 "remove it, for " + old +
+                                     " is still there and is what moves; settle, then make the "
+                                     "same call")
+                       : blocked(name + " is there already: a call that was stopped has put it "
+                                        "there, and it was saved since",
+                                 "take over into " + old +
+                                     " what is new in it, remove it, "
+                                     "settle, then make the same call");
+    }
     return blocked(name + " is there already, and nothing is overwritten",
                    "name another path, or move what is there away first");
 }

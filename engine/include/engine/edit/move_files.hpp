@@ -121,6 +121,16 @@ Resumed finish_move(const std::filesystem::path& root, const std::filesystem::pa
 /// Whether `name` is that of a directory in which an edit is staged: no part of the workspace.
 bool is_staging(const std::filesystem::path& name);
 
+/// Those of `stagings`, such directories below `root`, that a call which is not at work any more
+/// had made and that clear_stopped() would leave with something in them: it may be the only copy of
+/// a save. Nothing is removed.
+std::vector<std::filesystem::path> left_by_stopped(const std::filesystem::path& root,
+                                                   std::span<const std::filesystem::path> stagings);
+
+/// Where the file belongs that such a call has out of its place in `staging`: finish_move() puts it
+/// there again, or removes it for the new one. nullopt: that is not what `staging` is for.
+std::optional<std::filesystem::path> out_of_its_place(const std::filesystem::path& staging);
+
 /// Removes those of `stagings`, such directories below `root`, that a call which is not at work any
 /// more had made, and in which nothing is but what it had replaced or was to write: by the record
 /// that is in the name of each, and only while the file it is of is there with one of the two

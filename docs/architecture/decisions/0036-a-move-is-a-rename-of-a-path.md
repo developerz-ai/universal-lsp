@@ -137,6 +137,12 @@ there, `o` until it is put back or proven. A move that could not take an old nam
 somebody has open), or stopped with importers that could not go back, leaves `n` on purpose, for the same
 call to go on by.
 
+What stays is named by every answer to a `rename` of a path there, one that refuses and one that only shows
+the plan too (`LeftStagings`): a call that was killed right behind a swap has the last save of an importer
+in `w`, and if `F` is edited then, the same call finds its own `T` in the way and does not go on. So the
+refusal says whose `T` is, by `n`, and whether somebody wrote to it since. A preview says of an `F` that is
+in `o` where it is, not that there is none.
+
 Two things are weaker on Windows. `ReplaceFileW`, by which an importer gets its text, is no single step
 inside: killed there, `I` may be in `w` alone, which stays, and is named. And where a path has no room for the
 record (247 characters), the directory has none: what a kill leaves in it stays, and a new file with

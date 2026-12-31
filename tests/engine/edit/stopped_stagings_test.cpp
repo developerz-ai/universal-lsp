@@ -96,6 +96,32 @@ TEST_F(EngineStoppedStagings, WhatNoRecordIsOfStays) {
     EXPECT_EQ(slurp(at(two + "/notes.txt")), kOld);
 }
 
+// What an answer names that writes nothing: neither what the next call removes by itself, nor what
+// is only a record.
+TEST_F(EngineStoppedStagings, WhatMayBeTheOnlyCopyIsKnownWithoutRemovingAnything) {
+    const FileMove move = util().front();
+    const auto save = staging_name('w', kOld, kNew, "main.ts");
+    const auto replaced = staging_name('w', kOld, kNew + "\n", "main.ts");
+    const auto placed = "lib/" + staging_name('n', *move.before, *move.after, "util.ts");
+    const auto aside = staging_name('o', "x", "x", "gone.ts");
+    dir_.write(save + "/main.ts", "saved\n");
+    dir_.write(replaced + "/main.ts", kOld);
+    dir_.write("lib/util.ts", *move.after);
+    fs::create_directories(at(placed));
+    dir_.write(aside + "/gone.ts", "x");
+    dir_.write(".ulsp-tmp-notes/draft", "mine");
+    fs::create_directories(at(".ulsp-tmp-empty"));
+    const std::vector<fs::path> all{at(save),  at(replaced),          at(placed),
+                                    at(aside), at(".ulsp-tmp-notes"), at(".ulsp-tmp-empty")};
+    EXPECT_EQ(ulsp::edit::left_by_stopped(dir_.path(), all),
+              (std::vector<fs::path>{at(save), at(aside), at(".ulsp-tmp-notes")}));
+    for (const auto& each : all) {
+        EXPECT_TRUE(fs::exists(each)) << each;
+        EXPECT_EQ(ulsp::edit::out_of_its_place(each),
+                  each == at(aside) ? std::optional(at("gone.ts")) : std::nullopt);
+    }
+}
+
 // The text of the move begins with that of the draft.
 TEST_F(EngineStoppedStagings, ADirectoryOfSomebodysWithOurPrefix) {
     dir_.write("lib/.ulsp-tmp-notes/draft", "import '");

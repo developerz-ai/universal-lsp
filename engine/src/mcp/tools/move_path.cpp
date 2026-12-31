@@ -46,8 +46,10 @@ std::string listed(const std::string& what, std::size_t count, const auto& line)
 
 class PathMove {
 public:
-    PathMove(const ToolEnv& env, const PathRename& asked, std::string from, std::string to)
-        : env_(env), snap_(*env.snap), asked_(asked), move_{std::move(from), std::move(to)} {
+    PathMove(const ToolEnv& env, const PathRename& asked, std::string from, std::string to,
+             LeftStagings& left)
+        : env_(env), snap_(*env.snap), asked_(asked), move_{std::move(from), std::move(to)},
+          left_(left) {
         request_.tool = "rename";
         request_.target = move_.from + " → " + move_.to;
         request_.apply = asked.apply;
@@ -168,6 +170,7 @@ private:
             .expired = [&] { return env_.deadline.passed(); },
             .enough_told = half_the_time(env_)};
         plan_ = edit::plan_move(snap_, env_.root, request, sources);
+        std::ranges::for_each(plan_.stagings, [&](const auto& path) { left_.add(path); });
         if (plan_.drifted) {
             return false; // `f` says so
         }
@@ -356,14 +359,6 @@ private:
             "that has the old one open goes on writing to that",
             done.copied.size(),
             [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
-        std::vector<fs::path> stagings;
-        stagings.reserve(plan_.stagings.size());
-        for (const auto& path : plan_.stagings) {
-            stagings.push_back(on_disk(path));
-        }
-        const auto stopped = edit::clear_stopped(env_.root, stagings);
-        list("left by a call that was stopped: look what is in it, then remove it", stopped.size(),
-             [&](std::size_t i) { return below_root(env_, stopped[i]) + "/"; });
     }
 
     /// An apply that did not get to its end, with what was and what was not done.
@@ -406,6 +401,7 @@ private:
     const indexer::IndexSnapshot& snap_;
     const PathRename& asked_;
     edit::PathMove move_;
+    LeftStagings& left_;
     WriteRequest request_;
     CarriedFiles carried_;
     edit::MovePlan plan_;
@@ -415,8 +411,8 @@ private:
 } // namespace
 
 render::Frame move_path(const ToolEnv& env, const PathRename& asked, std::string from,
-                        std::string to) {
-    return PathMove(env, asked, std::move(from), std::move(to)).run();
+                        std::string to, LeftStagings& left) {
+    return PathMove(env, asked, std::move(from), std::move(to), left).run();
 }
 
 } // namespace ulsp::mcp::detail

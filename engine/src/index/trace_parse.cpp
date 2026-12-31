@@ -166,6 +166,28 @@ std::optional<TraceFrame> asan_frame(std::string_view line) {
     return std::nullopt;
 }
 
+/// gdb's `#1  open (n=1) at till.c:4` and PHP's `#1 till.php(4): open()`: what stands before the
+/// path is no folder of it, though a path may have blanks and brackets. Not ASan's, which has
+/// nothing but a blank between the two (asan_frame).
+std::optional<TraceFrame> numbered_frame(std::string_view line) {
+    constexpr auto missing = std::string_view::npos;
+    const auto first = line.find_first_not_of(" \t");
+    const auto end = first == missing || line[first] != '#'
+                         ? missing
+                         : line.find_first_not_of("0123456789", first + 1);
+    if (end == missing || end == first + 1 || line[end] != ' ') {
+        return std::nullopt;
+    }
+    constexpr std::string_view at = ") at ";
+    if (const auto behind = line.rfind(at); behind != missing) {
+        if (auto frame = location_frame(line.substr(behind + at.size()))) {
+            return frame;
+        }
+    }
+    const auto rest = line.substr(std::min(line.find_first_not_of(' ', end), line.size()));
+    return rest.starts_with("0x") ? std::nullopt : location_frame(rest);
+}
+
 bool v8_location(std::string_view line, std::string_view path) {
     const auto first = line.find_first_not_of(" \t");
     const auto dot = path.rfind('.');
@@ -376,6 +398,9 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
             line.remove_suffix(1);
         }
         auto frame = python_frame(line);
+        if (!frame) {
+            frame = numbered_frame(line);
+        }
         if (!frame) {
             frame = asan_frame(line);
         }

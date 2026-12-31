@@ -26,8 +26,8 @@ bool only_spells(const QueryEdge& e) {
 
 AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                            const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask)
-    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests),
-      starts_(starts), ask_(ask), uses_(snap), names_(snap), made_(snap, starts, names_),
+    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), tests_(tests), starts_(starts), ask_(ask),
+      uses_(snap), names_(snap), made_(snap, starts, names_),
       disk_{.root = root, .expired = ask.expired}, shapes_(snap, disk_, time_),
       seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
       proven_(g_.size(), false), in_program_(g_.size(), false),
@@ -309,7 +309,7 @@ bool AffectedWalk::read_names() {
 
 void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
                         const std::function<bool(std::uint32_t, std::uint32_t)>& settled) {
-    const NameScan scan{.root = root_,
+    const NameScan scan{.root = disk_.root,
                         .limit = most_uses,
                         .threads = ask_.threads,
                         .expired = ask_.expired,
@@ -360,7 +360,7 @@ void AffectedWalk::used_at(std::uint32_t node, const std::vector<NameUse>& place
 /// Each file with an element in it may be one that the compiler has `node` called for.
 void AffectedWalk::run_by_jsx(std::uint32_t node) {
     if (!jsx_) {
-        jsx_ = files_with_jsx(snap_, root_, ask_.expired);
+        jsx_ = files_with_jsx(snap_, disk_.root, ask_.expired);
     }
     for (const auto file : *jsx_) {
         used_by(node, snap_.file_node(file), seen_[node]);
@@ -391,7 +391,7 @@ std::optional<bool> AffectedWalk::leaves(std::uint32_t file) const {
         }
     }
     const auto uses = unexplained_uses(snap_, members,
-                                       {.root = root_,
+                                       {.root = disk_.root,
                                         .limit = most_uses,
                                         .threads = ask_.threads,
                                         .expired = ask_.expired,

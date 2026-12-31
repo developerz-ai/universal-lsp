@@ -100,12 +100,13 @@ TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
 // "Nothing indexed uses the changed file" was said when the time was over before anybody looked.
 TEST_F(ChangedSeeds, ThatNothingUsesAFileIsNotSaidOfALookThatWasCut) {
     const auto file = *snap_->file_index("app/pool.py");
+    const auto root = repo();
     const indexer::TestFiles tests(*snap_);
     indexer::ProgramStarts starts(*snap_);
     for (const bool late : {false, true}) {
         indexer::AffectedAsk ask;
         ask.expired = [late] { return late; };
-        indexer::AffectedWalk walk(*snap_, repo(), tests, starts, ask);
+        indexer::AffectedWalk walk(*snap_, root, tests, starts, ask);
         for (const auto row : indexer::resolve_symbol(*snap_, "Pool.grow")) {
             walk.start(snap_->row_node(row));
         }

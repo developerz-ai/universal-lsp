@@ -89,6 +89,38 @@ INSTANTIATE_TEST_SUITE_P(
         door("the class's own", "", "export function go() { return Door.open(); }\n", "go",
              "Door.open")));
 
+/// Till has a `make` and a `wrap` on each side, with nothing between the two: no signatures of one
+/// function. What `wrap` gives this file alone tells, for another it is a T.
+EdgeCase beside(const char* what, const std::string& body, const std::string& to,
+                const std::string& expected = "certain") {
+    return {what,
+            {{"a.ts", "class Row { run() {} }\nclass Desk { run() {} }\nclass Till {\n"
+                      "  static wrap<T>(at: T): T[] { return [at]; }\n"
+                      "  wrap<T>(at: T): T { return at; }\n"
+                      "  static make(): Row { return new Row(); }\n"
+                      "  make(): Desk { return new Desk(); }\n"
+                      "  static find(at: string): Row;\n  static find(at: number): Desk;\n"
+                      "  static find(at: any): any { return at; }\n"
+                      "  find(at: string): Desk { return new Desk(); }\n}\n"
+                      "function go(till: Till) { " +
+                          body + " }\n"}},
+            "a.ts:go",
+            "a.ts:" + to + ".run",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    WithTheOtherSideBesideIt, MemberSides,
+    ::testing::Values(beside("an object's", "till.wrap(new Desk()).run();", "Desk"),
+                      beside("and not the other class", "till.wrap(new Desk()).run();", "Row",
+                             "none"),
+                      beside("the class's", "Till.wrap(new Row())[0].run();", "Row"),
+                      beside("what each says it gives", "till.make().run();", "Desk"),
+                      beside("what each says it gives, of the class", "Till.make().run();", "Row"),
+                      beside("beside several of the class", "till.find('a').run();", "Desk"),
+                      beside("one of several of the class", "Till.find('a').run();", "Row"),
+                      beside("another of them", "Till.find(1).run();", "Desk")));
+
 /// Gate has an `open` of its instances alone and Yard, which extends it, a `shut` of its own alone:
 /// where the side that is asked for has none, the other one's may be meant.
 EdgeCase alone(const char* what, const std::string& inside, const std::string& below,

@@ -364,7 +364,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }
     // Rust's `Till { run }` has the name in a node of its own.
-    const bool shorthand = contains_any(type, {"shorthand"}) || contains_any(above, {"shorthand"});
+    const bool shorthand = contains_any(type, {"shorthand"}) ||
+                           contains_any(above, {"shorthand"}) ||
+                           (above == "token_tree" && shorthand_in_a_macro(text_, node));
     if (!shorthand && (contains_any(type, {"property_"
                                            "identifier",
                                            "field_identifier", "hash_key"}) ||

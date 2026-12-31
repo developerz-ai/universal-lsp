@@ -7,6 +7,8 @@
 #include "index/name_syntax.hpp"
 #include "index/workspace_words.hpp"
 
+#include <algorithm>
+
 namespace ulsp::indexer {
 
 using analysis::parse::field;
@@ -96,6 +98,23 @@ bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t le
     const bool opens = code.back() == '{' || code.back() == ',' || code.ends_with("*/") ||
                        line.find("//") != std::string_view::npos;
     return opens && std::string_view("},=/").find(text[after]) != std::string_view::npos;
+}
+
+bool shorthand_in_a_macro(std::string_view text, TSNode name) {
+    const TSNode braces = parent_of(name);
+    if (type_of(name) != "identifier" || type_of(braces) != "token_tree" ||
+        type_of(ts_node_child(braces, 0)) != "{") {
+        return false;
+    }
+    const TSNode literal = ts_node_prev_sibling(braces);
+    const auto type = node_text(literal, text);
+    const auto low = [](char c) { return c >= 'a' && c <= 'z'; };
+    const auto before = beside(name, ts_node_prev_sibling);
+    const auto after = beside(name, ts_node_next_sibling);
+    // `if n == MOST { w }` is a block.
+    return type_of(literal) == "identifier" && type.front() >= 'A' && type.front() <= 'Z' &&
+           (type.size() == 1 || std::ranges::any_of(type, low)) &&
+           (before == "{" || before == ",") && (after == "}" || after == ",");
 }
 
 std::optional<std::string_view> given_bare(std::string_view text, TSNode name,

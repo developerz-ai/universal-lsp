@@ -61,6 +61,10 @@ std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
 /// tells then.
 bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length);
 
+/// Rust: whether `name` is one among what a macro is given, `vec![Till { run }]`, for which the
+/// grammar has no node: the extraction reads the same (rust_token_refs).
+bool shorthand_in_a_macro(std::string_view text, TSNode name);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
 bool projected(TSNode name);

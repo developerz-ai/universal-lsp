@@ -2,6 +2,7 @@
 // read for it is told, never passed over.
 #include "analysis/parse/time_limit.hpp"
 #include "index/taken_names.hpp"
+#include "index/type_scopes.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -97,6 +98,23 @@ TEST_F(TakenNames, AFileThatTakesTooLongIsNamed) {
     });
     const auto found = taken({.root = repo()});
     EXPECT_EQ(unread(found), (Lines{"b.py", "c.py"}));
+}
+
+// What the base has that is past those looked for nobody can say, as of one that is not here.
+TEST_F(TakenNames, ATypeOfMoreBasesThanAreLookedForIsOpenEnded) {
+    std::string text = "from lib import Base\n\n\nclass C0(Base):\n    pass\n\n\n"
+                       "class D0:\n    pass\n";
+    for (int i = 1; i <= 70; ++i) {
+        text += "\n\nclass C" + std::to_string(i) + "(C" + std::to_string(i - 1) + "):\n    pass\n";
+    }
+    load({{"a.py", text + "\n\nclass D1(D0):\n    pass\n"}});
+    indexer::TypeScopes scopes(*snap_);
+    const auto open = [&](const std::string& type) {
+        return scopes.open_ended(snap_->graph().canonical(node(type)));
+    };
+    EXPECT_FALSE(open("D1"));
+    EXPECT_TRUE(open("C1"));
+    EXPECT_TRUE(open("C70"));
 }
 
 } // namespace

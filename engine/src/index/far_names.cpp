@@ -319,7 +319,10 @@ void FarNames::add_members(Row row, Row in, Regions& out) {
     }
     const bool proven = t.language(row) != "kotlin" || (modifiers & modifier::receiver) == 0;
     add_openings(in, proven, out);
-    if (type || t.language(in) == "ruby") { // a module, that its methods are taken from
+    const bool handed_down =
+        facts_of(row).defs.visibility[snap_.row_def(row)] != Visibility::private_ ||
+        !enforces_private(t.language(row));
+    if ((type && handed_down) || t.language(in) == "ruby") { // a module: its methods are taken
         const auto& g = snap_.graph();
         for (const auto node : scopes_.below(g.canonical(snap_.row_node(in)))) {
             add_openings(g.ref(node).row, proven, out);

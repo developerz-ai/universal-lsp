@@ -19,6 +19,7 @@ namespace ulsp::indexer {
 using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::parse::node_text;
+using analysis::parse::type_of;
 using syntax::becomes_module;
 using syntax::field;
 using syntax::handed_out;
@@ -169,6 +170,33 @@ bool NameSyntax::may_hand_out(std::uint32_t begin, std::uint32_t end) {
     const bool lua = speech(language_.id()) == speech("lua"); // `{ a = 1; open = 2 }`
     return code != 0 && (lua || text_[code - 1] != ';') &&
            std::string_view("()=+-|&?<>!~^%").find(text_[code - 1]) == std::string_view::npos;
+}
+
+std::optional<std::uint32_t> NameSyntax::key_beside(std::string_view name, std::uint32_t at) {
+    const Tree* tree = covering(at);
+    if (tree == nullptr || !tree->tree || !is_script(tree->language->id())) {
+        return std::nullopt;
+    }
+    TSNode own = analysis::parse::parent_of(
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), at, at + 1));
+    if (!ts_node_is_null(own) && type_of(own) == "string") { // `{ 'load'() {} }`
+        own = analysis::parse::parent_of(own);
+    }
+    const TSNode object = ts_node_is_null(own) ? own : analysis::parse::parent_of(own);
+    if (ts_node_is_null(object) || type_of(object) != "object") {
+        return std::nullopt;
+    }
+    for (const TSNode each : analysis::parse::named_children(object)) {
+        const auto type = type_of(each);
+        const TSNode key = type == "pair"                ? field(each, "key")
+                           : type == "method_definition" ? field(each, "name")
+                                                         : each; // `{ load() {}, fetch }`
+        if (!ts_node_is_null(key) && !ts_node_eq(each, own) &&
+            unquoted(node_text(key, text_)) == name) {
+            return ts_node_start_byte(key);
+        }
+    }
+    return std::nullopt;
 }
 
 std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t end) {

@@ -44,7 +44,7 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
             crowded = crowded || count > kMostGuards;
             for (std::size_t i = 0; i < count && !crowded; ++i) {
                 const auto guard = told->second[i];
-                if (!concerns(guard, receiver, {target->file, owner})) {
+                if (!concerns(guard, ref, receiver, {target->file, owner})) {
                     continue;
                 }
                 for (const auto other : in_.member_of(guard.type, name, context, 0)) {
@@ -90,7 +90,7 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
         const auto& facts = there.surface();
         if (checked) {
             if (extract::names_type(facts.defs.kind[target.def])) {
-                add(scope, {.type = target, .object = {}});
+                add(scope, {.type = target, .object = {}, .variable = {}});
                 continue;
             }
             // `declare const OpenDesk: { new (): OpenDesk }`: the interface beside it.
@@ -98,7 +98,7 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
             const auto whole = receiver.empty() ? std::string(name)
                                                 : std::string(receiver).append(".").append(name);
             for (const auto type : in_.types_named(whole, scope).targets) {
-                add(scope, {.type = type, .object = {}});
+                add(scope, {.type = type, .object = {}, .variable = {}});
             }
             continue;
         }
@@ -110,13 +110,14 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
         const bool of_this = said.starts_with(extract::kTellsOfThis);
         said.remove_prefix(of_this ? extract::kTellsOfThis.size() : 0);
         const auto object = of_this && receiver != kExpression ? receiver : std::string_view{};
+        const auto held = object.empty() ? std::nullopt : variable(ref, object);
         Lookup in(in_.ws_, target.file, facts, in_.consulted_, in_.stems_);
         while (!said.empty()) {
             const auto name = said.substr(0, said.find(','));
             said.remove_prefix(std::min(name.size() + 1, said.size()));
             for (const auto type : in.types_named(name, target.def).targets) {
                 if (type.def != extract::kNone) {
-                    add(scope, {.type = type, .object = object});
+                    add(scope, {.type = type, .object = object, .variable = held});
                 }
             }
         }
@@ -130,9 +131,33 @@ void TypeGuards::add(std::uint32_t scope, const Guard& guard) {
     }
 }
 
-bool TypeGuards::concerns(const Guard& guard, std::string_view receiver, SymRef owner) {
+std::optional<TypeGuards::Variable> TypeGuards::variable(std::uint32_t ref,
+                                                         std::string_view receiver) const {
+    const auto& facts = in_.facts_;
+    const auto name = in_.ws_.strings.find(receiver.substr(0, receiver.find_first_of(".?![(")));
+    if (!name) {
+        return std::nullopt;
+    }
+    const auto enclosing = facts.refs.enclosing[ref];
+    const auto seen = facts.binding_at(in_.bindings_around(*name, enclosing), enclosing,
+                                       facts.refs.range[ref].bytes.begin);
+    if (!seen.row) {
+        return std::nullopt;
+    }
+    const auto& bindings = facts.bindings;
+    return Variable{.scope = bindings.scope[*seen.row],
+                    .region =
+                        bindings.region.empty() ? extract::Span{} : bindings.region[*seen.row]};
+}
+
+bool TypeGuards::concerns(const Guard& guard, std::uint32_t ref, std::string_view receiver,
+                          SymRef owner) {
     if (!guard.object.empty() && receiver != kExpression) {
-        return guard.object == receiver;
+        if (guard.object != receiver) {
+            return false;
+        }
+        const auto held = guard.variable ? variable(ref, receiver) : std::nullopt;
+        return !held || held == guard.variable;
     }
     return built_on(guard.type, owner, built_[{owner.file, owner.def}]);
 }

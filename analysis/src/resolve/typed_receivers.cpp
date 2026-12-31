@@ -132,6 +132,9 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
         const bool extension =
             self_.language == "kotlin" && to.def != extract::kNone &&
             (rec(to.file).surface().defs.modifiers[to.def] & extract::modifier::receiver) != 0;
+        if (self_.language == "csharp" && namesake_inherits(to, name, context)) {
+            o.demote();
+        }
         return extension ? Outcome{} : o; // KotlinLookup::on_value asks more
     }
     return {};

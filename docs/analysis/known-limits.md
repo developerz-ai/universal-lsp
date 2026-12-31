@@ -767,9 +767,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **C#: `Till` and `Till<T>` are told apart behind a `:` alone.** No fact says how many types a name is
   given. `class Till<T> : Till` is built on the other one, for no class is its own base; where a third
   is in view, `Till<K, V>`, that base is a guess, whichever is nearer. What is called on it is certain
-  where one of them alone has it, and wrong where the third inherits it from a library. In
-  aspnetcore seven generic classes are built on another generic one of their name, beside a plain one,
-  and none of those plain ones declares a member. Elsewhere a `Till` is the nearest one, by its file or
+  where one of them alone has it and none of the others may inherit it. Where the third is a library's,
+  which nothing here shows, the plain one of this workspace is taken for it, wrongly. Elsewhere a `Till` is the nearest one, by its file or
   its project: in the body of `Till<T>`, and in a file or a project with a `Till<T>` alone, it is taken
   for that, wrongly. Where both are as near it is a guess at each. Pinned: `BuiltOnANamesake`, `NamesakeBases`, `resolve_namesake_classes_test.cpp`.
 - **Swift outside of a package.** Where no `Package.swift` says which files are one module, as in a

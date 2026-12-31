@@ -314,16 +314,22 @@ TEST(NamesakeBases, PinnedTheNameInTheBodyOfTheClassIsTakenForIt) {
               "certain");
 }
 
-// Known limit, and wrong: `Open` is one of the library, which the base that is meant inherits.
-TEST(NamesakeBases, PinnedWhatTheThirdOneInheritsIsNotSeen) {
-    EXPECT_EQ(test::edge({"",
-                          {{"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo +
-                                           "class Desk<K, V> : Lib.Base { }\n"},
-                           {"Desk.cs", kDesk}},
-                          "Heir.cs:Desk.Go",
-                          "Desk.cs:Desk.Open",
-                          ""}),
-              "certain");
+// `Open` is one of the library, or of `Till`, which the base that is meant inherits: what the plain
+// `Desk` declares is a guess then.
+TEST(NamesakeBases, WhatTheThirdOneInheritsMayBeMeant) {
+    const auto open = [](const std::string& third) {
+        return test::edge({"",
+                           {{"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + third},
+                            {"Till.cs", "class Till " + kOpen + "class Lamp { }\n"},
+                            {"Desk.cs", kDesk}},
+                           "Heir.cs:Desk.Go",
+                           "Desk.cs:Desk.Open",
+                           ""});
+    };
+    EXPECT_EQ(open("class Desk<K, V> : Lib.Base { }\n"), "candidate");
+    EXPECT_EQ(open("class Desk<K, V> : Till { }\n"), "candidate");
+    EXPECT_EQ(open("class Desk<K, V> : Lamp { }\n"), "certain");
+    EXPECT_EQ(open("class Desk<K, V> : Desk { }\n"), "certain");
 }
 
 class NamesakeSaves : public ::testing::TestWithParam<test::Save> {};
@@ -343,6 +349,18 @@ INSTANTIATE_TEST_SUITE_P(
         test::Save{"a third comes, with a method of the name",
                    {{"Desk.cs", kDesk}, {"DeskOfT.cs", kDeskOf}},
                    {{"DeskOfTwo.cs", "public class Desk<K, V> " + kOpen}}},
+        test::Save{"a third is built on a library's",
+                   {{"Desk.cs", kDesk},
+                    {"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + "class Desk<K, V> { }\n"}},
+                   {{"Heir.cs",
+                     "class Desk<T> : Desk<T, int> " + kGo + "class Desk<K, V> : Lib.Base { }\n"}}},
+        test::Save{
+            "what a third is built on has the method",
+            {{"Desk.cs", kDesk},
+             {"Till.cs", "class Till { }\n"},
+             {"Third.cs", "class Desk<K, V> : Till { }\n"},
+             {"Heir.cs", "class Desk<T> : Desk<T, int> " + kGo + "class Desk<A, B, C> { }\n"}},
+            {{"Till.cs", "class Till " + kOpen}}},
         test::Save{"a third goes",
                    {{"Desk.cs", kDesk},
                     {"DeskOfT.cs", kDeskOf},

@@ -231,9 +231,8 @@ private:
     /// given, gets them (a cap and one past it).
     bool kotlin_extensions(std::string_view type, std::uint32_t enclosing, std::string_view name,
                            std::vector<SymRef>* out);
-    /// The extensions `name` written on exactly `owner` (their receiver proven where each is
-    /// written); a Kotlin class's member table holds them beside its members. nullopt: more of
-    /// that receiver's name than one reference may look through.
+    /// The extensions `name` written on exactly `owner`, as is proven where each is: for Kotlin
+    /// members beside its own. nullopt: more of that name than one reference may look through.
     std::optional<std::vector<SymRef>> receiver_members(SymRef owner, std::string_view name,
                                                         extract::RefContext context);
     /// The class extension `def` of this file is written on (Defs::receiver), proven.
@@ -244,12 +243,13 @@ private:
     Outcome csharp_extensions(Outcome members, SymRef cls, graph::Provenance certain,
                               std::string_view name, extract::RefContext context,
                               std::uint32_t enclosing);
-    /// C#: extension `e` may be called at `enclosing`: accessible there, its namespace around it,
-    /// under a using, or under a global using of every project that compiles this file (yes), or of
-    /// one that may (maybe; csharp_projects.hpp); and its assembly seen here (csharp_sees).
+    /// C#: whether extension `e` may be called at `enclosing`: it is accessible, its assembly is
+    /// seen, and its namespace is in scope, by a using of each project that compiles this file.
     Reach csharp_in_scope(SymRef e, std::uint32_t enclosing);
     /// What `class Till : Till` is built on, never itself (proven_bases.cpp); nullopt: any other.
     std::optional<Outcome> namesake(std::string_view of, std::string_view base, std::uint32_t cls);
+    /// C#: a type called like that of `member` may inherit another one: `Till<T>` beside `Till`.
+    bool namesake_inherits(SymRef member, std::string_view name, extract::RefContext context);
     /// C#: the types of the name a global using of this file's project shows.
     Outcome csharp_project_type(Sid name, extract::RefContext context, std::uint32_t enclosing);
     /// Namespace `space` in scope at `enclosing`; the global-using part cached per batch.

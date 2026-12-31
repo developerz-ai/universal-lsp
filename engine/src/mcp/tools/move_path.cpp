@@ -257,6 +257,11 @@ private:
             audit(env_, request_, "refused");
             return false;
         }
+        for (const auto& each : carried_.directories) { // one with no file in it goes too
+            writes.push_back(core::path_beneath(env_.root, each.from) + "/\n" +
+                             core::path_beneath(env_.root, each.to));
+        }
+        writes.emplace_back(merges_ ? "into one that is there" : "");
         std::vector<edit::Replacement> replacements;
         std::vector<std::string> paths;
         for (const auto& [file, its] : edited) {

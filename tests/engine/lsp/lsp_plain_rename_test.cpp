@@ -55,5 +55,25 @@ TEST_F(LspPlainRename, OfAMethodOfRubyToAnotherQuestion) {
     }
 }
 
+// The declaration is in a header that is read as C. "From the definition itself" was no help to who
+// took that for the definition.
+TEST_F(LspPlainRename, ToldAtADeclarationWhereTheDefinitionIs) {
+    show({{"src/till.h", "#pragma once\nstruct Till {\n  int cut(int n);\n};\n"},
+          {"src/till.cpp", "#include \"till.h\"\nint Till::cut(int n) { return n; }\n"}});
+    const auto why = refusal(spot("src/till.h", "cut"));
+    EXPECT_NE(why.find("at the definition itself, src/till.cpp:2)"), std::string::npos) << why;
+}
+
+// Which of two it is nothing says, and each is named.
+TEST_F(LspPlainRename, ToldAtAUseWhereTheDefinitionsAre) {
+    show({{"shop/till.py", "class Till:\n    def cut(self):\n        return 1\n\n\nclass Desk:\n"
+                           "    def cut(self):\n        return 2\n\n\ndef go(one):\n"
+                           "    return one.cut()\n"}});
+    const auto why = refusal(spot("shop/till.py", "cut", 2));
+    EXPECT_NE(why.find("at the definition itself, shop/till.py:2, shop/till.py:7)"),
+              std::string::npos)
+        << why;
+}
+
 } // namespace
 } // namespace ulsp::test

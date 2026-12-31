@@ -25,11 +25,17 @@ struct Unsaved {
     std::optional<std::uint32_t> file;
 };
 
-/// Those of `folder`, whose index is `snap`, that are in a language which sees what one of
-/// `language` defines.
+/// Those of `folder`, whose index is `snap`: every open text that it has not, be there a file of it
+/// or none. Whoever goes by the graph and has to look at what is typed asks here.
+std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
+                                       const indexer::IndexSnapshot& snap);
+/// Those of them in a language which sees what one of `language` defines.
 std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
                                        const indexer::IndexSnapshot& snap,
                                        std::string_view language);
+
+/// Whether one of `documents` shows file `file` of the snapshot with another text than it has.
+bool shown_otherwise(const std::vector<Unsaved>& documents, std::uint32_t file);
 
 /// What those of `ask`'s folder that are in its language family call the types and modules which
 /// the index has not, or has by another name.

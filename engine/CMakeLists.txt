@@ -503,12 +503,15 @@ add_library(ulsp_index
     src/lsp/documents.cpp
     src/lsp/extensions.cpp
     src/lsp/file_renames.cpp
+    src/lsp/files_now.cpp
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
     src/lsp/imported.cpp
     src/lsp/in_sight.cpp
+    src/lsp/included_files.cpp
     src/lsp/imported_python.cpp
+    src/lsp/implementations.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
     src/lsp/links.cpp
@@ -526,6 +529,7 @@ add_library(ulsp_index
     src/lsp/receivers.cpp
     src/lsp/references.cpp
     src/lsp/resolve.cpp
+    src/lsp/rust_traits.cpp
     src/lsp/rename.cpp
     src/lsp/rename_callers.cpp
     src/lsp/rename_family.cpp

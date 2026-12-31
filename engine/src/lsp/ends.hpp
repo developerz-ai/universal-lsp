@@ -10,11 +10,11 @@
 
 #include <compare>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <set>
 #include <stop_token>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -41,11 +41,6 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
 /// What implements `symbol`, an interface, a class or a method of one.
 std::vector<Symbol> implementations_of(Service& service, const Symbol& symbol,
                                        const std::stop_token& stop);
-
-/// Files of a snapshot whose buffers hold another text than was indexed.
-using Buffers = std::map<std::uint32_t, ViewPtr>;
-Buffers changed_buffers(Service& service, const FolderPtr& folder,
-                        const indexer::IndexSnapshot& snap);
 
 /// A request about file `file` of `symbol`'s snapshot, which `view` shows.
 Asked asked_of(Service& service, const Symbol& symbol, std::uint32_t file, const ViewPtr& view,
@@ -85,6 +80,29 @@ struct EndKey {
 };
 
 EndKey key_of(const Symbol& symbol);
+
+/// Each once.
+class Ends {
+public:
+    void add(Symbol symbol) {
+        if (known_.insert(key_of(symbol)).second) {
+            all_.push_back(std::move(symbol));
+        }
+    }
+
+    std::vector<Symbol> take() { return std::move(all_); }
+
+private:
+    std::vector<Symbol> all_;
+    std::set<EndKey> known_;
+};
+
+/// An edge from a type to one that it says it is built on.
+constexpr bool type_edge(analysis::graph::EdgeKind kind) noexcept {
+    using analysis::graph::EdgeKind;
+    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
+           kind == EdgeKind::implements;
+}
 
 /// What a jump from a place is proven to reach, for who asks about one symbol.
 enum class Reaches : std::uint8_t {

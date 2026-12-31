@@ -18,27 +18,6 @@ namespace {
 
 using analysis::graph::is_candidate;
 
-bool type_edge(EdgeKind kind) noexcept {
-    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
-           kind == EdgeKind::implements;
-}
-
-/// Each once.
-class Ends {
-public:
-    void add(Symbol symbol) {
-        if (known_.insert(key_of(symbol)).second) {
-            all_.push_back(std::move(symbol));
-        }
-    }
-
-    std::vector<Symbol> take() { return std::move(all_); }
-
-private:
-    std::vector<Symbol> all_;
-    std::set<EndKey> known_;
-};
-
 /// What the indexed text of files says behind `extends`: there a buffer of the file is asked. An
 /// `impl` that stands apart from its type, and what no word says, an edge alone knows.
 class SaidBases {
@@ -105,15 +84,6 @@ void add_live(Asked& ask, const Symbol& symbol, Ends& out) {
     }
 }
 
-/// The type that `symbol`, a method, is declared in.
-std::optional<Symbol> owner_of(Service& service, const Symbol& symbol,
-                               const std::stop_token& stop) {
-    const Row parent = symbol.row == kNoRow ? kNoRow : symbol.snap->symbols().parent[symbol.row];
-    return parent == kNoRow ? std::nullopt
-                            : std::optional(symbol_for_row(service, symbol.folder, symbol.snap,
-                                                           parent, true, stop));
-}
-
 } // namespace
 
 std::vector<Symbol> bases_of(Service& service, const Symbol& symbol, const std::stop_token& stop) {
@@ -173,14 +143,14 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
         return out.take();
     }
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const Buffers buffers = changed_buffers(service, symbol.folder, snap);
+    const auto documents = unsaved_documents(service, symbol.folder, snap);
     SaidBases said(snap);
     for (const indexer::QueryEdge& e : snap.graph().in(snap.row_node(symbol.row))) {
         const indexer::NodeRef& ref = snap.graph().ref(e.node);
         if (!type_edge(e.kind) || ref.row == kNoRow) {
             continue;
         }
-        const bool changed = buffers.contains(ref.file);
+        const bool changed = shown_otherwise(documents, ref.file);
         if (changed && said.of(ref.row, symbol.row)) {
             continue; // the buffer says it, or no longer
         }
@@ -195,78 +165,6 @@ std::vector<Symbol> built_on(Service& service, const Symbol& symbol, const std::
         in_document(symbol.snap, document);
     }
     return out.take();
-}
-
-std::vector<Symbol> implementations_of(Service& service, const Symbol& symbol,
-                                       const std::stop_token& stop) {
-    Ends out;
-    for (Symbol& type : built_on(service, symbol, stop)) {
-        out.add(std::move(type));
-    }
-    if (symbol.row == kNoRow ||
-        !analysis::graph::callable(symbol.snap->symbols().kind[symbol.row])) {
-        return out.take();
-    }
-    const indexer::IndexSnapshot& snap = *symbol.snap;
-    const auto& graph = snap.graph();
-    const Buffers buffers = changed_buffers(service, symbol.folder, snap);
-    const auto owner = owner_of(service, symbol, stop);
-    const auto types =
-        owner && !buffers.empty() ? built_on(service, *owner, stop) : std::vector<Symbol>{};
-    // Of a buffer: whether the type around the method was built on the owner and is no longer.
-    const auto left = [&](const Symbol& method) {
-        const Row type = snap.symbols().parent[method.row];
-        if (!owner || type == kNoRow ||
-            std::ranges::any_of(types, [&](const Symbol& each) { return each.row == type; })) {
-            return false;
-        }
-        return std::ranges::any_of(graph.out(snap.row_node(type)), [&](const auto& e) {
-            return type_edge(e.kind) && graph.ref(e.node).row == owner->row;
-        });
-    };
-    for (const indexer::QueryEdge& e : graph.in(snap.row_node(symbol.row))) {
-        const Row row = graph.ref(e.node).row;
-        if (e.kind != EdgeKind::overrides || row == kNoRow) {
-            continue;
-        }
-        Symbol method = symbol_for_row(service, symbol.folder, symbol.snap, row, true, stop);
-        if (!buffers.contains(snap.row_file(row)) || (method.def != kNone && !left(method))) {
-            out.add(std::move(method));
-        }
-    }
-    // The method of the name that a type of a buffer has which is built on the owner since.
-    for (const Symbol& type : types) {
-        const auto file = type.row == kNoRow ? kNone : snap.row_file(type.row);
-        if (!type.view || type.def == kNone || (file != kNone && !buffers.contains(file))) {
-            continue;
-        }
-        const FileFacts& facts = type.view->facts(stop);
-        Asked ask = file == kNone ? Asked(service, type.view, stop)
-                                  : asked_of(service, symbol, file, type.view, stop);
-        for (const auto d : type.view->declared(stop).called(symbol.name)) {
-            if (facts.defs.parent[d] == type.def) {
-                out.add(ask.symbol(d, type.certain, symbol.name));
-            }
-        }
-    }
-    return out.take();
-}
-
-Buffers changed_buffers(Service& service, const FolderPtr& folder,
-                        const indexer::IndexSnapshot& snap) {
-    Buffers out;
-    for (const ViewPtr& view : service.documents().all()) {
-        const auto& path = view->path();
-        const auto hit =
-            path && view->language() != nullptr ? service.folders().locate(*path) : std::nullopt;
-        const auto file =
-            hit && hit->folder == folder ? snap.file_index(hit->relative) : std::nullopt;
-        if (file && !snap.files()[*file]->is_config() &&
-            view->content() != snap.files()[*file]->content) {
-            out.emplace(*file, view);
-        }
-    }
-    return out;
 }
 
 Asked asked_of(Service& service, const Symbol& symbol, std::uint32_t file, const ViewPtr& view,
@@ -307,12 +205,16 @@ Reaches reaches(Asked& ask, const Cursor& cursor, const Symbol& symbol) {
     }
     // `function pick(a: string); function pick(a: any) {}`: one function.
     const Symbol& first = proven.front();
+    const auto& defs = ask.facts.defs;
+    const auto of_type = [&](const Symbol& each) { // `static pick()` is another
+        return (defs.modifiers[each.def] & analysis::extract::modifier::static_) != 0;
+    };
     const bool one = indexer::one_meaning(ask.facts.language) &&
                      std::ranges::all_of(proven, [&](const Symbol& each) {
-                         const auto& parents = ask.facts.defs.parent;
                          return each.view == ask.view && first.view == ask.view &&
                                 each.def != kNone && first.def != kNone &&
-                                parents[each.def] == parents[first.def];
+                                defs.parent[each.def] == defs.parent[first.def] &&
+                                of_type(each) == of_type(first);
                      });
     return one || std::cmp_equal(its, proven.size()) ? Reaches::it : Reaches::among;
 }

@@ -6,7 +6,8 @@
 #include "lsp/alike_defs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/imported.hpp"
-#include "lsp/owners.hpp"
+#include "lsp/included_files.hpp"
+#include "lsp/rust_traits.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
@@ -42,11 +43,12 @@ class Kin {
 public:
     Kin(Service& service, const Symbol& first, indexer::SnapshotPtr snap, std::stop_token stop)
         : service_(service), stop_(std::move(stop)), places_(service), name_(first.name),
-          folder_(first.folder), snap_(std::move(snap)) {}
+          folder_(first.folder), snap_(std::move(snap)), included_(service, folder_, snap_, stop_),
+          traits_(service, folder_, snap_, stop_) {}
 
     TypedKin find(const std::vector<Symbol>& family) {
         for (const Symbol& each : family) {
-            if (auto def = def_of(each)) {
+            if (auto def = def_of(service_, places_, snap_, each, stop_)) {
                 known_.insert(key_of(each));
                 members_.push_back(std::move(*def));
             }
@@ -67,61 +69,6 @@ public:
 private:
     using Types = std::map<EndKey, Fit>;
 
-    std::optional<Def> def_of(const Symbol& symbol) {
-        const auto at = place(places_, symbol, stop_);
-        if (!at || at->facts == nullptr || at->def == kNone) {
-            return std::nullopt;
-        }
-        Def out{symbol, at->facts, at->def, signature_of(*at), at->text.uri, std::nullopt, {}};
-        out.owner = owner_of(out);
-        const auto around = out.owner ? place(places_, *out.owner, stop_) : std::nullopt;
-        if (around && around->facts != nullptr && around->def != kNone) {
-            out.owner_signature = signature_of(*around);
-        }
-        return out;
-    }
-
-    /// The type around it, or the one that stands before its name: `void Till::run() {}`,
-    /// `func (t *Till) Run() {}`.
-    std::optional<Symbol> owner_of(const Def& of) {
-        const Symbol& symbol = of.symbol;
-        if (!symbol.view) {
-            const Row row = snap_->symbols().parent[symbol.row];
-            const auto kind = row == kNoRow ? std::nullopt
-                                            : analysis::graph::def_kind(snap_->symbols().kind[row]);
-            return kind && names_type(*kind)
-                       ? std::optional(symbol_for_row(service_, folder_, snap_, row, true, stop_))
-                       : std::nullopt;
-        }
-        const Asked ask = asked(symbol.view);
-        const auto& defs = of.facts->defs;
-        const auto parent = defs.parent[of.def];
-        if (parent != kNone && names_type(defs.kind[parent])) {
-            return ask.symbol(parent, true, std::string(of.facts->str(defs.name[parent])));
-        }
-        const auto own = of.facts->str(defs.name[of.def]);
-        auto path = of.qualified();
-        path.remove_suffix(path.ends_with(own) ? own.size() : path.size());
-        while (!path.empty() && !analysis::extract::name_byte(path.back())) {
-            path.remove_suffix(1);
-        }
-        if (path.empty()) {
-            return std::nullopt;
-        }
-        Owners owners(service_, ask.view, ask.ctx, stop_);
-        const auto type = owners.named(path, owners.here());
-        return type && names_type(type->kind()) ? std::optional(owners.symbol(*type))
-                                                : std::nullopt;
-    }
-
-    Asked asked(const ViewPtr& view) const {
-        const auto& path = view->path();
-        const auto hit = path ? service_.folders().locate(*path) : std::nullopt;
-        const std::string relative = hit ? hit->relative : std::string();
-        return {service_, view, Context{folder_, relative, snap_, snap_->file_index(relative)},
-                stop_};
-    }
-
     /// The definitions of the name in the documents that the index has not, but for what a function
     /// has for itself, and whether one of them says other bases of its types than were indexed.
     void read_documents(std::string_view language) {
@@ -136,7 +83,7 @@ private:
                 if ((local && !local->shared) || known_.contains(key_of(symbol))) {
                     continue;
                 }
-                if (auto def = def_of(symbol)) {
+                if (auto def = def_of(service_, places_, snap_, symbol, stop_)) {
                     candidates_.push_back(std::move(*def));
                 }
             }
@@ -162,20 +109,26 @@ private:
             }
         }
         candidates_ = std::move(left);
-        if (types.empty()) {
+        const bool in_impl =
+            member.symbol.row == kNoRow && !member.facts->receiver_of(member.def).empty();
+        if (types.empty() && !in_impl) {
             return;
         }
         std::vector<Row> rows;
         for_same_name_rows(*snap_, name_, member.language(), [&](Row row) {
-            const Row type = snap_->symbols().parent[row];
-            if (type != kNoRow && !indexed.contains(type)) {
+            const auto& t = snap_->symbols();
+            const Row type = t.parent[row];
+            if (type != kNoRow && !indexed.contains(type) &&
+                (!types.empty() || RustTraits::may_implement(member, t.name(type)))) {
                 rows.push_back(row);
             }
             return true;
         });
         for (const Row row : rows) {
             const Symbol symbol = symbol_for_row(service_, folder_, snap_, row, true, stop_);
-            auto def = known_.contains(key_of(symbol)) ? std::nullopt : def_of(symbol);
+            auto def = known_.contains(key_of(symbol))
+                           ? std::nullopt
+                           : def_of(service_, places_, snap_, symbol, stop_);
             const auto fit = def ? fits(member, *def, types, indexed) : Fit::another;
             if (fit != Fit::another) {
                 take(std::move(*def), fit);
@@ -249,14 +202,15 @@ private:
                        ? Fit::same
                        : Fit::another;
         }
-        if (implements_trait(member, other)) {
-            return both_indexed ? Fit::another : Fit::same;
+        if (const auto fit = both_indexed ? Fit::another : traits_.implements(member, other);
+            fit != Fit::another) {
+            return fit;
         }
         if (!member.owner || !other.owner) {
             const bool may = !both_indexed && !member.owner && !other.owner;
             return !may                                   ? Fit::another
                    : same_scope(member, other)            ? in_one_type(member, other)
-                   : language == "c" || language == "cpp" ? declared_twice(member, other)
+                   : language == "c" || language == "cpp" ? declared_twice(member, other, included_)
                                                           : Fit::another;
         }
         if (language == "rust" || (both_indexed && indexed.contains(other.owner->row))) {
@@ -313,6 +267,8 @@ private:
     std::string name_;
     FolderPtr folder_;
     indexer::SnapshotPtr snap_;
+    IncludedFiles included_;
+    RustTraits traits_;
     std::vector<Def> members_;
     std::vector<Def> candidates_;
     bool typed_bases_ = false;

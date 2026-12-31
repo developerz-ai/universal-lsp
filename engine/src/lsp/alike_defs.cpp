@@ -4,7 +4,9 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "index/name_syntax.hpp"
+#include "lsp/asked.hpp"
 #include "lsp/ends.hpp"
+#include "lsp/owners.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +18,7 @@ namespace ulsp::lsp::detail {
 namespace {
 
 using analysis::extract::name_byte;
+using analysis::extract::names_type;
 using analysis::extract::Visibility;
 namespace modifier = analysis::extract::modifier;
 
@@ -114,20 +117,75 @@ Fit parameters_alike(const Def& a, const Def& b) {
     return Fit::perhaps;
 }
 
-/// Whether the file of `in` includes that of `what`.
-bool includes(const Def& in, const Def& what) {
-    const std::string_view path = what.path;
-    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
-    return std::ranges::any_of(in.facts->imports.spec, [&](const auto& spec) {
-        const auto named = in.facts->str(spec);
-        return named.substr(named.rfind('/') + 1) == file;
-    });
+/// Whether no other file sees it by its name: C's `static`, what an unnamed namespace has.
+bool own_to_its_file(const Def& of) {
+    return fixed(of) || of.facts->defs.visibility[of.def] == Visibility::file;
+}
+
+/// The type around `of`, or the one that stands before its name: `void Till::run() {}`,
+/// `func (t *Till) Run() {}`.
+std::optional<Symbol> owner_of(Service& service, const indexer::SnapshotPtr& snap, const Def& of,
+                               const Asked* ask, const std::stop_token& stop) {
+    const Symbol& symbol = of.symbol;
+    if (ask == nullptr) {
+        const Row row = snap->symbols().parent[symbol.row];
+        const auto kind =
+            row == kNoRow ? std::nullopt : analysis::graph::def_kind(snap->symbols().kind[row]);
+        return kind && names_type(*kind)
+                   ? std::optional(symbol_for_row(service, symbol.folder, snap, row, true, stop))
+                   : std::nullopt;
+    }
+    const auto& defs = of.facts->defs;
+    const auto parent = defs.parent[of.def];
+    if (parent != kNone && names_type(defs.kind[parent])) {
+        return ask->symbol(parent, true, std::string(of.facts->str(defs.name[parent])));
+    }
+    const auto own = of.facts->str(defs.name[of.def]);
+    auto path = of.qualified();
+    path.remove_suffix(path.ends_with(own) ? own.size() : path.size());
+    while (!path.empty() && !name_byte(path.back())) {
+        path.remove_suffix(1);
+    }
+    if (path.empty()) {
+        return std::nullopt;
+    }
+    Owners owners(service, ask->view, ask->ctx, stop);
+    const auto type = owners.named(path, owners.here());
+    return type && names_type(type->kind()) ? std::optional(owners.symbol(*type)) : std::nullopt;
 }
 
 } // namespace
 
 Fit weaker(Fit a, Fit b) {
     return std::max(a, b);
+}
+
+std::optional<Def> def_of(Service& service, Places& places, const indexer::SnapshotPtr& snap,
+                          const Symbol& symbol, const std::stop_token& stop) {
+    const auto at = place(places, symbol, stop);
+    if (!at || at->facts == nullptr || at->def == kNone) {
+        return std::nullopt;
+    }
+    Def out{symbol, at->facts, at->def, signature_of(*at), {}, std::nullopt, {}, std::nullopt};
+    std::optional<Asked> ask; // about its document
+    if (symbol.view) {
+        const auto& path = symbol.view->path();
+        const auto hit = path ? service.folders().locate(*path) : std::nullopt;
+        out.path = hit ? hit->relative : std::string();
+        ask.emplace(service, symbol.view,
+                    Context{symbol.folder, out.path, snap,
+                            snap ? snap->file_index(out.path) : std::nullopt},
+                    stop);
+    } else {
+        out.path = snap->files()[snap->row_file(symbol.row)]->path;
+    }
+    out.owner = owner_of(service, snap, out, ask ? &*ask : nullptr, stop);
+    const auto around = out.owner ? place(places, *out.owner, stop) : std::nullopt;
+    if (around && around->facts != nullptr && around->def != kNone) {
+        out.owner_signature = signature_of(*around);
+        out.owner_kind = around->facts->defs.kind[around->def];
+    }
+    return out;
 }
 
 bool same_scope(const Def& a, const Def& b) {
@@ -170,22 +228,21 @@ Fit overrides(const Def& a, const Def& b) {
     return indexer::overloads(language) ? parameters_alike(a, b) : Fit::same;
 }
 
-Fit declared_twice(const Def& a, const Def& b) {
-    if (a.qualified() != b.qualified()) {
-        return Fit::another;
+Fit declared_twice(const Def& a, const Def& b, IncludedFiles& included) {
+    const auto alike = a.qualified() != b.qualified() ? Fit::another
+                       : b.language() == "c"          ? Fit::same
+                                                      : parameters_alike(a, b);
+    if (alike == Fit::another) {
+        return alike;
     }
-    const auto alike = b.language() == "c" ? Fit::same : parameters_alike(a, b);
-    return weaker(alike, includes(a, b) || includes(b, a) ? Fit::same : Fit::perhaps);
-}
-
-bool implements_trait(const Def& a, const Def& b) {
-    const auto of = [](const Def& in, const Def& trait) {
-        const auto named = in.facts->receiver_of(in.def);
-        const auto path = named.substr(0, named.find('<'));
-        return in.language() == "rust" && !path.empty() && trait.owner &&
-               path.substr(path.rfind(':') + 1) == trait.owner->name; // npos + 1 is 0
-    };
-    return of(a, b) || of(b, a);
+    const auto told =
+        std::max(included.has(a.path, *a.facts, b.path), included.has(b.path, *b.facts, a.path));
+    if (told == Includes::yes) {
+        return alike;
+    }
+    // A header that neither includes may declare it for the linker, but no `static` one.
+    const bool apart = told == Includes::no && (own_to_its_file(a) || own_to_its_file(b));
+    return apart ? Fit::another : Fit::perhaps;
 }
 
 Fit fits_type(const Def& type, const Def& typed) {

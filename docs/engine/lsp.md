@@ -312,9 +312,11 @@ stands. An override, an implementation, the body of a declared C++ function, an 
 TypeScript, a constructor called as its type: each definition that only an editor has is renamed with
 the others where its own text and the types around it prove that it belongs to them
 (`engine/src/lsp/typed_kin.hpp`), and named in a refusal where they leave it open, as a Go method that
-may satisfy an interface. A method that was typed a moment ago is renamed as any other, from its
-definition or from a use. A definition that the open text no longer has, or has by another name, is not
-left behind while its uses are written: that is refused.
+may satisfy an interface. What proves it is what the text means: a C function is the one that a header
+declares where the file includes that header, by the path and not by its last name; the method of a Rust
+`impl` is of the trait that its path leads to. A method that was typed a moment ago is renamed as any
+other, from its definition or from a use. A definition that the open text no longer has, or has by
+another name, is not left behind while its uses are written: that is refused.
 
 Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,

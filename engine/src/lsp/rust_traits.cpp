@@ -1,0 +1,152 @@
+#include "lsp/rust_traits.hpp"
+
+#include "analysis/resolve/rust_crates.hpp"
+#include "analysis/resolve/rust_taken.hpp"
+#include "index/index_layout.hpp"
+#include "index/name_syntax.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using analysis::resolve::FileId;
+using analysis::resolve::RustCrates;
+using analysis::resolve::SymRef;
+
+/// The files of Rust.
+class Sources final : public analysis::resolve::RustFiles {
+public:
+    explicit Sources(FilesNow& files) : files_(files) {}
+
+    const FileFacts* facts(FileId file) override {
+        const auto* its = files_.facts(file);
+        return its != nullptr && its->language == "rust" ? its : nullptr;
+    }
+
+    std::string_view path(FileId file) override { return files_.path(file); }
+
+    std::optional<FileId> file(std::string_view path) override { return files_.at(path); }
+
+    const RustCrates& crates() override {
+        const auto& snap = files_.snap();
+        return snap.layout().rust_crates(snap.files());
+    }
+
+    std::vector<SymRef> macros(std::string_view name) override {
+        const auto& snap = files_.snap();
+        std::vector<SymRef> out;
+        for_same_name_rows(snap, name, "rust", [&](Row row) {
+            const auto file = snap.row_file(row);
+            const ViewPtr& shown = files_.view(file);
+            const auto def = shown == nullptr ? snap.row_def(row) : live_def(snap, row, *shown, {});
+            if (snap.symbols().kind[row] == analysis::graph::NodeKind::macro && def != kNone) {
+                out.push_back({file, def});
+            }
+            return true;
+        });
+        return out;
+    }
+
+private:
+    FilesNow& files_;
+};
+
+/// `crate::b::Load` of `impl crate::b::Load<u8> for Store`.
+std::string_view trait_path(const Def& method) {
+    const auto written = method.facts->receiver_of(method.def);
+    return written.substr(0, written.find('<'));
+}
+
+} // namespace
+
+/// What follows them, and keeps what it has worked out.
+class RustTraits::Paths {
+public:
+    explicit Paths(FilesNow& files) : sources_(files), links_(sources_) {}
+
+    analysis::resolve::RustLinks& links() { return links_; }
+
+private:
+    Sources sources_;
+    analysis::resolve::RustLinks links_; // of them
+};
+
+RustTraits::RustTraits(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
+                       std::stop_token stop)
+    : stop_(std::move(stop)), ctx_{folder, {}, snap, std::nullopt}, files_(service, ctx_, stop_),
+      paths_(std::make_unique<Paths>(files_)) {}
+
+RustTraits::~RustTraits() = default;
+
+bool RustTraits::may_implement(const Def& of, std::string_view trait) {
+    if (of.language() != "rust") {
+        return false;
+    }
+    const auto path = trait_path(of);
+    if (path.substr(path.rfind(':') + 1) == trait) { // npos + 1 is 0
+        return true;
+    }
+    const FileFacts& facts = *of.facts;
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size() && !path.empty(); ++i) {
+        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
+             ++k) {
+            if (facts.str(imports.bound_names[k]) == path &&
+                indexer::has_word(facts.str(imports.spec[i]), trait)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+Fit RustTraits::implements(const Def& a, const Def& b) {
+    return std::min(of_trait(a, b), of_trait(b, a));
+}
+
+Fit RustTraits::of_trait(const Def& method, const Def& required) {
+    if (!required.owner || !may_implement(method, required.owner->name)) {
+        return Fit::another;
+    }
+    const Meant& its = meant(method);
+    if (std::ranges::any_of(its.traits, [&](const Symbol& each) {
+            return same_definition(each, *required.owner);
+        })) {
+        return its.traits.size() == 1 && !its.untold ? Fit::same : Fit::perhaps;
+    }
+    return its.untold ? Fit::perhaps : Fit::another;
+}
+
+const RustTraits::Meant& RustTraits::meant(const Def& method) {
+    const auto [known, fresh] = known_.try_emplace(key_of(method.symbol));
+    Meant& out = known->second;
+    if (!fresh) {
+        return out;
+    }
+    const auto file = files_.at(method.path);
+    if (!file || files_.view(*file) != method.symbol.view) {
+        out.untold = true; // it was edited since, or is in no folder
+        return out;
+    }
+    const FileFacts& facts = *method.facts;
+    auto module = facts.defs.parent[method.def];
+    while (module != kNone && facts.defs.kind[module] != analysis::extract::DefKind::module) {
+        module = facts.defs.parent[module];
+    }
+    const auto told = paths_->links().reached(
+        *file, module, facts.defs.range[method.def].bytes.begin, trait_path(method));
+    out.untold = told.untold;
+    for (const auto& [in, def] : told.defs) {
+        if (def != kNone) { // else a module
+            out.traits.push_back(files_.symbol(in, def, true));
+        }
+    }
+    return out;
+}
+
+} // namespace ulsp::lsp::detail

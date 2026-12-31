@@ -4,6 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "index/name_syntax.hpp"
 
+#include <algorithm>
 #include <map>
 #include <utility>
 
@@ -36,16 +37,13 @@ std::optional<Spelled::How> stands_as(const NamePlace& place) {
 
 } // namespace
 
-std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
-                                       const indexer::IndexSnapshot& snap,
-                                       std::string_view language) {
-    const auto& languages = snap.languages();
-    const auto family = languages.family(language);
+/// Those of the folder that `wanted(language)` is true of.
+static std::vector<Unsaved> unsaved_where(Service& service, const FolderPtr& folder,
+                                          const indexer::IndexSnapshot& snap, const auto& wanted) {
     std::vector<Unsaved> out;
     for (const ViewPtr& view : service.documents().all()) {
         const auto& path = view->path();
-        if (!path || view->language() == nullptr ||
-            languages.family(view->language()->id()) != family) {
+        if (!path || view->language() == nullptr || !wanted(view->language()->id())) {
             continue;
         }
         auto hit = service.folders().locate(*path);
@@ -59,6 +57,25 @@ std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder
         }
     }
     return out;
+}
+
+std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
+                                       const indexer::IndexSnapshot& snap) {
+    return unsaved_where(service, folder, snap, [](std::string_view) { return true; });
+}
+
+std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
+                                       const indexer::IndexSnapshot& snap,
+                                       std::string_view language) {
+    const auto& languages = snap.languages();
+    return unsaved_where(service, folder, snap,
+                         [&, family = languages.family(language)](std::string_view of) {
+                             return languages.family(of) == family;
+                         });
+}
+
+bool shown_otherwise(const std::vector<Unsaved>& documents, std::uint32_t file) {
+    return std::ranges::find(documents, std::optional(file), &Unsaved::file) != documents.end();
 }
 
 std::set<std::string, std::less<>> new_types(const Asked& ask) {

@@ -57,8 +57,9 @@ rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Symbo
     out.set(data, "folder", out.string(symbol.folder->uri));
     out.set(data, "path", out.string(path));
     rpc::MutVal result = out.object();
-    if (symbol.module != kNone) {
-        const auto text = places.file(*symbol.folder, path);
+    if (symbol.row == kNoRow && symbol.def == kNone) {
+        const auto text = symbol.module == kNone ? std::optional(places.doc(symbol.view))
+                                                 : places.file(*symbol.folder, path);
         if (!text) {
             return nullptr;
         }
@@ -110,12 +111,12 @@ std::optional<Symbol> find_item(Service& service, const rpc::JsonValue& item,
     const indexer::SnapshotPtr snap = (*folder)->snapshot(stop);
     const auto file = snap ? snap->file_index(path) : std::nullopt;
     if (!data.field("qualifiedName").present()) {
-        return file ? std::optional(Symbol{.folder = *folder,
-                                           .snap = snap,
-                                           .view = view,
-                                           .name = {},
-                                           .module = *file})
-                    : std::nullopt;
+        return file || view ? std::optional(Symbol{.folder = *folder,
+                                                   .snap = snap,
+                                                   .view = view,
+                                                   .name = {},
+                                                   .module = file.value_or(kNone)})
+                            : std::nullopt;
     }
     const rpc::JsonValue kind = data.field("kind");
     const rpc::JsonValue ordinal = data.field("ordinal");

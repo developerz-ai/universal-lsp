@@ -4,10 +4,12 @@
 #ifndef ULSP_ENGINE_SRC_LSP_ALIKE_DEFS_HPP
 #define ULSP_ENGINE_SRC_LSP_ALIKE_DEFS_HPP
 
+#include "lsp/included_files.hpp"
 #include "lsp/navigation.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 
@@ -25,9 +27,10 @@ struct Def {
     const FileFacts* facts = nullptr;
     std::uint32_t def = kNone;
     std::string signature;
-    std::string path;            // of its file, in the folder or whole
+    std::string path;            // of its file in the folder; empty: it is in none
     std::optional<Symbol> owner; // the type it is a member of
     std::string owner_signature;
+    std::optional<analysis::extract::DefKind> owner_kind;
 
     std::string_view language() const { return facts->language; }
 
@@ -35,6 +38,11 @@ struct Def {
 
     analysis::extract::DefKind kind() const { return facts->defs.kind[def]; }
 };
+
+/// `symbol`, a definition, as its text has it, `snap` the index of its folder, if it has one;
+/// nullopt: it is gone.
+std::optional<Def> def_of(Service& service, Places& places, const indexer::SnapshotPtr& snap,
+                          const Symbol& symbol, const std::stop_token& stop);
 
 /// Both stand in one document, in one type or in none.
 bool same_scope(const Def& a, const Def& b);
@@ -46,11 +54,9 @@ Fit in_one_type(const Def& a, const Def& b);
 /// What two types have of which one is built on the other: whether one overrides the other.
 Fit overrides(const Def& a, const Def& b);
 
-/// Two functions of C or C++ that stand in no type: whether one declares the other to its file.
-Fit declared_twice(const Def& a, const Def& b);
-
-/// `load` of `impl Load for Store`, and of the trait: Rust says it at the `impl`.
-bool implements_trait(const Def& a, const Def& b);
+/// Two functions of C or C++ that stand in no type: whether one declares the other to its file,
+/// which has to include it.
+Fit declared_twice(const Def& a, const Def& b, IncludedFiles& included);
 
 /// What was typed of `type`: its constructor, a part of it, or what declares it ahead.
 Fit fits_type(const Def& type, const Def& typed);

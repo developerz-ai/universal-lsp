@@ -3,10 +3,10 @@
 #include "index/file_refs.hpp"
 #include "lsp/ends.hpp"
 #include "lsp/unsaved.hpp"
+#include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <span>
 #include <string>
 #include <utility>
@@ -99,15 +99,35 @@ std::set<std::string> otherwise(const indexer::IndexSnapshot& snap, std::uint32_
     return out;
 }
 
-/// Whether definition `def` of `facts` writes one of `words`, or `words` is empty.
-bool writes(const FileFacts& facts, std::uint32_t def, const std::set<std::string>& words) {
-    for (std::uint32_t r = 0; r < facts.refs.size() && !words.empty(); ++r) {
-        if (facts.refs.enclosing[r] == def && facts.refs.context[r] != RefContext::import &&
-            words.contains(std::string(facts.written(r)))) {
-            return true;
+/// How often definition `def` of `facts` writes what, by what stands before it and its name.
+std::map<std::pair<std::string_view, std::string_view>, std::size_t>
+written_in(const FileFacts& facts, std::uint32_t def) {
+    std::map<std::pair<std::string_view, std::string_view>, std::size_t> out;
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.enclosing[r] == def && facts.refs.context[r] != RefContext::import) {
+            ++out[{facts.str(facts.refs.receiver[r]), facts.written(r)}];
         }
     }
-    return words.empty();
+    return out;
+}
+
+/// Whether definition `def` of a buffer still has the call that `source`, what it was when it was
+/// indexed, makes by one of `words`. Where nobody knows by which (Kotlin's `super(1)` of a class
+/// that takes its arguments in its head), all that it wrote has to be there yet.
+bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, const FileFacts& facts,
+                 std::uint32_t def, const std::set<std::string>& words) {
+    const auto now = written_in(facts, def);
+    if (!words.empty()) {
+        return std::ranges::any_of(
+            now, [&](const auto& each) { return words.contains(std::string(each.first.second)); });
+    }
+    const auto& ref = snap.graph().ref(source);
+    const auto was = written_in(snap.files()[ref.file]->extracted->facts(),
+                                ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row));
+    return std::ranges::all_of(was, [&](const auto& each) {
+        const auto its = now.find(each.first);
+        return its != now.end() && its->second >= each.second;
+    });
 }
 
 /// The definition of an indexed file that is `node`, or what the file runs outside of any.
@@ -251,7 +271,7 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         const auto proof = indexer::proof_of(e);
         if (written(snap, source, called(snap, e.node, ask.read()), proof, ask.read())
                 .sites.empty() &&
-            writes(facts, def, otherwise(snap, source, e.node, ask.read()))) {
+            still_calls(snap, source, facts, def, otherwise(snap, source, e.node, ask.read()))) {
             add(end_of(ask.service, own, e.node, proof == indexer::EdgeProof::proven, ask.stop),
                 std::nullopt);
         }
@@ -261,23 +281,46 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
 
 } // namespace
 
-std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol,
-                          const std::stop_token& stop) {
+/// The callers of `symbol`, a definition that no saved text has: those in the open ones.
+static std::vector<Call> callers_of_typed(Service& service, Places& places, const Symbol& symbol,
+                                          const std::stop_token& stop) {
     std::vector<Call> out;
-    LiveCallers live;
-    if (!symbol.snap || symbol.row == kNoRow) { // no other file has heard of it
-        if (symbol.view && symbol.def != kNone) {
-            Asked ask(service, symbol.view, stop);
-            live.look(ask, symbol, {}, std::nullopt);
-            live.take(ask, places, [](std::uint32_t) { return false; }, out);
-        }
+    if (!symbol.view || symbol.def == kNone) {
         return out;
     }
+    LiveCallers live;
+    const auto look = [&](Asked ask) {
+        live.look(ask, symbol, {}, std::nullopt);
+        live.take(ask, places, [](std::uint32_t) { return false; }, out);
+    };
+    bool own = false;
+    const auto snap = symbol.folder ? symbol.folder->snapshot(stop) : nullptr;
+    for (const auto& document :
+         snap ? unsaved_documents(service, symbol.folder, *snap, symbol.view->facts(stop).language)
+              : std::vector<Unsaved>{}) {
+        own = own || document.view == symbol.view;
+        if (document.view->text().find(symbol.name) != std::string::npos) {
+            look(asked_of(service, symbol.folder, snap, document, stop));
+        }
+    }
+    if (!own) { // of no folder, or it was edited since
+        look(Asked(service, symbol.view, stop));
+    }
+    return out;
+}
+
+std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol,
+                          const std::stop_token& stop) {
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return callers_of_typed(service, places, symbol, stop);
+    }
+    std::vector<Call> out;
+    LiveCallers live;
     const indexer::IndexSnapshot& snap = *symbol.snap;
     const auto node = snap.row_node(symbol.row);
     indexer::FileRefs read(snap); // the callers of a function stand together
     const Called ours = called(snap, node, read);
-    const Buffers buffers = changed_buffers(service, symbol.folder, snap);
+    const auto documents = unsaved_documents(service, symbol.folder, snap);
     std::map<std::uint32_t, indexer::EdgeProof> users; // by node, the surest edge
     for (const indexer::QueryEdge& e : indexer::uses_of(snap, node)) {
         if (analysis::graph::is_call(e.kind)) {
@@ -285,12 +328,14 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
             proof = std::max(proof, indexer::proof_of(e));
         }
     }
-    std::map<std::uint32_t, std::vector<std::uint32_t>> unwritten; // of buffers, who writes no name
-    std::set<std::uint32_t> reading; // of buffers, who calls it by what only reads its name
+    // Of files that a document shows with another text: who writes no name, and who calls it by
+    // what only reads its name.
+    std::map<std::uint32_t, std::vector<std::uint32_t>> unwritten;
+    std::set<std::uint32_t> reading;
     for (const auto& [user, proof] : users) {
         const auto file = snap.graph().ref(user).file;
         const Written its = written(snap, user, ours, proof, read);
-        if (buffers.contains(file)) {
+        if (shown_otherwise(documents, file)) {
             if (its.sites.empty()) {
                 unwritten[file].push_back(user);
             } else if (its.reads) {
@@ -304,12 +349,14 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
     }
     // What may run it as well: a call of a method that it overrides.
     const auto overridden =
-        buffers.empty() ? std::vector<std::uint32_t>{} : indexer::overridden_by(snap, node);
+        documents.empty() ? std::vector<std::uint32_t>{} : indexer::overridden_by(snap, node);
     std::map<std::uint32_t, std::vector<indexer::ReferenceSite>> sites; // by what they are of
-    for (const auto& [file, view] : buffers) {
-        Asked ask = asked_of(service, symbol, file, view, stop);
-        const auto look = [&, there = file](std::uint32_t target,
-                                            std::optional<std::uint32_t> itself) {
+    for (const auto& document : documents) {
+        const ViewPtr& view = document.view;
+        Asked ask = asked_of(service, symbol.folder, symbol.snap, document, stop);
+        // kNone, where the index has no such file, is after them all.
+        const auto look = [&, there = document.file.value_or(kNone)](
+                              std::uint32_t target, std::optional<std::uint32_t> itself) {
             const Row row = snap.graph().ref(target).row;
             if (ask.view->text().find(snap.symbols().name(row)) == std::string::npos) {
                 return;
@@ -344,11 +391,12 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
         for (std::size_t i = before; i < out.size(); ++i) {
             known.insert(key_of(out[i].end));
         }
-        for (const auto user : unwritten[file]) {
+        for (const auto user :
+             document.file ? unwritten[*document.file] : std::vector<std::uint32_t>{}) {
             Symbol end = end_of(service, symbol, user, true, stop);
             const bool there = end.module != kNone || end.def != kNone;
             if (there && !known.contains(key_of(end)) &&
-                writes(ask.facts, end.def, otherwise(snap, user, node, read))) {
+                still_calls(snap, user, ask.facts, end.def, otherwise(snap, user, node, read))) {
                 out.push_back({std::move(end), places.doc(view), {}});
             }
         }
@@ -359,8 +407,9 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
 std::vector<Call> callees(Service& service, Places& places, const Symbol& symbol,
                           const std::stop_token& stop) {
     const auto file = symbol.row == kNoRow ? symbol.module : symbol.snap->row_file(symbol.row);
-    // The document that `symbol` was found in, and no later one: `def` is of that.
-    const bool there = symbol.module != kNone || symbol.def != kNone;
+    // The document that `symbol` was found in, and no later one: `def` is of that. Not where it has
+    // the definition no longer.
+    const bool there = symbol.row == kNoRow || symbol.def != kNone;
     if (symbol.view && there && symbol.view->language() != nullptr) {
         Asked ask = file == kNone ? Asked(service, symbol.view, stop)
                                   : asked_of(service, symbol, file, symbol.view, stop);

@@ -86,7 +86,9 @@ struct Symbol {
     std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
-    // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there.
+    // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there, and the
+    // hierarchy of what it runs outside of any definition: there a document that the index has not
+    // is its `view`, with no definition and no module.
     std::uint32_t module = kNone;
     // Not certain, and nothing but the name speaks for it: no edge, no type, no place. A jump may
     // offer it; nothing is said to call it.

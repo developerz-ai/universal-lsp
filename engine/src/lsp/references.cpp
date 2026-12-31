@@ -8,6 +8,7 @@
 #include "lsp/renamed_defs.hpp"
 #include "lsp/type_imports.hpp"
 #include "lsp/unsaved.hpp"
+#include "lsp/unsaved_documents.hpp"
 #include "lsp/unsaved_uses.hpp"
 
 #include <algorithm>
@@ -112,24 +113,14 @@ void indexed_parameter_sites(Places& places, const Symbol& symbol, bool live,
 }
 
 /// The files of the index that an editor has another text of, one that writes the symbol's name.
+/// Those that it has not are unsaved_uses()'s.
 std::set<std::uint32_t> changed_files(Service& service, const Symbol& symbol) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const auto& languages = snap.languages();
-    const auto family = languages.family(snap.symbols().language(symbol.row));
     std::set<std::uint32_t> out;
-    for (const ViewPtr& view : service.documents().all()) {
-        const auto& path = view->path();
-        if (!path || view->language() == nullptr ||
-            languages.family(view->language()->id()) != family ||
-            view->text().find(symbol.name) == std::string::npos) {
-            continue;
-        }
-        const auto hit = service.folders().locate(*path);
-        const auto file =
-            hit && hit->folder == symbol.folder ? snap.file_index(hit->relative) : std::nullopt;
-        if (file && !snap.files()[*file]->is_config() &&
-            view->content() != snap.files()[*file]->content) {
-            out.insert(*file);
+    for (const auto& document :
+         unsaved_documents(service, symbol.folder, snap, snap.symbols().language(symbol.row))) {
+        if (document.file && document.view->text().find(symbol.name) != std::string::npos) {
+            out.insert(*document.file);
         }
     }
     return out;

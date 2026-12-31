@@ -1,0 +1,119 @@
+// What declares, implements or overrides what, while one of the two is in a text that nobody saved:
+// it is told by what the text means, a trait, a header, the parameters, and never by the name
+// alone.
+#include "lsp_unsaved_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+class LspUnsavedKin : public LspBuffers {
+protected:
+    void SetUp() override {
+        show({{"hull/a/util.h", "#pragma once\nstatic inline int moor(void) { return 1; }\n"},
+              {"hull/b/util.h", "#pragma once\nstatic inline int spare(void) { return 2; }\n"},
+              {"hull/a/tow.h", "#pragma once\nint tow(void);\n"},
+              {"rust/Cargo.toml", "[package]\nname = \"quay\"\nversion = \"0.1.0\"\n"},
+              {"rust/src/lib.rs", "pub mod a;\npub mod b;\npub mod store;\npub mod new;\n"},
+              {"rust/src/a.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
+              {"rust/src/b.rs", "pub trait Load {\n    fn load(&self) -> u8;\n}\n"},
+              {"rust/src/store.rs", "pub struct Store;\n"},
+              {"bay/base.ts", "export class Base {\n  open() { return 1; }\n}\n"},
+              {"quay/Base.java", "package quay;\nclass Base {\n  void step(int a) {}\n}\n"},
+              {"quay/Mine.java", "package quay;\nclass Mine extends Base {\n}\n"},
+              {"quay/Own.java",
+               "package quay;\nclass Own extends Base {\n  void step(int a) {}\n}\n"},
+              {"cove/Port.cs", "namespace Cove;\npublic class Port {\n"
+                               "  public virtual void Dock() { }\n}\n"},
+              {"cove/Pier.cs", "namespace Cove;\npublic class Pier : Port {\n}\n"},
+              {"dock/Ark.kt", "package dock\nopen class Ark(a: Int) {\n}\n"},
+              {"dock/Sub.kt",
+               "package dock\nclass Sub : Ark {\n  constructor() : super(1) {\n  }\n}\n"}});
+    }
+
+    Places implementations(const Loc& from) {
+        const auto& [path, line, character] = from;
+        const Reply r = request("textDocument/implementation", at(uri(path), line, character));
+        EXPECT_EQ(r.error(), 0) << r.message();
+        return locations(r);
+    }
+
+    Places callers(const Loc& from) {
+        const auto& [path, line, character] = from;
+        return hierarchy_ends("incomingCalls", path, line, character);
+    }
+};
+
+// Both headers are called `util.h`, and the file includes the other one.
+TEST_F(LspUnsavedKin, AFunctionOfAHeaderThatIsNotIncludedIsAnother) {
+    create("hull/main.c", "#include \"b/util.h\"\nstatic int moor(void) { return 3; }\n"
+                          "int go(void) { return moor(); }\n");
+    const Places own{spot("hull/main.c", "moor"), spot("hull/main.c", "moor", 1)};
+    EXPECT_EQ(renamed(spot("hull/main.c", "moor")), own) << refusal(spot("hull/main.c", "moor"));
+    EXPECT_EQ(renamed(spot("hull/a/util.h", "moor")), (Places{spot("hull/a/util.h", "moor")}))
+        << refusal(spot("hull/a/util.h", "moor"));
+}
+
+TEST_F(LspUnsavedKin, AFunctionThatAnIncludedHeaderDeclaresIsThatOne) {
+    create("hull/tow.c", "#include \"a/tow.h\"\nint tow(void) { return 3; }\n");
+    for (const auto& from : all_of("tow")) {
+        EXPECT_EQ(renamed(from), all_of("tow")) << refusal(from);
+    }
+}
+
+// `a::Load` and `b::Load`: the path of the `impl` says which.
+TEST_F(LspUnsavedKin, AMethodOfAnImplIsOfTheTraitThatItsPathMeans) {
+    create("rust/src/new.rs", "use crate::b;\nuse crate::store::Store;\n"
+                              "impl b::Load for Store {\n    fn load(&self) -> u8 { 1 }\n}\n");
+    const auto a = spot("rust/src/a.rs", "load");
+    const auto b = spot("rust/src/b.rs", "load");
+    const auto own = spot("rust/src/new.rs", "load");
+    EXPECT_EQ(renamed(a), Places{a}) << refusal(a);
+    EXPECT_EQ(renamed(b), (Places{b, own})) << refusal(b);
+    EXPECT_EQ(renamed(own), (Places{b, own})) << refusal(own);
+    EXPECT_EQ(implementations(a), Places{});
+    EXPECT_EQ(implementations(b), Places{own});
+}
+
+TEST_F(LspUnsavedKin, AClassInAFileThatWasNeverSavedImplements) {
+    create("bay/new.ts", "import { Base } from './base';\nexport class Late extends Base {\n"
+                         "  open() { return 2; }\n}\n");
+    EXPECT_EQ(implementations(spot("bay/base.ts", "Base")), Places{spot("bay/new.ts", "Late")});
+    EXPECT_EQ(implementations(spot("bay/base.ts", "open")), Places{spot("bay/new.ts", "open")});
+}
+
+// The one of a class that is built on another in turn is that one's.
+TEST_F(LspUnsavedKin, AnOverloadImplementsNothing) {
+    const auto step = spot("quay/Base.java", "step");
+    EXPECT_EQ(implementations(step), Places{spot("quay/Own.java", "step")});
+    edit("quay/Mine.java", "{\n}", "{\n  void step(String b) {}\n}");
+    EXPECT_EQ(implementations(step), Places{spot("quay/Own.java", "step")});
+    edit("quay/Mine.java", "{\n", "{\n  void step(int c) {}\n");
+    create("quay/Late.java",
+           "package quay;\nclass Late extends Mine {\n  void step(int d) {}\n}\n");
+    EXPECT_EQ(implementations(step),
+              (Places{spot("quay/Mine.java", "step"), spot("quay/Own.java", "step")}));
+    edit("quay/Own.java", " extends Base", "");
+    EXPECT_EQ(implementations(step), Places{spot("quay/Mine.java", "step")});
+}
+
+// C# wants the word: without it the method is the class's own.
+TEST_F(LspUnsavedKin, AMethodThatHidesOneImplementsNothing) {
+    const auto dock = spot("cove/Port.cs", "Dock");
+    edit("cove/Pier.cs", "{\n}", "{\n  public new void Dock() { }\n}");
+    EXPECT_EQ(implementations(dock), Places{});
+    edit("cove/Pier.cs", "public new", "public override");
+    EXPECT_EQ(implementations(dock), Places{spot("cove/Pier.cs", "Dock")});
+}
+
+// No name in the text says what `super(1)` calls: whether it is there still has to be looked at.
+TEST_F(LspUnsavedKin, ACallOfTheBaseThatWasDeletedIsNone) {
+    const auto ark = spot("dock/Ark.kt", "Ark");
+    EXPECT_EQ(callers(ark), Places{spot("dock/Sub.kt", "constructor")});
+    edit("dock/Sub.kt", "class Sub", "// said\nclass Sub");
+    EXPECT_EQ(callers(ark), Places{spot("dock/Sub.kt", "constructor")});
+    edit("dock/Sub.kt", " : super(1)", "");
+    EXPECT_EQ(callers(ark), Places{});
+}
+
+} // namespace
+} // namespace ulsp::test

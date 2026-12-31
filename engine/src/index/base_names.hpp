@@ -11,10 +11,22 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
+#include <span>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
+
+/// The bases that the types of a file name, by the definition that does, each once: `local.Base`
+/// and `external.Base` are two, of one name here.
+using WrittenBases = analysis::FlatMap<std::uint32_t, std::vector<std::string_view>>;
+WrittenBases written_bases(const analysis::extract::FileFacts& facts);
+
+/// Those of `written` that no edge leads to. `linked`: the name of each type that one does. One
+/// `Base` there is one here, for the other is another's.
+std::vector<std::string_view> not_linked(std::span<const std::string_view> written,
+                                         std::multiset<std::string_view> linked);
 
 /// Thread-safe. It is given the snapshot that asks and keeps none, as IndexLayout does: whichever
 /// asks has the same files.
@@ -35,7 +47,7 @@ private:
 
     /// What one file writes. The views are into what its record keeps.
     struct File {
-        analysis::FlatMap<std::uint32_t, std::vector<std::string_view>> bases; // by definition
+        WrittenBases bases;
         /// Python's `_Base = Till`, which is no definition behind an `if`: what stands in the
         /// statement. By name, read when it is asked for.
         std::map<std::string_view, Nodes> assigned;

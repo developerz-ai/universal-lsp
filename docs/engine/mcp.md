@@ -655,7 +655,9 @@ given, or a table or an object that is written out (`const kit = {}`), is not
 **A class that fits a type by its shape** says nothing of it: `class Job { run() {} }` is given where an
 `interface Runs { run(): void }` of TypeScript is wanted, or a `Protocol` of Python. Where the class has
 each member of the type, and something calls the method through that, a rename of either method lists
-where the other is declared, and `allow_heuristic` renames both. A class that fits another class, or whose
+where the other is declared, and `allow_heuristic` renames both. So it is with a hook that need not be there,
+`run?(): void`; a field of a table of options, `name?: string`, is not asked about, for any class with a
+`name` fits that. A class that fits another class, or whose
 base is not here, is not asked about: `relations` says so of it (`engine/src/index/shape_kin.hpp`).
 
 **PHP takes `OPEN()` for `open()`**, and `new TILL` for a `Till`: a function, a class or a method that is

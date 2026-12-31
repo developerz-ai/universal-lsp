@@ -127,6 +127,17 @@ TEST_F(EngineUnlisted, SoIsOneOfWhichNothingIsKnown) {
     EXPECT_TRUE(ws.status().problems.empty());
 }
 
+TEST_F(EngineUnlisted, OneThatIsGoneIsNoProblemAnyMore) {
+    fs::permissions(at("shut"), fs::perms::none);
+    Workspace ws = open();
+    EXPECT_EQ(ws.status().problems.size(), 1U);
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    fs::remove_all(at("shut"));
+    kernel_.subtree("shut/");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+
 // An editor asks for no such look.
 TEST_F(EngineUnlisted, OneIsLookedAtAgainFromTimeToTime) {
     fs::permissions(at("shut"), fs::perms::none);

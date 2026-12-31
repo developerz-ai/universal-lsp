@@ -195,6 +195,7 @@ private:
     void forget_left_out(std::string_view path);
     void walk_into(std::vector<WalkStart> starts, Scan& scan);
     void forget_unwatched(std::string_view dir);
+    /// With all that was wrong below `dir`: it is walked, which meets again what still is, or gone.
     void forget_unlisted(std::string_view dir);
     /// The one of `unlisted_` that `path` is in, or is; nullptr: none.
     const std::string* unlisted_above(std::string_view path) const;

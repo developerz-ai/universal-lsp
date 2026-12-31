@@ -162,6 +162,9 @@ void Workspace::forget_unwatched(std::string_view dir) {
 
 void Workspace::forget_unlisted(std::string_view dir) {
     std::erase_if(unlisted_, [&](const std::string& each) { return each.starts_with(dir); });
+    std::erase_if(unread_, [&](const auto& each) { return each.first.starts_with(dir); });
+    std::erase_if(status_.problems,
+                  [&](const WalkProblem& each) { return each.path.starts_with(dir); });
 }
 
 const std::string* Workspace::unlisted_above(std::string_view path) const {

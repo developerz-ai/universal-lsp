@@ -435,11 +435,6 @@ void Workspace::walk_into(std::vector<WalkStart> starts, Scan& scan) {
             dir.empty() ? std::string_view() : std::string_view(dir).substr(0, dir.size() - 1);
         forget_skipped(path, &scan);
         forget_left_out(path);
-        const auto below = [&dir](std::string_view at) { return at.starts_with(dir); };
-        std::erase_if(status_.problems, [&](const WalkProblem& p) {
-            return below(p.path); // the walk met what is still wrong again
-        });
-        std::erase_if(unread_, [&](const auto& each) { return below(each.first); });
         if (dir.empty()) {
             status_.symlinks_skipped = result.symlinks_skipped;
         }

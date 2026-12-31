@@ -434,7 +434,8 @@ look: `gh run watch <id> --exit-status` ends with the run and fails with it. The
 The release preset (LTO, musl, a static CRT, a deployment target) is
 compiled by no other lane, and a tag that does not build is a version nobody gets. So the build is
 a workflow of its own, `release-build.yml`: `release.yml` calls it, and a pull request that changes
-the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, the
+the recipe runs the very same jobs. Its `paths` are the files its steps name, the scripts that go into
+the Linux image, the presets, the templates of the manifests, the
 CMake files that are the release's and the Windows build's last check (`scripts/release-build.test.ts`
 holds that list). Not a
 required check, since a path filter leaves it absent elsewhere: read it before you merge.

@@ -65,8 +65,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    the next push to `main` regenerates it. To change what it says, fix the
    commit subject's source, a PR title, before merging that PR.
 3. **Run the deep checks on `main`**: `gh workflow run deep.yml --ref main`, about an hour, and merge the
-   release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks): what
-   they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by itself; to know before:
+   release PR once they are green and before anything else is merged ([the deep checks](#the-deep-checks):
+   what they are, and what the release does when nobody ran them). Rust's ground truth runs at the tag by
+   itself; to know before:
    `gh workflow run rust-truth.yml --ref main`, and after a change to what is compiled
    `gh workflow run release-build.yml --ref main` ([the rehearsal](#the-rehearsal)). When that says
    how well [the profile](#the-profile) fits and it is under 90 %, take a new one first. The release PR
@@ -438,8 +439,8 @@ The release preset (LTO, musl, a static CRT, a deployment target) is
 compiled by no other lane, and a tag that does not build is a version nobody gets. So the build is
 a workflow of its own, `release-build.yml`: `release.yml` calls it, and a pull request that changes
 the recipe runs the very same jobs. Its `paths` are the files its steps name, the scripts that go into
-the Linux image, the presets, the templates of the manifests, the
-CMake files that are the release's and the Windows build's last check (`scripts/release-build.test.ts`
+the Linux image, the presets, the templates of the manifests, the CMake files that are the release's and
+the Windows build's last check (`scripts/release-build.test.ts`
 holds that list). Not a
 required check, since a path filter leaves it absent elsewhere: read it before you merge.
 
@@ -572,12 +573,13 @@ It pushes the checkout as it is, uncommitted changes too, and all of that is **p
 gives it a day's work (`scripts/release/profile.ts`): seven projects of the corpus, this repository and our
 samples of every language, each indexed, questioned, edited, synced, and served to an agent and to an
 editor. It has to be the runners: a static function is known by the path of its file, and the compiler that
-reads the counts has to be of the version that wrote them, or later. A system that fails keeps the
-file it has, and the command is red. It writes over no profile that git does not have as it is: `git add` yours
-first. A system fails when a command of ulsp exits with an error, also when it
-wrote its counts, or does not end in five minutes. The run then holds what was counted all the same, and the binary, which
-is most of the time: `gh run download <id> -n unfinished-linux`, and on a machine of that system
-`bun run scripts/release/profile.ts <the binary>` does the work again.
+reads the counts has to be of the version that wrote them, or later. It writes over no profile that git
+does not have as it is: `git add` yours first.
+
+A system fails when a command of ulsp exits with an error, also when it wrote its counts, or does not end
+in five minutes. It then keeps the file it has, and `bin/dev profile-release` is red. The run holds what was
+counted all the same, and the binary, which is most of the time: `gh run download <id> -n unfinished-linux`,
+and on a machine of that system `bun run scripts/release/profile.ts <the binary>` does the work again.
 
 **The whole profile, and not `llvm-profdata merge --sparse`.** That one is half as large and leaves out what
 never ran, and the binary is then 5 % larger: only of a function with a count of zero does the compiler know

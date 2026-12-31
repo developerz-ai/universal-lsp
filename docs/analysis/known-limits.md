@@ -1036,7 +1036,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **A `use` in a function that starts at one of several of its block** (`#[cfg(unix)] use sys::a;
   #[cfg(windows)] use win::a; use a::f;`) is read by the resolver from the module: what `a::f` is
   there is a candidate, and nothing where the module has no `a`. So are both where no manifest says
-  which edition it is, and nothing is told of an `a` that a glob of the block shows. A rename, which
+  which edition it is. An `a` that a glob of the block shows is found, but not where that glob starts
+  at what the block binds or shows itself (`use crate::*; use c::*; use a::f;`). Pinned: `RustStarts`,
+  `resolve_rust_starts_test.cpp`. A rename, which
   reads the blocks (`RustLinks`), knows the statement itself.
 
 ## Speed

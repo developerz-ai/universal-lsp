@@ -40,6 +40,9 @@ public:
     /// Definition `def` of facts(file).
     Symbol symbol(std::uint32_t file, std::uint32_t def, bool certain);
 
+    /// `file` itself, where the name of a module leads: its start. is_whole() of one.
+    Symbol whole(std::uint32_t file);
+
 private:
     /// Listed for the first path that the index has not.
     const std::vector<Unsaved>& others();
@@ -50,6 +53,12 @@ private:
     std::optional<std::vector<Unsaved>> others_;
     std::map<std::uint32_t, ViewPtr> views_;
 };
+
+/// Whether `symbol` is a file and no definition in one: the `module` of a snapshot, or of a
+/// document that no index has a declaration of no length at its start.
+inline bool is_whole(const Symbol& symbol) {
+    return symbol.module != kNone || (symbol.syntax_span && symbol.syntax_span->empty());
+}
 
 } // namespace ulsp::lsp::detail
 

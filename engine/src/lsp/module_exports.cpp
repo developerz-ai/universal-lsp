@@ -152,12 +152,14 @@ public:
         return module(importer, spec).file;
     }
 
-    /// The path of what resolve() gave, and whether that is a file of the snapshot.
+    /// The path of what resolve() gave, and the file itself.
     std::string_view path(FileId file) { return files_.path(file); }
 
-    bool indexed(FileId file) const { return files_.indexed(file); }
+    Symbol whole(FileId file) { return files_.whole(file); }
 
 private:
+    bool indexed(FileId file) const { return files_.indexed(file); }
+
     analysis::resolve::JsModule module(std::string_view importer, std::string_view spec) {
         if (!spec.starts_with('.') && !config_) {
             config_.emplace(ctx_.folder->root.string());
@@ -242,13 +244,9 @@ private:
     }
 
     void visit(FileId file, std::string_view path, std::vector<Symbol>& targets) {
-        if (path.empty()) {              // `import * as till`: the module
-            if (any_ && indexed(file)) { // no answer names a module that only an editor has
-                targets.push_back({.folder = ctx_.folder,
-                                   .snap = ctx_.snap,
-                                   .view = {},
-                                   .name = {},
-                                   .module = file});
+        if (path.empty()) { // `import * as till`: the module
+            if (any_) {
+                targets.push_back(files_.whole(file));
             }
             return;
         }
@@ -385,11 +383,11 @@ private:
 
 } // namespace
 
-std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
-                                         std::string_view spec, const std::stop_token& stop) {
+std::optional<Symbol> module_itself(Service& service, const Context& ctx, std::string_view spec,
+                                    const std::stop_token& stop) {
     Exports exports(service, ctx, stop);
     const auto file = exports.resolve(ctx.relative, spec);
-    return file && exports.indexed(*file) ? file : std::nullopt;
+    return file ? std::optional(exports.whole(*file)) : std::nullopt;
 }
 
 std::vector<std::string> module_files(Service& service, const Context& ctx,

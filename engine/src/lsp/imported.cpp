@@ -4,6 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "lsp/asked.hpp"
+#include "lsp/files_now.hpp"
 #include "lsp/imported_python.hpp"
 #include "lsp/module_exports.hpp"
 
@@ -205,9 +206,8 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
     if (!ctx.snap || !ctx.folder) {
         return out;
     }
-    if (const auto file = module_file(service, ctx, unquoted(text_of(view, literal)), stop)) {
-        out.push_back(
-            {.folder = ctx.folder, .snap = ctx.snap, .view = {}, .name = {}, .module = *file});
+    if (auto its = module_itself(service, ctx, unquoted(text_of(view, literal)), stop)) {
+        out.push_back(std::move(*its));
     }
     return out;
 }
@@ -298,7 +298,7 @@ std::vector<Symbol> resolve_imported(Asked& ask, const Cursor& cursor) {
     }
     if (auto taken = imported(ask.service, ask.ctx, *ask.view, cursor, ask.stop)) {
         out = std::move(*taken);
-        std::erase_if(out, [](const Symbol& s) { return s.module != kNone; });
+        std::erase_if(out, is_whole);
     } else if (importing) {
         out = resolve_past_locals(ask, cursor);
     }

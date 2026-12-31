@@ -36,10 +36,8 @@ const ViewPtr& FilesNow::view(std::uint32_t file) {
     if (fresh && !indexed(file)) {
         known->second = others().at(file - snap().files().size()).view;
     } else if (fresh) {
-        auto open = open_view(service_, *ctx_.folder, path(file));
-        if (open != nullptr && open->language() != nullptr) {
-            known->second = std::move(open);
-        }
+        // One that was made text alone, minified or binary, has nothing of what was indexed.
+        known->second = open_view(service_, *ctx_.folder, path(file));
     }
     return known->second;
 }
@@ -68,6 +66,17 @@ Symbol FilesNow::symbol(std::uint32_t file, std::uint32_t def, bool certain) {
             def,
             certain,
             std::string(its.str(its.defs.name[def]))};
+}
+
+Symbol FilesNow::whole(std::uint32_t file) {
+    Symbol out{.folder = ctx_.folder, .snap = ctx_.snap, .view = {}, .name = {}};
+    if (indexed(file)) {
+        out.module = file;
+    } else {
+        out.view = view(file);
+        out.syntax_span = analysis::extract::Span{};
+    }
+    return out;
 }
 
 } // namespace ulsp::lsp::detail

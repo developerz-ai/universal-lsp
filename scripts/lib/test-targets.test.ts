@@ -50,6 +50,8 @@ describe('selectTargets', () => {
     expect(pick('Pool\\.Starts$')).toEqual(targets(POOL));
     expect(pick('PrivateDir|Stops')).toEqual(targets(DIR, POOL));
     expect(pick('engine_[pl]')).toEqual(targets(DIR, POOL, CLIENTS));
+    expect(pick('^engine_[]p]ool')).toEqual(targets(POOL));
+    expect(pick('(^missing)?engine_pool')).toEqual(targets(POOL));
   });
 
   it('matches a parameterised test by its value, as written and as a name generator bends it', () => {

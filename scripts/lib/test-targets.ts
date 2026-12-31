@@ -6,6 +6,7 @@
  * gtest, answers `all`, never a guess.
  */
 import { alternativesOf } from './ctest-list.ts';
+import { ctestPattern } from './ctest-regex.ts';
 
 export interface Suite {
   target: string;
@@ -121,20 +122,20 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
   return names;
 }
 
-/** `regex` is one that ctest and JavaScript read alike: `unreadable` in ctest-regex.ts has said so. */
+/** `regex` is one that ctest reads as it was meant: `unreadable` in ctest-regex.ts has said so. */
 export function selectTargets(
   regex: string,
   suites: Suite[],
   plainTests: string[],
   params: Params,
 ): Selection {
-  const pattern = new RegExp(regex);
+  const pattern = ctestPattern(regex);
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
   const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));
   const holding = (one: RegExp) =>
     named.filter(({ names }) => names?.some((name) => one.test(name)) ?? true);
-  const dead = alternativesOf(regex).find((branch) => holding(new RegExp(branch)).length === 0);
+  const dead = alternativesOf(regex).find((branch) => holding(ctestPattern(branch)).length === 0);
   if (dead !== undefined) return { kind: 'none', regex: dead };
   return { kind: 'targets', targets: [...new Set(holding(pattern).map((s) => s.target))].sort() };
 }

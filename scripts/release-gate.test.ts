@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { WINDOWS_SOURCE } from './lib/affected.ts';
 import { commandsOf } from './lib/cmake-read.ts';
-import { unreadable } from './lib/ctest-regex.ts';
+import { ctestPattern } from './lib/ctest-regex.ts';
 import { FUZZ_SECONDS } from './lib/deep.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { holds } from './lib/workflow-if.ts';
@@ -111,7 +111,6 @@ describe('release.yml', () => {
       `bin/dev fuzz graph-lite ${FUZZ_SECONDS}`,
     ]);
     const regex = /'([^']+)'/.exec(ran[0] ?? '')?.[1] ?? '';
-    expect(unreadable(regex)).toBeUndefined();
     // By what they do. The label is what the deep check before a release selects them by, and two
     // that start threads never had it.
     const dir = 'tests/graph-lite';
@@ -129,7 +128,7 @@ describe('release.yml', () => {
       if (!WINDOWS_SOURCE.test(suite) && /\bstd::j?thread\b/.test(texts.join('\n')))
         threads.push(suite);
     }
-    const checked = suites.filter(([suite]) => new RegExp(regex).test(`${suite}.Some.Test`));
+    const checked = suites.filter(([suite]) => ctestPattern(regex).test(`${suite}.Some.Test`));
     expect(checked.map(([suite]) => suite)).toEqual(threads);
     const labelled = suites.filter((words) => words[words.indexOf('LABELS') + 1] === 'concurrency');
     expect(labelled.map(([suite]) => suite)).toEqual(threads);

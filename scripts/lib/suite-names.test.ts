@@ -46,6 +46,10 @@ describe('the names that tests begin with', () => {
       '^(engine_mcp_tools_test|engine_cli_smoke)\\.',
       '^engine_mcp_tools_test\\.Tools\\.Lists$',
       '^engine_replay\\.no_file$',
+      // A group that may be left out asks for nothing, with its `^` neither.
+      '(^missing)?engine_cli_smoke',
+      '(^engine_mcp_tools_test)?engine_cli_smoke',
+      '^[]e]ngine_mcp',
       '^engine_cli_smoke\\.version$',
       // It may stand anywhere, or begin with anything: the sources are asked, once there is a tree.
       'engine_mpc',

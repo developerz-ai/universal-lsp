@@ -923,7 +923,9 @@ rename to src/desk/till.ts
   `moduleResolution` is `node16` or later, an `.mjs`, a `.js` of a package with `"type": "module"`), or
   the file's other paths have theirs. A name of `exports` or `imports` has one if it had one before.
 - **TypeScript and JavaScript**, with Vue, Svelte and Astro: `import`, `export from`, `import()`,
-  `require`, the `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package.
+  `require`, with a comment before the path too (`import(/* webpackChunkName: "till" */ "./till")`), the
+  `paths` and `baseUrl` of the tsconfig, `exports` and `imports` of a package. `./till/`, `.` and `..`
+  are the directory, whatever file is beside it.
   **Python**: absolute and relative; `from app import till` where `till` is the file, on a line of its
   own if others stay; `import app.till` with each `app.till.` below it. **C and C++** includes, **Ruby**
   `require` and `require_relative`, **PHP** `require` and `include` (up a directory it is

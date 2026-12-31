@@ -100,6 +100,22 @@ const MovedFiles kCases[] = {
                {"src/till/index.ts", kUtil},
                {"src/main.ts", "import { open } from './till/'\nimport { file } from './till'\n"}},
      .after = {{"src/main.ts", "import { open } from './till/'\nimport { file } from './desk'\n"}}},
+    // The ordinary form of a lazy page in a project of webpack.
+    {.test = "ACommentBeforeThePath",
+     .from = "src/till.ts",
+     .to = "src/desk/till.ts",
+     .files = {{"src/till.ts", kUtil},
+               {"src/a.ts", "const a = () => import(/* webpackChunkName: \"till\" */ './till')\n"
+                            "const b = await import(\n  // @ts-ignore\n  './till'\n)\n"},
+               {"src/b.js",
+                "const { open } = require(/* c */ './till')\nrequire(/* c */ './till')\n"},
+               {"src/c.tsx", "const { open } = await import(/* a */ /* b */ './till')\n"}},
+     .after = {{"src/a.ts",
+                "const a = () => import(/* webpackChunkName: \"till\" */ './desk/till')\n"
+                "const b = await import(\n  // @ts-ignore\n  './desk/till'\n)\n"},
+               {"src/b.js", "const { open } = require(/* c */ './desk/till')\n"
+                            "require(/* c */ './desk/till')\n"},
+               {"src/c.tsx", "const { open } = await import(/* a */ /* b */ './desk/till')\n"}}},
     {.test = "AFileThatBecomesAnIndex",
      .from = "src/till.ts",
      .to = "src/till/index.ts",

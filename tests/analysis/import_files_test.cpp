@@ -96,7 +96,11 @@ TEST(ScriptRequires, OfEveryForm) {
     for (const std::string code :
          {"require('./till');", "try { require('./till'); } catch {}", "if (x) require('./till');",
           "require(`./till`);", "const { open } = require(`./till`);", "import(`./till`);",
-          "module.require('./till');", "const till = module.require('./till');"}) {
+          "module.require('./till');", "const till = module.require('./till');",
+          "import(/* webpackChunkName: \"a\" */ './till');", "import(\n  // lazy\n  './till'\n);",
+          "const { open } = await import(/* a */ /* b */ './till');", "require(/* a */ './till');",
+          "const till = require(/* a */ './till');", "module.require(/* a */ `./till`);",
+          "import('./till' /* a */);"}) {
         for (const std::string file : {"src/main.js", "src/main.ts", "src/main.tsx"}) {
             const auto found =
                 edges({{file, code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});
@@ -106,8 +110,8 @@ TEST(ScriptRequires, OfEveryForm) {
         }
     }
     for (const std::string code :
-         {"require(`./${name}`);", "require(name);", "shop.require('./till');",
-          "function load(require) { require('./till'); }",
+         {"require(`./${name}`);", "require(name);", "import(/* './till' */ name, './till');",
+          "shop.require('./till');", "function load(require) { require('./till'); }",
           "function load(module) { module.require('./till'); }"}) {
         const auto found = edges(
             {{"src/main.js", code + "\n"}, {"src/till.js", "module.exports = { open() {} };\n"}});

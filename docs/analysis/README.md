@@ -274,7 +274,8 @@ count as changed.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, `./cfg` → `cfg.json` after those (before
   `cfg/index.js`, but in a TypeScript file after it), and `./cfg/`, `.` and `..` → the index of the
   directory alone; `import`, `import()`, and `require` in any
-  place, a bare statement and `module.require` too, of a string or a template string without `${}`; tsconfig
+  place, a bare statement and `module.require` too, of a string or a template string without `${}`,
+  behind comments (`import(/* webpackChunkName: "a" */ "./a")`); tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
   checkout does not hold maps to the `src/` file it was built from; an exact name before a

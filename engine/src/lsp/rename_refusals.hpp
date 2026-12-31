@@ -30,8 +30,8 @@ bool spelled(const Site& site, std::string_view name);
 void refuse_typed(const std::string& name, const std::vector<Symbol>& definitions);
 
 /// While what `definition` defines keeps its name: it is not where the index has it in the text
-/// that the editor shows, or none of `edits` is of it. `stay`: whether the name at an offset of a
-/// document has to.
+/// that the editor shows, and the places of `edits` say what would go without it, or none of them
+/// is of it. `stay`: whether the name at an offset of a document has to.
 void refuse_left(Places& places, const Symbol& definition, const std::vector<Edit>& edits,
                  const std::function<bool(const std::string& uri, std::uint32_t begin)>& stay,
                  const std::stop_token& stop);

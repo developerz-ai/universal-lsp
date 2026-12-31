@@ -4,10 +4,12 @@
 #include "engine/index/unread_files.hpp"
 #include "engine/render/uses.hpp"
 #include "index/reserved_words.hpp"
+#include "lsp/rename_local.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <iterator>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -70,10 +72,18 @@ void refuse_left(Places& places, const Symbol& definition, const std::vector<Edi
     const auto at = place(places, definition, stop);
     if (!at) {
         const auto& snap = *definition.snap;
+        std::vector<std::string> others; // of what is gone there is no line to look at
+        for (const Edit& edit : edits) {
+            auto line = line_in(edit.text, edit.span.begin);
+            if (others.empty() || others.back() != line) {
+                others.push_back(std::move(line));
+            }
+        }
         refuse("rename of `" + definition.name + "` refused: its definition in " +
                    snap.files()[snap.row_file(definition.row)]->path +
-                   " is gone, or has another name in the text that the editor shows; nothing was "
-                   "changed",
+                   " is gone, or has another name in the text that the editor shows" +
+                   (others.empty() ? "" : ", and these go with it: " + first_ten(others)) +
+                   "; nothing was changed",
                "save that file and retry, or give the definition the name back");
     }
     const auto& [uri, locator, version] = at->text;

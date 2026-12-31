@@ -256,8 +256,10 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         return list; // no variable of its name is meant
     }
     auto local = local_at(view, facts, cursor->begin, context.stop());
+    auto meant = cursor->kind == Cursor::Kind::definition ? cursor->index : kNone;
     if (!local) { // `this.store` of a parameter that is a property
         const auto property = own_property(facts, *cursor);
+        meant = meant == kNone ? property : meant;
         local = property == kNone
                     ? std::nullopt
                     : local_at(view, facts, facts.defs.name_range[property].bytes.begin,
@@ -278,10 +280,12 @@ rpc::MutVal highlight(Service& service, rpc::RequestContext& context, const View
         }
         return list;
     }
-    // Else the name's occurrences in this document, but those of a local of the name.
+    // Else the name's occurrences in this document, but those of a local of the name, or of what
+    // the scopes know to be declared elsewhere than what is asked about.
     const auto another = [&](std::uint32_t at) {
         const auto other = local_at(view, facts, at, context.stop());
-        return other && !other->shared;
+        return other && (!other->shared || (meant != kNone && facts.defs.parent[other->def] !=
+                                                                  facts.defs.parent[meant]));
     };
     std::set<std::uint32_t> seen;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {

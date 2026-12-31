@@ -106,10 +106,16 @@ std::optional<Local> local_at(const ViewPtr& view, const FileFacts& facts, std::
     if (declared.imports(local.position) || declared.hide(local, use->position)) {
         return std::nullopt; // of an import the index knows where the name comes from
     }
+    const bool of_a_body = names->index().scopes()[local.scope].own;
+    if (of_a_body && !declared.at(use->position).empty() &&
+        names->index().scope_at(use->position) != local.scope) {
+        return std::nullopt;
+    }
     const auto defs = declared.at(local.position);
     const auto def = defs.empty() ? kNone : defs.front().second;
-    const bool shared = def != kNone && (local.file_scope || of_a_type(facts, def));
-    return Local{view, names, use->variable, {use->position, use->end()}, def, shared};
+    const bool of_type = def != kNone && (of_a_body || of_a_type(facts, def));
+    const bool shared = of_type || (def != kNone && local.file_scope);
+    return Local{view, names, use->variable, {use->position, use->end()}, def, shared, of_type};
 }
 
 } // namespace ulsp::lsp::detail

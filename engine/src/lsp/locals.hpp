@@ -39,6 +39,9 @@ struct Local {
     /// is a property, a constant of a Python class. The scopes prove its uses in this file, the
     /// index has the rest.
     bool shared = false;
+    /// Such a one that is named through its type: of_a_type(), and what else the body of a class of
+    /// Python has, a class.
+    bool of_type = false;
 
     const analysis::parse::LocalNames::Variable& meant() const {
         return names->variables()[variable];
@@ -85,7 +88,9 @@ private:
 };
 
 /// The local the name at `offset` means. nullopt when it means none, and for the name
-/// of an import: the index knows where that comes from. `facts` are the view's.
+/// of an import: the index knows where that comes from. So does it for a method and a class in the
+/// body of a class of Python where they are defined: they are names of that for its own statements,
+/// and for all others what they are in any language. `facts` are the view's.
 std::optional<Local> local_at(const ViewPtr& view, const analysis::extract::FileFacts& facts,
                               std::uint32_t offset, const std::stop_token& stop);
 

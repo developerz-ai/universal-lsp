@@ -210,7 +210,9 @@ rpc::MutVal find_references(Service& service, rpc::RequestContext& context, cons
 bool on_itself(const FileFacts& facts, std::uint32_t ref) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     return (receiver == "this" || receiver == "self" || receiver == "$this") &&
-           own_word(receiver, facts.language);
+           own_word(receiver, facts.language) &&
+           !own_word_declared(facts, receiver, facts.refs.enclosing[ref],
+                              facts.refs.range[ref].bytes.begin);
 }
 
 /// The definition in the class around it that a member of the instance itself is, or kNone.

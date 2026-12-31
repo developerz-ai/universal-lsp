@@ -89,6 +89,10 @@ public:
         if (cursor.kind == Cursor::Kind::definition) {
             return Means::another; // a definition is no use
         }
+        if (cursor.kind == Cursor::Kind::reference &&
+            !may_.is_as_meant(means_a_method(ask.facts, cursor.index))) {
+            return Means::another; // `$other->map` is no `map()`
+        }
         if (place.how == How::quoted) {
             const auto type = type_in_a_string(ask, cursor);
             return !type || type->empty() ? Means::perhaps : of(type->front());
@@ -131,7 +135,9 @@ public:
                                   ? ask.facts.str(ask.facts.refs.receiver[cursor.index])
                                   : std::string_view{};
         const auto& language = ask.facts.language;
-        if (own_word(receiver, language) || indexer::base_word(receiver, language)) {
+        if ((own_word(receiver, language) &&
+             !own_word_declared(ask.facts, receiver, cursor.enclosing, cursor.begin)) ||
+            indexer::base_word(receiver, language)) {
             Owners owners(service_, ask.view, ask.ctx, stop_);
             return lacks(owners, cursor.enclosing, cursor.name) ? Means::another : Means::perhaps;
         }
@@ -235,6 +241,9 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         if (document.file) {
             changed.insert(*document.file);
         }
+        if (document.view->language() == nullptr) {
+            continue;
+        }
         const Asked ask = asked_of(service, symbol.folder, snap, document, stop);
         held = held || uses.may().holds_the_module(text_of(ask));
     }
@@ -250,11 +259,6 @@ std::vector<Site> uses_ahead(Service& service, Places& places, const Symbol& sym
         if (stop.stop_requested()) {
             throw core::Cancelled("lsp references", "stopped while files were read",
                                   "none: the request was cancelled");
-        }
-        // `#!/usr/bin/env python` was deleted: that text is of no language, and no unsaved one.
-        if (const auto open = open_view(service, *symbol.folder, record.path);
-            open && open->content() != record.content) {
-            continue;
         }
         const FileFacts& facts = record.extracted->facts();
         const auto* language = languages.find(facts.language);

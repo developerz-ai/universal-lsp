@@ -119,6 +119,8 @@ MayMean::MayMean(Service& service, const Symbol& symbol, const indexer::IndexSna
     }
     if (facts != nullptr) {
         const auto kind = facts->defs.kind[def];
+        facts_ = facts;
+        def_ = def;
         language_ = facts->language;
         package_ = facts->package;
         member_ = analysis::extract::is_member(*facts, def);
@@ -128,6 +130,10 @@ MayMean::MayMean(Service& service, const Symbol& symbol, const indexer::IndexSna
     }
     words_ = std::make_unique<indexer::WorkspaceWords>(
         snap, symbol.folder ? symbol.folder->root : std::filesystem::path{}, language_);
+}
+
+bool MayMean::is_as_meant(std::optional<bool> method) const {
+    return facts_ == nullptr || detail::is_as_meant(*facts_, def_, method);
 }
 
 bool MayMean::names_its_file(const std::vector<std::string_view>& modules) const {

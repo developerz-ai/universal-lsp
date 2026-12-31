@@ -1,7 +1,9 @@
 #include "lsp/receivers.hpp"
 
+#include "analysis/extract/arity.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "index/place_verdict.hpp"
+#include "lsp/import_names.hpp"
 #include "lsp/imported.hpp"
 
 #include <algorithm>
@@ -16,6 +18,8 @@
 
 namespace ulsp::lsp::detail {
 
+using analysis::extract::DefKind;
+using analysis::extract::RefContext;
 using analysis::extract::TypeVia;
 
 namespace {
@@ -56,6 +60,18 @@ bool names_the_type(std::string_view word, std::string_view language) {
     return word == "Self" || word == "static" || (word == "self" && language == "php");
 }
 
+/// The binding that `name` has at byte `at`, in definition `enclosing`.
+analysis::extract::VisibleBinding bound_at(const FileFacts& facts, std::string_view name,
+                                           std::uint32_t enclosing, std::uint32_t at) {
+    std::vector<std::uint32_t> rows;
+    for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
+        if (facts.str(facts.bindings.name[b]) == name) {
+            rows.push_back(b);
+        }
+    }
+    return facts.binding_at(rows, enclosing, at);
+}
+
 /// `this` and `super`: what the code around is of, or what that is built on.
 bool of_around(std::string_view word, std::string_view language) {
     return own_word(word, language) || word == "super()" || indexer::base_word(word, language);
@@ -73,10 +89,66 @@ bool static_apart(std::string_view language) {
     return script(language) || language == "ruby" || language == "swift";
 }
 
+bool own_word_declared(const FileFacts& facts, std::string_view word, std::uint32_t enclosing,
+                       std::uint32_t at) {
+    const bool python = facts.language == "python" && word == "self";
+    if (!python && !(script(facts.language) && word == "this")) {
+        return false;
+    }
+    return bound_at(facts, word, enclosing, at).row ||
+           (python && type_is_this(facts, enclosing).value_or(false));
+}
+
+bool of_an_instance(const FileFacts& facts, std::uint32_t def) {
+    const auto& defs = facts.defs;
+    const auto parent = defs.parent[def];
+    // `class << self` of Ruby, and what a gem extends the class with, is no word of the method.
+    return facts.language != "ruby" && analysis::extract::is_member(facts, def) &&
+           defs.kind[def] != DefKind::constant && parent != kNone &&
+           defs.kind[parent] == DefKind::class_ &&
+           (defs.modifiers[def] & analysis::extract::modifier::static_) == 0;
+}
+
+std::optional<bool> means_a_method(const FileFacts& facts, std::uint32_t ref) {
+    if (facts.language != "java" && facts.language != "php") {
+        return std::nullopt;
+    }
+    switch (facts.refs.context[ref]) {
+    case RefContext::call:
+        return true;
+    case RefContext::read:
+        return facts.language == "java" && facts.refs.behind_colons(ref); // `this::total`
+    case RefContext::write:
+        return false;
+    default:
+        return std::nullopt;
+    }
+}
+
+bool is_as_meant(const FileFacts& facts, std::uint32_t def, std::optional<bool> method) {
+    if (!method) {
+        return true;
+    }
+    const bool callable = analysis::extract::callable(facts.defs.kind[def]);
+    return callable == *method ||
+           (*method && facts.language == "java" &&
+            std::ranges::binary_search(facts.arity->function, def)); // of a record
+}
+
 Receiver Reader::receiver() {
     const auto text = facts_.str(facts_.refs.receiver[ref_]);
     const auto type = analysis::extract::held(facts_.str(facts_.refs.receiver_type[ref_])).type;
     const auto enclosing = Owners::around(owners_.here(), facts_.refs.enclosing[ref_]);
+    if (own_word_declared(facts_, text, facts_.refs.enclosing[ref_], at_)) {
+        const auto seen = binding(text);
+        const auto spelled =
+            seen.row ? facts_.str(facts_.bindings.type[*seen.row]) : std::string_view{};
+        auto its = value(spelled, owners_.here(), enclosing);
+        // `self: T` is of the class for whatever that stands for. What an import brings is not.
+        const bool open = seen.row && its.types.empty() && enclosing &&
+                          !detail::binding(facts_, first_of(spelled));
+        return open ? of(*enclosing, true) : its;
+    }
     if (own_word(text, facts_.language)) {
         return enclosing ? of(*enclosing, !in_static() && !names_the_type(text, facts_.language))
                          : Receiver{};
@@ -122,7 +194,8 @@ Receiver Reader::result(const std::optional<Declared>& function,
     return value(type, function->in, on ? on : Owners::around(function->in, function->def));
 }
 
-std::optional<Declared> Reader::member(const Receiver& on, std::string_view name) {
+std::optional<Declared> Reader::member(const Receiver& on, std::string_view name,
+                                       std::optional<bool> method) {
     const auto other_side = [&](const Declared& m) {
         const auto modifiers = m.in.facts->defs.modifiers[m.def];
         return ((modifiers & analysis::extract::modifier::static_) != 0) == on.instance;
@@ -137,13 +210,16 @@ std::optional<Declared> Reader::member(const Receiver& on, std::string_view name
             if (!walked.emplace(type.in.facts, type.def).second) {
                 continue; // a base of two of them, or a cycle
             }
-            std::ranges::copy_if(owners_.members(type), std::back_inserter(found),
-                                 [&](const Declared& m) { return m.name() == name; });
+            std::ranges::copy_if(
+                owners_.members(type), std::back_inserter(found), [&](const Declared& m) {
+                    return m.name() == name && is_as_meant(*m.in.facts, m.def, method);
+                });
             std::ranges::move(owners_.bases(type), std::back_inserter(next));
         }
         if (static_apart(facts_.language) && std::ranges::all_of(found, other_side)) {
             // `new B().run()` of a B with a `static run()` alone is its base's.
-            if (found.size() == 1 && !on.instance && !of_type) {
+            if (found.size() == 1 && !on.instance && !of_type &&
+                !of_an_instance(*found.front().in.facts, found.front().def)) {
                 of_type = std::move(found.front());
             }
         } else if (!found.empty()) {
@@ -168,13 +244,7 @@ bool Reader::variable(std::string_view name) const {
 }
 
 analysis::extract::VisibleBinding Reader::binding(std::string_view name) const {
-    std::vector<std::uint32_t> rows;
-    for (std::uint32_t b = 0; b < facts_.bindings.size(); ++b) {
-        if (facts_.str(facts_.bindings.name[b]) == name) {
-            rows.push_back(b);
-        }
-    }
-    return facts_.binding_at(rows, facts_.refs.enclosing[ref_], at_);
+    return bound_at(facts_, name, facts_.refs.enclosing[ref_], at_);
 }
 
 Receiver Reader::value(std::string_view spelled, const Source& from,
@@ -265,7 +335,9 @@ std::optional<bool> asked_of_instance(Asked& ask, const Cursor& cursor) {
     const FileFacts& facts = ask.facts;
     const bool asked = has_receiver(ask, cursor);
     const auto on = asked ? facts.str(facts.refs.receiver[cursor.index]) : std::string_view{};
-    if (!asked || (of_around(on, facts.language) && !names_the_type(on, facts.language))) {
+    const bool around = of_around(on, facts.language) && !names_the_type(on, facts.language) &&
+                        !own_word_declared(facts, on, cursor.enclosing, cursor.begin);
+    if (!asked || around) {
         const auto type = type_is_this(facts, cursor.enclosing);
         return type ? std::optional(!*type) : std::nullopt;
     }

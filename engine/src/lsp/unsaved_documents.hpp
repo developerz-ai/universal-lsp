@@ -27,7 +27,8 @@ struct Unsaved {
 };
 
 /// Those of `folder`, whose index is `snap`: every open text that it has not, be there a file of it
-/// or none. Whoever goes by the graph and has to look at what is typed asks here.
+/// or none. Whoever goes by the graph and has to look at what is typed asks here. One with a file
+/// may have no language by now, binary or too large as it is: it has nothing of what was indexed.
 std::vector<Unsaved> unsaved_documents(Service& service, const FolderPtr& folder,
                                        const indexer::IndexSnapshot& snap);
 /// Those of them in a language which sees what one of `language` defines.

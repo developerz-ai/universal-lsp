@@ -150,7 +150,8 @@ public:
         if (is_base()) {
             return false;
         }
-        if (itself(on_, language)) {
+        if (itself(on_, language) &&
+            !own_word_declared(facts_, on_, cursor_.enclosing, cursor_.begin)) {
             const auto own = scope_at(facts_, cursor_.enclosing);
             // `self::veer()` of Rust, at the top of a file. `this` is nothing there.
             const bool path = cursor_.kind == Cursor::Kind::reference &&
@@ -252,16 +253,28 @@ void hold_to_sight(Asked& ask, const Cursor& cursor, std::vector<Symbol>& found)
     bool above = false; // `super.veer()`
     if (on) {
         Sight sight(ask, cursor, *on);
+        const auto method = cursor.kind == Cursor::Kind::reference
+                                ? means_a_method(facts, cursor.index)
+                                : std::nullopt;
+        std::erase_if(found, [&](const Symbol& each) {
+            return !is_as_meant(facts, each.def, method); // `$other->map` is no `map()`
+        });
         std::vector<Symbol> its;
         std::ranges::copy_if(found, std::back_inserter(its),
                              [&](const Symbol& each) { return sight.is_its(each.def); });
-        // An object has none of the static functions of its class: `it.veer()` is the base's.
+        // An object has none of the static functions of its class, and that none of the others:
+        // `it.veer()` and `Late.veer()` are the base's.
         const auto of_class = [&](const Symbol& each) {
             return (facts.defs.modifiers[each.def] & analysis::extract::modifier::static_) != 0;
         };
-        if (static_apart(facts.language) && std::ranges::any_of(its, of_class) &&
-            asked_of_instance(ask, cursor).value_or(false)) {
-            std::erase_if(its, of_class);
+        const auto of_object = [&](const Symbol& each) { return of_an_instance(facts, each.def); };
+        if (static_apart(facts.language) &&
+            (std::ranges::any_of(its, of_class) || std::ranges::any_of(its, of_object))) {
+            if (const auto instance = asked_of_instance(ask, cursor)) {
+                std::erase_if(its, [&](const Symbol& each) {
+                    return *instance ? of_class(each) : of_object(each);
+                });
+            }
         }
         if (!its.empty()) {
             found = std::move(its);

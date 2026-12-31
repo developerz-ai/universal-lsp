@@ -124,11 +124,13 @@ TEST_F(EngineMoveOpenFiles, AStopWhileAProcessHasItOpen) {
     process << "two\n" << std::flush;
     EXPECT_EQ(slurp(at("dev.log")), "one\ntwo\n");
 #if defined(_WIN32)
-    expect_held(out, "lib/dev.log", "dev.log");
-#else
+    if (!out.left.empty()) { // windows-2025 lets go of the name that nobody opened it by
+        expect_held(out, "lib/dev.log", "dev.log");
+        return;
+    }
+#endif
     EXPECT_TRUE(out.left.empty());
     EXPECT_FALSE(fs::exists(at("lib")));
-#endif
 }
 
 // What was put at the new place is somebody's by now. It is not removed, and is not kept quiet.

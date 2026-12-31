@@ -53,13 +53,40 @@ TEST_F(OtherCase, OfAMethodIsAsked) {
               (Places{"shop.php:8", "shop.php:15", "use.php:7", "use.php:8"}));
 }
 
-// `$x` may be anything: a method that is called exactly so is meant before one that is not.
-TEST_F(OtherCase, OfAMethodIsNotAskedWhereAnotherHasTheVeryName) {
+// `$x` may be anything, and which of the two is called so by the letter says nothing of it.
+TEST_F(OtherCase, OfAMethodIsAskedWhereAnotherHasTheVeryName) {
     load({{"shop.php", "<?php\nclass Till {\n    public function open() { return 1; }\n}\n"
                        "class Door {\n    public function OPEN() { return 2; }\n}\n"},
           {"use.php", "<?php\nfunction go($x, Till $t) {\n    $x->OPEN();\n    $x->Open();\n"
-                      "    $t->OPEN();\n}\n"}});
-    EXPECT_EQ(unexplained("Till::open"), (Places{"use.php:4", "use.php:5"}));
+                      "    $t->OPEN();\n}\nfunction by(Door $d) {\n    $d->OPEN();\n}\n"}});
+    EXPECT_EQ(unexplained("Till::open"), (Places{"use.php:3", "use.php:4", "use.php:5"}));
+}
+
+// A function is called by its name alone, whatever a method of an object is called.
+TEST_F(OtherCase, OfAFunctionIsNotAskedOfAnObject) {
+    load({{"a.php", "<?php\nfunction area() { return 1; }\n"
+                    "function go($t) {\n    \\AREA();\n    T::AREA();\n"
+                    "    return $t->AREA() + $t?->AREA();\n}\n"}});
+    EXPECT_EQ(unexplained("a.php:area"), Places{"a.php:4"});
+}
+
+// What stands before a name is read as PHP does: by the `use` that gives it, else in the namespace
+// around the place, and a file may have several.
+TEST_F(OtherCase, IsOfTheNamespaceThatTheCodeSays) {
+    load({{"shop.php", "<?php\nnamespace Shop\\Sub;\nclass Till {}\nfunction area() {}\n"},
+          {"use.php", "<?php\nuse Shop\\Sub as S;\nuse Shop;\nuse Bank\\Sub;\n"
+                      "$a = new S\\TILL;\n"          // 5
+                      "$b = new Shop\\Sub\\TILL;\n"  // 6
+                      "$c = new Sub\\TILL;\n"        // 7: Bank's
+                      "$d = new Other\\Sub\\TILL;\n" // 8
+                      "S\\AREA();\n"},               // 9
+          {"in.php", "<?php\nnamespace Shop;\n$a = new Sub\\TILL;\n"
+                     "$b = new namespace\\Sub\\TILL;\n"},
+          {"two.php", "<?php\nnamespace Shop\\Sub {\n    AREA();\n}\n"
+                      "namespace Bank {\n    function area() {}\n    AREA();\n}\n"}});
+    EXPECT_EQ(unexplained("Shop\\Sub\\Till"),
+              (Places{"use.php:5", "use.php:6", "in.php:3", "in.php:4"}));
+    EXPECT_EQ(unexplained("Shop\\Sub\\area"), (Places{"use.php:9", "two.php:3"}));
 }
 
 TEST_F(OtherCase, OfAClassIsAsked) {

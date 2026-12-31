@@ -58,8 +58,8 @@ std::string_view told_object(std::string_view head) {
 }
 
 /// Whether method `def` of Ruby may be one of something else than the class around it: it says of
-/// what (`def till.open`), or no class is around it, or one that a call makes (`Low =
-/// Class.new(Till) do`), and the code in front has a word for it.
+/// what (`def till.open`), or the code between the two has a word for it (`Till.class_eval do`,
+/// `Low = Class.new(Till) do`).
 bool put_elsewhere(const FileFacts& facts, std::uint32_t def, std::string_view text) {
     const auto& defs = facts.defs;
     const auto begin = defs.range[def].bytes.begin;
@@ -69,10 +69,6 @@ bool put_elsewhere(const FileFacts& facts, std::uint32_t def, std::string_view t
     }
     const auto up = defs.parent[def];
     const auto from = up == kNone ? 0U : defs.range[up].bytes.begin;
-    if (up != kNone && analysis::extract::names_type(defs.kind[up]) &&
-        defs.name_range[up].bytes.begin != from) {
-        return false;
-    }
     constexpr std::array<std::string_view, 5> words{"<<", "Class.new", "_eval", "_exec", "refine"};
     const auto code = text.substr(from, begin - from);
     return std::ranges::any_of(

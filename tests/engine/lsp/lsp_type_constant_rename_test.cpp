@@ -184,6 +184,55 @@ TEST_F(LspShortAttribute, OfATypeThatWasNeverSavedIsNamedWholeWhereItsNewShortNa
     }
 }
 
+// A type is called `Trace`, and `[TraceAttribute]` may be the `TraceAttributeAttribute` too.
+TEST_F(LspShortAttribute, IsNamedAsItIsWhereItsWholeNameIsShortForAnother) {
+    spit(repo() / "Trace.cs", "using System;\nnamespace Shop;\npublic class Trace : Attribute { }\n"
+                              "public class TraceAttributeAttribute : Attribute { }\n");
+    settle_index();
+    open(uri("Audit.cs"), kAudit, "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"TraceAttribute"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    const auto edits = reply.result().require("changes").require(uri("Use.cs")).elements();
+    ASSERT_EQ(edits.size(), 1U) << dump(reply);
+    EXPECT_EQ(edits.front().require("newText").as_string(), "@TraceAttribute");
+}
+
+// The index proved that one to mean the other `AuditAttribute`, and it stands as it did.
+TEST_F(LspShortAttribute, OfAnotherTypeInATextThatWasEditedIsLeftAlone) {
+    const std::string far = "using Else;\nclass Far {\n  [Audit] void A() { }\n}\n";
+    spit(repo() / "Else.cs", "using System;\nnamespace Else;\n"
+                             "public class AuditAttribute : Attribute { }\n");
+    spit(repo() / "Far.cs", far);
+    settle_index();
+    open(uri("Audit.cs"), kAudit, "csharp");
+    open(uri("Far.cs"), "// said\n" + far, "csharp");
+    std::string params = at(uri("Audit.cs"), 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"TraceAttribute"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited_places(reply), (std::vector<Loc>{{"Audit.cs", 2, 13}, {"Use.cs", 2, 3}}))
+        << dump(reply);
+}
+
+// The saved text has a `[Tally]` that nothing explains, and the editor has it no more.
+TEST_F(LspShortAttribute, OfATypeThatWasNeverSavedIsAskedOfTheTextThatIsShown) {
+    spit(repo() / "Late.cs", "class Late {\n  [Tally] void A() { }\n}\n");
+    settle_index();
+    const auto tally = uri("Tally.cs");
+    open(tally, "using System;\nnamespace Shop;\npublic class TallyAttribute : Attribute { }\n",
+         "csharp");
+    std::string params = at(tally, 2, 13);
+    params.pop_back();
+    params += R"(,"newName":"CountAttribute"})";
+    EXPECT_NE(request("textDocument/rename", params).message().find("`Tally` in Late.cs:2"),
+              std::string::npos);
+    open(uri("Late.cs"), "class Late {\n  void A() { }\n}\n", "csharp");
+    const auto reply = request("textDocument/rename", params);
+    EXPECT_EQ(reply.error(), 0) << reply.message();
+}
+
 // Any edit in a file that has one stopped the rename.
 TEST_F(LspShortAttribute, IsRenamedWhereItStandsInATextThatWasEdited) {
     open(uri("Audit.cs"), kAudit, "csharp");

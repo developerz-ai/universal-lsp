@@ -7,6 +7,9 @@
 #include "engine/index/unread_files.hpp"
 #include "index/name_syntax.hpp"
 #include "index/single_refs.hpp"
+#include "lsp/ends.hpp"
+#include "lsp/imported.hpp"
+#include "lsp/module_exports.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -16,8 +19,10 @@
 #include <filesystem>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -31,9 +36,12 @@ enum class Leads : std::uint8_t { away, perhaps, there };
 /// The folder that has the symbols.
 class Here {
 public:
-    Here(Service& service, const std::vector<Symbol>& symbols, const indexer::IndexSnapshot& snap)
-        : folders_(service.folders()), folder_(symbols.front().folder),
+    Here(Service& service, const std::vector<Symbol>& symbols, const indexer::SnapshotPtr& own,
+         std::stop_token stop)
+        : service_(service), folders_(service.folders()), symbols_(symbols), snap_(own),
+          stop_(std::move(stop)), folder_(symbols.front().folder),
           packages_(folder_->root.string()) {
+        const indexer::IndexSnapshot& snap = *snap_;
         for (const auto& record : snap.files()) {
             if (record->is_config()) {
                 (void)packages_.set(record->path, record->config);
@@ -55,12 +63,8 @@ public:
 
     /// Of module `spec`, as the file `importer` of `folder` writes it.
     Leads leads(const Folder& folder, std::string_view importer, std::string_view spec) const {
-        if (spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
-            const auto from = (folder.root / core::path_from_utf8(importer)).parent_path();
-            auto path = (from / core::path_from_utf8(spec)).lexically_normal();
-            if (!path.has_filename()) { // `../../shop/`
-                path = path.parent_path();
-            }
+        if (is_relative(spec)) {
+            const auto path = place_of(folder, importer, spec);
             // `../../shop` is the folder itself, whose index.ts or package.json says the rest.
             const auto hit = folders_.locate(path);
             return path == folder_->root || (hit && hit->folder == folder_) ? Leads::there
@@ -82,8 +86,44 @@ public:
                    : Leads::away;
     }
 
+    /// Whether the module `spec` of a script, which leads here, has something else as its `name`:
+    /// a definition of its own, and not one of the symbols handed on.
+    bool has_another(const Folder& folder, std::string_view importer, std::string_view spec,
+                     std::string_view name) const {
+        const auto hit =
+            is_relative(spec) ? folders_.locate(place_of(folder, importer, spec)) : std::nullopt;
+        if (!hit || hit->folder != folder_ || hit->relative.empty()) {
+            return false;
+        }
+        // As a file beside it would write it.
+        const auto cut = hit->relative.rfind('/') + 1; // npos + 1 is 0
+        const Context beside{folder_, hit->relative.substr(0, cut) + "importer.ts", snap_,
+                             std::nullopt};
+        const auto its =
+            exported_by(service_, beside, "./" + hit->relative.substr(cut), name, stop_).targets;
+        return !its.empty() && std::ranges::none_of(its, [&](const Symbol& each) {
+            return std::ranges::any_of(
+                symbols_, [&](const Symbol& symbol) { return same_definition(each, symbol); });
+        });
+    }
+
 private:
+    static bool is_relative(std::string_view spec) {
+        return spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../");
+    }
+
+    static fs::path place_of(const Folder& folder, std::string_view importer,
+                             std::string_view spec) {
+        const auto from = (folder.root / core::path_from_utf8(importer)).parent_path();
+        auto path = (from / core::path_from_utf8(spec)).lexically_normal();
+        return path.has_filename() ? path : path.parent_path(); // `../../shop/`
+    }
+
+    Service& service_;
     const Folders& folders_;
+    const std::vector<Symbol>& symbols_;
+    indexer::SnapshotPtr snap_;
+    std::stop_token stop_;
     FolderPtr folder_;
     analysis::resolve::ProjectConfig packages_;
     std::set<std::string> names_; // of the folder, of their files and of what is around those
@@ -130,8 +170,11 @@ public:
                                           ? facts_.str(imports.exported_names[at])
                                           : std::string_view{};
                 all_ = all_ || (is_here && bound == "*");
-                if (is_here && !named_ && (original.empty() ? bound : original) == name) {
-                    named_ = imports.range[i].start_line;
+                const bool takes_it = is_here && (original.empty() ? bound : original) == name &&
+                                      !(script(facts_.language) &&
+                                        here.has_another(from.folder, from.path, spec, name));
+                if (takes_it) {
+                    named_ = named_ ? named_ : std::optional(imports.range[i].start_line);
                 } else if (bound == name) { // `stow as total`, or a library's
                     others_.push_back(imports.bound_visible[at]);
                 }
@@ -238,7 +281,7 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
                    "ask again shortly, or wait with ulsp/settle");
         }
         if (!here) {
-            here.emplace(service, symbols, *own);
+            here.emplace(service, symbols, own, stop);
         }
         const auto& languages = snap->languages();
         const auto family = languages.family(language);

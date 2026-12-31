@@ -90,6 +90,20 @@ TEST_F(LspOwnFile, GoesAlongForAClientThatSaysNothingOfDocumentChanges) {
     EXPECT_EQ(changes(reply).size(), 3U);
 }
 
+// A `/` behind the `?` is of no path: the new name went behind that one, and the file kept its own.
+TEST_F(LspOwnFile, HasItsNewNameInThePathOfAUriThatGoesOn) {
+    begin(kRenames);
+    const auto till = uri("shop/Till.java") + "?view=/source";
+    open(till, kTill, "java");
+    const auto reply = request("textDocument/rename",
+                               R"({"textDocument":{"uri":")" + till +
+                                   R"("},"position":{"line":1,"character":13},"newName":"Chest"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(changes(reply),
+              (std::vector<std::string>{"edit " + till, "edit " + uri("shop/Use.java"),
+                                        "rename " + till + " " + uri("shop/Chest.java")}));
+}
+
 // Till.java with a `class Chest` was the answer: a build that is broken.
 TEST_F(LspOwnFile, StopsTheRenameWhereTheClientCannotRenameIt) {
     begin(kCreatesAlone);

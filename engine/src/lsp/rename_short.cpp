@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <utility>
 
@@ -54,12 +55,14 @@ std::vector<std::uint32_t> written_as(const FileFacts& facts, std::string_view b
            "say what to do with it");
 }
 
-/// Of the type that only a document has: a file may write it that was indexed before.
+/// Of the type that only a document has: a file may write it that was indexed before. Not one of
+/// `documents`, whose text is asked for itself.
 void refuse_ahead(const indexer::IndexSnapshot& snap, const Symbol& symbol, std::string_view brief,
-                  std::string_view language) {
+                  std::string_view language, const std::vector<Unsaved>& documents) {
     for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
         const auto& record = *snap.files()[f];
-        if (record.is_config() || record.extracted->summary().language != language ||
+        if (record.is_config() || shown_otherwise(documents, f) ||
+            record.extracted->summary().language != language ||
             !analysis::extract::may_have(record.extracted->beside().words, brief)) {
             continue;
         }
@@ -83,56 +86,80 @@ bool has_type(const indexer::IndexSnapshot& snap, std::string_view name,
     });
 }
 
-/// What an attribute has to write once `symbol` is called `new_name`: indexer::shortened(), which
-/// asks the index for a type of the short name, and the whole name too where one of `documents` has
-/// one. For a `symbol` that the index has not nobody has asked it.
-std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, const Symbol& symbol,
-                                    std::string_view language, const std::string& new_name,
+/// What an attribute has to write once the type is called `new_name`: that without its suffix, and
+/// the whole name where a type of `snap` or of one of `documents` has the short one. `[Trace]` is
+/// no compiler's to say then, and neither is `[TraceAttribute]` beside a `TraceAttributeAttribute`:
+/// behind an `@` stands the name and no other.
+std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, std::string_view language,
+                                    const std::string& new_name,
                                     const std::vector<Unsaved>& documents,
                                     const std::stop_token& stop) {
     const auto* its = snap.languages().find(language);
-    const std::string brief(symbol.row != kNoRow ? indexer::shortened(snap, symbol.row, new_name)
-                            : its != nullptr     ? indexer::shortened(its->rules(), new_name)
-                                                 : new_name);
-    const bool ahead = symbol.row == kNoRow && has_type(snap, brief, language);
-    const bool taken = ahead || std::ranges::any_of(documents, [&](const Unsaved& document) {
-                           const auto& defs = document.view->facts(stop).defs;
-                           return std::ranges::any_of(
-                               document.view->declared(stop).called(brief), [&](std::uint32_t def) {
-                                   return analysis::extract::names_type(defs.kind[def]);
-                               });
+    const std::string brief(its == nullptr ? new_name : indexer::shortened(its->rules(), new_name));
+    const auto taken = [&](const std::string& name) {
+        return has_type(snap, name, language) ||
+               std::ranges::any_of(documents, [&](const Unsaved& document) {
+                   const auto& defs = document.view->facts(stop).defs;
+                   return std::ranges::any_of(
+                       document.view->declared(stop).called(name), [&](std::uint32_t def) {
+                           return analysis::extract::names_type(defs.kind[def]);
                        });
-    return taken ? new_name : brief;
+               });
+    };
+    if (brief == new_name || !taken(brief)) {
+        return brief;
+    }
+    return (taken(new_name + std::string(its->rules().attribute_suffix)) ? "@" : "") + new_name;
 }
 
 /// Whether reference `ref` of `document`, whose file has another text in the index, stands as those
-/// did there which that proves to mean the type: `sites`, all that it knows, by file and offset.
-bool stands_as_proven(const indexer::IndexSnapshot& snap, const Unsaved& document,
-                      std::uint32_t ref, const std::vector<indexer::ReferenceSite>& sites,
-                      const std::stop_token& stop) {
-    const auto file = document.file;
-    if (!file) {
-        return false; // of no index: nothing is proven of it
-    }
-    const auto compared = document.view->compared(snap.files()[*file], stop);
+/// did there which that proves to mean `symbol`: `sites`, all that it knows, by file and offset.
+/// Not where it proves them to mean another type of the name; nullopt: it does not say.
+std::optional<bool> stands_for_it(const indexer::IndexSnapshot& snap, const Unsaved& document,
+                                  std::uint32_t ref, const Symbol& symbol,
+                                  const std::vector<indexer::ReferenceSite>& sites,
+                                  const std::stop_token& stop) {
+    const auto& record = snap.files()[*document.file];
+    const auto compared = document.view->compared(record, stop);
     const auto* were = compared->as(ref);
+    if (were == nullptr) {
+        return std::nullopt;
+    }
     const auto place = [](const indexer::ReferenceSite& s) { return std::pair(s.file, s.begin); };
-    return were != nullptr && std::ranges::all_of(*were, [&](std::uint32_t begin) {
-               const std::pair at(*file, begin);
-               const auto site = std::ranges::lower_bound(sites, at, {}, place);
-               return site != sites.end() && place(*site) == at && site->certain;
-           });
+    const auto listed = [&](std::uint32_t begin) {
+        const std::pair at(*document.file, begin);
+        const auto site = std::ranges::lower_bound(sites, at, {}, place);
+        return site != sites.end() && place(*site) == at ? &*site : nullptr;
+    };
+    if (std::ranges::all_of(*were, [&](std::uint32_t begin) {
+            const auto* site = listed(begin);
+            return site != nullptr && site->certain;
+        })) {
+        return true;
+    }
+    const FileFacts& facts = record->extracted->facts();
+    indexer::ProvenOf proven(snap, *document.file, symbol.name);
+    const auto of_another = [&](std::uint32_t begin) {
+        const auto& ranges = facts.refs.range;
+        const auto its = std::ranges::find_if(
+            ranges, [&](const auto& range) { return range.bytes.begin == begin; });
+        const auto row = static_cast<std::uint32_t>(its - ranges.begin());
+        return its != ranges.end() && listed(begin) == nullptr &&
+               !proven.of(row, facts.refs.enclosing[row]).empty();
+    };
+    return std::ranges::all_of(*were, of_another) ? std::optional(false) : std::nullopt;
 }
 
 /// The same of a document that the index has no file of, by what its own text says.
-bool means(Service& service, const indexer::SnapshotPtr& snap, const Unsaved& document,
-           std::uint32_t ref, const Symbol& symbol, const std::stop_token& stop) {
+std::optional<bool> means(Service& service, const indexer::SnapshotPtr& snap,
+                          const Unsaved& document, std::uint32_t ref, const Symbol& symbol,
+                          const std::stop_token& stop) {
     const FileFacts& facts = document.view->facts(stop);
     Owners owners(service, document.view,
                   Context{symbol.folder, document.relative, snap, std::nullopt}, stop);
     const std::string on(facts.str(facts.refs.receiver[ref]));
     const auto its = owners.named(on.empty() ? symbol.name : on + "." + symbol.name, owners.here());
-    return its && same_definition(owners.symbol(*its), symbol);
+    return its ? std::optional(same_definition(owners.symbol(*its), symbol)) : std::nullopt;
 }
 
 } // namespace
@@ -151,10 +178,9 @@ void add_short(Service& service, Places& places, const Symbol& symbol,
                                    ? snap->symbols().language(symbol.row)
                                    : std::string_view(symbol.view->facts(stop).language));
     const auto documents = unsaved_documents(service, symbol.folder, *snap, language);
-    const std::string becomes =
-        written_in_an_attribute(*snap, symbol, language, new_name, documents, stop);
+    const std::string becomes = written_in_an_attribute(*snap, language, new_name, documents, stop);
     if (symbol.row == kNoRow) {
-        refuse_ahead(*snap, symbol, brief, language);
+        refuse_ahead(*snap, symbol, brief, language, documents);
     }
     const auto sites = family.nodes.empty() ? std::vector<indexer::ReferenceSite>{}
                                             : indexer::family_short_sites(*snap, family);
@@ -176,9 +202,14 @@ void add_short(Service& service, Places& places, const Symbol& symbol,
         const FileFacts& facts = document.view->facts(stop);
         for (const auto ref : written_as(facts, brief)) {
             const auto range = facts.refs.range[ref];
-            if (!(document.file ? stands_as_proven(*snap, document, ref, sites, stop)
-                                : means(service, snap, document, ref, symbol, stop))) {
+            const auto its = document.file
+                                 ? stands_for_it(*snap, document, ref, symbol, sites, stop)
+                                 : means(service, snap, document, ref, symbol, stop);
+            if (!its) {
                 refuse_brief(symbol, brief, document.relative, range.start_line);
+            }
+            if (!*its) {
+                continue; // of another type of the name
             }
             edits.push_back({places.doc(document.view),
                              indexer::identifier_in(document.view->text(), range.bytes, brief),

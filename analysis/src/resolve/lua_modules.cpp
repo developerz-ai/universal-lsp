@@ -83,7 +83,8 @@ std::vector<SymRef> LuaModules::of_returned(std::span<const FileId> files, Sid n
                                             extract::RefContext context) {
     std::vector<SymRef> found;
     std::vector<FileId> left(files.begin(), files.end());
-    for (std::size_t at = 0; at < left.size(); ++at) { // a file once: modules may return each other
+    FlatSet<FileId> seen; // modules may return each other; empty until one returns another
+    for (std::size_t at = 0; at < left.size(); ++at) {
         const auto file = left[at];
         const auto& there = in_.rec(file);
         if (!there.live) {
@@ -103,8 +104,11 @@ std::vector<SymRef> LuaModules::of_returned(std::span<const FileId> files, Sid n
             if (found.size() != before) {
                 break; // what it adds itself is nearer
             }
+            if (seen.empty()) {
+                seen.insert(left.begin(), left.end());
+            }
             for (const auto next : in_.leads_to(file, i)) {
-                if (std::ranges::find(left, next) == left.end()) {
+                if (seen.insert(next).second) {
                     left.push_back(next);
                 }
             }
@@ -119,22 +123,38 @@ Outcome LuaModules::member(std::span<const FileId> files, std::string_view recei
     if (auto own = of_returned(files, in_.consult(name), context); !own.empty()) {
         return Outcome::of(std::move(own), Provenance::resolved);
     }
-    // `return make(Till)`, or nothing returned: of the functions called so, `Till`'s where that is
-    // what this file calls the module too.
+    // `return make(Till)`, or nothing returned: that `require` gives the table of any of them is a
+    // guess, `Till`'s first where that is what this file calls the module too.
+    const auto called = [&](SymRef t) {
+        return t.def == extract::kNone ? std::string_view{}
+                                       : table_of(in_.rec(t.file).surface(), t.def);
+    };
     std::vector<SymRef> own;
     std::ranges::copy_if(found.targets, std::back_inserter(own), [&](SymRef t) {
-        return t.def != extract::kNone && returned_table(in_.rec(t.file).surface()).empty() &&
-               table_of(in_.rec(t.file).surface(), t.def) == receiver;
+        return called(t) == receiver && returned_table(in_.rec(t.file).surface()).empty();
     });
     if (!own.empty()) {
-        return Outcome::of(std::move(own), Provenance::resolved);
+        found = Outcome::of(std::move(own), Provenance::resolved);
     }
-    found.demote_if([&](SymRef t) {
-        const auto& there = in_.rec(t.file).surface();
-        return t.def != extract::kNone && !returned_table(there).empty() &&
-               !table_of(there, t.def).empty();
-    });
+    found.demote_if([&](SymRef t) { return !called(t).empty(); });
     return found;
+}
+
+bool LuaModules::ran(FileId file, std::uint32_t enclosing) const {
+    if (file == in_.file_) {
+        return true;
+    }
+    const auto at = in_.place(enclosing);
+    const auto& visible = in_.facts_.imports.visible;
+    const auto& imports = in_.self_.imports;
+    for (std::size_t i = 0; i < imports.size(); ++i) {
+        const auto& targets = imports[i].targets;
+        if (visible[i].begin <= at && at < visible[i].end &&
+            std::ranges::find(targets, file) != targets.end()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
@@ -143,7 +163,7 @@ bool LuaModules::added(SymRef target, Sid table, std::uint32_t enclosing) {
     if (rows.empty()) {
         return !in_.unimported(target);
     }
-    if (target.def == extract::kNone) {
+    if (target.def == extract::kNone || !ran(target.file, enclosing)) {
         return false;
     }
     const auto& there = in_.rec(target.file);

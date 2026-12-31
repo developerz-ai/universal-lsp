@@ -343,6 +343,37 @@ TEST_F(Callers, OfTwoFunctionsOfANameEachLineIsOfTheOneItsImportNames) {
               (Sites{{{"far.ts", 2}, false}, {{"far.ts", 3}, false}, {{"use.ts", 4}, true}}));
 }
 
+// A name that one import takes from its file is not asked of what the file imports beside it: there
+// `build` is what another module calls this.
+TEST_F(Callers, WhatAnotherFileHandsOnByTheNameIsNotTaken) {
+    spit(repo() / "z.ts", "export function open() {}\n");
+    spit(repo() / "a.ts", "export { open as build, open } from './z';\n");
+    spit(repo() / "b.ts", "export function build() {}\n");
+    spit(repo() / "use.ts", "import { open } from './a';\n"
+                            "import { build as start } from './b';\n"
+                            "export function both() {\n  open();\n  start();\n}\n");
+    spit(repo() / "till/z.py", "def open_till():\n    return 1\n");
+    spit(repo() / "till/a.py",
+         "from till.z import open_till\nfrom till.z import open_till as build\n");
+    spit(repo() / "till/b.py", "def build():\n    return 2\n");
+    spit(repo() / "till/use.py",
+         "from till.a import open_till\nfrom till.b import build as start\n\n\n"
+         "def both():\n    open_till()\n    start()\n");
+    settle();
+    const auto sites = [&](const std::string& path, const std::string& name) {
+        std::map<std::string, std::uint32_t> out;
+        for (const auto& s : indexer::alias_sites(*snap_, nodes(path, name).front())) {
+            out[snap_->files()[s.file]->path] = s.line;
+        }
+        return out;
+    };
+    using Sites = std::map<std::string, std::uint32_t>;
+    EXPECT_EQ(sites("z.ts", "open"), Sites{});
+    EXPECT_EQ(sites("b.ts", "build"), (Sites{{"use.ts", 4}}));
+    EXPECT_EQ(sites("till/z.py", "open_till"), Sites{});
+    EXPECT_EQ(sites("till/b.py", "build"), (Sites{{"till/use.py", 6}}));
+}
+
 // `port.step()` may run any method that overrides Port's: it uses each of them, and none
 // for certain. Of what overrides Port's the certain edge leads the other way.
 TEST_F(Callers, ACallOfTheOverriddenMethodMayRunTheOverride) {

@@ -28,7 +28,7 @@ it('bin/dev refuses a regex that no build can answer before it configures or bui
 });
 
 it('bin/dev asks the tree for every other one', async () => {
-  for (const regex of ['^a_test', 'Stroe'])
+  for (const regex of ['^a_test', 'Stroe', '(^missing)?a_test', '^[]a]_test'])
     expect((await runStubbed(['bin/dev', 'test', regex], SUITE)).calls[0]).toBe(
       'cmake --preset dev',
     );

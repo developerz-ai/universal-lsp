@@ -108,7 +108,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
         out += "param " + std::string(f.str(d.qualified_name[params.owner[i]])) + " " +
                std::string(f.str(params.name[i])) + " @" + std::to_string(params.span[i].begin) +
                "-" + std::to_string(params.span[i].end) +
-               (params.keyword[i] != 0 ? " keyword\n" : "\n");
+               ((params.keyword[i] & Params::kByLabel) != 0 ? " keyword" : "") +
+               ((params.keyword[i] & Params::kCalledOn) != 0 ? " called-on\n" : "\n");
     }
     for (std::size_t i = 0; i < f.refs.size(); ++i) {
         out += "ref " + std::string(to_string(f.refs.context[i])) + " " +

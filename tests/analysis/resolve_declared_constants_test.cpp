@@ -130,6 +130,8 @@ INSTANTIATE_TEST_SUITE_P(
         base("by a type of its own",
              "interface RowMaker { new (): Row }\ndeclare var Row: RowMaker;\n", "certain"),
         // Of a class with a base that is not known nothing is guessed: a library's has it.
+        base("a number makes nothing", "const Row: number = 1;\n", "none"),
+        base("nor does what may be null", "declare const Row: string | null;\n", "none"),
         base("what a function gives may make another", "const Row = mixin(Object);\n", "none"),
         base("nor is that known of a class of the file",
              "class Till { shut() {} }\nconst Row = Till;\n", "none")));

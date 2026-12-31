@@ -5,9 +5,10 @@
 #include "engine/index/queries.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_verdict.hpp"
-#include "index/named_files.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <iterator>
 #include <span>
 
 namespace ulsp::indexer {
@@ -105,7 +106,7 @@ const Aliases::Names& Aliases::module_names(std::uint32_t file, const FileFacts&
     return known->second;
 }
 
-const Aliases::Imports& Aliases::imports_of(std::uint32_t file) {
+Aliases::Imports& Aliases::imports_of(std::uint32_t file) {
     const auto [known, fresh] = imports_.try_emplace(file);
     Imports& out = known->second;
     if (!fresh) {
@@ -114,14 +115,18 @@ const Aliases::Imports& Aliases::imports_of(std::uint32_t file) {
     const auto& facts = snap_.files()[file]->extracted->surface();
     const auto& imports = facts.imports;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        out.passes = out.passes || (imports.reexport[i] != 0 && imports.bound_count[i] == 0);
+        bool passes = imports.reexport[i] != 0 && imports.bound_count[i] == 0;
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
             const auto bound = facts.str(imports.bound_names[imports.first_bound[i] + k]);
             const auto taken = facts.str(imports.exported_names[imports.first_bound[i] + k]);
-            out.passes = out.passes || bound == "*";
-            out.bound[bound].push_back(taken.empty() || taken == analysis::extract::kWholeModule
-                                           ? taken_from(facts.str(imports.spec[i]), bound)
-                                           : taken);
+            passes = passes || bound == "*";
+            out.bound[bound].push_back({taken.empty() || taken == analysis::extract::kWholeModule
+                                            ? taken_from(facts.str(imports.spec[i]), bound)
+                                            : taken,
+                                        i});
+        }
+        if (passes) {
+            out.passing.push_back(i);
         }
     }
     for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file))) {
@@ -129,6 +134,44 @@ const Aliases::Imports& Aliases::imports_of(std::uint32_t file) {
         if (e.kind == EdgeKind::imports && to.row == kNoIndex && to.file != file) {
             out.from.push_back(to.file);
         }
+    }
+    return out;
+}
+
+const std::vector<std::uint32_t>& Aliases::named_by(std::uint32_t file, Imports& imports,
+                                                    std::uint32_t statement) {
+    const auto [known, fresh] = imports.named.try_emplace(statement);
+    auto& out = known->second;
+    if (!fresh) {
+        return out;
+    }
+    const auto& facts = snap_.files()[file]->extracted->surface();
+    const auto& rows = facts.imports;
+    const auto spec = facts.str(rows.spec[statement]);
+    const bool script = is_script(facts.language);
+    if (script && !spec.starts_with('.')) { // by the paths of its project, which an edge went by
+        std::ranges::copy_if(imports.from, std::back_inserter(out), [&](std::uint32_t each) {
+            return spec_names(spec, snap_.files()[each]->path);
+        });
+    } else {
+        std::vector<std::string_view> members; // `from app import io` may name a file by one
+        for (std::uint32_t k = 0; k < rows.bound_count[statement]; ++k) {
+            const auto taken = facts.str(rows.exported_names[rows.first_bound[statement] + k]);
+            if (!taken.empty() && taken != analysis::extract::kWholeModule) {
+                members.push_back(taken);
+            }
+        }
+        if (!imports.files) {
+            static const std::filesystem::path unasked; // what is named so is in no project's paths
+            imports.files.emplace(snap_, file, unasked);
+        }
+        out = imports.files->of(spec, members);
+        if (script || facts.language == "python") {
+            return out; // none: it is not here
+        }
+    }
+    if (out.empty()) {
+        out = imports.from;
     }
     return out;
 }
@@ -146,21 +189,21 @@ const Aliases::Names& Aliases::names(std::uint32_t file, std::string_view name, 
                                     snap_.files()[file]->extracted->beside().words, name))) {
         return out;
     }
-    const Imports& imports = imports_of(file);
-    const auto handed_on = [&](std::string_view called) {
-        for (const auto from : imports.from) {
+    Imports& imports = imports_of(file);
+    const auto handed_on = [&](std::string_view called, std::uint32_t statement) {
+        for (const auto from : named_by(file, imports, statement)) {
             const Names& there = names(from, called, hops - 1);
             out.insert(there.begin(), there.end());
         }
     };
     if (const auto bound = imports.bound.find(name); bound != imports.bound.end()) {
-        for (const auto called : bound->second) {
+        for (const auto& [called, statement] : bound->second) {
             out.insert(called);
-            handed_on(called);
+            handed_on(called, statement);
         }
     }
-    if (imports.passes) {
-        handed_on(name);
+    for (const auto statement : imports.passing) {
+        handed_on(name, statement);
     }
     return out;
 }

@@ -21,9 +21,10 @@ namespace ulsp::render {
 class SourceFile {
 public:
     enum class State : std::uint8_t {
-        fresh,   // the bytes the index saw
-        drifted, // changed on disk since indexing
-        missing, // unreadable or gone
+        fresh,    // the bytes the index saw
+        drifted,  // changed on disk since indexing
+        outgrown, // so, and larger than any file of an index: not read, it may be of any size
+        missing,  // unreadable or gone
     };
 
     /// Reads `root / record.path` and compares it with `record.content`.

@@ -53,16 +53,13 @@ private:
         if (place.kind != Kind::plain) {
             return behind(place, written);
         }
-        const auto word = ModuleMeanings::without_root(written);
-        const auto root = static_cast<std::uint32_t>(written.size() - word.size());
-        std::vector<Way> ways;
-        if (root != 0) {
-            ways.push_back({.whole = std::string(first_part(word))});
-        } else {
-            ways = meanings_.of(first_part(word), place.at);
+        const auto word = without_root(written);
+        if (const auto root = written.size() - word.size(); root != 0) { // no alias is asked of it
+            return by(place, place.begin + static_cast<std::uint32_t>(root), word,
+                      {.whole = std::string(first_part(word)), .rooted = true});
         }
-        for (const Way& way : ways) {
-            if (auto told = by(place, place.begin + root, word, way)) {
+        for (const Way& way : meanings_.of(first_part(word), place.at)) {
+            if (auto told = by(place, place.begin, word, way)) {
                 return told;
             }
         }
@@ -120,7 +117,8 @@ private:
         const auto now = through  ? std::string(last_part(subject_.now))
                          : beside ? std::string(first) + subject_.now.substr(way.whole.size())
                                   : subject_.now;
-        if (first_part(now) != first && !aliases_.of(first_part(now), place.at).empty()) {
+        if (!way.rooted && first_part(now) != first &&
+            !aliases_.of(first_part(now), place.at).empty()) {
             return said(begin, as, How::taken, now);
         }
         return now == as

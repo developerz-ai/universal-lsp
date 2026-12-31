@@ -91,13 +91,18 @@ std::string_view behind_at(std::string_view said, std::string_view path) {
         return {}; // text that is run, `Till.<init>`, `Object.<anonymous>`
     }
     const auto name = last_name(said);
-    if (ends_in(path, {".cs", ".fs", ".vb"})) {
-        return of_dotnet(name);
-    }
     if (ends_in(path, {".java", ".kt", ".kts", ".scala", ".groovy"})) { // `open-impl`
         return said.find('-') == npos ? of_jvm(name, path) : std::string_view{};
     }
     return name == "default" ? std::string_view{} : name; // of `export default function () {}`
+}
+
+/// `at Shop.Till.get_Total() in ..`: the property, and what the compiler calls its accessor.
+FrameFunction dotnet_function(std::string_view said, std::string_view path) {
+    const auto compiled = behind_at(said, path);
+    const auto name = of_dotnet(compiled);
+    return {std::string(name),
+            name.empty() || name == compiled ? std::string() : std::string(compiled)};
 }
 
 /// ASan's `#1 0x55 in shop::open(int) /src/till.cc:4`, gdb's `#1  open (n=1) at till.c:4`.
@@ -177,22 +182,27 @@ std::string_view of_elixir(std::string_view said) {
 
 } // namespace
 
-std::string function_of(std::string_view line, std::string_view before, std::string_view path) {
+FrameFunction function_of(std::string_view line, std::string_view before, std::string_view path) {
     const auto text = trimmed(line);
     if (path.ends_with(".rs") && text.starts_with("at ")) {
-        return std::string(of_rust(trimmed(before)));
+        return {std::string(of_rust(trimmed(before))), {}};
     }
     if (path.ends_with(".go") && line.starts_with('\t')) {
-        return std::string(of_go(trimmed(before)));
+        return {std::string(of_go(trimmed(before))), {}};
     }
     if (text.starts_with("at ")) {
-        const auto open = text.find('(');
-        return std::string(open == npos ? std::string_view{} : behind_at(text.substr(3), path));
+        if (text.find('(') == npos) {
+            return {};
+        }
+        return ends_in(path, {".cs", ".fs", ".vb"})
+                   ? dotnet_function(text.substr(3), path)
+                   : FrameFunction{std::string(behind_at(text.substr(3), path)), {}};
     }
     if (text.starts_with('#')) {
         const auto space = text.find(' ');
-        return std::string(space == npos ? std::string_view{}
-                                         : numbered(trimmed(text.substr(space))));
+        return {
+            std::string(space == npos ? std::string_view{} : numbered(trimmed(text.substr(space)))),
+            {}};
     }
     const auto at = text.find(path);
     if (at == npos) {
@@ -212,10 +222,11 @@ std::string function_of(std::string_view line, std::string_view before, std::str
     }
     behind.remove_prefix(said);
     if (ends_in(path, {".ex", ".exs"})) {
-        return std::string(of_elixir(behind));
+        return {std::string(of_elixir(behind)), {}};
     }
-    return std::string(behind.starts_with("in ") ? behind_in(behind.substr(3), path)
-                                                 : std::string_view{});
+    return {std::string(behind.starts_with("in ") ? behind_in(behind.substr(3), path)
+                                                  : std::string_view{}),
+            {}};
 }
 
 } // namespace ulsp::indexer::trace_detail

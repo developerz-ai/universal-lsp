@@ -18,7 +18,9 @@
 #include "engine/session/workspace_host.hpp"
 #include "index/trusted_sites.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/symbol_edit.hpp"
+#include "mcp/tools/unreadable.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
@@ -28,6 +30,7 @@ namespace ulsp::mcp {
 namespace {
 
 constexpr std::size_t max_text = 1'000'000;
+constexpr std::string_view may_use_it = "use it";
 
 struct EditParams {
     std::string spec;
@@ -66,9 +69,14 @@ std::string other_definitions(const ToolEnv& env, indexer::Row row) {
 struct LeftBehind {
     std::size_t count = 0;
     std::string lines; // `- path:line  code` each
-    bool all = true;   // every use there is was looked at
-    /// The strings that spell the name (NameUses::quoted), for a reader: they stop nothing.
+    bool all = true;   // every use there is was looked at, but for `shut`
+    /// For a reader, and they stop nothing: the strings that spell the name (NameUses::quoted), and
+    /// what is presumed to be another's.
     std::string strings;
+    /// Which files nobody judged, a bundle or one over the size limit: they stop nothing.
+    std::string not_read;
+    /// What cannot be read and `keep` does not list, which stops it as a use does.
+    std::vector<indexer::UnreadFile> shut;
 };
 
 /// What still uses `row` once its file loses the bytes of `cut`, but for what
@@ -135,7 +143,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
     for (const auto& s : indexer::accessor_sites(snap, node)) {
         add(s.file, s.begin, s.line + 1, "  (an accessor of it, in another language)");
     }
-    auto uses = indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
+    auto scan = detail::name_scan_to_write(env, scan_limit);
+    scan.again = true; // what is presumed to be another's, too
+    auto uses = indexer::unexplained_uses(snap, node, scan);
     for (const auto& use : uses.along) {
         add(use.file, use.begin, use.line + 1, "  (has its name)");
     }
@@ -153,16 +163,19 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
             add(use.file, use.begin, use.line + 1, "  (imports it under another name)");
         }
     }
-    std::erase_if(uses.quoted, [&](const indexer::NameUse& use) {
-        const bool kept = keep.covers(snap.files()[use.file]->path, use.line + 1);
-        return kept || goes(use.file, use.begin);
-    });
+    for (auto* told : {&uses.quoted, &uses.presumed}) {
+        std::erase_if(*told, [&](const indexer::NameUse& use) {
+            const bool kept = keep.covers(snap.files()[use.file]->path, use.line + 1);
+            return kept || goes(use.file, use.begin);
+        });
+    }
     if (!uses.quoted.empty()) {
         constexpr std::size_t strings = 5;
         out.strings = "strings that spell the name, which may look it up (" +
                       std::to_string(uses.quoted.size()) + "):\n" +
                       render::use_lines(snap, uses.quoted, strings);
     }
+    out.strings += detail::presumed_lines(snap, uses.presumed, {}, {});
     if (out.count > listed) {
         out.lines += "- +" + std::to_string(out.count - listed) + " more\n";
     }
@@ -172,6 +185,8 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<e
         out.lines +=
             "- " + core::counted(pending, "file") + " not indexed yet: there may be more\n";
     }
+    out.shut = detail::not_kept(uses.unreadable, keep);
+    out.not_read = detail::path_lines(uses.passed_over, "not read, and may use it");
     if (!uses.complete || uses.more) {
         out.all = false;
         out.count += 1;
@@ -197,6 +212,17 @@ render::Frame not_alone(const std::string& target, const std::string& path,
         }
     }
     f.body += "fix: edit the file by hand\n";
+    return f;
+}
+
+/// The refusal of a text that says by its indentation that it belongs somewhere else.
+render::Frame not_there(const std::string& target, const std::string& why) {
+    render::Frame f;
+    f.status = "refused";
+    f.summary = target + ": the text would not stand where it is asked for; nothing was written";
+    f.body = "cause: " + why +
+             "\nfix: indent all of the text as the definition is, or none of it, and put what "
+             "belongs elsewhere there with a call of its own\n";
     return f;
 }
 
@@ -236,10 +262,16 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     request.tool = "edit_symbol";
     request.target = p.op + " " + v.name + " " + indexer::symbol_handle(snap, *row) + " (" +
                      v.path + ":" + std::to_string(v.line) + ")";
+    request.apply = p.apply;
     const auto plan =
         detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
     if (!plan.refused.empty()) {
+        detail::audit(env, request, "refused_not_alone file=" + v.path);
         return not_alone(request.target, v.path, was, plan.refused);
+    }
+    if (!plan.astray.empty()) {
+        detail::audit(env, request, "refused_astray file=" + v.path);
+        return not_there(request.target, plan.astray);
     }
     request.files.push_back({file, *before, plan.edits, plan.aim});
     const auto name = snap.symbols().qualified_name(*row);
@@ -255,7 +287,6 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const LeftBehind left =
         removes ? left_behind(env, *row, plan.edits, p.op == "delete", p.keep) : LeftBehind{};
     request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));
-    request.apply = p.apply;
     if (removes && left.all) {
         if (auto refused = detail::refuse_idle(env, request, p.keep)) {
             return std::move(*refused);
@@ -271,31 +302,35 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const std::string runs =
         fixed ? v.name + " " + fixed->why + ": that no use is listed does not say it is unused\n"
               : std::string();
-    request.notes = plan.notes + runs + left_text + left.strings +
+    request.notes = plan.notes + runs + left_text +
+                    detail::unreadable_lines(left.shut, may_use_it) + left.strings + left.not_read +
                     (has < had ? other_definitions(env, *row) : std::string());
     // What stops the edit itself, a parse error or a drifted file, is said first.
-    request.apply = p.apply && left.count == 0;
+    const std::string why = left.count == 0 ? detail::unreadable_reason(left.shut, may_use_it)
+                                            : std::to_string(left.count) +
+                                                  (left.count == 1 ? " use of " : " uses of ") +
+                                                  v.name + " would be left behind";
+    request.apply = p.apply && why.empty();
     f = detail::commit(env, request);
-    if (left.count == 0 || f.status != "preview") {
+    if (why.empty() || f.status != "preview") {
         return f;
     }
-    const std::string uses =
-        std::to_string(left.count) + (left.count == 1 ? " use of " : " uses of ") + v.name;
     if (!p.apply) {
-        f.summary += "; " + uses + " would be left behind, so apply is refused";
+        f.summary += "; " + why + ", so apply is refused";
         f.next.clear();
         return f;
     }
     f = {};
     f.status = "refused";
-    f.summary = request.target + ": " + uses + " would be left behind; nothing was written";
+    f.summary = request.target + ": " + why + "; nothing was written";
     f.body = request.notes;
     f.next.push_back({"relations",
                       {{"handle", render::quote(indexer::symbol_handle(snap, *row))},
                        {"direction", "\"references\""}}});
     if (env.host != nullptr) {
-        env.host->audit("tool=edit_symbol target=" + request.target +
-                        " apply=true result=refused left=" + std::to_string(left.count));
+        env.host->audit(
+            "tool=edit_symbol target=" + request.target +
+            " apply=true result=refused left=" + std::to_string(left.count + left.shut.size()));
     }
     return f;
 }

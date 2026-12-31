@@ -3,9 +3,14 @@
 #include "analysis/support/strings.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <optional>
+#include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -38,6 +43,15 @@ Lines lines_of(const DiffHunk& hunk, Side side) {
     return out;
 }
 
+bool blank(const Lines& lines) {
+    return std::ranges::all_of(lines, &std::string_view::empty);
+}
+
+/// Whether `part` is all of `whole`, or its beginning, its end or what is between them.
+bool is_part(const Lines& part, const Lines& whole) {
+    return part.empty() || !std::ranges::search(whole, part).empty();
+}
+
 /// The lines of a text, and where some of them stand.
 class TextLines {
 public:
@@ -66,11 +80,15 @@ public:
                                    [&](const DiffHunk& hunk) { return has(hunk, side); });
     }
 
-    /// The first line of the only place that `wanted` has here, 1-based. nullopt: there is none,
-    /// there are several, or `wanted` is blank, which says nothing.
-    std::optional<std::uint32_t> only_place(const Lines& wanted) {
-        if (std::ranges::all_of(wanted, &std::string_view::empty)) {
-            return std::nullopt;
+    struct Place {
+        std::uint32_t first = 0; // 1-based; 0: there is none
+        bool only = false;       // there is no other
+    };
+
+    /// Where `wanted` stands here. Nowhere if it is blank, which says nothing.
+    Place place_of(const Lines& wanted) {
+        if (blank(wanted)) {
+            return {};
         }
         number_lines();
         // Looked for by the rarest line, and compared by number: a file may repeat one line, or a
@@ -82,7 +100,7 @@ public:
         for (const std::string_view line : wanted) {
             const auto known = number_.find(line);
             if (known == number_.end()) {
-                return std::nullopt;
+                return {};
             }
             const auto& places = places_[known->second];
             if (rarest == nullptr || places.size() < rarest->size()) {
@@ -91,20 +109,20 @@ public:
             }
             numbers.push_back(known->second);
         }
+        Place found;
         if (rarest == nullptr) {
-            return std::nullopt; // no line at all
+            return found; // no line at all
         }
-        std::optional<std::uint32_t> found;
         for (const std::uint32_t place : *rarest) {
             if (place < before || numbers.size() > text_.size() - (place - before) ||
                 !std::ranges::equal(numbers,
                                     std::span(text_).subspan(place - before, numbers.size()))) {
                 continue;
             }
-            if (found) {
-                return std::nullopt;
+            if (found.first != 0) {
+                return {.first = found.first, .only = false};
             }
-            found = place - before + 1;
+            found = {.first = place - before + 1, .only = true};
         }
         return found;
     }
@@ -132,6 +150,31 @@ private:
     analysis::FlatMap<std::string_view, std::uint32_t> number_;
     std::vector<std::vector<std::uint32_t>> places_; // 0-based lines, by number
 };
+
+/// Whether each side of `hunk` has lines to be known by that the other one does not explain. Where
+/// a hunk only adds at one end of its context, that stands wherever all of it does.
+bool sides_exclude(const Lines& before, const Lines& after) {
+    return !blank(before) && !blank(after) && !is_part(before, after) && !is_part(after, before);
+}
+
+/// The side of `hunk` that `text` has, and the first line of the one place where it has it.
+/// nullopt: nowhere, in several places, or one side here and the other there. A change of `return
+/// 1` in one function to the `return 2` that another one has, in a diff without context whose
+/// numbers are old: nobody knows whether it was made.
+std::optional<std::pair<Side, std::uint32_t>> found_side(const DiffHunk& hunk, TextLines& text) {
+    const Lines before = lines_of(hunk, Side::before);
+    const Lines after = lines_of(hunk, Side::after);
+    const auto old_place = text.place_of(before);
+    const auto new_place = text.place_of(after);
+    if (old_place.first != 0 && new_place.first != 0 && sides_exclude(before, after)) {
+        return std::nullopt;
+    }
+    // Of a hunk that only takes out, the new side stands wherever the old one does.
+    const bool old_side = new_place.first == 0 || (old_place.first != 0 && is_part(after, before));
+    const auto& place = old_side ? old_place : new_place;
+    return place.only ? std::optional(std::pair(old_side ? Side::before : Side::after, place.first))
+                      : std::nullopt;
+}
 
 /// Adds what `hunk` changes of `side`, whose lines begin at line `first`.
 void add_changed(const DiffHunk& hunk, Side side, std::uint32_t first, ChangedLines& out) {
@@ -223,6 +266,14 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
     return out;
 }
 
+/// How many lines of context a hunk has at the end that `from_there` begins at.
+template <class Range>
+static std::size_t context_at(Range&& from_there) {
+    const auto end = std::ranges::find_if(
+        from_there, [](const DiffLine& line) { return line.mark != DiffMark::both; });
+    return static_cast<std::size_t>(std::ranges::distance(from_there.begin(), end));
+}
+
 } // namespace
 
 bool cut_short(const DiffFile& diff, std::string_view text) {
@@ -235,20 +286,30 @@ bool cut_short(const DiffFile& diff, std::string_view text) {
     if (std::ranges::none_of(diff.hunks, lacks)) {
         return false;
     }
+    std::size_t context = 3; // git's, and more where a hunk begins with more
+    for (const DiffHunk& hunk : diff.hunks) {
+        context = std::max(context, context_at(hunk.lines | std::views::all));
+    }
     const TextLines lines(text);
     return std::ranges::any_of(diff.hunks, [&](const DiffHunk& hunk) {
-        return lacks(hunk) && (hunk.missing_before != hunk.missing_after ||
-                               !(lines.has(hunk, Side::after, hunk.missing_after) ||
-                                 lines.has(hunk, Side::before, hunk.missing_before)));
+        return lacks(hunk) &&
+               (hunk.broken_off || hunk.missing_before != hunk.missing_after ||
+                context_at(hunk.lines | std::views::reverse) + hunk.missing_after > context ||
+                !(lines.has(hunk, Side::after, hunk.missing_after) ||
+                  lines.has(hunk, Side::before, hunk.missing_before)));
     });
 }
 
 EarlierText lines_before(const DiffFile& diff) {
     EarlierText out{.text = {}, .whole = false};
-    for (const DiffHunk& hunk : diff.hunks) {
-        for (const DiffLine& line : hunk.lines) {
+    for (std::size_t i = 0; i < diff.hunks.size(); ++i) {
+        for (const DiffLine& line : diff.hunks[i].lines) {
             if (line.mark != DiffMark::after) {
                 out.text.append(line.text).append("\n");
+                out.lines.push_back({.hunk = i, .goes = line.mark == DiffMark::before});
+            }
+            if (line.mark != DiffMark::before) {
+                out.after.append(line.text).append("\n");
             }
         }
     }
@@ -285,6 +346,13 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
         auto whole = undone(applied, text);
         return whole ? EarlierText{.text = std::move(*whole)} : lines_before(applied);
     };
+    // Both sides at their numbers, and not for what they have in common: of a part of a diff.
+    if (before && lines.has(diff, Side::after) &&
+        std::ranges::any_of(diff.hunks, [](const DiffHunk& hunk) {
+            return sides_exclude(lines_of(hunk, Side::before), lines_of(hunk, Side::after));
+        })) {
+        return std::nullopt;
+    }
     if (lines.has(diff, Side::after) && (says || !before)) {
         ChangedLines out = at_its_numbers(diff, Side::after);
         out.before = text_before(diff);
@@ -296,19 +364,15 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
     ChangedLines out;
     DiffFile applied; // the hunks that the text has, where it has them
     for (const DiffHunk& hunk : diff.hunks) {
-        Side side = Side::after;
-        auto place = lines.only_place(lines_of(hunk, side));
-        if (!place) {
-            side = Side::before;
-            place = lines.only_place(lines_of(hunk, side));
-        }
-        if (!place) {
+        const auto found = found_side(hunk, lines);
+        if (!found) {
             return std::nullopt;
         }
-        add_changed(hunk, side, *place, out);
+        const auto [side, place] = *found;
+        add_changed(hunk, side, place, out);
         if (side == Side::after) {
             applied.hunks.push_back(hunk);
-            applied.hunks.back().after.first = *place;
+            applied.hunks.back().after.first = place;
         }
     }
     if (!applied.hunks.empty()) {

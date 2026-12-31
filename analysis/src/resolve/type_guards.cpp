@@ -58,7 +58,8 @@ Outcome TypeGuards::narrowed(std::uint32_t ref, Outcome o) {
             }
         }
         if (!others.empty()) {
-            others.insert(others.begin(), *target);
+            others.push_back(*target); // GCC 13 takes an insert in front for a null dereference
+            std::ranges::rotate(others, others.end() - 1);
             o = Outcome::of(std::move(others), o.provenance);
         } else if (crowded) {
             o.demote();
@@ -101,13 +102,13 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
             }
             continue;
         }
+        if (refs.context[ref] != RefContext::call) {
+            continue; // `desks.filter(isOpen)` tells of no Desk that has a name here
+        }
         auto said = facts.str(facts.defs.type[target.def]);
         said.remove_prefix(extract::kTellsType.size());
         const bool of_this = said.starts_with(extract::kTellsOfThis);
         said.remove_prefix(of_this ? extract::kTellsOfThis.size() : 0);
-        if (!of_this && refs.context[ref] != RefContext::call) {
-            continue; // `desks.filter(isOpen)` tells of no Desk that has a name here
-        }
         const auto object = of_this && receiver != kExpression ? receiver : std::string_view{};
         Lookup in(in_.ws_, target.file, facts, in_.consulted_, in_.stems_);
         while (!said.empty()) {

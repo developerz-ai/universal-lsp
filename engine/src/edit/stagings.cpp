@@ -1,7 +1,6 @@
 #include "edit/stagings.hpp"
 
 #include "engine/core/beneath.hpp"
-#include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "staged_file_posix.hpp"
@@ -9,9 +8,8 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <array>
-#include <charconv>
 #include <optional>
+#include <string>
 #include <system_error>
 
 namespace ulsp::edit {
@@ -25,64 +23,47 @@ bool is_staging(const std::filesystem::path& name) {
 namespace detail {
 namespace {
 
-constexpr std::size_t digits_of_a_text = 16;
-
-std::string digits_of(std::string_view text) {
-    std::array<char, digits_of_a_text> digits{};
-    auto* const end = digits.data() + digits.size();
-    auto* const written = std::to_chars(digits.data(), end, core::hash64(text), 16).ptr;
-    return std::string(static_cast<std::size_t>(end - written), '0') +
-           std::string(digits.data(), written);
-}
-
-/// The name of `staging` behind what all have.
-std::string own_name(const fs::path& staging) {
-    return core::path_to_utf8(staging.filename()).substr(std::string_view(staging_prefix).size());
-}
-
-/// Whether `name` begins with the digits of two texts, each with its dash.
-bool has_two_texts(std::string_view name) {
-    constexpr auto one = digits_of_a_text + 1;
-    return name.size() > 2 * one && name[one - 1] == '-' && name[2 * one - 1] == '-';
-}
-
-/// What written_tag() said.
-struct Written {
-    std::string before;
-    std::string after;
-    long process = 0;
-};
-
-std::optional<Written> written_in(const fs::path& staging) {
-    constexpr auto one = digits_of_a_text + 1;
-    const auto all = own_name(staging);
-    const auto name = std::string_view(all);
-    if (!name.starts_with('w') || !has_two_texts(name.substr(1)) || name[1 + 2 * one] != 'p') {
-        return std::nullopt;
+/// The file that `staging` is of, where it belongs; empty: there is none.
+fs::path in_place(const fs::path& staging, const StagingRecord& of) {
+    for (const auto& each : entries_of(staging.parent_path())) {
+        if (of.names(each)) {
+            return each;
+        }
     }
-    Written out{std::string(name.substr(1, digits_of_a_text)),
-                std::string(name.substr(1 + one, digits_of_a_text)), 0};
-    const auto process = name.substr(2 + 2 * one);
-    const auto read = std::from_chars(process.data(), process.data() + process.size(), out.process);
-    return read.ec == std::errc{} && out.process > 0 ? std::optional(std::move(out)) : std::nullopt;
+    return {};
 }
 
-void remove_with(const fs::path& staging, const std::vector<fs::path>& held) {
-    std::error_code ignored; // it stays, as it did
-    for (const auto& file : held) {
-        fs::remove(file, ignored);
-    }
-    fs::remove(staging, ignored);
+bool is_one_file(const fs::path& one, const fs::path& other) {
+    const auto id = file_id(one);
+    return id && id == file_id(other);
 }
 
-/// The text of a file that nobody but us can have put there; nullopt: it is something else.
-std::optional<std::string> held_text(const fs::path& file) {
-    try {
-        return kind_of(file) == fs::file_type::regular ? workspace::read_text_if_exists(file)
-                                                       : std::nullopt;
-    } catch (const core::Error&) { // it cannot be read, so it is not known
-        return std::nullopt;
+bool is_held_name(const StagingRecord& of, const fs::path& file) {
+    const auto name = file.filename();
+    return of.names(name) || name == staged_name || name == replaced_name;
+}
+
+/// Whether nobody needs what `staging` holds, by what its record says and the disk has.
+bool is_done_with(const fs::path& staging, const StagingRecord& of,
+                  const std::vector<fs::path>& held, std::span<const std::string_view> again) {
+    const auto there = known_text(in_place(staging, of));
+    if (held.empty()) {
+        return of.what == Staged::written || !there || !of.becomes(*there);
     }
+    const auto text = held.size() == 1 && is_held_name(of, held.front()) ? known_text(held.front())
+                                                                         : std::nullopt;
+    if (!text) {
+        return false; // somebody else's too
+    }
+    // The old text is let go only once the new one is seen in its place, or the old one itself.
+    const bool one_of_two = of.becomes(*text) || (of.what == Staged::written && of.was(*text));
+    if (there && (text->empty() || (one_of_two && (of.becomes(*there) || of.was(*there))))) {
+        return true;
+    }
+    const auto begins = [&](std::string_view whole) { // the kill came while it was written
+        return whole.starts_with(*text) && of.becomes(whole);
+    };
+    return (there && begins(*there)) || std::ranges::any_of(again, begins);
 }
 
 } // namespace
@@ -109,59 +90,61 @@ std::vector<fs::path> stagings_in(const fs::path& dir) {
     return out;
 }
 
-std::string aside_tag(std::string_view old, std::string_view kept) {
-    return digits_of(old) + "-" + digits_of(kept) + "-";
+std::optional<std::string> known_text(const fs::path& file) {
+    try {
+        return kind_of(file) == fs::file_type::regular ? workspace::read_text_if_exists(file)
+                                                       : std::nullopt;
+    } catch (const core::Error&) { // it cannot be read, so it is not known
+        return std::nullopt;
+    }
 }
 
-std::string aside_tag_in(const fs::path& staging) {
-    auto name = own_name(staging);
-    return has_two_texts(name) ? name : std::string{};
+std::vector<fs::path> records_of_new(const fs::path& file, std::string_view before,
+                                     std::string_view after) {
+    auto out = stagings_in(file.parent_path());
+    std::erase_if(out, [&](const fs::path& staging) {
+        const auto of = record_of(staging);
+        if (!of || of->what != Staged::made || !of->names(file) || !of->was(before) ||
+            !of->becomes(after) || at_work(staging, *of)) {
+            return true;
+        }
+        // Not empty, it was not in its place yet. But a name can be given by a link, and the other
+        // one taken away after that.
+        const auto held = entries_of(staging);
+        return !held.empty() && (held.size() != 1 || !is_one_file(file, held.front()));
+    });
+    return out;
 }
 
-std::string written_tag(std::string_view before, std::string_view after) {
-    return "w" + aside_tag(before, after) + "p" + std::to_string(own_process()) + "-";
-}
-
-bool clear_written(const fs::path& staging) {
-    const auto of = written_in(staging);
-    if (!of || runs(of->process)) {
+bool clear_staging(const fs::path& staging, std::span<const std::string_view> again) {
+    const auto of = record_of(staging);
+    if (!of || of->what == Staged::old || at_work(staging, *of)) {
         return false;
     }
     const auto held = entries_of(staging);
-    const bool known = std::ranges::all_of(held, [&](const fs::path& file) {
-        const auto text = held_text(file);
-        const auto digits = text ? digits_of(*text) : std::string{};
-        return text && (digits == of->before || digits == of->after);
-    });
-    if (known) {
-        remove_with(staging, held);
+    std::error_code ignored; // it stays, as it did
+    if (of->what == Staged::made && held.size() == 1 &&
+        is_one_file(in_place(staging, *of), held.front())) {
+        fs::remove(held.front(), ignored); // the kill came between its two names, as in move_new
+        return false;                      // and with nothing in it, it is the record of the file
     }
-    return known;
+    if (!is_done_with(staging, *of, held, again)) {
+        return false;
+    }
+    for (const auto& file : held) {
+        fs::remove(file, ignored);
+    }
+    return fs::remove(staging, ignored);
 }
 
 void clear_staged(const fs::path& root,
-                  const std::map<fs::path, std::vector<std::string_view>>& known) {
-    for (const auto& [dir, texts] : known) {
+                  const std::map<fs::path, std::vector<std::string_view>>& written) {
+    for (const auto& [dir, texts] : written) {
         if (!core::stays_beneath(root, (dir / "x").lexically_relative(root))) {
             continue;
         }
         for (const auto& staging : stagings_in(dir)) {
-            const auto of = written_in(staging);
-            const bool at_work = of && of->process != own_process() && runs(of->process);
-            if (at_work || !aside_tag_in(staging).empty() || clear_written(staging)) {
-                continue;
-            }
-            const auto held = entries_of(staging);
-            const bool ours = std::ranges::all_of(held, [&](const fs::path& file) {
-                // Under `replaced_name` it may be all that is left of the file it was.
-                const auto text = file.filename() == replaced_name ? std::nullopt : held_text(file);
-                return text && std::ranges::any_of(texts, [&](std::string_view each) {
-                           return each.starts_with(*text);
-                       });
-            });
-            if (ours) {
-                remove_with(staging, held);
-            }
+            clear_staging(staging, texts);
         }
     }
 }
@@ -171,13 +154,12 @@ void clear_staged(const fs::path& root,
 std::vector<fs::path> clear_stopped(const fs::path& root, std::span<const fs::path> stagings) {
     std::vector<fs::path> out;
     for (const auto& staging : stagings) {
-        const auto of = detail::written_in(staging);
-        if (detail::kind_of(staging) != fs::file_type::directory ||
-            !core::stays_beneath(root, staging.lexically_relative(root)) ||
-            (of && detail::runs(of->process)) || detail::clear_written(staging)) {
-            continue;
+        const auto of = detail::record_of(staging);
+        if (detail::kind_of(staging) == fs::file_type::directory &&
+            core::stays_beneath(root, staging.lexically_relative(root)) &&
+            !(of && detail::at_work(staging, *of)) && !detail::clear_staging(staging)) {
+            out.push_back(staging);
         }
-        out.push_back(staging);
     }
     return out;
 }

@@ -428,11 +428,10 @@
           ]) @definition.route))
   (#set! route.text "resource (\""))
 
-; A program starts with the `main` of its crate's root, which nobody else may call. One that is `pub`
-; is a module's, for the program to call.
+; "A crate that contains a `main` function can be compiled to an executable": the one of its root,
+; which "must take no arguments", `pub` or not. Which file is a crate's root no file says: the `main()`
+; of a module, for the program to call, is taken for one as well (docs/analysis/known-limits.md).
 (source_file
-  (function_item . "fn" . name: (identifier) @definition.implicit)
-  (#eq? @definition.implicit "main"))
-(source_file
-  (function_item . (function_modifiers) . "fn" . name: (identifier) @definition.implicit)
+  (function_item
+    "fn" . name: (identifier) @definition.implicit . parameters: (parameters "(" . ")"))
   (#eq? @definition.implicit "main"))

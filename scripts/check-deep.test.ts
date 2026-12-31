@@ -19,10 +19,14 @@ it('runs the steps of one job of deep.yml, and does not call that the deep run',
   expect(tsan.stdout).toContain('tsan green; NOT the whole deep run');
 });
 
-it('is red where a program is missing, which `bin/check` leaves out with a warning', async () => {
-  const bare = await deep('oldest-gcc');
-  expect(bare).toMatchObject({ code: 1, calls: [] });
-  expect(bare.stderr).toContain('g++-13 is not installed');
+it('is red where a program is missing, before it does anything: `bin/check` leaves that out with a warning', async () => {
+  for (const bare of [await deep('oldest-gcc'), await runStubbed(['bin/check', '--deep'])]) {
+    expect(bare).toMatchObject({ code: 1, calls: [] });
+    expect(bare.stderr).toContain('g++-13 is not installed');
+    // What is left out on purpose, on every machine, is no reason.
+    expect(bare.stderr).not.toContain('rust-analyzer');
+    expect(bare.stdout).not.toContain('green');
+  }
 });
 
 it('names the jobs there are for one that is not', async () => {

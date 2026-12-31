@@ -1,5 +1,6 @@
 #include "arguments.hpp"
 
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "generator.hpp"
@@ -33,9 +34,13 @@ std::string_view returned(TSNode function, std::string_view source) {
     return parse::node_text(field(function, "return_type"), source);
 }
 
-std::vector<std::string_view> several_signatures(std::span<const TSNode> members,
-                                                 std::string_view source) {
-    std::vector<std::string_view> out;
+void note_signatures(TypeStore& store, ClassInfo& klass, std::span<const TSNode> members,
+                     std::string_view source) {
+    const auto is_static = [](TSNode member) {
+        return std::ranges::any_of(parse::children(member), [](TSNode part) {
+            return !ts_node_is_named(part) && std::string_view(ts_node_type(part)) == "static";
+        });
+    };
     std::string_view last;
     TSNode before{};
     for (const TSNode each : members) {
@@ -44,12 +49,14 @@ std::vector<std::string_view> several_signatures(std::span<const TSNode> members
         const auto gives = type.empty() ? type : returned(before, source);
         if (!gives.empty() && type != gives && !ts_node_is_null(field(each, "parameters")) &&
             !ts_node_is_null(field(before, "parameters"))) {
-            out.push_back(name);
+            const bool itself = is_static(each);
+            if (itself == is_static(before)) {
+                (itself ? klass.several_statics : klass.several).insert(store.intern(name));
+            }
         }
         last = name;
         before = each;
     }
-    return out;
 }
 
 bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, int depth) {

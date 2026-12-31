@@ -111,6 +111,28 @@ TEST_F(EngineMcpIndent, AnIndentedTextBesideAFunctionOfTheModule) {
             one + "\n\ndef mid():\n    return 9\n" + two);
 }
 
+// Its lines are indented by two rules, and no one shift of them puts each where it is asked for:
+// `mid` went into `one`, which stands before it.
+TEST_F(EngineMcpIndent, ATextThatIsHalfIndentedIsNotPutIntoAnotherFunction) {
+    const std::string text = "def one():\n    return 1\n\n\ndef two():\n    return 2\n";
+    const std::string both = "\n\n    def mid():\n        return 9\ndef tail(): return 0\n";
+    serve("app/b.py", text);
+    for (const auto& r : {edit("one", "insert_after", both), edit("two", "insert_after", both),
+                          edit("two", "insert_before", both), edit("two", "replace_body", both)}) {
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find("`mid` would be in `"), std::string::npos) << r.text;
+        EXPECT_EQ(slurp(repo() / "app/b.py"), text);
+    }
+}
+
+// Counter-example: what stands in no other definition is put beside one of its kind as it is given.
+TEST_F(EngineMcpIndent, AFunctionInTheTextMayHaveOneOfItsOwn) {
+    const std::string text = "def one():\n    return 1\n";
+    const std::string both = "\n\ndef mid():\n    def low():\n        return 1\n\n    return low\n";
+    serve("app/b.py", text);
+    becomes(edit("one", "insert_after", both), text + both);
+}
+
 // The parser takes each of them.
 TEST_F(EngineMcpIndent, AFunctionWithoutABodyIsNoPython) {
     serve("app/a.py", kHead + kLoad + kTwo + kTail);

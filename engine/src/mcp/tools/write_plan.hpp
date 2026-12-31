@@ -40,6 +40,9 @@ public:
     /// `line` is 1-based. Every entry that has the place is of use from then on.
     bool covers(std::string_view path, std::uint32_t line) const;
 
+    /// Whether an entry is this very line, and not all of a file: of use from then on, too.
+    bool names(std::string_view path, std::uint32_t line) const;
+
     /// The entries that had none of the places asked of so far, as they were given.
     std::vector<std::string> idle() const;
 
@@ -49,6 +52,9 @@ public:
     std::string json(const std::vector<std::string>& more = {}) const;
 
 private:
+    /// Whether some entry is `place`.
+    bool look_up(std::string_view place) const;
+
     std::vector<std::string> places_;
     /// By how the index spells a path, a directory without its last slash, the root as "": a
     /// rename may ask of ten thousand places, and be told as many. Each with its index.
@@ -71,6 +77,8 @@ struct WriteRequest {
     /// The file that is written last, an index into the snapshot's files: with its old text the
     /// same call finds what is left to do, should this one be killed half way.
     std::optional<std::uint32_t> last{};
+    /// The path that this file has from then on; "" where it keeps its own.
+    std::string last_to{};
     /// Test seam (edit::ReplaceFault).
     edit::ReplaceFault fault;
 };
@@ -111,12 +119,14 @@ std::size_t room_beside(const render::Frame& frame, const render::Call& again);
 /// What of `room` the names of files may take that have no room for their diffs (BoundedDiff).
 std::size_t room_for_names(const std::vector<std::string>& paths);
 
-/// What `edits` write in the file at `path`, on whatever lines that is by now.
+/// All that a preview shows of `edits` of the file at `path`, which holds `before`: what they
+/// write and where, and what stands around that. The same for the same bytes alone.
 std::string written_in(std::string_view path, std::string_view before,
                        const std::vector<edit::TextEdit>& edits);
 
 /// Whether `request` applies another thing than the session saw in the preview of the same call:
-/// `writes`, one for each file, is not what that showed. Then a preview is the answer again. A
+/// `writes`, written_in() of each file, is not what that showed. Then a preview is the answer
+/// again. Any tool that shows a plan before it writes asks here. A
 /// `keep` that says more than the preview's makes no other call, unless it `keeps_edits`.
 bool is_news(const ToolEnv& env, const WriteRequest& request, std::vector<std::string> writes);
 

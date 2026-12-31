@@ -6,6 +6,7 @@
 #include "index/diff_lines.hpp"
 #include "index/gone_definitions.hpp"
 #include "index/unified_diff.hpp"
+#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <map>
@@ -13,6 +14,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -141,8 +143,14 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
         if (renamed && snap.file_index(file.from)) {
             changes[file.from]; // the index is of before the diff
         }
-        const auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
-        const auto text = mapped ? mapped.value().view() : std::string_view{};
+        const auto on_disk = core::path_from_utf8(path);
+        std::optional<core::MappedFile> held; // not of data, which may be of any size
+        if (!workspace::over_index_limit(root / on_disk)) {
+            if (auto read = core::MappedFile::open_beneath(root, on_disk)) {
+                held.emplace(std::move(read.value()));
+            }
+        }
+        const auto text = held ? held->view() : std::string_view{};
         if (cut_short(file, text)) {
             out.cut.push_back(path);
         }
@@ -173,9 +181,7 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
     const auto held = seeds_for_changes(snap, changes, out.unknown);
     tops.insert(held.begin(), held.end());
     out.nodes.assign(tops.begin(), tops.end());
-    auto gone = gone_from(snap, root, earlier, ask);
-    out.gone = std::move(gone.definitions);
-    out.gone_unread = gone.unread;
+    out.gone = gone_from(snap, root, earlier, ask);
     return out;
 }
 

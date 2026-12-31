@@ -26,7 +26,7 @@ class EngineMcpImportRename : public McpFixture {
 protected:
     void write(const Files& files, const std::string& name) {
         for (const auto& [path, text] : files) {
-            spit(repo() / path, named(text, name));
+            spit(repo() / named(path, name), named(text, name));
         }
         start();
     }
@@ -41,7 +41,7 @@ protected:
 
 struct Import {
     std::string test;
-    Files files; // `$` in them is the name
+    Files files; // `$` in them is the name, in a path too
     /// Of a language that proves less: refused with each use named, and written once allowed.
     bool guessed = false;
 };
@@ -60,13 +60,16 @@ TEST_P(EngineMcpImportOf, IsRenamedWithWhatItBinds) {
     if (guessed) {
         EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
         for (const auto& [path, text] : files) {
-            EXPECT_EQ(slurp(repo() / path), named(text, "Till")) << path;
+            EXPECT_EQ(slurp(repo() / named(path, "Till")), named(text, "Till")) << path;
         }
         done = rename("Till", "Chest", R"(,"allow_heuristic":true)");
     }
     EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
     for (const auto& [path, text] : files) {
-        EXPECT_EQ(slurp(repo() / path), named(text, "Chest")) << path << "\n" << done;
+        const auto now = repo() / named(path, "Chest");
+        ASSERT_TRUE(fs::exists(now)) << now << "\n" << done;
+        EXPECT_EQ(slurp(now), named(text, "Chest")) << path << "\n" << done;
+        EXPECT_EQ(fs::exists(repo() / named(path, "Till")), named(path, "Till") == path) << path;
     }
 }
 
@@ -74,8 +77,8 @@ INSTANTIATE_TEST_SUITE_P(
     Languages, EngineMcpImportOf,
     testing::Values(
         Import{"Java",
-               {{"shop/desk/Till.java", "package shop.desk;\npublic class $ {\n"
-                                        "  public static int open() { return 1; }\n}\n"},
+               {{"shop/desk/$.java", "package shop.desk;\npublic class $ {\n"
+                                     "  public static int open() { return 1; }\n}\n"},
                 {"web/Use.java", "package web;\nimport shop.desk.$;\nclass Use {\n"
                                  "  int go() { return $.open(); }\n}\n"}}},
         Import{"Kotlin",

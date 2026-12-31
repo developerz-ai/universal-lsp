@@ -36,8 +36,8 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_same_name_test.cpp
     lsp_trusted_rename_test.cpp
     lsp_type_definition_test.cpp lsp_typescript_navigation_test.cpp lsp_unsaved_test.cpp
-    lsp_unopened_file_test.cpp lsp_unsaved_edges_test.cpp lsp_unsaved_kin_test.cpp
-    lsp_unsaved_rename_test.cpp
+    lsp_unopened_file_test.cpp lsp_unreadable_test.cpp lsp_unsaved_edges_test.cpp
+    lsp_unsaved_kin_test.cpp lsp_unsaved_rename_test.cpp
     lsp_workspace_symbol_test.cpp)
 target_compile_definitions(engine_lsp_navigation_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins"

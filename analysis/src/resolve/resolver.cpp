@@ -1,6 +1,7 @@
 #include "analysis/resolve/resolver.hpp"
 
 #include "invalidation.hpp"
+#include "keyword_args.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "python_exports.hpp"
@@ -179,6 +180,7 @@ void Resolver::remove(std::string_view path) {
     ws.reverse.update_stems(*id, rec.import_stems, {});
     came_or_went_.emplace_back(path); // before it goes: `path` may be the file set's own
     ws.files.remove(*id);
+    forget_labels(ws, *id);
     ws.labelled.erase(*id);
     ws.names.reads.drop(*id);
     ws.cargo.files_changed();

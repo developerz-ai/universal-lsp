@@ -60,6 +60,34 @@ describe('registered-tests', () => {
     expect(found).toEqual(['tests/engine/mcp_late_test.cpp', 'tests/engine/mcp_rival_test.cpp']);
   });
 
+  it('runs no loop over nothing, and each loop over what may be something', async () => {
+    const loop = (before: string, over = 'IN LISTS parts') =>
+      files({
+        'CMakeLists.txt': 'add_subdirectory(tests)\n',
+        'tests/CMakeLists.txt':
+          `${before}\nforeach(part ${over})\n  foreach(x a b)\n  endforeach()\n` +
+          '  add_subdirectory(late)\nendforeach()\nulsp_add_test(one SOURCES a_test.cpp)\n',
+        'tests/a_test.cpp': '',
+        'tests/late/CMakeLists.txt': 'ulsp_add_test(two SOURCES b_test.cpp)\n',
+        'tests/late/b_test.cpp': '',
+      });
+    for (const nothing of ['set(parts)', 'set(parts "")'])
+      expect({ nothing, found: await loop(nothing) }).toEqual({
+        nothing,
+        found: ['tests/late/b_test.cpp'],
+      });
+    expect(await loop('', '')).toEqual(['tests/late/b_test.cpp']);
+    for (const something of [
+      '# parts is of the file above',
+      'set(parts)\nlist(APPEND parts a)',
+      'set(parts)\nfile(GLOB parts *.txt)',
+      'if(WIN32)\n  set(parts a)\nelse()\n  set(parts)\nendif()',
+      'if(WIN32)\n  set(parts a)\nelse()\n  set(parts "")\nendif()',
+      'if(WIN32)\n  set(parts)\nendif()',
+    ])
+      expect({ something, found: await loop(something) }).toEqual({ something, found: [] });
+  });
+
   it('wants the file itself among what is built, and not one of its name or a mention', async () => {
     const found = await files({
       'tests/CMakeLists.txt':

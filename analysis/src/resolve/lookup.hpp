@@ -202,7 +202,7 @@ private:
     Outcome of_walk(const Workspace::ExportWalk&, extract::RefContext, bool called = false);
     bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid sid, std::uint32_t depth,
-                      std::vector<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
+                      FlatSet<std::pair<FileId, Sid>>& visited, Workspace::ExportWalk& out);
     const std::vector<FileId>& leads_to(FileId file, std::uint32_t import); // until asked again
 
     CppKept cpp_kept_;

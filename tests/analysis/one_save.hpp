@@ -71,7 +71,7 @@ inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& f
                           (to ? named(*to) : "nothing"));
         };
         for (const auto& row : tables.labels) {
-            by_row(row, " names a parameter of ");
+            by_row(row, " names parameter " + std::to_string(row.parameter) + " of ");
         }
         for (const auto& row : tables.proven) {
             by_row(row, " means ");

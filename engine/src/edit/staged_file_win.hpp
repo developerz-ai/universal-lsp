@@ -3,6 +3,7 @@
 #define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
 
 #if defined(_WIN32)
+#include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/move_file.hpp"
@@ -10,6 +11,7 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
 #include "staged_swap.hpp"
+#include "staging_record.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -96,6 +98,53 @@ inline void require_writable(const fs::path& path) {
     }
 }
 
+/// `dir`, held where it is: while it is open so, nobody renames it or a directory on the way to it,
+/// and none becomes a link. Throws IoError where it is not reached from `root` by directories
+/// alone.
+inline core::WinHandle hold_dir(const fs::path& root, const fs::path& dir) {
+    core::WinHandle held;
+    const auto refused = core::when_free([&]() -> std::error_code {
+        held = core::own_handle(
+            ::CreateFileW(dir.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                          FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        return held ? std::error_code{}
+                    : std::error_code{static_cast<int>(::GetLastError()), std::system_category()};
+    });
+    if (refused) {
+        cannot("enter", dir, refused.value(), way_fix);
+    }
+    require_beneath(root, dir / "entry");
+    return held;
+}
+
+/// Makes the directory `path`. std::errc::file_exists: something has the name.
+inline std::error_code make_dir(const fs::path& root, const fs::path& path) {
+    const auto in = hold_dir(root, path.parent_path());
+    if (::CreateDirectoryW(path.c_str(), nullptr) != 0) {
+        return {};
+    }
+    return {static_cast<int>(::GetLastError()), std::system_category()};
+}
+
+/// Removes the directory `path` if nothing is in it.
+inline std::error_code remove_dir(const fs::path& root, const fs::path& path) {
+    try {
+        const auto in = hold_dir(root, path.parent_path());
+        if (::RemoveDirectoryW(path.c_str()) != 0) {
+            return {};
+        }
+        return {static_cast<int>(::GetLastError()), std::system_category()};
+    } catch (const core::Error&) { // it is not where it was
+        return std::make_error_code(std::errc::not_a_directory);
+    }
+}
+
+/// A new directory has the list of the one it is in, and no mode.
+inline std::error_code set_mode(const fs::path& /*root*/, const fs::path& /*dir*/, fs::perms) {
+    return {};
+}
+
 /// Moves a file to where nothing may be; Windows says that something is by one of two errors.
 inline std::error_code move_new(const fs::path& from, const fs::path& to) {
     return core::when_free([&]() -> std::error_code {
@@ -106,17 +155,27 @@ inline std::error_code move_new(const fs::path& from, const fs::path& to) {
     });
 }
 
-/// Why the file at `path` could not be renamed now: somebody has it open and lets nobody.
-inline std::error_code rename_refused(const fs::path& path) {
-    return core::when_free([&]() -> std::error_code {
-        return opened(path, DELETE)
-                   ? std::error_code{}
-                   : std::error_code{static_cast<int>(::GetLastError()), std::system_category()};
-    });
+/// The same for two paths below `root`.
+inline std::error_code move_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    try {
+        const auto old_dir = hold_dir(root, from.parent_path());
+        const auto new_dir = hold_dir(root, to.parent_path());
+        return move_new(from, to);
+    } catch (const core::Error&) { // one of them is not where it was
+        return std::make_error_code(std::errc::not_a_directory);
+    }
 }
 
-/// Gives the file at `from` the name `to` as well. Throws IoError where no other way is better.
-inline Link link_new(const fs::path& from, const fs::path& to) {
+/// Windows renames without replacing on every disk, so a file always can go back.
+inline std::error_code put_back_refused(const fs::path& /*root*/, const fs::path& /*dir*/) {
+    return {};
+}
+
+/// Gives the file at `from` the name `to` as well, both below `root`. Throws IoError where no other
+/// way is better.
+inline Link link_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    const auto old_dir = hold_dir(root, from.parent_path());
+    const auto new_dir = hold_dir(root, to.parent_path());
     if (::CreateHardLinkW(to.c_str(), from.c_str(), nullptr) != 0) {
         return Link::made;
     }
@@ -141,9 +200,15 @@ inline Link link_new(const fs::path& from, const fs::path& to) {
 /// Windows writes a name when it is made, or never says so.
 inline void settle_names(const fs::path& /*directory*/) {}
 
+/// `path`, once it is known to be reached from `root` by directories alone (require_beneath).
+inline const fs::path& checked(const fs::path& root, const fs::path& path) {
+    require_beneath(root, path);
+    return path;
+}
+
 /// How the staging directory of `file` is called, but for the random end. Windows makes none whose
-/// path is longer than 247 characters: then `tag`, which only says what a crash has left, stays
-/// out.
+/// path is longer than 247 characters: then `tag`, its record, stays out. What a crash leaves there
+/// is kept and named, and a move that is stopped is not gone on with by itself.
 inline std::string staging_name(const fs::path& file, const std::string& tag) {
     constexpr std::size_t longest_dir = 247;
     constexpr std::size_t longest_file = 259;
@@ -160,11 +225,15 @@ inline std::string staging_name(const fs::path& file, const std::string& tag) {
 /// there, and what a crash leaves is known by its name.
 class AsideFile {
 public:
-    /// `tag` says something of what is held, for whoever finds it after a crash.
-    AsideFile(const fs::path& path, const std::string& tag)
-        : from_(path),
+    /// `path` is below `root`, and `tag` its record (staging_record.hpp), for whoever finds it
+    /// after a crash.
+    AsideFile(const fs::path& root, const fs::path& path, const std::string& tag)
+        : from_(checked(root, path)),
           dir_(fs::absolute(path).parent_path(), staging_name(fs::absolute(path), tag)),
-          held_(dir_.path() / path.filename()) {}
+          held_(dir_.path() / path.filename()) {
+        in_hand_.emplace(core::path_to_utf8(dir_.path().filename()));
+        require_beneath(root, path); // and stays there: its directory is held open
+    }
 
     const fs::path& path() const noexcept { return held_; }
 
@@ -198,6 +267,7 @@ private:
     }
 
     fs::path from_;
+    std::optional<InHand> in_hand_; // gone after the directory
     core::PrivateDir dir_;
     fs::path held_;
 };
@@ -205,13 +275,17 @@ private:
 /// In an owner-only directory beside the target, which has room for two names:
 /// the file held here, and the free one that a swap moves the target's file to.
 /// `original` is the file whose access rules it takes, none for a new one. `tag` as for AsideFile.
+/// Below `root`, if there is one, the target is reached by directories alone.
 class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
-               const std::optional<fs::path>& original, const std::string& tag = {})
-        : target_(target), link_(fs::is_symlink(target)),
+               const std::optional<fs::path>& original, const std::string& tag = {},
+               const fs::path& root = {})
+        : target_(checked(root, target)), link_(fs::is_symlink(target)),
           dir_(fs::absolute(target).parent_path(), staging_name(fs::absolute(target), tag)),
-          held_(dir_.path() / "new"), free_(dir_.path() / replaced_name) {
+          held_(dir_.path() / staged_name), free_(dir_.path() / replaced_name) {
+        in_hand_.emplace(core::path_to_utf8(dir_.path().filename()));
+        require_beneath(root, target); // and stays there: its directory is held open
         core::NewFile out(held_);
         out.write(text);
         out.sync(); // before the swap takes the old text away
@@ -299,6 +373,7 @@ public:
 private:
     fs::path target_;
     bool link_;
+    std::optional<InHand> in_hand_; // gone after the directory
     core::PrivateDir dir_;
     fs::path held_;
     fs::path free_;

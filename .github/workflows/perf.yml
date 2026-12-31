@@ -64,6 +64,7 @@ jobs:
           read -ra corpora <<< "$CORPORA"
           bin/qa corpus fetch "${corpora[@]}"
       - name: Bench
+        id: bench
         run: |
           mkdir -p tmp/perf
           bench() {
@@ -104,7 +105,9 @@ jobs:
           for corpus in $CORPORA; do
             bun run scripts/perf/trend.ts "tmp/perf/$corpus.json" tmp/history "tmp/perf/$corpus-trend.json"
           done
+      # Whatever became of the trend: that asks GitHub, and this is the gate.
       - name: Compare with the baselines
+        if: ${{ !cancelled() && steps.bench.outcome == 'success' }}
         run: |
           status=0
           for corpus in $CORPORA; do

@@ -282,15 +282,25 @@ TEST_F(EngineMoveFiles, AnOldFileThatCannotBeReadAgainGoesBack) {
     EXPECT_EQ(entries(dir_), 4); // a.ts, b.ts, lib, util.ts
 }
 
-TEST_F(EngineMoveFiles, AFileThatStaysAsItIs) {
+// The other one has a mode, an owner and names of its own: that it says the same proves nothing.
+TEST_F(EngineMoveFiles, AFileThatIsThereIsInTheWayWhateverItSays) {
     dir_.write("art.bin", "x");
     dir_.write("there.bin", "y");
+    fs::create_hard_link(at("art.bin"), at("other.bin"));
     const std::vector<FileMove> onto{{at("art.bin"), at("there.bin"), "x", std::nullopt}};
-    EXPECT_EQ(moved(onto, {}).blocked.size(), 1U);
-    EXPECT_EQ(slurp(at("there.bin")), "y");
-    dir_.write("there.bin", "x"); // what a call that was stopped has put there
+    for (const std::string there : {"y", "x"}) {
+        dir_.write("there.bin", there);
+        const auto out = moved(onto, {});
+        ASSERT_EQ(out.blocked.size(), 1U) << there;
+        EXPECT_FALSE(out.moved);
+        EXPECT_NE(out.blocked[0].problem.find("is there already"), std::string::npos)
+            << out.blocked[0].problem;
+        EXPECT_EQ(slurp(at("there.bin")), there);
+        EXPECT_TRUE(fs::equivalent(at("art.bin"), at("other.bin")));
+    }
+    fs::remove(at("there.bin"));
     EXPECT_TRUE(moved(onto, {}).moved);
-    EXPECT_EQ(slurp(at("there.bin")), "x");
+    EXPECT_TRUE(fs::equivalent(at("there.bin"), at("other.bin")));
     EXPECT_FALSE(fs::exists(at("art.bin")));
 }
 

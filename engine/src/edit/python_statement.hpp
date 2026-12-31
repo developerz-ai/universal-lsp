@@ -21,14 +21,25 @@ inline bool name_char(char c) {
            u >= 0x80U;
 }
 
+/// Whether `name` is a word of the language, which no import can write. `match` and `type` are
+/// names as well.
+inline bool is_keyword(std::string_view name) {
+    constexpr std::string_view words =
+        " False None True and as assert async await break class continue def del elif else except "
+        "finally for from global if import in is lambda nonlocal not or pass raise return try "
+        "while with yield ";
+    return words.find(" " + std::string(name) + " ") != std::string_view::npos;
+}
+
 /// Whether every part of `path` is a name that an import can write.
 inline bool importable(std::string_view path) {
-    char before = '/';
-    for (const char c : path) {
-        if ((c != '/' && !name_char(c)) || (before == '/' && c >= '0' && c <= '9')) {
+    while (!path.empty()) {
+        const auto part = path.substr(0, path.find('/'));
+        if (!std::ranges::all_of(part, name_char) || is_keyword(part) ||
+            (!part.empty() && part.front() >= '0' && part.front() <= '9')) {
             return false;
         }
-        before = c;
+        path.remove_prefix(std::min(part.size() + 1, path.size()));
     }
     return true;
 }

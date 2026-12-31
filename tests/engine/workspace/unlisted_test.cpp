@@ -112,15 +112,72 @@ TEST_F(EngineUnlisted, OneOfWhichSomethingIsKnownIsLookedAtAgainWhenAClientSettl
     EXPECT_TRUE(ws.status().problems.empty());
 }
 
-// The data of a database in a volume, say: it was never listed, and costs a request nothing.
-TEST_F(EngineUnlisted, OneOfWhichNothingIsKnownIsLeftToTheNextWalk) {
+// Nor is it forgotten where nothing is known of it: what may be in there stops a rename, and would
+// for ever.
+TEST_F(EngineUnlisted, SoIsOneOfWhichNothingIsKnown) {
     fs::permissions(at("shut"), fs::perms::none);
     Workspace ws = open();
     EXPECT_EQ(ws.files().live_count(), 1U);
-    kernel_.listed.clear();
     ws.look_at_unwatched();
     EXPECT_EQ(ws.settle().changed, Paths{});
-    EXPECT_EQ(kernel_.listed, Paths{});
+    EXPECT_EQ(ws.status().problems.size(), 1U) << "said once";
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed, (Paths{"shut/b.c", "shut/in/c.c"}));
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+
+TEST_F(EngineUnlisted, OneThatIsGoneIsNoProblemAnyMore) {
+    fs::permissions(at("shut"), fs::perms::none);
+    Workspace ws = open();
+    EXPECT_EQ(ws.status().problems.size(), 1U);
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    fs::remove_all(at("shut"));
+    kernel_.subtree("shut/");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_TRUE(ws.status().problems.empty());
+}
+
+// An editor asks for no such look.
+TEST_F(EngineUnlisted, OneIsLookedAtAgainFromTimeToTime) {
+    fs::permissions(at("shut"), fs::perms::none);
+    Workspace ws = open();
+    ws.pump(std::chrono::milliseconds(0));
+    fs::permissions(at("shut"), fs::perms::owner_all);
+    ws.pump(std::chrono::milliseconds(0));
+    EXPECT_EQ(ws.files().live_count(), 1U) << "not at every tick";
+    clock_.advance(Workspace::degraded_rescan_interval);
+    ws.pump(std::chrono::milliseconds(0));
+    clock_.advance(std::chrono::seconds(10)); // the quiet period
+    ws.pump(std::chrono::milliseconds(0));
+    EXPECT_EQ(ws.files().live_count(), 3U);
+}
+
+// It is listed, and what is in it cannot be looked at: each file was a problem of its own, and
+// one that was known was taken for gone.
+TEST_F(EngineUnlisted, OneThatMayBeListedAndNotEnteredIsOneProblem) {
+    Workspace ws = open();
+    dir_.write("shut/d.c", "d");
+    fs::permissions(at("shut"), fs::perms::owner_read);
+    kernel_.subtree("");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    EXPECT_EQ(ws.files().live_count(), 3U);
+    ASSERT_FALSE(ws.status().problems.empty());
+    EXPECT_EQ(ws.status().problems.front().path, "shut/");
+}
+
+// What was wrong with a file is said while it is so, and once.
+TEST_F(EngineUnlisted, AFileThatCannotBeReadIsAProblemUntilItCan) {
+    fs::permissions(at("a.c"), fs::perms::none);
+    Workspace ws = open();
+    kernel_.path("a.c");
+    EXPECT_EQ(ws.settle().changed, Paths{});
+    ASSERT_EQ(ws.status().problems.size(), 1U);
+    EXPECT_EQ(ws.status().problems.front().path, "a.c");
+    fs::permissions(at("a.c"), fs::perms::owner_all);
+    ws.look_at_unwatched();
+    EXPECT_EQ(ws.settle().changed, Paths{"a.c"});
+    EXPECT_TRUE(ws.status().problems.empty());
 }
 
 } // namespace

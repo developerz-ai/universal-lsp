@@ -131,10 +131,11 @@ std::string relative_to(std::string_view dir, std::string_view path) {
     return out;
 }
 
-IncludeWay include_way(std::string_view spec, std::string_view importer, std::string_view target,
-                       const analysis::resolve::ProjectConfig& project) {
+IncludeWay include_way(std::string_view spec, bool angled, std::string_view importer,
+                       std::string_view target, const analysis::resolve::ProjectConfig& project) {
     const auto leads = [&](std::string_view dir) { return joined(dir, spec) == target; };
-    if (leads(directory_of(importer))) {
+    const bool beside = leads(directory_of(importer));
+    if (beside && !angled) {
         return IncludeWay::beside;
     }
     // Where a compile command says the directories, `include` is one of them or none.
@@ -142,7 +143,7 @@ IncludeWay include_way(std::string_view spec, std::string_view importer, std::st
     if (std::ranges::any_of(dirs, leads) || (dirs.empty() && (leads("include") || leads("")))) {
         return IncludeWay::directory;
     }
-    return target.ends_with(spec) ? IncludeWay::only_one : IncludeWay::none;
+    return beside || target.ends_with(spec) ? IncludeWay::only_one : IncludeWay::none;
 }
 
 std::vector<std::string> include_spellings(const StaleImport& import, const Layouts& layouts) {

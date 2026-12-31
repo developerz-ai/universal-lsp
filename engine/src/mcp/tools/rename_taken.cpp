@@ -1,46 +1,127 @@
 #include "mcp/tools/rename_taken.hpp"
 
+#include "analysis/extract/vocabulary.hpp"
 #include "engine/core/count.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/render/uses.hpp"
+#include "index/taken_beside.hpp"
 #include "index/taken_names.hpp"
 
 #include <algorithm>
-#include <cstddef>
+#include <iterator>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace ulsp::mcp::detail {
+namespace {
 
-std::string taken_lines(const ToolEnv& env, indexer::Row row, const std::string& new_name,
-                        std::span<const indexer::SitePlace> places) {
-    constexpr std::size_t listed = 60;
-    const auto& snap = *env.snap;
-    std::string out;
-    for (const auto other : snap.exact(new_name)) {
-        if (snap.symbols().name(other) == new_name && snap.row_file(other) == snap.row_file(row) &&
-            snap.symbols().parent[other] == snap.symbols().parent[row]) {
-            out += "already defined there: " + node_line(snap, snap.row_node(other)) + "\n";
-        }
+using indexer::NameUse;
+using indexer::TakenBeside;
+
+constexpr std::size_t listed = 60;
+
+/// A definition of the new name, as a line of a list.
+NameUse as_use(const indexer::IndexSnapshot& snap, const TakenBeside& taken) {
+    const auto file = snap.row_file(taken.row);
+    const auto& defs = snap.files()[file]->extracted->surface().defs;
+    const auto& name = defs.name_range[snap.row_def(taken.row)];
+    const auto v = indexer::view(snap, snap.row_node(taken.row));
+    return {.file = file,
+            .begin = name.bytes.begin,
+            .end = name.bytes.end,
+            .line = name.start_line,
+            .code = v.kind + " " + v.name +
+                    (taken.where == TakenBeside::Where::above   ? ", which this one would override"
+                     : taken.where == TakenBeside::Where::below ? ", which would override this one"
+                                                                : "")};
+}
+
+/// Takes out of `uses` those on the lines of `others`.
+void drop(std::vector<NameUse>& uses, const std::vector<NameUse>& others) {
+    const auto place = [](const NameUse& use) { return std::pair(use.file, use.line); };
+    std::erase_if(uses, [&](const NameUse& use) {
+        return std::ranges::find(others, place(use), place) != others.end();
+    });
+}
+
+/// Adds those of `more` whose lines are not among `uses`, and puts all in order.
+void add(const indexer::IndexSnapshot& snap, std::vector<NameUse>& uses,
+         std::vector<NameUse> more) {
+    drop(more, uses);
+    std::ranges::move(more, std::back_inserter(uses));
+    std::ranges::stable_sort(uses, {}, [&](const NameUse& use) {
+        return std::pair(std::string_view(snap.files()[use.file]->path), use.line);
+    });
+}
+
+std::string list(const ToolEnv& env, const std::vector<NameUse>& uses, const std::string& title,
+                 std::string_view fix) {
+    return uses.empty() ? std::string()
+                        : title + " (" + std::to_string(uses.size()) + "):\n" +
+                              render::use_lines(*env.snap, uses, listed) + std::string(fix);
+}
+
+std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& unread,
+                         const std::string& new_name) {
+    if (unread.empty()) {
+        return {};
     }
+    std::string out = "not read for a `" + new_name +
+                      "` of its own, in time or since it changed (" +
+                      core::counted(unread.size(), "file") + "):\n";
+    for (std::size_t i = 0; i < std::min(unread.size(), listed); ++i) {
+        out += "- " + env.snap->files()[unread[i]]->path + "\n";
+    }
+    if (unread.size() > listed) {
+        out += "- +" + std::to_string(unread.size() - listed) + " more\n";
+    }
+    return out + "fix: look for one there: one of the two hides the other\n";
+}
+
+} // namespace
+
+TakenName taken_name(const ToolEnv& env, const RenameParams& params,
+                     std::span<const std::uint32_t> nodes,
+                     std::span<const indexer::SitePlace> places) {
+    const auto& snap = *env.snap;
+    const auto& name = params.new_name;
     auto scan = name_scan(env, listed);
     scan.expired = half_the_time(env); // the edits are still to be made
-    const auto [taken, unread] =
-        indexer::taken_names(snap, snap.row_node(row), places, new_name, scan);
-    if (!taken.empty()) {
-        out += "`" + new_name + "` is something else there too, and one of them hides the other (" +
-               std::to_string(taken.size()) + "):\n" + render::use_lines(snap, taken, listed) +
-               "fix: choose another name, or rename those first\n";
+    const auto row = snap.graph().ref(nodes.front()).row;
+    const auto kind =
+        snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
+    // Of a module of Elixir each place was read for that already (rename_modules.hpp).
+    const bool told =
+        snap.symbols().language(row) == "elixir" && analysis::extract::owns_members(kind);
+    auto found = indexer::taken_names(
+        snap, nodes.front(), told ? std::span<const indexer::SitePlace>{} : places, name, scan);
+    std::vector<NameUse> hidden;
+    std::vector<NameUse> beside;
+    for (const auto& each : indexer::taken_beside(snap, nodes, name)) {
+        (each.one ? hidden : beside).push_back(as_use(snap, each));
     }
-    if (!unread.empty()) {
-        out += "not read for a `" + new_name + "` of its own, in time or since it changed (" +
-               core::counted(unread.size(), "file") + "):\n";
-        for (std::size_t i = 0; i < std::min(unread.size(), listed); ++i) {
-            out += "- " + snap.files()[unread[i]]->path + "\n";
+    add(snap, found.declared, std::move(hidden));
+    add(snap, found.beside, std::move(beside));
+    drop(found.beside, found.declared);
+    std::vector<NameUse> meant; // for that is what a line of `keep` by itself says
+    std::erase_if(found.declared, [&](const NameUse& use) {
+        const bool said = params.keep.names(snap.files()[use.file]->path, use.line + 1);
+        if (said) {
+            meant.push_back(use);
         }
-        if (unread.size() > listed) {
-            out += "- +" + std::to_string(unread.size() - listed) + " more\n";
-        }
-        out += "fix: look for one there: one of the two hides the other\n";
-    }
-    return out;
+        return said;
+    });
+    const auto title = "`" + name + "` is something else there too";
+    return {.stops = found.declared.size(),
+            .lines =
+                list(env, found.declared, title + ", and one of them hides the other",
+                     "fix: choose another name, or rename those first. The line of one in keep, "
+                     "\"path:line\", says that this is meant\n") +
+                list(env, meant, title + ", as keep says that it may be", "") +
+                list(env, found.beside, title + ", and may stand beside it",
+                     "fix: read those: where one use could mean either, choose another name\n") +
+                unread_lines(env, found.unread, name)};
 }
 
 } // namespace ulsp::mcp::detail

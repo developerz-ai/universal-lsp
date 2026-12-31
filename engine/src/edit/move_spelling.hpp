@@ -90,8 +90,9 @@ bool script_names(std::string_view spec, std::string_view target);
 /// How an include finds its file: the first that does decides, so a later one is a weaker claim.
 enum class IncludeWay : std::uint8_t { beside, directory, only_one, none };
 
-IncludeWay include_way(std::string_view spec, std::string_view importer, std::string_view target,
-                       const analysis::resolve::ProjectConfig& project);
+/// `angled`: `#include <...>`, for which no compiler looks beside the file.
+IncludeWay include_way(std::string_view spec, bool angled, std::string_view importer,
+                       std::string_view target, const analysis::resolve::ProjectConfig& project);
 
 /// Why the file at `from`, whose facts those are, cannot go to `to` whatever is done to imports:
 /// its place says what it declares, or nothing here knows how its language names files.
@@ -99,14 +100,18 @@ std::optional<MoveRefusal> place_refusal(const analysis::extract::FileFacts& fac
                                          std::string_view from, std::string_view to,
                                          const Layouts& layouts);
 
-/// The line of `text`, the file at `path`, that begins at byte `line`.
-PathMention mention_at(std::string_view path, std::string_view text, std::size_t line);
+/// A file as its text is searched.
+struct SearchedFile {
+    std::string_view path;
+    std::string_view text;
+    const analysis::extract::FileFacts* facts = nullptr; // null for a config document
+};
 
-/// Adds the lines of the file at `path`, which moves, with a string that names something by its
-/// old place. `facts`: null for a config document.
-void find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
-                    std::string_view path, std::string_view text,
-                    const analysis::extract::FileFacts* facts, std::vector<PathMention>& out);
+/// Adds the lines of `file`, which moves, with a string that names something by its old place.
+/// False: the time was up.
+bool find_own_paths(const Layouts& layouts, const std::filesystem::path& root,
+                    const SearchedFile& file, const std::function<bool()>& expired,
+                    std::vector<PathMention>& out);
 
 /// Fills in MovePlan::mentions.
 void find_mentions(

@@ -16,6 +16,10 @@ namespace ulsp::mcp::detail {
 /// The line that names those of `files` that were not read, and why; "" when all were.
 std::string not_read(const indexer::IndexSnapshot& snap, std::span<const std::uint32_t> files);
 
+/// The line that names the files of ExploreRanking::unsearched, and why; "" for none.
+std::string not_searched(const indexer::IndexSnapshot& snap,
+                         std::span<const indexer::UnsearchedFile> files);
+
 /// A line for each file of ExploreRanking::absent, with what leaves it out, and a blank one after
 /// them; "" for none.
 std::string not_indexed(const indexer::IndexSnapshot& snap,

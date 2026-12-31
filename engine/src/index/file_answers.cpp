@@ -6,6 +6,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/workspace/defaults.hpp"
 #include "index/asked_words.hpp"
 #include "index/explore_terms.hpp"
 #include "index/innermost_rows.hpp"
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <ranges>
 #include <set>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 
@@ -162,9 +164,22 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
     std::size_t bytes = 0;
     for (const auto file : files) {
         const auto& record = *snap.files()[file];
-        auto held = core::MappedFile::open_beneath(root, core::path_from_utf8(record.path));
-        if (!held || core::hash128(held.value().view()) != record.content ||
-            (!out.empty() && bytes + held.value().view().size() > most_read)) {
+        const auto path = core::path_from_utf8(record.path);
+        // Asked before it is read: a log that somebody writes to may be gigabytes by now, and no
+        // file of the index is.
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(root / path, ec);
+        if (ec || size > workspace::max_index_bytes) {
+            unsearched_.push_back({.file = file, .changed = true});
+            continue;
+        }
+        if (!out.empty() && bytes + size > most_read) {
+            unsearched_.push_back({.file = file, .changed = false});
+            continue;
+        }
+        auto held = core::MappedFile::open_beneath(root, path);
+        if (!held || core::hash128(held.value().view()) != record.content) {
+            unsearched_.push_back({.file = file, .changed = true});
             continue;
         }
         Text text{file, std::move(held.value()), {0}, {}, {}};

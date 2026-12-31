@@ -26,6 +26,11 @@ bool within_module(std::string_view whole, std::string_view module) {
            (whole.size() == module.size() || whole[module.size()] == '.');
 }
 
+std::string_view without_root(std::string_view path) {
+    constexpr std::string_view root = "Elixir.";
+    return path.starts_with(root) ? path.substr(root.size()) : path;
+}
+
 ElixirAliases::ElixirAliases(const analysis::extract::FileFacts& facts, std::string_view text)
     : facts_(facts) {
     std::vector<std::string_view> specs; // what each says, as it is written
@@ -86,6 +91,9 @@ std::vector<const ElixirAliases::Bound*> ElixirAliases::of(std::string_view name
 }
 
 std::string ElixirAliases::whole(std::string_view module, std::uint32_t at, bool* sure) const {
+    if (const auto said = without_root(module); said.size() != module.size()) {
+        return std::string(said);
+    }
     const auto first = first_part(module);
     const auto rest = module.substr(first.size());
     if (first == own_module) {

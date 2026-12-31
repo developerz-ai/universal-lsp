@@ -4,6 +4,7 @@
 #include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "called_on.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "interner.hpp"
@@ -272,6 +273,7 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         return site ? std::optional(site->position) : std::nullopt;
     });
     find_bound_types(locals, from.refs);
+    find_called_on(std::span(params_).subspan(from.params), locals, source_);
     if (maybe_local_.empty()) {
         return;
     }

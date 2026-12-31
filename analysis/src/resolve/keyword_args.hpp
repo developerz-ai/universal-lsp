@@ -15,6 +15,10 @@ namespace ulsp::analysis::resolve {
 /// that name. nullopt otherwise, or when `ref` is no keyword label.
 std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
+/// The keyword labels of `file` name no parameter from now on: it is resolved again, or gone. No
+/// file whose parameters they named has it among its readers (Workspace::labelled) any more.
+void forget_labels(Workspace& ws, FileId file);
+
 } // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_KEYWORD_ARGS_HPP

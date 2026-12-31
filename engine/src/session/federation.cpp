@@ -8,8 +8,8 @@
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
+#include <memory_resource>
 #include <sstream>
-#include <system_error>
 #include <tuple>
 
 namespace ulsp::session {
@@ -17,14 +17,11 @@ namespace {
 
 namespace fs = std::filesystem;
 
-/// nullopt also for one that cannot be read: it publishes no package. Nor does a link: the name is
-/// shown, and a repository would have it be that of a file elsewhere.
+/// nullopt also for one that cannot be read, or is too large: it publishes no package. Nor does a
+/// link: the name is shown, and a repository would have it be that of a file elsewhere.
 std::optional<std::string> read_manifest(const fs::path& root, const char* name) {
-    std::error_code ec;
-    if (const auto size = fs::file_size(root / name, ec); ec || size > workspace::max_index_bytes) {
-        return std::nullopt;
-    }
-    const auto file = core::MappedFile::open_beneath(root, name);
+    const auto file = core::MappedFile::open_beneath(root, name, std::pmr::new_delete_resource(),
+                                                     workspace::max_index_bytes);
     return file.has_value() ? std::optional(std::string(file.value().view())) : std::nullopt;
 }
 

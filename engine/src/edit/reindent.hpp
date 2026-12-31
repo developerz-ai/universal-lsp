@@ -11,6 +11,9 @@
 
 namespace ulsp::edit {
 
+/// Whether what a definition is in is said by where its lines begin.
+bool indentation_nests(std::string_view language);
+
 /// The blanks that the line of byte `at` begins with.
 std::string_view indentation(std::string_view text, std::size_t at);
 

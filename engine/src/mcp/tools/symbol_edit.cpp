@@ -77,15 +77,19 @@ std::vector<DefHead> heads_in(const edit::Definitions& after, Span text) {
 
 constexpr const char* indented_note = "its lines are indented as those of the place are\n";
 
-/// Whether what `text`, a part of `after`, defines is in the definition that `row` of `before` is
-/// in. Where indentation is the syntax, a method that is written from the first column is not.
-bool stands_beside(const edit::Definitions& before, std::uint32_t row,
+/// What the text defines, a part of `after`, that is not in the definition `row` of `before` is in:
+/// "" where all of it is. Where indentation is the syntax, a method that is written from the first
+/// column is not.
+std::string astray(const edit::Definitions& before, std::uint32_t row,
                    const edit::Definitions& after, Span text) {
     const auto owner = [](const edit::Definitions& in, std::uint32_t of) {
         const auto parent = in.facts.defs.parent[of];
         return parent == analysis::extract::kNone
                    ? std::string_view()
                    : in.facts.str(in.facts.defs.qualified_name[parent]);
+    };
+    const auto place = [](std::string_view whole) {
+        return whole.empty() ? std::string("in none") : "in `" + std::string(whole) + "`";
     };
     const auto& defs = after.facts.defs;
     const auto in_text = [&](std::uint32_t of) {
@@ -97,10 +101,12 @@ bool stands_beside(const edit::Definitions& before, std::uint32_t row,
         const bool counts = in_text(of) && defs.kind[of] != analysis::extract::DefKind::route &&
                             (parent == analysis::extract::kNone || !in_text(parent));
         if (counts && owner(after, of) != owner(before, row)) {
-            return false;
+            return "`" + std::string(after.facts.str(defs.name[of])) + "` would be " +
+                   place(owner(after, of)) + ", and what is asked for is " +
+                   place(owner(before, row));
         }
     }
-    return true;
+    return {};
 }
 
 /// Puts a text in the place of a definition. What stands before it (`export`, a decorator, its
@@ -162,10 +168,12 @@ private:
                 continue;
             }
             PlannedEdit out{{e}, {before_.extents.row}, dropped(begin, brought), {}};
-            if (stands_beside(before_, before_.extents.row, after, its)) {
+            auto stray = astray(before_, before_.extents.row, after, its);
+            if (stray.empty()) {
                 return out;
             }
             if (!elsewhere_) {
+                out.astray = edit::indentation_nests(language_.id()) ? std::move(stray) : "";
                 elsewhere_ = std::move(out);
             }
         }
@@ -215,14 +223,17 @@ PlannedEdit insertion(const analysis::parse::LanguageRegistry& languages,
                            {},
                            {}};
     };
-    const auto stands = [&](const PlannedEdit& plan) {
+    const auto stands = [&](PlannedEdit& plan) {
         const auto& e = plan.edits.front();
         const auto text = edit::apply_edits(before.text, plan.edits);
         const auto after =
             edit::read_definitions(languages, language, text, analysis::extract::kNone, stop);
-        return after.syntax_errors <= before.syntax_errors &&
-               stands_beside(before, row, after,
+        if (after.syntax_errors > before.syntax_errors) {
+            return false; // which is told first
+        }
+        plan.astray = astray(before, row, after,
                              {e.begin, e.begin + static_cast<std::uint32_t>(e.text.size())});
+        return plan.astray.empty();
     };
     auto as_given = put(asked.text);
     if (stands(as_given)) {
@@ -235,6 +246,9 @@ PlannedEdit insertion(const analysis::parse::LanguageRegistry& languages,
             moved.notes = indented_note;
             return moved;
         }
+    }
+    if (!edit::indentation_nests(language.id())) {
+        as_given.astray.clear(); // a method of Go, which is its type's wherever it stands
     }
     return as_given;
 }

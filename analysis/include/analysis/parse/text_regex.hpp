@@ -5,6 +5,9 @@
 // published Linux binary, whose threads have 1 MiB. Its other way of matching keeps the states it
 // is in and reads the text in a loop. It gives the same answers at three times the instructions,
 // so only a text over kShort is matched so, and its regex is compiled when the first one comes.
+//
+// It cannot look back at what a group matched (`\1`). Such a pattern matches no text over kShort,
+// on every system: a plugin that has one for names and short words has its answers.
 #ifndef ULSP_ANALYSIS_PARSE_TEXT_REGEX_HPP
 #define ULSP_ANALYSIS_PARSE_TEXT_REGEX_HPP
 
@@ -20,8 +23,7 @@ namespace ulsp::analysis::parse {
 
 class TextRegex {
 public:
-    /// Throws ConfigError, which names `what`, when `pattern` is no ECMAScript regex, or looks
-    /// back at what a group matched (`\1`): the loop cannot.
+    /// Throws ConfigError, which names `what`, when `pattern` is no ECMAScript regex.
     TextRegex(std::string_view pattern, const std::string& what);
 
     /// The regex to give std::regex_search and its like for `text`. Of any thread.

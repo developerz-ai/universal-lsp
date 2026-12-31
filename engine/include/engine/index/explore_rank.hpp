@@ -60,6 +60,15 @@ struct AbsentFile {
     std::vector<std::uint32_t> called{};
 };
 
+/// A file whose text was to be read for what a query asks, and was not: nothing says that it has it
+/// not.
+struct UnsearchedFile {
+    std::uint32_t file = 0;
+    /// It is not the text that was indexed. Else the files before it took all that one answer
+    /// reads.
+    bool changed = false;
+};
+
 struct ExploreRanking {
     std::vector<RankedSymbol> symbols; // best first
     std::vector<QueryTerm> terms;
@@ -81,9 +90,13 @@ struct ExploreRanking {
     /// The files the query names that the index has not. Where there are some and no `symbols`, it
     /// names nothing else that is here.
     std::vector<AbsentFile> absent;
+    /// Of the files the query is about, those that `written`, `unmatched` and `unknown` say nothing
+    /// of.
+    std::vector<UnsearchedFile> unsearched;
     /// The query asks in words: `pool` in it is what it is about, not a name.
     bool question = false;
-    /// Words asked for that nothing here is called or says (SymbolSearch::unknown).
+    /// Words asked for that no name, no path and no doc comment here has (SymbolSearch::unknown),
+    /// nor the text of a file that was read for them.
     std::vector<std::string> unknown;
     /// False: no term is known here, nor close to a name. `symbols` are then guesses,
     /// which is no answer.

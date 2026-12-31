@@ -229,6 +229,22 @@ TEST(NamesakeBases, OfANearerScopeIsNoProof) {
               "none");
 }
 
+// Behind another name than its own a base is the nearest, as any type is: no class is passed over.
+TEST(NamesakeBases, OfAClassWithAnotherNameTheNearestIsMeant) {
+    const std::string desk = "class Desk " + kOpen;
+    const std::string heir = "namespace A { class Till : Desk " + kGo + "}\n";
+    const std::string near = "namespace A { " + desk + "}\n";
+    const auto said = [](const Files& files, const std::string& to) {
+        return test::edge({"", files, "Till.cs:A.Till.Go", to, ""});
+    };
+    const Files one{{"Till.cs", desk + near + heir}};
+    EXPECT_EQ(said(one, "Till.cs:A.Desk.Open"), "certain");
+    EXPECT_EQ(said(one, "Till.cs:Desk.Open"), "none");
+    const Files several{{"Till.cs", heir}, {"Near.cs", near}, {"Desk.cs", desk}};
+    EXPECT_EQ(said(several, "Near.cs:A.Desk.Open"), "certain");
+    EXPECT_EQ(said(several, "Desk.cs:Desk.Open"), "none");
+}
+
 // What is nearer hides another `Desk` of as many types: one of a project that is not referenced,
 // and what another part of the class has.
 TEST(NamesakeBases, OneOfItsOwnFileIsMeantWhereNoOtherCanBe) {
@@ -253,13 +269,20 @@ TEST(NamesakeBases, OneOfItsOwnFileIsMeantWhereNoOtherCanBe) {
               "certain");
 }
 
-TEST(NamesakeBases, AnAliasMayBeNearer) {
-    EXPECT_NE(
-        test::edge(csharp(
-            "an alias may be nearer",
-            "using B;\nusing Desk = C.Desk;\nnamespace A { class Desk<T> : Desk " + kGo + "}\n",
-            "namespace B { public class Desk " + kOpen + "}\n", "A.Desk.Go B.Desk.Open", "")),
-        "certain");
+// `using A = B;` stands for the name alone: it says nothing of `C.A`, and something of `A.C`.
+TEST(NamesakeBases, AnAliasOfTheFirstNameMayBeNearer) {
+    const auto said = [](const std::string& usings, const std::string& head,
+                         const std::string& of = "B") {
+        return test::edge(csharp(
+            "", usings + "namespace A {\n  using Shop = C;\n  class " + head + " " + kGo + "}\n",
+            "namespace " + of + " { public class Desk " + kOpen + "}\n",
+            "A." + head.substr(0, 4) + ".Go " + of + ".Desk.Open", ""));
+    };
+    EXPECT_NE(said("using B;\nusing Desk = C.Desk;\n", "Desk<T> : Desk"), "certain");
+    EXPECT_EQ(said("using Desk = C.Desk;\n", "Desk<T> : B.Desk"), "certain");
+    EXPECT_EQ(said("using Desk = C.Desk;\n", "Till : B.Desk"), "certain");
+    EXPECT_NE(said("", "Desk<T> : Shop.Desk", "Shop"), "certain");
+    EXPECT_NE(said("", "Till : Shop.Desk", "Shop"), "certain");
 }
 
 // Known limit, and wrong: `Desk` in the body of `Desk<T>` is the other one, as it is behind its

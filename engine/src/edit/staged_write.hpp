@@ -20,6 +20,7 @@
 #include "staged_file_posix.hpp"
 #include "staged_file_win.hpp"
 #include "staged_swap.hpp"
+#include "staging_record.hpp"
 #include "workspace/read_text.hpp"
 
 #include <filesystem>
@@ -35,9 +36,10 @@ namespace ulsp::edit::detail {
 /// that can be refused has been.
 class StagedWrite {
 public:
-    /// `tag` as for StagedFile.
-    StagedWrite(const fs::path& path, std::string_view text, const std::string& tag = {})
-        : path_(path) {
+    /// `tag` and `root` as for StagedFile.
+    StagedWrite(const fs::path& path, std::string_view text, const std::string& tag = {},
+                const fs::path& root = {})
+        : path_(path), root_(root) {
         std::error_code ec;
         // The file whose access rules the new one takes: a symlink's target.
         std::optional<fs::path> original = fs::canonical(path, ec);
@@ -46,7 +48,7 @@ public:
         } else if (ec) {
             cannot("inspect", path, ec.value(), "check the file and its directory are accessible");
         }
-        staged_ = std::make_unique<StagedFile>(path, text, original, tag);
+        staged_ = std::make_unique<StagedFile>(path, text, original, tag, root);
     }
 
     /// Replaces whatever is there.
@@ -97,7 +99,9 @@ public:
                                     core::path_to_utf8(path_) + " was a symlink",
                                     "make the link again");
             }
-            return StagedWrite(path_, before).publish_over(after, before, fault);
+            return StagedWrite(path_, before, staging_tag(Staged::written, after, before, path_),
+                               root_)
+                .publish_over(after, before, fault);
         }
         const auto old = staged_->held();
         if (exchange(fault) != Swap::done) {
@@ -164,6 +168,7 @@ private:
     }
 
     fs::path path_;
+    fs::path root_;
     std::unique_ptr<StagedFile> staged_;
     Held placed_{};       // the file that publish_over put in place
     bool linked_ = false; // over a link, on a filesystem without a swap

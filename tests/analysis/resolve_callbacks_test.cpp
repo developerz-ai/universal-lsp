@@ -260,6 +260,25 @@ TEST(CallbacksOf, TypesInARingEnd) {
     }
 }
 
+// Two parts of an interface, each of which calls it with the `Ctx` of a library of its own: no
+// type of a library has a member here, whichever of them it is.
+TEST(CallbacksOf, TwoLibrariesNoneIsOfTheClassOfThatName) {
+    const auto part = [](const std::string& library) {
+        return "import type { Ctx } from '" + library +
+               "';\nexport {};\ndeclare global { interface Shop { on(cb: (c: Ctx) => void): void } "
+               "}\n";
+    };
+    for (const std::string other : {"one", "two"}) {
+        const Files files{{"ctx.ts", kCtx},
+                          {"a.ts", part("one")},
+                          {"b.ts", part(other)},
+                          {"use.ts", "export function run(shop: Shop) {\n"
+                                     "  shop.on((c) => c.text('x'));\n}\n"}};
+        EXPECT_NE(used(files, "ctx.ts:Ctx.text"), "certain") << other;
+        EXPECT_NE(used(files, "ctx.ts:Other.text"), "certain") << other;
+    }
+}
+
 // What the parameter is, other files say: a save of any of them is one of this answer.
 class CallbackSaves : public ::testing::TestWithParam<Save> {};
 

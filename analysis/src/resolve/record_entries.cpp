@@ -91,6 +91,7 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
         const auto more = defs.modifiers[arity.function[f]] &
                           (extract::modifier::override_ | extract::modifier::partial);
         const auto shape = arity.shape.empty() ? std::uint8_t{0} : arity.shape[f];
+        // types() is 0 but in C and C++ (Arity::parameters): a shape has its bits elsewhere.
         const auto rest = c_family(r.language)
                               ? std::uint64_t{shape}
                               : std::uint64_t{shape} << 15U | std::uint64_t{more}; // C# and Kotlin

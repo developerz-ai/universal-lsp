@@ -1,7 +1,7 @@
 // Lua, Luau: what `require` gives is what the file returns. A function that another file adds to a
 // table called the same is one of it where that file has the table from the same module, or where
-// the table is a global. Elsewhere, in every language whose files see only what they import, a name
-// of another file is a guess.
+// the table is a global, and once that file has run. Elsewhere, in every language whose files see
+// only what they import, a name of another file is a guess.
 #include "edge_cases.hpp"
 
 #include <map>
@@ -29,6 +29,8 @@ EdgeCase lua(const char* what, std::map<std::string, std::string> files, const s
 }
 
 const std::string kTake = "local Kit = require('kit')";
+const std::string kMore = kTake + "\nfunction Kit.far() end\nreturn Kit\n";
+const std::string kGlobalKit = "Kit = {}\nfunction Kit.near() end\nreturn Kit\n";
 
 INSTANTIATE_TEST_SUITE_P(
     Lua, HandedTables,
@@ -61,25 +63,36 @@ INSTANTIATE_TEST_SUITE_P(
             {{"kit.lua", "local Kit, Row = {}, {}\nfunction Kit.near() end\n"
                          "function Row.near() end\nreturn setmetatable(Kit, {})\n"}},
             "local kit = require('kit')", "kit.near()", "kit.lua:Kit.near", "certain"),
-        lua("what a third file adds to the module's table",
-            {{"kit.lua", kKit}, {"more.lua", kTake + "\nfunction Kit.far() end\nreturn Kit\n"}},
-            kTake, "Kit.far()", "more.lua:Kit.far", "certain"),
+        lua("what a third file adds to the module's table, which nothing says has run",
+            {{"kit.lua", kKit}, {"more.lua", kMore}}, kTake, "Kit.far()", "more.lua:Kit.far",
+            "candidate"),
+        lua("what a third file adds that this one requires too",
+            {{"kit.lua", kKit}, {"more.lua", kMore}}, kTake + "\nrequire('more')", "Kit.far()",
+            "more.lua:Kit.far", "certain"),
+        lua("that it requires in the function", {{"kit.lua", kKit}, {"more.lua", kMore}}, kTake,
+            "require('more')\n  Kit.far()", "more.lua:Kit.far", "certain"),
+        lua("that another function requires", {{"kit.lua", kKit}, {"more.lua", kMore}},
+            kTake + "\nlocal function load() require('more') end", "Kit.far()", "more.lua:Kit.far",
+            "candidate"),
+        lua("what the file adds itself", {{"kit.lua", kKit}}, kTake + "\nfunction Kit.far() end",
+            "Kit.far()", "main.lua:Kit.far", "certain"),
         lua("what one adds to another module's table",
             {{"kit.lua", kKit},
              {"kat.lua", kKit},
              {"more.lua", "local Kit = require('kat')\nfunction Kit.far() end\nreturn Kit\n"}},
-            kTake, "Kit.far()", "more.lua:Kit.far", "candidate"),
-        lua("and who does not take the module",
-            {{"kit.lua", kKit}, {"more.lua", kTake + "\nfunction Kit.far() end\nreturn Kit\n"}},
+            kTake + "\nrequire('more')", "Kit.far()", "more.lua:Kit.far", "candidate"),
+        lua("and who does not take the module", {{"kit.lua", kKit}, {"more.lua", kMore}},
             "local x = 1", "Kit.far()", "more.lua:Kit.far", "candidate"),
-        lua("a function more of a global table",
-            {{"kit.lua", "Kit = {}\nfunction Kit.near() end\nreturn Kit\n"},
-             {"more.lua", "function Kit.far() end\n"}},
-            kTake, "Kit.far()", "more.lua:Kit.far", "certain"),
+        lua("a function more of a global table, which nothing says has run",
+            {{"kit.lua", kGlobalKit}, {"more.lua", "function Kit.far() end\n"}}, kTake, "Kit.far()",
+            "more.lua:Kit.far", "candidate"),
+        lua("one of a file that has",
+            {{"kit.lua", kGlobalKit}, {"more.lua", "function Kit.far() end\n"}},
+            kTake + "\nrequire('more')", "Kit.far()", "more.lua:Kit.far", "certain"),
         lua("of a global table that the module does not return",
             {{"kit.lua", "local M = {}\nfunction M.near() end\nreturn M\n"},
              {"more.lua", "function Kit.far() end\n"}},
-            kTake, "Kit.far()", "more.lua:Kit.far", "candidate"),
+            kTake + "\nrequire('more')", "Kit.far()", "more.lua:Kit.far", "candidate"),
         lua("an import that another function has", {{"kit.lua", kKit}, {"other.lua", kOther}},
             "local function take() local Kit = require('kit') return Kit end", "Kit.far()",
             "other.lua:Kit.far", "candidate")));
@@ -103,6 +116,34 @@ INSTANTIATE_TEST_SUITE_P(
         returned("a function that another table has", "data.stop()", "g.stop", "candidate"),
         returned("a field that another one has", "return data.size", "g.size", "candidate")));
 
+/// The module has tables `Kit` and `Row` with a `near()` each, and ends with `end`.
+EdgeCase ending(const char* what, const std::string& end, const std::string& to,
+                const char* expected, const std::string& head = kTake,
+                const std::string& body = "Kit.near()") {
+    return lua(what,
+               {{"kit.lua", "local Kit, Row = {}, {}\nfunction Kit.near() end\nfunction "
+                            "Row.near() end\nfunction Kit.alone() end\nlocal function plain() "
+                            "end\n" +
+                                end}},
+               head, body, "kit.lua:" + to, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAModuleThatDoesNotSayWhichTable, HandedTables,
+    ::testing::Values(
+        ending("none is returned", "", "Kit.near", "candidate"),
+        ending("nor another", "", "Row.near", "none"),
+        ending("what a function makes of it", "return make(Kit)\n", "Kit.near", "candidate"),
+        ending("whatever the variable is called", "return make(Kit)\n", "Kit.alone", "candidate",
+               "local kit = require('kit')", "kit.alone()"),
+        ending("one of two", "if x then\n  return Kit\nend\nreturn { near = Row.near }\n",
+               "Kit.near", "candidate"),
+        ending("a function that the table is given", "return { plain = plain }\n", "plain",
+               "certain", kTake, "Kit.plain()"),
+        // Known limit: whether some table has a function of no table is no fact.
+        ending("and one that no table has", "return Kit\n", "plain", "certain", kTake,
+               "Kit.plain()")));
+
 /// The same of Luau, where no file has a global of another one.
 EdgeCase luau(const char* what, std::map<std::string, std::string> files, const std::string& head,
               const std::string& to, const char* expected, const std::string& body = "Kit.far()") {
@@ -111,6 +152,7 @@ EdgeCase luau(const char* what, std::map<std::string, std::string> files, const 
 }
 
 const std::string kTakeLuau = "local Kit = require('./kit')";
+const std::string kMoreLuau = kTakeLuau + "\nfunction Kit.far() end\nreturn Kit\n";
 
 INSTANTIATE_TEST_SUITE_P(
     Luau, HandedTables,
@@ -126,10 +168,12 @@ INSTANTIATE_TEST_SUITE_P(
              {{"kit.luau", "local Real = require('./pkg/real')\nreturn Real\n"},
               {"pkg/real.luau", kOther}},
              kTakeLuau, "pkg/real.luau:Kit.far", "certain"),
-        luau("what a third file adds to the module's table",
-             {{"kit.luau", kKit},
-              {"more.luau", kTakeLuau + "\nfunction Kit.far() end\nreturn Kit\n"}},
-             kTakeLuau, "more.luau:Kit.far", "certain"),
+        luau("what a third file adds to the module's table, which nothing says has run",
+             {{"kit.luau", kKit}, {"more.luau", kMoreLuau}}, kTakeLuau, "more.luau:Kit.far",
+             "candidate"),
+        luau("what a third file adds that this one requires too",
+             {{"kit.luau", kKit}, {"more.luau", kMoreLuau}}, kTakeLuau + "\nrequire('./more')",
+             "more.luau:Kit.far", "certain"),
         luau("no import at all", {{"other.luau", kOther}}, "local x = 1", "other.luau:Kit.far",
              "candidate"),
         luau("a parameter of the name", {{"other.luau", kOther}}, "local function f(Kit) end",

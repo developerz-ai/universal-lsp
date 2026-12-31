@@ -59,7 +59,15 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
                          "export function g(all: any) {\n  ({ total } = all);\n"
                          "  ({ total = 2 } = all);\n}\n"},
           {"src/lib.rs", "pub struct Till { drawer: u8 }\n\npub fn a(drawer: u8) -> Till {\n"
-                         "    Till { drawer }\n}\n"}});
+                         "    Till { drawer }\n}\n"},
+          {"src/note.ts", "import { price } from './price';\n"
+                          "export const after = { price /* net */ };\n"
+                          "export const above = {\n  // net\n  price };\n"
+                          "export const both = [/* net */ price /* net */];\n"},
+          {"src/Till.cs", "class Drawer {\n  int level = 1;\n"
+                          "  object A() => new { level /* cm */ };\n"
+                          "  object B() => new { /* cm */ level };\n"
+                          "  object C() => new { Depth = /* cm */ level };\n}\n"}});
     const auto renamed = [&](const std::string& spec, const std::string& path,
                              std::string_view after) {
         const auto at = slurp(repo() / path).find(after) + after.size();
@@ -82,6 +90,13 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
     EXPECT_EQ(renamed("total", use, "= all);\n  ({ "), "total: fee");
     EXPECT_EQ(renamed("src/use.ts:rate", use, "export const { "), "rate: fee");
     EXPECT_EQ(renamed("Till.drawer", "src/lib.rs", "    Till { "), "fee: drawer");
+    // A comment is no part of the pair, on either side.
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "after = { "), "price: fee");
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "// net\n  "), "price: fee");
+    EXPECT_EQ(renamed("src/price.ts:price", "src/note.ts", "[/* net */ "), "fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "A() => new { "), "level = fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "B() => new { /* cm */ "), "level = fee");
+    EXPECT_EQ(renamed("Drawer.level", "src/Till.cs", "Depth = /* cm */ "), "fee");
 }
 
 TEST_F(NameUses, AStringThatSpellsTheNameIsReportedApart) {

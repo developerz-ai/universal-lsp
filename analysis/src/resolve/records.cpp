@@ -411,7 +411,7 @@ std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts
     std::vector<KeywordParameter> out;
     const auto& p = facts.params;
     for (std::uint32_t k = 0; k < p.size(); ++k) {
-        if (p.keyword[k] != 0) {
+        if ((p.keyword[k] & extract::Params::kByLabel) != 0) {
             out.emplace_back(facts.str(facts.defs.qualified_name[p.owner[k]]), facts.str(p.name[k]),
                              k);
         }

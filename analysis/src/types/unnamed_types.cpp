@@ -109,9 +109,8 @@ TermId UnnamedTypes::class_at(TSNode n, std::span<const TSNode> members, int dep
     walk.push_scope({});
     walk.scopes_.back().type_params = std::move(free);
     walk.solver_.enter_class(klass);
-    for (const auto method : walk.script() ? several_signatures(members, walk.source_)
-                                           : std::vector<std::string_view>{}) {
-        walk.solver_.klass(klass).several.insert(walk.store_.intern(method));
+    if (walk.script()) {
+        note_signatures(walk.store_, walk.solver_.klass(klass), members, walk.source_);
     }
     for (const auto m : members) {
         walk.class_member(m, klass, type, depth + 1);

@@ -157,18 +157,18 @@ struct Refs {
     std::size_t size() const noexcept { return context.size(); }
 };
 
-/// Parameter declarations (Python): what a call's keyword label can bind, and
-/// what a read inside the function is bound by. Deliberately not definitions:
-/// a definition costs a symbol row, a graph node and search postings, and
-/// django declares ~44k parameters (docs/engine/performance.md).
+/// Parameter declarations (Python): what a call's keyword label can bind, and what a read inside
+/// the function is bound by. Deliberately not definitions: a definition costs a symbol row, a graph
+/// node and search postings, and django declares ~44k parameters (docs/engine/performance.md).
 struct Params {
     /// The declaring function or method's definition row.
     std::vector<std::uint32_t> owner;
     std::vector<StrRef> name;
-    /// The name's bytes.
-    std::vector<Span> span;
-    /// 1 when a keyword label can bind it: not positional-only, not a collector.
+    std::vector<Span> span; // the name's bytes
+    /// kByLabel when a keyword label can bind it: not positional-only, not a collector. kCalledOn
+    /// of `cls` where it is what its method is called on (python_cls.hpp).
     std::vector<std::uint8_t> keyword;
+    static constexpr std::uint8_t kByLabel = 1, kCalledOn = 2;
 
     std::size_t size() const noexcept { return owner.size(); }
 };

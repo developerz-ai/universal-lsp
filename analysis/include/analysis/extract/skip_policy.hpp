@@ -21,8 +21,9 @@ struct SkipPolicy {
 };
 
 /// SkipReason::none when `bytes` should be parsed. Binary: a NUL byte in the first 8 KiB.
-/// Minified: long lines, of 4 KiB and more, and either next to nothing beside them or half of the
-/// text packed code. A source with a picture, a table or a paragraph on one line is a source.
+/// Minified: long lines, of 4 KiB and more, and next to nothing beside them, with one over 2,000
+/// bytes or half of the text packed code; or that half of 16 KiB and more. A source with a picture,
+/// a table or a paragraph on one line is a source.
 SkipReason classify(std::string_view bytes, const SkipPolicy& policy = {});
 
 } // namespace ulsp::analysis::extract

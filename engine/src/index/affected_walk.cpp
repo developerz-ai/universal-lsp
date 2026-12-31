@@ -62,10 +62,12 @@ static AffectedWalk::Row still_there(const IndexSnapshot& snap, std::uint32_t fi
 
 void AffectedWalk::start(const GoneDefinition& gone) {
     const auto file = snap_.file_index(gone.path);
+    // Who has one reaches the name of the class, as of a member that is there (had_by_name). Yet
+    // who writes the name of this one breaks for sure if it is the one that is meant, however the
+    // test came by what it calls it on: that is no guess among many to leave out.
     if (const Row type = file ? still_there(snap_, *file, gone) : SymbolTable::kNoRow;
         type != SymbolTable::kNoRow && made_.holds(type)) {
-        reach(snap_.row_node(type), 0); // as of a member that is there: had_by_name() says why
-        return;
+        reach(snap_.row_node(type), 0);
     }
     for (const GoneUse& use : gone.uses) {
         if (file && use.file != *file) {
@@ -325,6 +327,8 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         for (const UnreadFile& each : uses[i].passed_over) { // all of it may be a use
             if (const auto at = snap_.file_index(each.path)) {
                 used_at(asked[i], *at, 0);
+            } else {
+                too_large_.insert(each.path);
             }
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
@@ -378,7 +382,7 @@ std::uint32_t AffectedWalk::around(std::uint32_t file, std::uint32_t begin) {
     return row ? snap_.row_node(*row) : snap_.file_node(file);
 }
 
-bool AffectedWalk::leaves(std::uint32_t file) const {
+std::optional<bool> AffectedWalk::leaves(std::uint32_t file) const {
     std::vector<std::uint32_t> members;
     for (const auto node : reached_) {
         const NodeRef& ref = g_.ref(node);
@@ -392,10 +396,14 @@ bool AffectedWalk::leaves(std::uint32_t file) const {
                                         .threads = ask_.threads,
                                         .expired = ask_.expired,
                                         .indexed_words = true});
-    return std::ranges::any_of(uses, [&](const NameUses& each) {
+    const bool found = std::ranges::any_of(uses, [&](const NameUses& each) {
         return std::ranges::any_of(each.unexplained,
                                    [&](const NameUse& use) { return use.file != file; });
     });
+    const bool whole = std::ranges::all_of(uses, [](const NameUses& each) {
+        return each.complete && !each.more && each.passed_over.empty();
+    });
+    return found || whole ? std::optional(found) : std::nullopt;
 }
 
 bool AffectedWalk::of_a_test(std::uint32_t node) const {

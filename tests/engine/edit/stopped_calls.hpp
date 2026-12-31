@@ -1,0 +1,41 @@
+// What a call that was killed leaves behind: a staging directory by its name, and all there are.
+#ifndef ULSP_TESTS_ENGINE_EDIT_STOPPED_CALLS_HPP
+#define ULSP_TESTS_ENGINE_EDIT_STOPPED_CALLS_HPP
+
+#include "engine/core/hash.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::test {
+
+/// No system gives out so high a number.
+inline constexpr long nobody = 2147483646;
+
+/// The directory in which a file called `file` is staged, as the writer names it
+/// (engine/src/edit/staging_record.hpp): 'w' written, 'n' new, 'o' old.
+inline std::string staging_name(char what, std::string_view before, std::string_view after,
+                                std::string_view file, long process = nobody) {
+    return std::format(".ulsp-tmp-{}{:016x}-{:016x}-{:08x}-p{}-1", what, core::hash64(before),
+                       core::hash64(after),
+                       static_cast<std::uint32_t>(core::hash64(file) & 0xffffffffU), process);
+}
+
+/// Each staging directory below `root`.
+inline std::vector<std::filesystem::path> stagings_below(const std::filesystem::path& root) {
+    std::vector<std::filesystem::path> out;
+    for (const auto& each : std::filesystem::recursive_directory_iterator(root)) {
+        if (each.path().filename().string().starts_with(".ulsp-tmp-")) {
+            out.push_back(each.path());
+        }
+    }
+    return out;
+}
+
+} // namespace ulsp::test
+
+#endif // ULSP_TESTS_ENGINE_EDIT_STOPPED_CALLS_HPP

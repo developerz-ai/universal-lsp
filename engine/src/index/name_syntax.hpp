@@ -56,9 +56,14 @@ std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
 std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
                                            std::string_view language);
 
+/// Whether text[begin, begin + length) may be a shorthand, `{ price }`: it stands alone between a
+/// brace or comma and the next. What may be a comment on either side of it says nothing: the syntax
+/// tells then.
+bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length);
+
 /// Whether `name` is all that C#'s `new { Level }` says of a member, which has the name of what it
 /// reads.
-bool projected(std::string_view text, TSNode name);
+bool projected(TSNode name);
 
 /// The last word or sign of `code`, the head of an import statement, "" for none: `as` of
 /// `{ low as /* keep */`. A comment is neither. `hash`: `#` begins one, as in Python.
@@ -94,6 +99,12 @@ struct SwiftArgument {
     std::string label; // "" for none
     /// What the grammar calls it, as `line_string_literal`; "" for what is no literal.
     std::string_view literal;
+};
+
+/// A variable that is in sight somewhere.
+struct InSight {
+    std::uint32_t at = 0;           // where it is declared
+    analysis::extract::Span within; // the scope that has it
 };
 
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
@@ -133,9 +144,9 @@ public:
     /// Some scope of the file, the file's own included, has a variable `name`.
     bool declares(std::string_view name);
 
-    /// Where the variable that `name` would mean at byte `at` is declared, a definition or an
-    /// import too where the language's query of its scopes has them.
-    std::optional<std::uint32_t> in_sight(std::string_view name, std::uint32_t at);
+    /// The variable that `name` would mean at byte `at`, a definition or an import too where the
+    /// language's query of its scopes has them.
+    std::optional<InSight> in_sight(std::string_view name, std::uint32_t at);
 
     /// The scope that has the definition at bytes [begin, end), not one it opens itself;
     /// nothing where no tree describes it.

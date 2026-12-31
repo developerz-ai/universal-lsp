@@ -147,6 +147,27 @@ INSTANTIATE_TEST_SUITE_P(
                 "  def far, do: Elixir.Shop.Desk.Till.open(1)\nend\n",
                 "defmodule Use do\n  def go, do: [Shop.Desk.One, Shop.Desk.One.open(1)]\n"
                 "  def far, do: Elixir.Shop.Desk.One.open(1)\nend\n"},
+        Written{"FromTheRootOfAllModules", "Shop.Desk.One",
+                "defmodule Use do\n  alias Elixir.Shop.Desk.Till\n  def go, do: Till.open(1)\nend\n"
+                "defmodule Far do\n  alias Elixir.Shop.Desk.{Low, Till}\n"
+                "  def go, do: Till.open(1)\nend\n"
+                "defmodule Low do\n  alias Elixir.Shop.Desk\n  def go, do: Desk.Till.open(1)\n"
+                "end\n",
+                "defmodule Use do\n  alias Elixir.Shop.Desk.One\n  def go, do: One.open(1)\nend\n"
+                "defmodule Far do\n  alias Elixir.Shop.Desk.{Low, One}\n"
+                "  def go, do: One.open(1)\nend\n"
+                "defmodule Low do\n  alias Elixir.Shop.Desk\n  def go, do: Desk.One.open(1)\n"
+                "end\n"},
+        // Which asks no alias what it means.
+        Written{"FromTheRootBesideAnotherOfTheName", "One",
+                "defmodule Use do\n  alias Shop.Mall, as: One\n"
+                "  def go, do: Elixir.Shop.Desk.Till.open(One.open(1))\nend\n"
+                "defmodule Far do\n  alias Shop.Desk.Till\n"
+                "  def go, do: Till.open(Elixir.One.Low.open(1))\nend\n",
+                "defmodule Use do\n  alias Shop.Mall, as: One\n"
+                "  def go, do: Elixir.One.open(One.open(1))\nend\n"
+                "defmodule Far do\n  alias One\n"
+                "  def go, do: One.open(Elixir.One.Low.open(1))\nend\n"},
         Written{"InAScopeOfARouter", "Shop.Desk.One",
                 "defmodule Router do\n  use Phoenix.Router\n\n  scope \"/a\", Shop do\n"
                 "    scope \"/b\", Desk do\n      get \"/x\", Till, :open\n"
@@ -277,6 +298,27 @@ TEST_F(EngineMcpModuleRename, IsRefusedWhereATemplateMayNameIt) {
          {"page.html.heex", "<p>{Till.open(1)}</p>\n<Till.open />\n"}},
         {"page.html.heex:1  <p>{Till.open(1)}</p>", "page.html.heex:2  <Till.open />"});
 }
+
+class EngineMcpTemplateOfAnother : public EngineMcpModuleRename,
+                                   public testing::WithParamInterface<std::string> {};
+
+/// `Till` of a template is the top one, or what its module has by that name.
+TEST_P(EngineMcpTemplateOfAnother, IsAskedAbout) {
+    const std::string top = "defmodule Till do\n  def open(x), do: x\nend\n";
+    write({{"top.ex", top},
+           {"use.ex", "defmodule Use do\n  def go, do: Till.open(1)\nend\n"},
+           {"page.ex", "defmodule Page do\n  " + GetParam() + "\n  embed_templates \"*\"\nend\n"},
+           {"page.html.heex", "<Till.open />\n"}});
+    const auto done = rename("One", "", "top.ex:Till");
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("\n- page.html.heex:1  <Till.open />\n"), std::string::npos) << done;
+    EXPECT_EQ(done.find("- use.ex"), std::string::npos) << done;
+    EXPECT_EQ(slurp(repo() / "top.ex"), top);
+}
+
+INSTANTIATE_TEST_SUITE_P(Elixir, EngineMcpTemplateOfAnother,
+                         testing::Values("alias Shop.Desk.Till", "alias Shop.Desk, as: Till"),
+                         [](const auto& test) { return "Alias" + std::to_string(test.index); });
 
 /// The time may be up when the uses are found and what stands there is not read yet: the rename had
 /// the definition and the statement alone then, and offered to write them.

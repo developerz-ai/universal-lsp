@@ -137,17 +137,34 @@ void inspect(CacheEntry& e, const SweepPolicy& policy) {
     }
 }
 
-/// A cache last used in the future, by a clock that was wrong: it is as old as this sweep.
-void put_back(const CacheEntry& e, const SweepPolicy& policy, SweepReport& report) {
-    if (!e.last_used || *e.last_used - policy.now < superseded_after || policy.dry_run) {
-        return;
-    }
-    try {
-        if (modified_time(e.dir / last_used_file)) {
-            set_modified_time(e.dir / last_used_file, policy.now);
+/// Caches last used in the future, by a clock that was wrong: when that was, nobody knows. Such a
+/// one is as old as this sweep, or as the last use that is known of its workspace, so that of two
+/// versions' caches neither makes the other look left behind.
+void put_back(std::vector<CacheEntry>& entries, const SweepPolicy& policy, SweepReport& report) {
+    const auto ahead = [&](const CacheEntry& e) {
+        return e.last_used && *e.last_used - policy.now >= superseded_after;
+    };
+    for (CacheEntry& e : entries) {
+        if (!ahead(e)) {
+            continue;
         }
-    } catch (const core::IoError& error) {
-        report.warnings.push_back(error.problem());
+        std::optional<WallTime> known;
+        for (const CacheEntry& other : entries) {
+            if (other.name.root == e.name.root && other.state == CacheState::fresh &&
+                other.last_used && !ahead(other)) {
+                known = std::max(known, other.last_used); // nullopt is less than any time
+            }
+        }
+        e.last_used = known.value_or(policy.now);
+        const fs::path stamp = e.dir / last_used_file;
+        if (policy.dry_run || !modified_time(stamp)) {
+            continue;
+        }
+        try {
+            set_modified_time(stamp, *e.last_used);
+        } catch (const core::IoError& error) {
+            report.warnings.push_back(error.problem());
+        }
     }
 }
 
@@ -299,7 +316,6 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
             report.warnings.push_back(std::move(why));
         } else {
             inspect(e, policy);
-            put_back(e, policy, report);
         }
         report.entries.push_back(std::move(e));
     }
@@ -309,6 +325,7 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
     }
     std::sort(report.entries.begin(), report.entries.end(),
               [](const CacheEntry& a, const CacheEntry& b) { return a.dir < b.dir; });
+    put_back(report.entries, policy, report);
     mark_superseded(report.entries, policy);
     for (CacheEntry& e : report.entries) {
         if (e.state != CacheState::fresh && e.state != CacheState::skipped) {

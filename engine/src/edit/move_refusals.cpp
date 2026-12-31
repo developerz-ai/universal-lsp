@@ -42,22 +42,54 @@ constexpr std::array<Rule, 13> kPlaces{{
 constexpr std::array<std::string_view, 7> kDocuments{"json", "yaml",    "toml",      "markdown",
                                                      "sql",  "graphql", "dockerfile"};
 
-/// The parts of a Go file's name that say in which builds it is.
-std::vector<std::string_view> go_builds(std::string_view path) {
-    constexpr std::string_view known =
-        " test aix android darwin dragonfly freebsd illumos ios js linux netbsd openbsd plan9 "
-        "solaris wasip1 windows 386 amd64 arm arm64 loong64 mips mips64 mips64le mipsle ppc64 "
-        "ppc64le riscv64 s390x wasm ";
+/// Whether ` name ` is one of `names`, each between two spaces.
+bool is_listed(std::string_view names, std::string_view name) {
+    return !name.empty() && names.find(" " + std::string(name) + " ") != std::string_view::npos;
+}
+
+/// What the name of a Go file says of the builds it is in: go/build's goodOSArchFile, and that
+/// files called `_x.go` and `.x.go` are in none.
+struct GoBuilds {
+    bool ignored = false;
+    bool test = false;
+    std::string_view system;
+    std::string_view machine;
+
+    friend bool operator==(const GoBuilds&, const GoBuilds&) = default;
+};
+
+/// Only its end counts, `_test` left out: `till_linux_helper.go` is in every build, and so is
+/// `linux.go`, for what stands before the first `_` is a name.
+GoBuilds go_builds(std::string_view path) {
+    constexpr std::string_view systems =
+        " aix android darwin dragonfly freebsd hurd illumos ios js linux nacl netbsd openbsd plan9 "
+        "solaris wasip1 windows zos ";
+    constexpr std::string_view machines =
+        " 386 amd64 amd64p32 arm arm64 arm64be armbe loong64 mips mips64 mips64le mips64p32 "
+        "mips64p32le mipsle ppc ppc64 ppc64le riscv riscv64 s390 s390x sparc sparc64 wasm ";
     auto name = name_of(path);
-    name = name.substr(0, name.rfind('.'));
-    std::vector<std::string_view> out;
-    for (auto at = name.find('_'); at != std::string_view::npos; at = name.find('_')) {
-        name.remove_prefix(at + 1);
-        const auto part = name.substr(0, name.find('_'));
-        if (known.find(" " + std::string(part) + " ") != std::string_view::npos) {
-            out.push_back(part);
-        }
+    GoBuilds out;
+    out.ignored = name.starts_with('_') || name.starts_with('.');
+    out.test = name.ends_with("_test.go");
+    name = name.substr(0, name.find('.'));
+    const auto first = name.find('_');
+    name.remove_prefix(std::min(first, name.size()));
+    // The last word behind a `_`; empty: there is none.
+    const auto take = [&name] {
+        const auto at = name.rfind('_');
+        const auto word = at == std::string_view::npos ? std::string_view{} : name.substr(at + 1);
+        name = name.substr(0, std::min(at, name.size()));
+        return word;
+    };
+    auto last = take();
+    if (last == "test") {
+        last = take();
     }
+    if (is_listed(machines, last)) {
+        out.machine = last;
+        last = take();
+    }
+    out.system = is_listed(systems, last) ? last : std::string_view{};
     return out;
 }
 

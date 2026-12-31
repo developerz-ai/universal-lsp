@@ -33,7 +33,7 @@ public:
         return of(type, at, 0).type;
     }
 
-    /// `a`, where `b` is the same type, or both are one of the library.
+    /// `a`, where `b` is the same type, or both are one of a library.
     std::optional<TypeIn> same(TypeIn a, const TypeIn& b);
 
 private:
@@ -54,6 +54,9 @@ private:
     Said read(std::string_view spelled, const TypeIn& where);
     Said both(Said a, const Said& b);
     std::optional<SymRef> definition(const TypeIn& type);
+    /// Whether two files that call a type alike, which is not here, can mean one of it: not where
+    /// they take it from two modules.
+    bool one_module(const TypeIn& a, const TypeIn& b);
 
     /// No deeper, and no more types looked at, than anybody writes: what one of several leads to
     /// may be several again, or the first of them.

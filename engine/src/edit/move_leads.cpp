@@ -1,9 +1,12 @@
 #include "edit/move_leads.hpp"
 
 #include "engine/core/path_encoding.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
+#include <cstdint>
 #include <system_error>
 #include <utility>
 
@@ -41,16 +44,50 @@ bool is_a_place(const ImportText& text) {
     return text.spec.starts_with('.') || text.relative || is_from_here(text);
 }
 
+/// `digits` read as a number to the base of 16; nullopt: they are something else.
+std::optional<std::uint32_t> hex(std::string_view digits) {
+    std::uint32_t value = 0;
+    const auto* const end = digits.data() + digits.size();
+    const auto read = std::from_chars(digits.data(), end, value, 16);
+    return read.ec == std::errc{} && read.ptr == end ? std::optional(value) : std::nullopt;
+}
+
+/// What the text `spec` of a string of JavaScript says: `./till` for `./t\u0069ll`.
+std::string unescaped(std::string_view spec) {
+    std::string out;
+    while (!spec.empty()) {
+        const auto plain = spec.substr(0, spec.find('\\'));
+        out += plain;
+        spec.remove_prefix(std::min(plain.size() + 1, spec.size()));
+        if (spec.empty()) {
+            break; // of the text, or of a string that is none
+        }
+        const auto close = spec.find('}');
+        const bool wide = spec.starts_with("u{") && close != std::string_view::npos;
+        const auto digits = wide                  ? spec.substr(2, close - 2)
+                            : spec.front() == 'u' ? spec.substr(1, 4)
+                            : spec.front() == 'x' ? spec.substr(1, 2)
+                                                  : std::string_view{};
+        if (const auto code = hex(digits)) {
+            core::utf8::append(out, *code);
+            spec.remove_prefix(wide ? close + 1 : 1 + digits.size());
+        } else {
+            out += spec.front();
+            spec.remove_prefix(1);
+        }
+    }
+    return out;
+}
+
 /// The path that the URL `spec` says: `./a b.js` for `./a%20b.js?v=2#top`.
 std::string url_path(std::string_view spec) {
     spec = spec.substr(0, spec.find_first_of("#?", 1)); // `#till` is a name
     std::string out;
     for (std::size_t i = 0; i < spec.size(); ++i) {
-        unsigned value = 0;
-        const auto* const digits = spec.data() + i + 1;
-        if (spec[i] == '%' && i + 2 < spec.size() &&
-            std::from_chars(digits, digits + 2, value, 16).ptr == digits + 2) {
-            out += static_cast<char>(value);
+        const auto code =
+            spec[i] == '%' && i + 2 < spec.size() ? hex(spec.substr(i + 1, 2)) : std::nullopt;
+        if (code) {
+            out += static_cast<char>(*code);
             i += 2;
         } else {
             out += spec[i];
@@ -89,12 +126,12 @@ Lead Leads::lead(const ImportFiles& files, ImportText text, ImportStyle style, b
     return out;
 }
 
-/// So is `till` where a file that is not indexed is beside the importer.
+/// So is `till` where a file that is not indexed is beside the importer, but not `<till.h>`.
 bool Leads::by_path(const ImportText& text, ImportStyle style) const {
     if (is_a_place(text)) {
         return true;
     }
-    if (style != ImportStyle::include && style != ImportStyle::path) {
+    if ((style != ImportStyle::include && style != ImportStyle::path) || text.angled) {
         return false;
     }
     const auto path = joined(directory_of(text.importer), text.spec);
@@ -130,8 +167,10 @@ bool Leads::same(Lead is, const Lead& due, const ImportText& text, ImportStyle s
 }
 
 /// Whether a compiler reads the text as the resolver does, which forgives more.
-bool Leads::reads(std::string_view spec, std::string_view importer, const Lead& was, const Lead& is,
+bool Leads::reads(const ImportText& text, const Lead& was, const Lead& is,
                   ImportStyle style) const {
+    const auto spec = text.spec;
+    const auto importer = text.importer;
     const bool as_it_was = was.files == is.files && now(importer) == importer;
     if (as_it_was || was.files.size() != 1 || is.files.size() != 1) {
         return true;
@@ -141,25 +180,40 @@ bool Leads::reads(std::string_view spec, std::string_view importer, const Lead& 
         return !script_names(path, was.files[0]) || script_names(path, is.files[0]);
     }
     return style != ImportStyle::include ||
-           include_way(spec, now(importer), is.files[0], layouts_.project_after) <=
-               include_way(spec, importer, was.files[0], layouts_.project);
+           include_way(spec, text.angled, now(importer), is.files[0], layouts_.project_after) <=
+               include_way(spec, text.angled, importer, was.files[0], layouts_.project);
 }
 
 std::string Leads::named_as_url(const ImportText& text, ImportStyle style, const Lead& was) const {
-    const auto path = path_in(text.spec, style);
-    auto meant = text;
-    const auto said = url_path(path);
-    meant.spec = said;
-    if (!was.files.empty() || !is_url(text.facts->language) || said == path) {
+    if (!was.files.empty() || !is_url(text.facts->language)) {
         return {};
     }
+    const auto read = [&](std::string_view spec) {
+        return url_path(style == ImportStyle::script ? unescaped(spec) : std::string(spec));
+    };
+    const auto path = path_in(text.spec, style);
+    const auto said = read(path);
+    if (said == path) {
+        return {};
+    }
+    auto meant = text;
+    meant.spec = said;
     const auto files = lead(layouts_.before, meant, style, false).files;
     if (files.size() != 1 || now(files[0]) == files[0]) {
         return {};
     }
-    // With its directory it goes as a place does, whatever stands behind it.
-    const auto then = url_path(was.at.empty() ? "" : now(was.at));
-    return !then.empty() && now(files[0]).starts_with(then) ? std::string{} : files[0];
+    if (was.at.empty()) {
+        return files[0];
+    }
+    // With its directory it goes as a place does, whatever stands behind it: the path that it says
+    // then, `lib/till.js` of `lib/till.js#desk`, is asked for from the root.
+    const auto then = "./" + read(now(was.at));
+    const auto root = std::string(name_of(text.importer));
+    meant.importer = root;
+    meant.spec = then;
+    const bool goes =
+        lead(layouts_.after, meant, style, false).files == std::vector<std::string>{now(files[0])};
+    return goes ? std::string{} : files[0];
 }
 
 std::string Leads::parted(const Lead& was) const {
@@ -222,7 +276,7 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
         auto then = text;
         then.importer = there;
         const auto is = lead(layouts_.after, then, style, !due.at.empty());
-        if (same(is, due, then, style) && reads(text.spec, importer, was, is, style)) {
+        if (same(is, due, then, style) && reads(text, was, is, style)) {
             std::string what;
             const auto fit = names_.fit(text, style, was, what);
             if (fit != MovedNames::Fit::none) {

@@ -1,5 +1,8 @@
 #include "engine/render/left_out.hpp"
 
+#include "engine/core/count.hpp"
+#include "engine/index/unread_files.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <ranges>
@@ -31,6 +34,20 @@ std::string left_out_note(const indexer::IndexStatus& status) {
         out += (shown++ == 0 ? "" : ", ") + row.path;
     }
     return more == 0 ? out : out + ", +" + std::to_string(more) + " more";
+}
+
+std::string unreadable_note(const indexer::IndexStatus& status) {
+    constexpr std::size_t named = 3;
+    if (status.unreadable == nullptr) {
+        return {};
+    }
+    const auto& paths = *status.unreadable;
+    std::string out = core::counted(paths.size(), "path") + " could not be read: ";
+    for (std::size_t i = 0; i < paths.size() && i < named; ++i) {
+        out += (i == 0 ? "" : ", ") + paths[i].path;
+    }
+    return paths.size() <= named ? out
+                                 : out + ", +" + std::to_string(paths.size() - named) + " more";
 }
 
 std::string left_out_lines(const LeftOutReport& report, std::string_view indent,

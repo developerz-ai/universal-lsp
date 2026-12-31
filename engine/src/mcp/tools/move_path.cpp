@@ -5,12 +5,15 @@
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_files.hpp"
 #include "engine/edit/move_plan.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/bounded_lists.hpp"
 #include "mcp/tools/carried_files.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/kept_edits.hpp"
 #include "mcp/tools/move_notes.hpp"
 #include "mcp/tools/stopped_move.hpp"
+#include "mcp/tools/unreadable.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -29,6 +32,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t mentions_shown = 20;
+constexpr std::string_view may_import = "import it";
 
 std::string below_root(const ToolEnv& env, const fs::path& path) {
     return core::path_beneath(env.root, path);
@@ -70,13 +74,14 @@ public:
             return f;
         }
         const auto pending = snap_.status().pending;
+        const auto shut = shut_importers();
         std::vector<const edit::OpenImport*> open;
         for (const auto& each : plan_.open) {
             if (!keeps(each)) {
                 open.push_back(&each);
             }
         }
-        const auto left = leave_kept();
+        const auto left = leave_kept(snap_, asked_.keep, plan_);
         request_.keeps_edits = left != 0;
         if (plan_.unread == 0 && pending == 0) {
             ask_of_what_stays();
@@ -89,8 +94,9 @@ public:
                 ? core::counted(plan_.unread, "file") + " not read in the time there is"
             : !open.empty() ? core::counted(open.size(), "import") + " cannot be followed"
             : pending != 0  ? core::counted(pending, "file") + " not indexed yet"
-                            : std::string{};
-        const auto notes = move_notes(snap_, plan_, open, plan_.open.size() - open.size() + left);
+                            : unreadable_reason(shut, may_import);
+        const auto notes = unreadable_lines(shut, may_import) +
+                           move_notes(snap_, plan_, open, plan_.open.size() - open.size() + left);
         if (!why.empty() && asked_.apply) {
             f.status = "refused";
             f.summary = request_.target + ": " + why + "; nothing was written";
@@ -115,21 +121,19 @@ private:
         return asked_.keep.covers(snap_.files()[each.file]->path, each.line);
     }
 
-    /// Takes the edits out of the plan that are where `keep` names a place, and says how many.
-    std::size_t leave_kept() {
-        std::size_t left = 0;
-        if (asked_.keep.empty()) {
-            return left;
+    /// What cannot be read and may import what moves, but for what `keep` lists.
+    std::vector<indexer::UnreadFile> shut_importers() const {
+        const auto& all = snap_.status().unreadable;
+        if (all == nullptr) {
+            return {};
         }
-        for (auto& each : plan_.files) {
-            const auto& path = snap_.files()[each.file]->path;
-            left += std::erase_if(each.edits, [&](const edit::TextEdit& e) {
-                const auto line = 1 + std::ranges::count(each.text.substr(0, e.begin), '\n');
-                return asked_.keep.covers(path, static_cast<std::uint32_t>(line));
-            });
-        }
-        std::erase_if(plan_.files, [](const auto& each) { return each.edits.empty(); });
-        return left;
+        auto out = not_kept(*all, asked_.keep);
+        std::erase_if(out, [&](const indexer::UnreadFile& each) {
+            const auto* language = snap_.languages().detect(each.path, {});
+            return !each.path.ends_with('/') &&
+                   (language == nullptr || !edit::imports_files(language->id()));
+        });
+        return out;
     }
 
     /// An entry of `keep` may name what the answer lists and no move writes.
@@ -150,7 +154,7 @@ private:
 
     bool plan(render::Frame& f) {
         edit::MoveRequest request{
-            .moves = carried_.moves, .beside = {}, .mentions = mentions_shown};
+            .moves = carried_.moves, .beside = {}, .drafts = {}, .mentions = mentions_shown};
         for (const auto& each : carried_.files) {
             if (each.file == indexer::kNoIndex) {
                 request.beside.push_back(each.from);
@@ -177,7 +181,7 @@ private:
     /// What gets past a refusal.
     void offer(render::Frame& f, const std::vector<const edit::OpenImport*>& open) const {
         constexpr std::size_t few = 12;
-        if (snap_.status().pending != 0) {
+        if (snap_.status().pending != 0 || snap_.status().unreadable != nullptr) {
             f.next.push_back({"settle", {}});
         }
         if (!open.empty() && open.size() <= few) {
@@ -208,6 +212,7 @@ private:
         std::vector<edit::FileMove> moves; // held for a write alone: a directory is up to 64 MiB
         std::size_t edits = 0;
         std::vector<std::string> writes; // for is_news
+        std::vector<edit::MoveProblem> ways;
         const auto text_after = [&](std::uint32_t file,
                                     const edit::ImportEdits& its) -> std::optional<std::string> {
             const FilePlan of_file{file, its.text, its.edits};
@@ -219,6 +224,7 @@ private:
         };
         for (const auto& each : carried_.files) {
             const auto to = edit::path_after(carried_.moves, each.from);
+            writes.push_back(each.from + "\n" + to); // one more, or one less, is another move
             const auto its = edited.find(each.file);
             edit::FileMove move{on_disk(each.from), on_disk(to), std::nullopt, std::nullopt};
             if (its != edited.end()) {
@@ -240,14 +246,18 @@ private:
                     return false;
                 }
             } // else nothing was planned on what is in it, and a process may be writing to it
-            if (const auto way = edit::in_the_way(env_.root, move)) {
-                f = move_refused(way->problem, way->fix);
-                audit(env_, request_, "refused");
-                return false;
-            }
-            if (asked_.apply) {
+            if (auto way = edit::in_the_way(env_.root, move)) {
+                ways.push_back(std::move(*way));
+            } else if (asked_.apply) {
                 moves.push_back(std::move(move));
             }
+        }
+        if (!ways.empty()) {
+            f = move_refused(ways.front().problem, ways.front().fix);
+            f.body += listed("in the way too", ways.size() - 1,
+                             [&](std::size_t i) { return ways[i + 1].problem; });
+            audit(env_, request_, "refused");
+            return false;
         }
         std::vector<edit::Replacement> replacements;
         std::vector<std::string> paths;
@@ -268,9 +278,6 @@ private:
                           core::counted(edits, "edit") + " in " +
                           core::counted(plan_.files.size(), "file");
         const auto look = to_look_at(plan_);
-        for (const auto& [from, to] : carried_.moves) {
-            writes.push_back(std::string(from).append("\n").append(to));
-        }
         const bool news = is_news(env_, request_, std::move(writes));
         if (!asked_.apply || news) {
             f.status = "preview";
@@ -344,10 +351,11 @@ private:
         list("there before, with the text it was to have, and the old one is gone",
              done.there.size(),
              [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
-        list("copied, for it is on another file system there: a process that has the old one open "
-             "goes on writing to that",
-             done.copied.size(),
-             [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
+        list(
+            "copied, for it is on another file system there, or can have no second name: a process "
+            "that has the old one open goes on writing to that",
+            done.copied.size(),
+            [&](std::size_t i) { return below_root(env_, moves[done.copied[i]].to); });
         std::vector<fs::path> stagings;
         stagings.reserve(plan_.stagings.size());
         for (const auto& path : plan_.stagings) {

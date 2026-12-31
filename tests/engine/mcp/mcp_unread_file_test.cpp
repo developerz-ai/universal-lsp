@@ -72,6 +72,18 @@ TEST_F(EngineMcpUnreadFile, AnAnswerAboutItSaysSo) {
     EXPECT_TRUE(has(with, "- `parseConfig` (src/config.ts:2) — ")) << with.text;
 }
 
+// Of the two one was read: that neither defines a symbol nobody knows.
+TEST_F(EngineMcpUnreadFile, OfSeveralFilesOnlyThoseThatWereReadDefineNothing) {
+    write_file("src/note.js", "// nothing here\n");
+    write_file("src/more.js", "// nor here\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("explore", R"({"query":"web/app.js src/note.js"})");
+    EXPECT_TRUE(has(r, "summary: 2 files: 1 defines no symbol, 1 was not read\n")) << r.text;
+    EXPECT_TRUE(has(r, "Not read: `web/app.js` (" + std::string(kWhy) + ")")) << r.text;
+    const auto read = call("explore", R"({"query":"src/note.js src/more.js"})");
+    EXPECT_TRUE(has(read, "summary: 2 files, none of which defines a symbol\n")) << read.text;
+}
+
 // Its dependents are not none: nobody looked.
 TEST_F(EngineMcpUnreadFile, TheImpactOfAChangeInItIsNotNothing) {
     for (const std::string question :

@@ -259,7 +259,7 @@ These captures say what a shape alone does not:
   binds: Elixir's `alias Shop.Repo` binds `Repo`. On a definition's first `@qualifier` it cuts
   the owner path: Ruby's `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and
   strips `^::`. This regex and that of `#match?` are ECMAScript's; one that looks back at a
-  group (`\\1`) is refused.
+  group (`\\1`) matches no text of more than 256 bytes.
 - `@binding` with `@binding.type`: the variable declared at this name holds a value of that type,
   for as long as the plugin's `locals` query says that the name means it: Elixir's `%User{} =
   user`. A reference whose `@qualifier` is the variable is then of that type. For a language with

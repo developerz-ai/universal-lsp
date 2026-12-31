@@ -242,22 +242,22 @@ the client started; default the one it started in. Any repository will do, it is
 ([daemon.md](daemon.md)). Names and defaults are stable (`stability.md`), and
 `tests/engine/contract/golden/mcp_tools.json` records them.
 
-| Tool                | Kind  | Arguments (default)                                                                                                                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20 and `budget_chars` (by repository size), `dedup` (false)                                                   | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                                            | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                                                                                   |
-| `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                                     | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)                            | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                                                                                    |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` (`tests`) | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                                   |
-| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the edge and provenance of every hop, and the line where it uses the next. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                                        | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture, by certain edges alone: communities, hubs, import cycles, layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests and what a decorator may hand to a framework skipped; the rest counted as left out)                                                                                                       |
-| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                                                                       |
-| `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed (those that are not 0) and tier per language, failed files, `unparsed_files:` with why, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
-| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                                                                                |
-| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                                                                              |
-| `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                                                                                      |
-| `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                                                                             |
+| Tool                | Kind  | Arguments (default)                                                                                                                           | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20 and `budget_chars` (by repository size), `dedup` (false)                                                   | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                                            | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                                     | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)                            | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` (`tests`) | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                                                                                                                 |
+| `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                                     | the edge and provenance of every hop, and the line where it uses the next. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                                        | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture, by certain edges alone: communities, hubs, import cycles, layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests and what a decorator may hand to a framework skipped; the rest counted as left out)                                                                                                                                     |
+| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                                             | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                                                                                                     |
+| `status`            | read  | `projectPath`: only that repository (every one served)                                                                                        | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed (those that are not 0) and tier per language, failed files, `unparsed_files:` with why, `unreadable_paths:` with why, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
+| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                                           | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false)                  | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                                                                                                              |
+| `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                                    | proven sites only; refuses and lists the others, and what else has the new name: [below](#writes-that-cannot-be-proven). A path as `handle` moves the file or directory to the path `new_name`: [below](#moving-a-file)                                                                                                                                                                                                                                                                                                                                            |
+| `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                                  | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                                                                                                                    |
+| `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                                                | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
 preview and apply print the same diff; every call writes one `audit` line to the
@@ -267,8 +267,10 @@ cache directory's log (`tool=… target=… apply=… result=…`).
 ([how, and what it costs](filesystem-changes.md#a-call-that-writes-asks-the-disk)): the edit is planned
 on every file as it is, one saved a moment ago too. When that is not what the preview of the same call
 showed in this session, nothing is written: the answer is `refused` with the diff as it is now, and the
-same call then writes it. Lines that moved, another use listed or a longer `keep` are no such change;
-another edit is. An `apply` with no preview before it writes what it plans.
+same call then writes it. What was shown is the edits, where they are, and the files they are in: one of
+those saved since makes it another plan, by a decorator above the method or a line further down too.
+Another use listed, a save of any other file or a longer `keep` do not. An `apply` with no preview before
+it writes what it plans.
 
 A C or C++ function, or a C++ class, declared in a header and defined once is one symbol to
 `relations`, `impact`, `explore`, `path`, `trace_to_symbols` and `rename`
@@ -296,7 +298,8 @@ A frame's line is one of the text that ran. Where the trace also names the funct
 Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
 is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
 of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
-JavaScript frame, where V8 makes names up (`_onTimeout`).
+JavaScript frame, where V8 makes names up (`_onTimeout`). A `get_Total` of .NET is the method of that
+name where the file has one, and else the property `Total`.
 
 A file that the question of `explore` names is found however it is written (`./src//till.py`, an
 absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
@@ -418,12 +421,16 @@ name: a library may have another `Client`
 A diff is held against the text that was indexed by the lines it has, for its numbers may be those of
 another text: `impact` finds the changed definitions after the edit, before it (a patch that is not
 applied, an index that is behind), and by the one place where a hunk's lines stand when its numbers
-are wrong. Where they stand nowhere, or in several places, which definition changed is not known.
+are wrong. Where they stand nowhere, or in several places, or the lines that go stand in one and those
+that come in another (a diff without context, of old numbers), which definition changed is not known.
 Every one of the file is then taken as changed: the summary has `the diff does not fit 1 file`, and a
 line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
-counts. What is there is judged, and the summary ends in `the diff is cut short`.
+counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
+summary ends in `the diff is cut short`. One cut stays unseen: a diff that ends with a whole
+line, at most three lines of context short, where the file has blank lines there. It reads as one whose
+last blank lines were stripped, as editors and mail do.
 
 What a diff renames or deletes is no symbol of the index any more, which is of the text after it, and
 no edge leads there. `impact` reads the text before the diff for it (`engine/include/engine/index/gone.hpp`)
@@ -436,6 +443,14 @@ gone (1):
 
 Those places are uncertain dependents, and the tests among them possible ones: a name is all that ties
 them to it. `list: "tests"` has them too.
+
+It says no more than was looked at. Of a definition with no such place no use `was found`, and where
+the deadline ended the search `in the files that there was time for`: the answer is `partial`, and
+`list: "tests"` is every test file. A file that the diff only moves has its definitions still: one is
+listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
+not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
+the file has another of the name, it `may be gone`; and where they do not parse without the class around
+them (a method of TypeScript) nothing is said of it.
 
 ### What a zero says
 
@@ -478,8 +493,9 @@ Scala that code names by its end (`Desk\Till` below `use Shop\Desk`).
 
 What a file that was not read means by the name nobody says: one that was not parsed is told of where
 its text has the name, and source over the size limit, which is in no index, too. `map` leaves out of
-`unreferenced` what such a file may use, `affected` lists a test that is one, and a rename names those
-it leaves as they are.
+`unreferenced` what such a file may use, and a rename names those it leaves as they are. `affected`
+lists a test that was not parsed. One over the size limit it cannot list, for the index does not have
+it: it names the file, and ends with exit 1 for a pipeline to run every test.
 
 A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
 is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
@@ -602,7 +618,7 @@ where the language goes by something else. Four uses are still taken for another
 does not know them: a keyword that Python gives to a function which hands it on
 (`TillFactory(cash=2)`, `make_till(cash=2)`), a bare name in a block of Ruby that runs on another
 object, or behind Scala's `import till._`, where the class around it has a member of the name, and a
-field in the options of a `.proto`. `affected` cannot list a test file that is over the size limit.
+field in the options of a `.proto`.
 
 ### Writes that cannot be proven
 
@@ -642,7 +658,7 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
 - as `named there in another spelling`, which only `keep` passes: `{Low, Till}` when Till leaves their
   parent, `__MODULE__.Till` in a `quote`, `Till.Far` and `__MODULE__.Far` of a module that keeps its
   name;
-- where the new name `is something else there too`.
+- where the new name `is something else there too`: the rule of every language, below.
 
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
 `Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
@@ -668,16 +684,25 @@ in the family, but for a `private` or a compiled language's `static` method, and
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
 base declares no such method; `keep` is about places and says nothing of it.
 
+**The file of a public class of Java goes along**: `Till.java` is `Chest.java` once the class is a `Chest`,
+for no compiler takes it otherwise. The diff has it as `rename from` and `rename to`, it is written as a
+file that is moved ([below](#moving-a-file)), and where something is by that name already nothing is
+written at all. A class that is not public, or stands in another, leaves its file as it is. What an
+autoloader finds by its file, a model of Rails or a class of PHP that its file is called after, is said:
+`rename app/models/customer.rb in the same change` (`engine/src/mcp/tools/rename_own_file.hpp`).
+
 **A name that the language gives** is not renamed, whatever is allowed, by `rename` or in an editor,
 where `prepareRename` says so already: by another one nothing would run the definition
 (`engine/include/engine/index/fixed_names.hpp`). The answer says what can be renamed instead:
 
 - a constructor's, `constructor`, `__construct`, `__init__`, `initialize`, `init` in Swift: the type,
   whose handle it gives. One that is called as its type (Java, C#, Dart, C++) is renamed with it;
-- what starts a program: `main` where the language means that one. It is outside every type in C, C++,
-  Objective-C, Kotlin, Dart, Zig and Elm, in `package main` in Go, in Haskell's module `Main`, not `pub`
-  in Rust, `main(String[])` or `void main()` in Java, `main(Array[String])` in Scala, a static `Main` in
-  C#, in Swift that of a type with `@main`;
+- what starts a program: `main` where the language means that one, by what it takes and gives. It is
+  outside every type in C, C++, Objective-C, Dart, Zig and Elm, in `package main` in Go, in Haskell's
+  module `Main`, outside every module and without a parameter in Rust, `pub` or not,
+  `main(Array<String>)` or `main()` outside every type or with `@JvmStatic` in Kotlin, `void
+  main(String[])` or `void main()` that is not `private` in Java, `main(Array[String])` in Scala, a
+  static `Main(string[])` or `Main()` in C#, in Swift the static `main()` of a type with `@main`;
 - what the language runs by itself: an operator, a destructor, Python's `__str__`, Go's `init`,
   Objective-C's `dealloc`, `+load` and `+initialize`, Perl's `import` and `DESTROY`, Elixir's
   `__using__`, Julia's `__init__`, GDScript's `_init`.
@@ -699,20 +724,39 @@ nobody says what that is: a question. A method that a type has from outside it (
 services`, `extension` of Swift and Scala) is a question on every value whose type may be, or be built on,
 the type it is written on: where that is a library's, on each value of a library's type.
 
-**The new name may be taken** where it is written: by a parameter, a variable, a definition or an import
-of that file, and one of the two then hides the other (`fetch(fetch)`). The answer lists each such thing
-under `` `fetch` is something else there too `` (`engine/src/index/taken_names.hpp`), and stops nothing.
-It gets half of the time that the search leaves: a file that was not read for it, or took too long, is
-named under ``not read for a `fetch` of its own``.
+**The new name may be taken.** Then the answer lists what has it under `` `fetch` is something else there
+too ``, in every language by one rule:
+
+- **`and one of them hides the other`: `apply` is refused**, for a call would mean something else from then
+  on, and no compiler has to say so. It is a parameter, a variable, a definition or an import in sight of
+  a place where the new name is written, `fetch(fetch)`; what uses the name where nothing of the file
+  declares it, `fetch("/till")` of the browser's own beside a `load` that becomes `fetch`; a second
+  `export { fetch } from './b'` (`engine/src/index/taken_names.hpp`); a member of the same type, or of one
+  that is proven to be above or below it, which would override or be overridden; and what another file of
+  the same package has in Go, Java, Kotlin, Scala and C# (`engine/src/index/taken_beside.hpp`). Choose
+  another name, or rename that one first. `allow_heuristic` is about guesses and does not pass it, nor does
+  `keep` of a file or a directory. Its own line does, `keep: ["main.py:4"]`: it says that this is meant.
+- **`and may stand beside it`: stops nothing.** An overload that takes something else, a variable of Kotlin
+  of a type that nobody says (`load()` calls it if it holds a function), a type of the same whole name in
+  another directory: a project has the examples and the tests of several programs, and most of these are no
+  collision. Read them.
+
+A name of another kind is none of these where the language tells the two apart: a type and a function of
+Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
+The search gets half of the time that the one for the uses leaves: a file that was not read for it, or
+took too long, is named under ``not read for a `fetch` of its own``, and stops nothing either.
 
 A place that is not written, not listed as a question and not proven to be another's is still
 named, under `left as they are, for what the name is read of there is taken to be something else`:
 the lines of each file, which stop nothing (`indexer::NameUses::presumed`). It is a member of a value
-whose type is of this workspace, not related, and has no such member itself, nor a base from outside:
-`if (door is Till) door.open()` with a `door: Named`, where so many types have an `open` that no edge
-guesses at it. Where one does, the line is a question. And it is `api.open` for a function `open`
-whose module some file hands on as a value (`{ ...till }`, `[till]`). A type that says nothing of the
-value (`Any`, `object`, `dynamic`, `mixed`) leaves it a question. A base by another name, `Base =
+whose type is of this workspace, not related, and has no such member itself, nor a base from outside,
+where so many types have an `open` that no edge guesses at it; or `api.open` for a function `open` whose
+module another file hands on as a value (`{ ...till }`, `[till]`). Of 1,480 renames that could be applied
+in five projects 8 leave such a line, and those that were read are another's, so they are told. It is a
+question, as a guessed edge is, where the code around says more than the type does
+(`engine/src/index/name_checked.hpp`): the function names the type that has the symbol, or one related to
+it, `if (door is Till) door.open()` with a `door: Named`, or that very file hands the module on. A type
+that says nothing of the value (`Any`, `object`, `dynamic`, `mixed`) asks too. A base by another name, `Base =
 Till`, `typealias Base = Till`, `const Kind = mixin(Till)`, relates the two types
 (`engine/src/index/base_names.hpp`): their methods of the name are listed.
 
@@ -722,8 +766,9 @@ shown. Of lists too long for one answer each keeps its number, and has fewer lin
 (`engine/src/mcp/tools/bounded_lists.hpp`).
 
 With a candidate
-reference, an unexplained use, another definition that may be the symbol's, files still
-pending, or a search the deadline cut, `apply` is `refused` and nothing is written; a preview
+reference, an unexplained use, another definition that may be the symbol's, another thing that has the
+new name and hides it, files still pending, or a search the deadline cut, `apply` is `refused` and
+nothing is written; a preview
 shows the diff and the same list, each line as `- path:line  <its text>`. The caller reads
 them and decides:
 
@@ -746,6 +791,11 @@ Neither passes what nobody looked at: with files still pending, or a search that
 end, `apply` stays refused, for a part of the uses written breaks the others. The answer says how
 to go on: `settle`, or the same call, which goes on from there. A name with more than 5,000
 unexplained uses is searched to the end once one of the two is given.
+
+Nor does `allow_heuristic` pass a directory or a source file that cannot be read (its owner is
+another user, say): what is in there may use the name, and no wait shows it. The answer names each
+with the reason. Make it readable or `exclude` it, then `settle`; or list it in `keep`. A name that
+its own file alone sees, a function in a function, asks for none of this.
 
 `edit_symbol` refuses the same way when the edit takes the name away (a `delete`, or a body
 that declares another) while uses of it are left: they would name nothing. `keep` lists
@@ -804,8 +854,9 @@ doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@
   An attribute that goes for that, and is not in `text`, is named under the diff.
 - A `text` is written as it is given. Where that does not stand as the definition does, because
   indentation is the syntax and the text is written from the first column, its lines get the
-  indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). The lines of a
-  string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
+  indentation of the place, and the answer says so (`engine/src/edit/reindent.hpp`). Where neither puts
+  it there, for its lines are indented by two rules, it is refused: it would be part of the function
+  above. The lines of a string of several lines are its value and stay. A Python `def`, `class` or `if` without a body, which
   the parser takes, counts as a parse error.
 
 A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
@@ -894,9 +945,11 @@ rename to src/desk/till.ts
   spelling keeps does, and `keep` gets past it. One word (`import debug from "debug"` beside a
   `debug.js`) is listed only. A package that a package.json or `node_modules` has is neither.
 - **`till.d.ts` beside `till.js` goes along**, as `.d.mts` and `.d.cts` do and `till.pyi` beside `till.py`:
-  a type checker reads the declarations for the file. Alone they are refused.
-- **A file that the index left out for a long line** (an icon, a bundle) is read for the move, and its
-  imports follow. One that is in the index and that nobody can read (a zero byte behind its first 8,000, its extraction failed) and that has the name in it
+  a type checker reads the declarations for the file. Alone they are refused. Beside a `till.ts` they
+  stay: TypeScript reads the source first.
+- **A file that the index left out for a long line** (an icon, a bundle) is read for the move where it
+  has the name of what moves in it, or an import that leads there by another (an alias, a package's
+  name), and its imports follow. One that is in the index and that nobody can read (a zero byte behind its first 8,000, its extraction failed) and that has the name in it
   is listed under `not read, and may import it`.
 - **A directory** goes with all that is in it, up to 5,000 files and 64 MiB, empty directories too, each
   with its mode. With a symbolic link or a repository in it, it is refused. The answer names the
@@ -909,13 +962,20 @@ rename to src/desk/till.ts
 Refused, with the reason and nothing written:
 
 - an import that no spelling keeps for certain (`keep` says that you edit it yourself; `allow_heuristic`
-  says nothing here), files that are not indexed yet, and one that changed since it was;
-- a file at the new path (one with the same text, or another name of the same file, counts as done: the
-  answer says `there before`), a path outside the workspace, a directory on the way that is a link, and
+  says nothing here), files that are not indexed yet, and one that changed since it was; a directory
+  or a file that cannot be read and may import it, until `keep` has it;
+- a file at the new path, also one with the same text: all that are in the way are listed. Another name of
+  the same file, or the new file that a call which was stopped had put there, counts as done, and the
+  answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
+- a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
+  macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
-  or a page, whose paths are URLs, and `\` anywhere. And one that names the moved file so already
-  (`./a%20b.js`, `./till.js#top`);
+  or a page, whose paths are URLs, `\` and the quote around it anywhere, and what a string would run
+  (`${x}`). And one that names the moved file so already (`./a%20b.js`, `./till.js#top`, `./t\u0069ll`);
+- an import of Python whose module would have no name that can be written (`my-till.py`, `class.py`);
+- an import whose file, read again with its new text, would not parse or would lead elsewhere: with it
+  each other that was to change in that file, for they are written together;
 - a name of a package that its `exports` or `imports` close with `null`, a top-level module called like
   one of Python's own library (`time.py`);
 - an include that is found through an include directory which moves itself (`-Isrc/inc`): once the build
@@ -933,24 +993,32 @@ same call goes on from there.
 
 - **A file whose text stays is the same file under its new name** (a hard link, then the old name goes):
   a process that has it open, a database or a log, goes on writing to it, and its other names, times,
-  owner and attributes stay. Where the file system has no links, or refuses this one, it is renamed at
-  the end, never onto a file that is there. On another file system it is a copy, and the answer says so:
-  what a process that has the old one open writes from then on is in neither.
+  owner and attributes stay. On another file system it is a copy, and so it is where the file system has no
+  links, or refuses this one. The answer says so: what a process that has the old one open writes from
+  then on is in neither. Without links a file that is not indexed is renamed instead, never onto one that
+  is there. If a file that moves or is written has its name in it, the move is refused, and says to move
+  that one by hand first.
 - **On Windows a file that somebody has open may keep both names.** A program that does not share the
   removal of its file (SQLite, Python, Go, a stream of C++; Node and Rust do share it) lets nobody take a
   name away. The move is made all the same, status `applied`, and the summary says `1 path could not
   go`: the old name is under `still there` with the reason. The two are one file, so what is written
   goes into both. The same call takes the old name away once the program is done. Where the disk gives
-  no second name (FAT, a directory of OneDrive) such a file stops the move before anything is written.
+  no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
+  anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
   not, for somebody had written to it.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
-- **An old name goes by way of a `.ulsp-tmp-*` directory** beside it. While it is there the new one is
-  read once more, and has to be that same file, or another with the planned text; else the old one goes
-  back, and the answer lists it under `still there` with the reason. Of a process killed at that moment
-  the same call finishes the file or puts it back, and clears what a dead process had staged. A directory
-  that holds an old text stays, for that may be the one copy of a save, and the answer names it. No index
-  sees such a directory.
+- **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
+  read once more, and has to be that same file, or the one that this move made, with the planned text;
+  else the old one goes back, and the answer lists it under `still there` with the reason. Of a process
+  killed at that moment the same call finishes the file or puts it back. A script whose declarations
+  could not follow it is an error that names them, not `applied`.
+- **What a killed call had staged** is removed by the record in the name of its directory
+  ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
+  where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
+  be the one copy of a save, and the answer names it. No index sees such a directory.
+- **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
+  makes the answer a preview again.
 - `git` sees the rename by the content, and nothing is added to its index.
 
 A name that differs in its case alone, or in what the disk takes for the same (`É` and `é`), is renamed
@@ -961,7 +1029,8 @@ Not seen, and so to be looked at:
 - what imports or names the path in a file that the index leaves out: ignored, binary to git (UTF-16 is), over 4 MiB, a kind that no
   plugin reads (`.txt`, `.ini`, a `justfile`). Every answer says so in one line. In such a file that goes
   with its directory, paths to what stays are not listed either;
-- a path with an escape of the language in it (`"./t\u0069ll"`): nothing says what it names;
+- a path with an escape of the language in it in a style, PHP, Ruby or Lua (`"./t\x69ll.rb"`): nothing
+  says what it names;
 - that git ignores the new place, where the index does not look, and that a script finds a module only
   because both stand in the workspace's root;
 - another process that moves the same files at that moment. Neither takes a file from the other: one of
@@ -1132,7 +1201,8 @@ listed under the first of them. The others say how many there are and under whic
 - 13 of the uncertain uses of `Registration::clear_readiness`: each may mean this one too
 ```
 
-They are in the number of the heading, and a list that is not whole is not referred to.
+They are in the number of the heading, and a list that is not whole is not referred to. Where the
+budget cuts the one that is, the section that names it ends in `cut to the budget` as well.
 
 What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
 `unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
@@ -1153,7 +1223,10 @@ definitions that write the most of what is asked come first, a name as typed cou
 the question and what is on one line together counting twice. No word of the question that is a name
 elsewhere comes before them. The summary says where such a name stands: `no symbol is called
 "incomingCalls" (written at src/lsp/hierarchy.cpp:356)`. What names more than eight files names none, and
-two names that the file defines need no reading of it. A path alone is answered by what is in the file,
+two names that the file defines need no reading of it. Of several files 2 MiB are read, and none that
+changed since it was indexed: the others are named (`text not searched: app/log.py`), for what is asked
+may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
+A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
 lines, and one that was not read by why.
 
@@ -1211,7 +1284,8 @@ classes, then the heading).
 
 When no word of the query is known here, nor close to a name of six letters or more, the
 answer is `not_found` with the nearest names, never a page of guesses. Of a question some words
-of which are known, the summary names the others: `nothing here says "flurb"`.
+of which are known, the summary names the others: `no name, path or doc comment here has "flurb"`. The
+code itself is not searched for them, but in the files that the query names.
 
 Two shapes. **Focused** — a query term names a symbol exactly, or the query is a question
 (its best answers, up to 5): these symbols'

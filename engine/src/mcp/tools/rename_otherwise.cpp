@@ -5,10 +5,17 @@
 #include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/unreadable.hpp"
 
-#include <ranges>
+#include <cstddef>
+#include <string_view>
 
 namespace ulsp::mcp::detail {
+namespace {
+
+constexpr std::string_view may_use_it = "use the name";
+
+} // namespace
 
 bool spells_another(const indexer::IndexSnapshot& snap, indexer::SharedWords& shared,
                     std::uint32_t file, std::uint32_t begin, std::string_view name) {
@@ -47,16 +54,22 @@ std::string otherwise_reason(std::size_t count) {
            " it in another spelling";
 }
 
-std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row) {
-    return indexer::loaded_by_its_file(snap, row)
-               ? "its file is found by its name: rename " + snap.files()[snap.row_file(row)]->path +
-                     " in the same change\n"
-               : std::string();
+std::string not_read_reason(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
+                            const Keep& keep) {
+    const auto shut = not_kept(uses.unreadable, keep); // asks `keep` of each, whatever else
+    if (const std::size_t pending = snap.status().pending; pending != 0) {
+        return std::to_string(pending) + " files are not indexed yet";
+    }
+    if (!uses.complete || uses.more) {
+        return "the search for other uses of the name did not finish";
+    }
+    return unreadable_reason(shut, may_use_it);
 }
 
-std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending) {
+std::string not_read_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses,
+                           const Keep& keep) {
     std::string out;
-    if (pending != 0) {
+    if (const std::size_t pending = snap.status().pending; pending != 0) {
         out += std::to_string(pending) + " files are not indexed yet and may use the name\n" +
                "fix: settle, then ask again\n";
     }
@@ -68,7 +81,7 @@ std::string not_read_lines(const indexer::NameUses& uses, std::size_t pending) {
         out += "the search for other uses stopped early: " + core::counted(uses.unread, "file") +
                " not read to the end\nfix: ask again: the search goes on where it stopped\n";
     }
-    return out;
+    return out + unreadable_lines(not_kept(uses.unreadable, keep), may_use_it);
 }
 
 std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses) {
@@ -82,14 +95,7 @@ std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUs
         out += "imported under another name, which stays (" + std::to_string(uses.aliases.size()) +
                "):\n" + render::use_lines(snap, uses.aliases, listed);
     }
-    if (!uses.passed_over.empty()) {
-        out += "not read, and may use the name, not renamed (" +
-               std::to_string(uses.passed_over.size()) + "):\n";
-        for (const auto& file : uses.passed_over | std::views::take(listed)) {
-            out += "- " + file.path + ": " + file.reason + "\n";
-        }
-    }
-    return out;
+    return out + path_lines(uses.passed_over, "not read, and may use the name, not renamed");
 }
 
 } // namespace ulsp::mcp::detail

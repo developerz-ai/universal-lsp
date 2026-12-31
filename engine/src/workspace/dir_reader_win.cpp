@@ -6,10 +6,11 @@
 // Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
-#include "workspace/read_text.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -18,6 +19,9 @@
 
 #include <array>
 #include <cstddef>
+#include <memory_resource>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -122,12 +126,13 @@ core::Result<std::optional<std::string>> DirReader::read_gitignore() {
     if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & no_rules) != 0) {
         return std::optional<std::string>();
     }
-    try {
-        return read_config_if_exists(file);
-    } catch (const core::IoError& error) {
+    const auto text =
+        core::MappedFile::open(file, std::pmr::new_delete_resource(), max_index_bytes);
+    if (!text) {
         // Too large, or not ours to read: a problem of this file, and no end of the walk.
-        return core::fail(error);
+        return core::fail(text.error());
     }
+    return std::optional<std::string>(text.value().view());
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {

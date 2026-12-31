@@ -163,6 +163,49 @@ TEST_F(CliRewrite, SgRewriteThatFailsMidwayPutsBackWhatItWroteOrNamesIt) {
     }
 }
 
+// Of four, the third stops it and the first cannot go back. A script that goes on from
+// `not_written` finds there what it did in 1.6: the files that were not reached.
+TEST_F(CliRewrite, SgRewriteThatFailsMidwayTellsWhatItNeverReachedFromWhatItPutBack) {
+    for (const std::string file : {"a", "b", "c", "d"}) {
+        spit(repo() / ("rw/" + file + ".ts"), "f(1);\n");
+    }
+    ASSERT_EQ(run({"init", "--no-marker"}).exit, Exit::ok);
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostringstream err;
+    const cli::CliEnv env{repo(), cache_env(), in, out, err, clock_};
+    const std::vector<std::string_view> args{"sg",        "f($X)", "--lang", "typescript",
+                                             "--rewrite", "h($X)", "--json"};
+    const auto parsed = cli::parse(args);
+    cli::Session session(parsed, env);
+    mcp::StructuralParams params;
+    params.pattern = "f($X)";
+    params.lang = "typescript";
+    params.paths = {"rw"};
+    bool stopped = false;
+    const auto fault = [&](const fs::path& path) {
+        stopped = stopped || path.filename() == "c.ts";
+        if (stopped && path.filename() != "b.ts") {
+            throw core::IoError("test", "cannot replace " + path.filename().string(), "injected");
+        }
+    };
+    EXPECT_EQ(session.emit(cli::sg_rewrite(session, params, "h($X)", fault)), Exit::internal);
+    const auto doc = rpc::JsonDoc::parse(out.str());
+    const auto data = doc.root().require("data");
+    const auto paths = [&](std::string_view field) {
+        std::vector<std::string> all;
+        for (const auto& each : data.require(field).elements()) {
+            all.emplace_back(each.as_string());
+        }
+        return all;
+    };
+    using Paths = std::vector<std::string>;
+    EXPECT_EQ(paths("files"), (Paths{"rw/a.ts"}));
+    EXPECT_EQ(paths("not_written"), (Paths{"rw/c.ts", "rw/d.ts"}));
+    EXPECT_EQ(paths("restored"), (Paths{"rw/b.ts"}));
+    EXPECT_EQ(slurp(repo() / "rw/b.ts"), "f(1);\n");
+}
+
 TEST_F(CliRewrite, SgRewriteDryRunThenWrite) {
     const std::string before = slurp(repo() / "src/main.ts");
     const auto dry = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",

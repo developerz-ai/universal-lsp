@@ -61,6 +61,19 @@ TEST(SkipPolicy, ASourceWithALongLineIsParsed) {
               SkipReason::none);
 }
 
+// A key, a picture or a text that is cut into lines: what declares it is all that somebody typed.
+TEST(SkipPolicy, ALongTextOnLinesOfItsOwnIsParsed) {
+    const std::string key = "    \"" + repeated("MIIEpAIB", 75) + "\"\n";
+    EXPECT_EQ(classify("static const char key[] =\n" + repeated(key, 8) + ";\n"), SkipReason::none);
+    const std::string words = "    \"" + repeated("void main() { a = b; } ", 26) + "\"\n";
+    EXPECT_EQ(classify("const char* shader =\n" + repeated(words, 8) + ";\n"), SkipReason::none);
+}
+
+// A minifier may end its lines at 500 bytes.
+TEST(SkipPolicy, ABundleOnLinesOfOneLengthIsMinified) {
+    EXPECT_EQ(classify(repeated(packed(12) + "\n", 10)), SkipReason::minified);
+}
+
 // Of a bundle some lines are short: a library's banner, a template, a stylesheet in a string.
 TEST(SkipPolicy, ABundleWithShortLinesIsMinified) {
     const std::string some = repeated("  margin: 0;\n", 60);

@@ -83,16 +83,14 @@ export const commitsToJudge = (sha: string, root = REPO_ROOT): Promise<string[]>
   );
 
 /**
- * `sha` and the commits under it that the deep checks cannot tell from it: between them there is
- * nothing but versions and prose. Less than CI's lanes skip: a script or a baseline builds nothing,
- * and the deep checks are made of them.
+ * `sha` and the commits under it that the deep checks cannot tell from it: between them there is what
+ * release-please writes for a release and nothing else, read from the content and never from the
+ * author or the title. A tag is always such a commit, one on top of the code that was checked. No
+ * other change is let through, a page of docs included: the soak indexes this repository, prose and
+ * all, and what the deep checks read is asked nowhere else.
  */
 export const sameToDeepChecks = (sha: string, root = REPO_ROOT): Promise<string[]> =>
-  downFrom(sha, root, async (changed, parent, at) => {
-    const prose = changed.every((file) => /^docs\/|\.md$/.test(file));
-    if (prose && !computeAffected(changed).buildNeeded) return false;
-    return !(await releaseOnly(parent, at, root));
-  });
+  downFrom(sha, root, async (_, parent, at) => !(await releaseOnly(parent, at, root)));
 
 /** Failed calls in a row after which it is no hiccup of the API. */
 const ATTEMPTS = 5;

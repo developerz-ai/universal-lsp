@@ -202,6 +202,58 @@ TEST_F(ImportFilesTest, OfPythonHaveTheModulesThatAreTaken) {
               (Paths{"app/__init__.py", "app/till.py"}));
 }
 
+// Python looks for the directory first, so beside a package it never gets to the file.
+TEST_F(ImportFilesTest, OfPythonAPackageHidesAModuleOfItsName) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path :
+         {"app/__init__.py", "app/till.py", "app/till/__init__.py", "app/lamp.py", "main.py"}) {
+        files.add(path);
+    }
+    EXPECT_EQ(named(files, "python", "main.py", "app.till", {"open"}),
+              Paths{"app/till/__init__.py"});
+    EXPECT_EQ(named(files, "python", "main.py", "app", {"till", "lamp"}),
+              (Paths{"app/__init__.py", "app/lamp.py", "app/till/__init__.py"}));
+}
+
+// Node refuses it, and what it says is plain all the same: a move follows it, and writes no other.
+TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
+    ASSERT_TRUE(project_.set("p/package.json",
+                             R"({"name":"p","exports":{"./*":"./src/*.js","./internal/*":null}})"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    files.add("p/src/internal/till.js");
+    EXPECT_EQ(named(files, "javascript", "app/a.js", "p/internal/till"),
+              Paths{"p/src/internal/till.js"});
+}
+
+// No compiler looks beside the file for `<till.h>`: the build names a directory, or the system has
+// it.
+TEST_F(ImportFilesTest, OfAnAngledIncludeAreThoseThatACompilerFinds) {
+    ASSERT_TRUE(project_.set("compile_commands.json",
+                             R"([{"directory":"/w","file":"src/a.c","command":"cc -Iinc src/a.c"},)"
+                             R"({"directory":"/w","file":"src/b.c","command":"cc src/b.c"}])"));
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+    for (const char* path : {"inc/till.h", "src/till.h", "src/lamp.h", "src/math.h", "time.h",
+                             "include/time.h", "src/glib.h"}) {
+        files.add(path);
+    }
+    const extract::FileFacts none;
+    const auto included = [&](std::string_view importer, std::string_view spec, bool angled) {
+        return files.named({.language = "c",
+                            .importer = importer,
+                            .spec = spec,
+                            .taken = {},
+                            .angled = angled,
+                            .facts = &none});
+    };
+    EXPECT_EQ(included("src/a.c", "till.h", true), Paths{"inc/till.h"});
+    EXPECT_EQ(included("src/a.c", "till.h", false), Paths{"src/till.h"});
+    EXPECT_EQ(included("src/b.c", "lamp.h", true), Paths{"src/lamp.h"}) << "nothing else has it";
+    EXPECT_EQ(included("src/b.c", "math.h", true), Paths{}) << "the system's";
+    EXPECT_EQ(included("src/b.c", "math.h", false), Paths{"src/math.h"});
+    EXPECT_EQ(included("src/b.c", "time.h", true), Paths{"include/time.h"});
+    EXPECT_EQ(included("src/glib.h", "glib.h", true), Paths{}) << "never itself";
+}
+
 // The directories of a compile command are of the file, wherever it goes.
 TEST_F(ImportFilesTest, OfAMovedSourceFollowItsCompileCommand) {
     ASSERT_TRUE(

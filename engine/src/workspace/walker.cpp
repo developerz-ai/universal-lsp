@@ -187,7 +187,11 @@ private:
             }
             auto stat = reader.value().stat(entry);
             if (!stat) {
-                batch.problems.push_back({task.rel + entry.name, stat.error().problem()});
+                // A directory that may be listed and not entered: its files are there.
+                if (!batch.in_part) {
+                    batch.problems.push_back({task.rel, stat.error().problem()});
+                }
+                batch.in_part = true;
             } else if (const std::optional<FileStat>& found = stat.value(); found) {
                 batch.files.push_back({task.rel + entry.name, *found});
             }

@@ -75,6 +75,61 @@ const MovedFiles kCases[] = {
                         "    from app.core import till\n    till.open()\n"},
                {"d.py", "from app import lamp; from app.core import till; lamp.open()\n"}},
      .back = false},
+    // What is removed of two names may meet, and a comment between them is neither's.
+    {.test = "SeveralNamesOfABracket",
+     .from = "app/till.py",
+     .to = "app/core/till.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/core/__init__.py", ""},
+               {"app/lamp.py", kTill},
+               {"app/till.py", kTill},
+               {"a.py", "from app import (lamp,\n    till,\n    till as bell)\n"},
+               {"b.py", "from app import (till,\n    till as bell,\n    lamp)\n"},
+               {"c.py", "from app import (lamp, till,  # both\n    till as bell)\n"},
+               {"d.py", "from app import (lamp\n    , till\n    , till as bell)\n"},
+               {"e.py", "from app import lamp, \\\n    till\n"}},
+     .after = {{"a.py", "from app import (lamp,\n)\nfrom app.core import till\n"
+                        "from app.core import till as bell\n"},
+               {"b.py", "from app import (\n    lamp)\nfrom app.core import till\n"
+                        "from app.core import till as bell\n"},
+               {"c.py", "from app import (lamp,  # both\n    )\nfrom app.core import till\n"
+                        "from app.core import till as bell\n"},
+               {"d.py", "from app import (lamp\n    \n    )\nfrom app.core import till\n"
+                        "from app.core import till as bell\n"},
+               {"e.py", "from app import lamp\nfrom app.core import till\n"}},
+     .back = false},
+    // Python looks for the directory first, and never gets to the file.
+    {.test = "APackageBesideAFileOfItsName",
+     .from = "app/till",
+     .to = "app/desk",
+     .files = {{"app/__init__.py", ""},
+               {"app/till.py", "SHUT = 1\n"},
+               {"app/till/__init__.py", kTill},
+               {"app/a.py", "from .till import open\n"},
+               {"main.py", "from app import till\nimport app.till as t\n"}},
+     .after = {{"app/a.py", "from .desk import open\n"},
+               {"main.py", "from app import desk as till\nimport app.desk as t\n"}},
+     .back = false},
+    {.test = "AFileBesideAPackageOfItsName",
+     .from = "app/till.py",
+     .to = "app/desk.py",
+     .files = {{"app/__init__.py", ""},
+               {"app/till.py", "SHUT = 1\n"},
+               {"app/till/__init__.py", kTill},
+               {"app/a.py", "from .till import open\n"},
+               {"main.py", "from app import till\nimport app.till as t\n"}},
+     .after = {}},
+    // No import says the directories above the one that Python searches.
+    {.test = "BelowADirectoryThatNoImportCanSay",
+     .from = "apps/my-api/app/till.py",
+     .to = "apps/my-api/app/core/till.py",
+     .files = {{"apps/my-api/app/__init__.py", ""},
+               {"apps/my-api/app/core/__init__.py", ""},
+               {"apps/my-api/app/till.py", kTill},
+               {"apps/my-api/app/a.py", "from .till import open\n"},
+               {"apps/my-api/run.py", "from app.till import open\n"}},
+     .after = {{"apps/my-api/app/a.py", "from .core.till import open\n"},
+               {"apps/my-api/run.py", "from app.core.till import open\n"}}},
     {.test = "ANameThatThePackageGivesIsNoFile",
      .from = "app/till.py",
      .to = "app/core/till.py",
@@ -228,6 +283,27 @@ TEST_F(EngineMcpMovePythonOpen, AModuleThatNoImportCanSay) {
     refuses(
         {{"app/__init__.py", ""}, {"app/till.py", kTill}, {"main.py", "import app.till as t\n"}},
         "app/till.py", "app/my-till.py", "is no name that Python can import");
+}
+
+// Said as a name of its package it is no more than that.
+TEST_F(EngineMcpMovePythonOpen, AFileThatNoImportCanTake) {
+    const std::map<std::string, std::string> files{{"app/__init__.py", ""},
+                                                   {"app/lamp.py", kTill},
+                                                   {"app/till.py", kTill},
+                                                   {"one.py", "from app import till\n"},
+                                                   {"two.py", "from app import till, lamp\n"}};
+    write_all(files);
+    start();
+    for (const std::string name : {"my-till", "class", "2till"}) {
+        const auto r = move("app/till.py", "app/" + name + ".py", R"(,"apply":true)");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        const auto why = "  `" + name + "` is no name that Python can import\n";
+        EXPECT_NE(r.text.find("- one.py:1  from app import till\n" + why), std::string::npos)
+            << r.text;
+        EXPECT_NE(r.text.find("- two.py:1  from app import till, lamp\n" + why), std::string::npos)
+            << r.text;
+        expect_all(files, r.text);
+    }
 }
 
 // Of the two `app`, the one that is gone with the import is used for more.

@@ -66,7 +66,8 @@ struct ReplaceOutcome {
 
     /// Every file that cannot be replaced (`drifted`: someone else has saved it
     /// since, and that save is in place). When there is one, nothing is written:
-    /// what was, before the one that stopped it, has gone back.
+    /// what was, before the one that stopped it, has gone back. Where not all of
+    /// it could, this is empty and `failed` is set.
     std::vector<Problem> blocked;
     /// How many files hold their new text: all of them, or none, or `left`.
     std::size_t written = 0;
@@ -84,11 +85,16 @@ using ReplaceFault = std::function<void(const std::filesystem::path&)>;
 
 /// Stages and checks every file (content, access rules, writability), then
 /// replaces them in order, each atomically and only over the text `before`: a
-/// save made meanwhile stays (staged_write.hpp says what cannot be seen). One that
-/// cannot be replaced takes the others back with it. A process that is killed half
-/// way takes nothing back: a file whose old text says what is still to be done
-/// belongs last.
-ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {});
+/// save made meanwhile stays (staged_write.hpp says what cannot be seen). When one
+/// cannot be replaced, those before it are put back if that can be done: a disk
+/// that is full, or a save of the new text, may keep one from it. So nothing was
+/// written only where `written` is 0; otherwise `failed` is set, `left` names each
+/// file that holds its new text, and every other one is as it was. A process that is
+/// killed half way takes nothing back: a file whose old text says what is still to
+/// be done belongs last. Below `root`, if it is given, a file is reached by
+/// directories alone, also when a link takes the place of one meanwhile.
+ReplaceOutcome replace_files(std::span<const Replacement> files, const ReplaceFault& fault = {},
+                             const std::filesystem::path& root = {});
 
 } // namespace ulsp::edit
 

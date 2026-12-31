@@ -55,13 +55,15 @@ public:
     std::shared_ptr<const analysis::extract::FileFacts> facts(const FileRecord& record,
                                                               std::string_view text) const;
 
-    /// What the aliases of all files may give of the module's name, as those are now.
+    /// What the aliases of all files may give of the module's name, as those are now, and what
+    /// they bind its first word to, whatever that is.
     std::vector<HandedAlias> handed() const;
 
 private:
     [[noreturn]] void unread(const FileRecord& record) const;
     const analysis::parse::Language& language(const FileRecord& record) const;
-    /// Whether a statement, by its last word, may bind a name that the module is named through.
+    /// Whether a statement, by its last word, may bind a name that the module is named through, or
+    /// by what it binds the first word of that to another.
     bool binds_a_part(const analysis::extract::FileFacts& facts) const;
 
     const IndexSnapshot& snap_;

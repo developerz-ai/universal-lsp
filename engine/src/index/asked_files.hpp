@@ -20,9 +20,14 @@ namespace ulsp::indexer {
 std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_view text);
 
 struct AskedFiles {
-    /// The query, with each file that the index has spelled as it does.
+    /// The query, with each file that the index has spelled as it does, and without `spaced`.
     std::string query;
-    std::vector<AbsentFile> absent; // in the order of the query, each once
+    /// The paths with a space in them that lead to files of the index, spelled as it does: in
+    /// quotes
+    /// (`"app/my tools.py"`), or all of the query. Its words are no words of the question.
+    std::vector<std::string> spaced;
+    std::vector<AbsentFile>
+        absent; // each once, in the order of the query behind those with a space
 };
 
 /// `question`: the query asks in words, where `node.js` is no file unless there is one.

@@ -93,7 +93,12 @@ if ($env:OS -eq 'Windows_NT') {
   $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
   if ($key.GetValueNames() -contains 'Path') { $kind = [string]$key.GetValueKind('Path') }
 }
-$onPath = ($userPath -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }) -contains $bin
+$entries = $userPath -split ';'
+# Windows expands a %VAR% in a PATH of that kind alone: in one of plain text it is a directory nobody has.
+if ($kind -eq 'ExpandString') {
+  $entries = $entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_) }
+}
+$onPath = $entries -contains $bin
 if (-not $onPath -and $AddToPath) {
   $added = (($userPath.TrimEnd(';'), $bin) -join ';').TrimStart(';')
   Set-ItemProperty -LiteralPath $registry -Name Path -Value $added -Type $kind

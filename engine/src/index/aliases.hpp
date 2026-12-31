@@ -6,10 +6,12 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "index/elixir_aliases.hpp"
+#include "index/named_files.hpp"
 #include "index/single_refs.hpp"
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -57,10 +59,16 @@ public:
 private:
     /// What the imports of a file bind.
     struct Imports {
-        /// By the name in the file, what it is called where it is taken from.
-        std::unordered_map<std::string_view, std::vector<std::string_view>> bound;
-        bool passes = false;             // `export * from './till'`
-        std::vector<std::uint32_t> from; // the files
+        struct Taken {
+            std::string_view called; // where it is taken from
+            std::uint32_t statement = 0;
+        };
+
+        std::unordered_map<std::string_view, std::vector<Taken>> bound; // by the name in the file
+        std::vector<std::uint32_t> passing; // the statements `export * from './till'`
+        std::vector<std::uint32_t> from;    // the files
+        std::optional<NamedFiles> files;    // named_by()'s, and what it said of each statement
+        std::map<std::uint32_t, std::vector<std::uint32_t>> named;
     };
 
     /// A file of Elixir, and by the whole name of a module what a statement may call that: the last
@@ -72,7 +80,10 @@ private:
         std::map<std::string, Names> names;
     };
 
-    const Imports& imports_of(std::uint32_t file);
+    Imports& imports_of(std::uint32_t file);
+    /// The files that `statement` of `file` names; all that the file imports where nobody says.
+    const std::vector<std::uint32_t>& named_by(std::uint32_t file, Imports& imports,
+                                               std::uint32_t statement);
     const Names& module_names(std::uint32_t file, const analysis::extract::FileFacts& facts,
                               std::uint32_t ref);
     const Names& names(std::uint32_t file, std::string_view name, int hops);

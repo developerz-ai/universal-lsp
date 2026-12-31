@@ -334,12 +334,16 @@ add_library(ulsp_index
     src/edit/move_refusals.cpp
     src/edit/move_respell.cpp
     src/edit/move_script.cpp
+    src/edit/python_items.cpp
     src/edit/python_package.cpp
     src/edit/reindent.cpp
+    src/edit/staging_record.cpp
     src/edit/stagings.cpp
+    src/edit/stopped_moves.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/edit/unread_imports.cpp
     src/index/affected.cpp
     src/index/affected_walk.cpp
     src/index/outside_tests.cpp
@@ -385,6 +389,9 @@ add_library(ulsp_index
     src/index/accessor_uses.cpp
     src/index/short_names.cpp
     src/index/taken_names.cpp
+    src/index/taken_beside.cpp
+    src/index/declared_names.cpp
+    src/index/side_by_side.cpp
     src/index/asked_arity.cpp
     src/index/base_names.cpp
     src/index/callers.cpp
@@ -392,6 +399,7 @@ add_library(ulsp_index
     src/index/own_blocks.cpp
     src/index/impact.cpp
     src/index/gone_definitions.cpp
+    src/index/gone_left.cpp
     src/index/gone_uses.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp
@@ -424,6 +432,7 @@ add_library(ulsp_index
     src/index/name_clauses.cpp
     src/index/name_definition.cpp
     src/index/name_members.cpp
+    src/index/name_checked.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
     src/index/name_proven.cpp
@@ -570,6 +579,7 @@ add_library(ulsp_index
     src/mcp/tools/impact.cpp
     src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
+    src/mcp/tools/kept_edits.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
     src/mcp/tools/move_path.cpp
@@ -579,6 +589,7 @@ add_library(ulsp_index
     src/mcp/tools/rename.cpp
     src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_otherwise.cpp
+    src/mcp/tools/rename_own_file.cpp
     src/mcp/tools/rename_path.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/rename_hand_outs.cpp
@@ -593,6 +604,7 @@ add_library(ulsp_index
     src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp
     src/mcp/tools/trace.cpp
+    src/mcp/tools/unreadable.cpp
     src/mcp/tools/write_plan.cpp
     src/render/affected.cpp
     src/render/answers.cpp

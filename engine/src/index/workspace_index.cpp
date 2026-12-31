@@ -357,6 +357,7 @@ IndexStatus WorkspaceIndex::status() {
                     left_out_};
     now.config = ws_ ? ws_->shared_config() : nullptr;
     now.too_large = ws_ ? source_too_large(*ws_, *options_.registry) : nullptr;
+    now.unreadable = ws_ ? source_unreadable(*ws_, *options_.registry) : nullptr;
     return now;
 }
 
@@ -479,7 +480,8 @@ bool WorkspaceIndex::look_again() {
 
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
     if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
-        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_) {
+        snapshot()->status().config != ws_->shared_config() || ws_->proofs() != proofs_ ||
+        !says_unreadable(snapshot()->status(), *ws_, *options_.registry)) {
         publish(false);
     }
 }

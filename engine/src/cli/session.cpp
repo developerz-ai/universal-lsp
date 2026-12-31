@@ -373,6 +373,7 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
     const auto& status = snap.status();
     pending_ = status.pending;
     left_out_ = render::left_out_note(status);
+    unreadable_ = render::unreadable_note(status);
     const auto obj = doc_.object();
     doc_.set(obj, "root", doc_.path(root_));
     doc_.set(obj, "cache_dir", doc_.path(cache_dir_));
@@ -413,8 +414,10 @@ std::vector<std::string> Session::unseen(bool left_out) const {
         out.push_back(core::counted(pending_, "file") +
                       " changed on disk since the last sync (run `ulsp sync`)");
     }
-    if (left_out && !left_out_.empty()) {
-        out.push_back(left_out_ + " (`ulsp status` says why)");
+    for (const std::string* note : {&left_out_, &unreadable_}) {
+        if (left_out && !note->empty()) {
+            out.push_back(*note + " (`ulsp status` says why)");
+        }
     }
     return out;
 }

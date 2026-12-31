@@ -48,61 +48,78 @@ std::string places(const IndexSnapshot& snap, const std::vector<GoneUse>& uses) 
 
 } // namespace
 
-std::vector<std::string> gone_lines(const IndexSnapshot& snap,
-                                    std::span<const GoneDefinition> gone) {
+std::vector<std::string> gone_lines(const IndexSnapshot& snap, const indexer::Gone& gone) {
     constexpr std::size_t names_shown = 8;
     std::vector<std::string> out;
     std::string unwritten;
     std::size_t none = 0;
-    for (const GoneDefinition& each : gone) {
+    for (const GoneDefinition& each : gone.definitions) {
         if (!each.uses.empty()) {
             out.push_back(each.kind + " " + each.name + " (" + each.path +
                           (each.line == 0 ? "" : ":" + std::to_string(each.line)) +
-                          " before the diff), still written at " + places(snap, each.uses));
+                          " before the diff" +
+                          (each.now.empty() ? "" : ", in " + each.now + " now") +
+                          (each.certain ? "" : "; one of the name is still there, and may be it") +
+                          "), still written at " + places(snap, each.uses));
         } else if (none++ < names_shown) {
-            unwritten += (unwritten.empty() ? "" : ", ") + each.name;
+            unwritten += (unwritten.empty() ? "" : ", ") + each.name +
+                         (each.certain ? "" : " (which may still be there)");
         }
     }
     if (none != 0) {
         out.push_back(std::to_string(none) + (out.empty() ? "" : " more") +
-                      " that no code writes: " + unwritten + (none > names_shown ? ", ..." : ""));
+                      " of which no use was found" +
+                      (gone.cut ? " in the files that there was time for: " : ": ") + unwritten +
+                      (none > names_shown ? ", ..." : ""));
     }
     return out;
 }
 
-std::string gone_count(const indexer::DiffSeeds& changed) {
+std::string gone_count(const indexer::Gone& gone) {
     std::set<std::uint32_t> files;
     std::size_t written = 0;
-    for (const GoneDefinition& each : changed.gone) {
+    std::size_t unclear = 0;
+    for (const GoneDefinition& each : gone.definitions) {
         written += each.uses.empty() ? 0U : 1U;
+        unclear += each.certain ? 0U : 1U;
         for (const GoneUse& use : each.uses) {
             files.insert(use.file);
         }
     }
     std::string out;
-    if (!changed.gone.empty()) {
-        const auto all = changed.gone.size();
-        out = core::counted(all, "definition") + (all == 1 ? " is" : " are") + " gone";
-        out += written == 0 ? ", and no code writes " + std::string(all == 1 ? "it" : "them")
-                            : ", " + (all == 1 ? "" : std::to_string(written) + " of them ") +
-                                  "still written in " + core::counted(files.size(), "file");
+    if (const auto all = gone.definitions.size(); all != 0) {
+        const bool one = all == 1;
+        out = core::counted(all, "definition") +
+              (unclear == all ? " may be gone"
+               : one          ? " is gone"
+                              : " are gone") +
+              (unclear == 0 || unclear == all ? ""
+                                              : " (" + std::to_string(unclear) + " perhaps not)");
+        out += written != 0 ? ", " + (one ? "" : std::to_string(written) + " of them ") +
+                                  "still written in " + core::counted(files.size(), "file")
+                            : ", and no use of " + std::string(one ? "it" : "them") + " was found" +
+                                  (gone.cut ? " in the files that there was time for" : "");
     }
-    if (changed.gone_unread != 0) {
-        out += std::string(out.empty() ? "" : "; ") + "what the diff takes out of " +
-               core::counted(changed.gone_unread, "file") + " was not looked for in time";
-    }
-    return out;
+    const auto unread = gone_unread(gone);
+    return out + (out.empty() || unread.empty() ? "" : "; ") + unread;
 }
 
-void add_gone(const IndexSnapshot& snap, const indexer::DiffSeeds& changed, JsonOut out) {
+std::string gone_unread(const indexer::Gone& gone) {
+    return gone.whole() ? ""
+                        : "what the diff takes out of " + core::counted(gone.unread, "file") +
+                              " was not looked for in time";
+}
+
+void add_gone(const IndexSnapshot& snap, const indexer::Gone& gone, JsonOut out) {
     auto& doc = out.doc;
-    const auto gone = doc.array();
-    for (const GoneDefinition& each : changed.gone) {
+    const auto list = doc.array();
+    for (const GoneDefinition& each : gone.definitions) {
         const auto item = doc.object();
         doc.set(item, "name", doc.string(each.name));
         doc.set(item, "kind", doc.string(each.kind));
         doc.set(item, "path", doc.string(each.path));
         doc.set(item, "line", doc.integer(each.line));
+        doc.set(item, "certain", doc.boolean(each.certain));
         const auto uses = doc.array();
         for (const GoneUse& use : each.uses) {
             const auto place = doc.object();
@@ -111,10 +128,10 @@ void add_gone(const IndexSnapshot& snap, const indexer::DiffSeeds& changed, Json
             doc.push(uses, place);
         }
         doc.set(item, "uses", uses);
-        doc.push(gone, item);
+        doc.push(list, item);
     }
-    doc.set(out.data, "gone", gone);
-    doc.set(out.data, "gone_unread", doc.integer(static_cast<std::int64_t>(changed.gone_unread)));
+    doc.set(out.data, "gone", list);
+    doc.set(out.data, "gone_unread", doc.integer(static_cast<std::int64_t>(gone.unread)));
 }
 
 } // namespace ulsp::render

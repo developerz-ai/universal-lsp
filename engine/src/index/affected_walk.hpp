@@ -23,6 +23,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <string>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -90,14 +91,18 @@ public:
     /// Whether something of another file uses the file.
     bool left(std::uint32_t file) const { return left_[file]; }
 
-    /// Whether a place outside the changed `file`, reached or not, may use a member of it.
-    bool leaves(std::uint32_t file) const;
+    /// Whether a place outside the changed `file`, reached or not, may use a member of it. nullopt:
+    /// none was found, and not every place was looked at.
+    std::optional<bool> leaves(std::uint32_t file) const;
 
     /// Whether more depends on the change, past the depth asked for.
     bool deeper() const noexcept { return deeper_; }
 
     /// The names whose places were not all read (DoubtKind::unread_uses): one of a file says it.
     const std::vector<Doubt>& unread() const noexcept { return unread_names_; }
+
+    /// The files of no index that write the name of something reached (AffectedTests::too_large).
+    const std::set<std::string>& too_large() const noexcept { return too_large_; }
 
     /// Whether `node` is `around`, or in it.
     bool inside(std::uint32_t node, std::uint32_t around) const;
@@ -154,6 +159,7 @@ private:
     std::size_t read_ = 0;           // of those, whose name was looked for
     std::set<std::uint32_t> unread_; // the files with a name whose places were not all read
     std::vector<Doubt> unread_names_;
+    std::set<std::string> too_large_;
     bool deeper_ = false;
 };
 

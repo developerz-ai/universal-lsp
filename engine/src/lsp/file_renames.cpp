@@ -5,9 +5,11 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/edit/move_plan.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/lsp/uri.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/unsaved_documents.hpp"
 #include "lsp/workspace_edit.hpp"
 
 #include <algorithm>
@@ -23,13 +25,26 @@ struct Moves {
     edit::MoveRequest request;
 };
 
+bool is_link(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_symlink(std::filesystem::symlink_status(path, ec));
+}
+
+/// Where the entry at `uri` is: of a symbolic link its own place, for the link moves and what it
+/// leads to stays.
 std::optional<Folders::Hit> located(Service& service, std::string_view uri) {
-    const auto path = uri_to_path(uri);
+    auto path = uri_to_path(uri);
     if (!path) {
         return std::nullopt;
     }
+    if (!path->has_filename()) { // `file:///w/src/`
+        path = path->parent_path();
+    }
     std::error_code ec; // the new place is not there yet, nor may its directory be
-    const auto canonical = std::filesystem::weakly_canonical(*path, ec);
+    const auto canonical =
+        is_link(*path)
+            ? std::filesystem::weakly_canonical(path->parent_path(), ec) / path->filename()
+            : std::filesystem::weakly_canonical(*path, ec);
     return ec ? std::nullopt : service.folders().locate(canonical);
 }
 
@@ -80,6 +95,11 @@ std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context
             at = out.insert(out.end(), {from->folder, {}});
         }
         at->request.moves.push_back({from->relative, to->relative});
+        const auto old = from->folder->root / core::path_from_utf8(from->relative);
+        std::error_code ec;
+        if (is_link(old) && !std::filesystem::is_directory(old, ec)) {
+            at->request.beside.push_back(from->relative); // no index has it, and an import may
+        }
     }
     if (!across.empty()) {
         show(service, Tone::warning,
@@ -91,22 +111,47 @@ std::vector<Moves> moves_of(Service& service, const rpc::RequestContext& context
     return out;
 }
 
-/// `3 imports ...: src/a.ts:1, src/b.ts:4`.
-std::string places_of(const indexer::IndexSnapshot& snap,
-                      const std::vector<edit::OpenImport>& imports, const std::string& what) {
-    return core::counted(imports.size(), "import") + " " + what + ": " +
-           some_of(imports.size(), [&](std::size_t i) {
-               return snap.files()[imports[i].file]->path + ":" + std::to_string(imports[i].line);
-           });
+/// The open documents of `folder` that `snap` has no file of: never saved, deleted, or ignored.
+std::vector<Unsaved> documents_beside(Service& service, const FolderPtr& folder,
+                                      const indexer::IndexSnapshot& snap) {
+    std::vector<Unsaved> out;
+    for (const ViewPtr& view : service.documents().all()) {
+        const auto* language = view->language();
+        if (!view->path() || language == nullptr || !edit::imports_files(language->id()) ||
+            snap.languages().find(language->id()) == nullptr) {
+            continue;
+        }
+        auto hit = service.folders().locate(*view->path());
+        if (hit && hit->folder == folder && !snap.file_index(hit->relative)) {
+            out.push_back({view, std::move(hit->relative), std::nullopt});
+        }
+    }
+    return out;
 }
 
 /// The edits of one folder, added to `edits`.
-void plan_folder(Service& service, Places& places, const Moves& moves, std::vector<Edit>& edits,
+void plan_folder(Service& service, Places& places, Moves& moves, std::vector<Edit>& edits,
                  const std::stop_token& stop) {
     const auto snap = moves.folder->snapshot(stop);
     if (!snap) {
         return;
     }
+    const auto drafts = documents_beside(service, moves.folder, *snap);
+    for (const auto& each : drafts) {
+        moves.request.drafts.push_back({each.relative, &each.view->facts(stop), each.view->text()});
+    }
+    // `3 imports ...: src/a.ts:1, src/b.ts:4`.
+    const auto places_of = [&](const std::vector<edit::OpenImport>& imports,
+                               const std::string& what) {
+        const auto indexed = snap->files().size();
+        return core::counted(imports.size(), "import") + " " + what + ": " +
+               some_of(imports.size(), [&](std::size_t i) {
+                   const std::size_t file = imports[i].file;
+                   return (file < indexed ? snap->files()[file]->path
+                                          : drafts[file - indexed].relative) +
+                          ":" + std::to_string(imports[i].line);
+               });
+    };
     const auto view = [&](std::uint32_t file) {
         auto open = service.documents().find_path(moves.folder->root /
                                                   core::path_from_utf8(snap->files()[file]->path));
@@ -151,7 +196,11 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
                             "ask again");
     }
     for (const auto& file : plan.files) {
-        if (const auto at = text(file.file)) {
+        const auto indexed = snap->files().size();
+        const auto at = file.file < indexed
+                            ? text(file.file)
+                            : std::optional(places.doc(drafts[file.file - indexed].view));
+        if (at) {
             for (const auto& edit : file.edits) {
                 edits.push_back({*at, {edit.begin, edit.end}, edit.text});
             }
@@ -168,11 +217,11 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
     }
     if (!plan.open.empty()) {
         show(service, Tone::warning,
-             places_of(*snap, plan.open, "cannot be followed to where the file goes"));
+             places_of(plan.open, "cannot be followed to where the file goes"));
     }
     if (!plan.may_be.empty()) {
         show(service, Tone::info,
-             places_of(*snap, plan.may_be, "nothing here can place, and may be of what moves"));
+             places_of(plan.may_be, "nothing here can place, and may be of what moves"));
     }
     if (!plan.not_read.empty()) {
         show(service, Tone::info,
@@ -181,6 +230,13 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
                  " not read, and may import what moves: " +
                  some_of(plan.not_read.size(), [&](std::size_t i) {
                      return plan.not_read[i].path + " (" + plan.not_read[i].code + ")";
+                 }));
+    }
+    if (const auto& shut = snap->status().unreadable; shut != nullptr) {
+        show(service, Tone::warning,
+             core::counted(shut->size(), "path") + " cannot be read, and may import what moves: " +
+                 some_of(shut->size(), [&](std::size_t i) {
+                     return (*shut)[i].path + " (" + (*shut)[i].reason + ")";
                  }));
     }
     if (!plan.own.empty()) {
@@ -193,7 +249,7 @@ void plan_folder(Service& service, Places& places, const Moves& moves, std::vect
     }
     if (!plan.ahead.empty()) {
         show(service, Tone::info,
-             places_of(*snap, plan.ahead, "that led nowhere will lead to the moved file"));
+             places_of(plan.ahead, "that led nowhere will lead to the moved file"));
     }
 }
 
@@ -201,7 +257,7 @@ rpc::MutVal will_rename(Service& service, rpc::RequestContext& context) {
     const OpenTexts texts(service.documents());
     Places places(service);
     std::vector<Edit> edits;
-    for (const auto& moves : moves_of(service, context)) {
+    for (auto& moves : moves_of(service, context)) {
         plan_folder(service, places, moves, edits, context.stop());
     }
     return edits.empty() ? context.out().null()

@@ -4,6 +4,7 @@
 #define ULSP_ENGINE_SRC_EDIT_FILE_NAMES_POSIX_HPP
 
 #if !defined(_WIN32)
+#include "engine/core/beneath.hpp"
 #include "engine/core/handles.hpp"
 #include "staged_swap.hpp"
 
@@ -52,7 +53,74 @@ inline bool runs(long process) {
     return ::kill(static_cast<pid_t>(process), 0) == 0 || errno == EPERM;
 }
 
+/// The directory `dir`, reached from `root` by directories alone, whatever took the place of one of
+/// them since it was looked at: what is done by this handle is done there and nowhere else. Where
+/// `root` is empty, `dir` as the path has it. Empty, with errno set: it cannot be entered so.
+inline core::UniqueFd open_dir(const fs::path& root, const fs::path& dir) {
+    constexpr int flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC;
+    if (root.empty()) {
+        return core::UniqueFd(::open(dir.c_str(), flags));
+    }
+    const core::UniqueFd top(::open(root.c_str(), flags));
+    return top.valid() ? core::open_beneath(top.get(), dir.lexically_relative(root), flags)
+                       : core::UniqueFd();
+}
+
+/// The same, or IoError.
+inline core::UniqueFd enter_dir(const fs::path& root, const fs::path& dir) {
+    auto opened = open_dir(root, dir);
+    if (!opened.valid()) {
+        cannot("enter", dir, errno, way_fix);
+    }
+    return opened;
+}
+
+/// Makes the directory `path`. std::errc::file_exists: something has the name.
+inline std::error_code make_dir(const fs::path& root, const fs::path& path) {
+    const auto in = open_dir(root, path.parent_path());
+    if (!in.valid() ||
+        ::mkdirat(in.get(), path.filename().c_str(), S_IRWXU | S_IRWXG | S_IRWXO) != 0) {
+        return {errno, std::system_category()};
+    }
+    return {};
+}
+
+/// Removes the directory `path` if nothing is in it.
+inline std::error_code remove_dir(const fs::path& root, const fs::path& path) {
+    const auto in = open_dir(root, path.parent_path());
+    if (!in.valid() || ::unlinkat(in.get(), path.filename().c_str(), AT_REMOVEDIR) != 0) {
+        return {errno, std::system_category()};
+    }
+    return {};
+}
+
+inline std::error_code set_mode(const fs::path& root, const fs::path& dir, fs::perms mode) {
+    const auto opened = open_dir(root, dir);
+    if (!opened.valid() || ::fchmod(opened.get(), static_cast<mode_t>(mode)) != 0) {
+        return {errno, std::system_category()};
+    }
+    return {};
+}
+
+/// Whether a call was refused because this file can have no second name here.
+inline bool is_no_link(int error) {
+    switch (error) {
+    case EPERM:
+    case EMLINK:
+    case ENOSYS:
+    case ENOTSUP:
+#if EOPNOTSUPP != ENOTSUP
+    case EOPNOTSUPP:
+#endif
+        return true;
+    default:
+        return false;
+    }
+}
+
 /// Moves an entry to where nothing may be; each path is relative to the directory before it.
+/// std::errc::not_supported: that cannot be done here for certain, and nothing was. A look and a
+/// plain rename would take whatever comes between the two.
 inline std::error_code move_new(int from, const char* old_name, int to, const char* new_name) {
 #if defined(__linux__)
     int refused =
@@ -69,45 +137,46 @@ inline std::error_code move_new(int from, const char* old_name, int to, const ch
         refused = ::linkat(from, old_name, to, new_name, 0);
         if (refused == 0) {
             ::unlinkat(from, old_name, 0); // two names of one file: the other is what counts
-        } else if (::fstatat(to, new_name, &there, AT_SYMLINK_NOFOLLOW) == 0) {
-            errno = EEXIST;
-        } else { // neither (exFAT on macOS): what comes since that look is replaced
-            refused = ::renameat(from, old_name, to, new_name);
+        } else if (is_no_link(errno)) {    // neither: exFAT on macOS, some mounts
+            const bool taken = ::fstatat(to, new_name, &there, AT_SYMLINK_NOFOLLOW) == 0;
+            errno = taken ? EEXIST : ENOTSUP;
         }
     }
     return refused == 0 ? std::error_code{} : std::error_code{errno, std::system_category()};
 }
 
-inline std::error_code move_new(const fs::path& from, const fs::path& to) {
-    return move_new(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str());
+/// The same for two paths below `root`.
+inline std::error_code move_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    const auto old_dir = open_dir(root, from.parent_path());
+    if (!old_dir.valid()) {
+        return {errno, std::system_category()};
+    }
+    const auto new_dir = open_dir(root, to.parent_path());
+    if (!new_dir.valid()) {
+        return {errno, std::system_category()};
+    }
+    return move_new(old_dir.get(), from.filename().c_str(), new_dir.get(), to.filename().c_str());
 }
 
-/// Gives the file at `from` the name `to` as well. Throws IoError where no other way is better.
-inline Link link_new(const fs::path& from, const fs::path& to) {
-    if (::linkat(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), 0) == 0) {
+/// Gives the file at `from` the name `to` as well, both below `root`. Throws IoError where no other
+/// way is better.
+inline Link link_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    const auto old_dir = enter_dir(root, from.parent_path());
+    const auto new_dir = enter_dir(root, to.parent_path());
+    if (::linkat(old_dir.get(), from.filename().c_str(), new_dir.get(), to.filename().c_str(), 0) ==
+        0) {
         return Link::made;
     }
-    switch (errno) {
-    case EEXIST:
+    if (errno == EEXIST) {
         return Link::taken;
-    case EXDEV:
-        return Link::across;
-    case EPERM:
-    case EMLINK:
-    case ENOSYS:
-    case ENOTSUP:
-#if EOPNOTSUPP != ENOTSUP
-    case EOPNOTSUPP:
-#endif
-        return Link::none;
-    default:
-        cannot("create", to, errno, space_fix);
     }
-}
-
-/// Why the file at `path` could not be renamed: here a process that has it open is in nobody's way.
-inline std::error_code rename_refused(const fs::path& /*path*/) {
-    return {};
+    if (errno == EXDEV) {
+        return Link::across;
+    }
+    if (is_no_link(errno)) {
+        return Link::none;
+    }
+    cannot("create", to, errno, space_fix);
 }
 
 /// Brings the names in `directory` to the disk.

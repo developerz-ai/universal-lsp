@@ -21,6 +21,17 @@ bool first_of(TSNode parent, TSNode node) {
     return ts_node_start_byte(parent) == ts_node_start_byte(node);
 }
 
+/// What the grammar calls the next thing that `step` comes to from `node`, past the comments.
+template <class Step>
+std::string_view beside(TSNode node, Step step) {
+    for (node = step(node); !ts_node_is_null(node); node = step(node)) {
+        if (const auto type = type_of(node); type != "comment") {
+            return type;
+        }
+    }
+    return {};
+}
+
 /// `Level` of `new Till { Level = 1 }`, `new() { Level = 1 }`, `till with { Level = 1 }`, and of an
 /// object that is of no type: `new { Level = 1 }`, `new { Level }`.
 std::optional<NamePlace> in_braces(std::string_view text, TSNode name) {
@@ -30,8 +41,9 @@ std::optional<NamePlace> in_braces(std::string_view text, TSNode name) {
         return NamePlace{Kind::key, {}, false};
     }
     if (above == "anonymous_object_creation_expression") {
-        return projected(text, name) ? std::nullopt
-                                     : std::optional(NamePlace{Kind::other_name, {}, false});
+        return beside(name, ts_node_next_sibling) == "="
+                   ? std::optional(NamePlace{Kind::other_name, {}, false})
+                   : std::nullopt;
     }
     const TSNode braces = parent_of(parent);
     if (above != "assignment_expression" || !first_of(parent, name) ||
@@ -70,6 +82,22 @@ std::optional<NamePlace> named_in_a_clause(std::string_view text, TSNode name,
                                 : std::nullopt;
 }
 
+bool may_be_shorthand(std::string_view text, std::uint32_t begin, std::size_t length) {
+    constexpr std::string_view space = " \t\r\n";
+    const auto before =
+        begin == 0 ? std::string_view::npos : text.find_last_not_of(space, begin - 1);
+    const auto after = text.find_first_not_of(space, begin + length);
+    if (before == std::string_view::npos || after == std::string_view::npos) {
+        return false;
+    }
+    const auto code = text.substr(0, before + 1);
+    const bool below = text.substr(before, begin - before).find('\n') != std::string_view::npos;
+    const auto line = below ? code.substr(code.rfind('\n') + 1) : std::string_view{}; // npos + 1
+    const bool opens = code.back() == '{' || code.back() == ',' || code.ends_with("*/") ||
+                       line.find("//") != std::string_view::npos;
+    return opens && std::string_view("},=/").find(text[after]) != std::string_view::npos;
+}
+
 std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
                                            std::string_view language) {
     if (language == "rust") {
@@ -93,12 +121,9 @@ std::optional<std::string_view> given_bare(std::string_view text, TSNode name,
     return std::nullopt;
 }
 
-bool projected(std::string_view text, TSNode name) {
-    if (type_of(parent_of(name)) != "anonymous_object_creation_expression") {
-        return false;
-    }
-    const auto after = text.find_first_not_of(" \t\r\n", ts_node_end_byte(name));
-    return after == std::string_view::npos || text[after] != '=';
+bool projected(TSNode name) {
+    return type_of(parent_of(name)) == "anonymous_object_creation_expression" &&
+           beside(name, ts_node_next_sibling) != "=" && beside(name, ts_node_prev_sibling) != "=";
 }
 
 } // namespace ulsp::indexer

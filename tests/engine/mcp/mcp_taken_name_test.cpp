@@ -1,5 +1,6 @@
 // A rename to a name that something else has where it is written: `fetch(fetch)` calls the
-// parameter from then on, and the program says so when it runs, if at all.
+// parameter from then on, and the program says so when it runs, if at all. So it is not written,
+// unless a line of `keep` says that this is meant.
 #include "../core/looked_at_clock.hpp"
 #include "mcp_fixture.hpp"
 
@@ -20,7 +21,8 @@ struct Taken {
     std::string test;
     std::string made;
     std::map<std::string, std::string> files;
-    std::vector<std::string> told; // `path:line  code`, by path
+    std::vector<std::string> told;     // what stops it: `path:line  code`, by path
+    std::vector<std::string> beside{}; // what may stand beside it, and stops nothing
 };
 
 std::ostream& operator<<(std::ostream& out, const Taken& c) {
@@ -77,8 +79,102 @@ const std::vector<Taken>& cases() {
          {{"Till.java", "class Till {\n    int load;\n    Till(int fetch) {\n"
                         "        load = fetch;\n    }\n}\n"}},
          {"Till.java:3  Till(int fetch) {"}},
+        {"ParameterThatIsCalledKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(fetch: () -> Int): Int {\n    return load()\n}\n"}},
+         {"main.kt:1  fun go(fetch: () -> Int): Int {"}},
+        {"LocalThatIsCalledKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = { 3 }\n    return load()\n}\n"}},
+         {"main.kt:2  val fetch = { 3 }"}},
+        {"NameOfTheBrowserTypeScript",
+         "a.ts",
+         {{"a.ts", kScript},
+          {"main.ts", "import { load } from './a';\nload(1);\nfetch('/till');\n"}},
+         {"main.ts:3  fetch('/till');"}},
+        {"NameOfNobodyKnowsWherePython",
+         "a.py",
+         {{"a.py", "from tools import *\n\n\n" + kPython + "\n\nfetch(1)\n"}},
+         {"a.py:8  fetch(1)"}},
+        {"NearerThanWhoUsesTheOtherTypeScript",
+         "a.ts",
+         {{"a.ts", "export function fetch(x: number) { return x; }\n"
+                   "export function go() {\n  function load(x: number) { return x; }\n"
+                   "  return load(1) + fetch(2);\n}\n"}},
+         {"a.ts:1  export function fetch(x: number) { return x; }"}},
+        {"MethodOfTheClassPython",
+         "a.py",
+         {{"a.py", "class Till:\n    def load(self):\n        return 1\n\n"
+                   "    def fetch(self):\n        return 2\n"}},
+         {"a.py:5  method Till.fetch"}},
+        {"MethodOfTheObjectTypeScript",
+         "a.ts",
+         {{"a.ts", "export const kit = {\n  load() { return 1; },\n  low: [{}],\n"
+                   "  fetch() { return 2; },\n};\n"}},
+         {"a.ts:4  fetch() { return 2; },"}},
+        {"MethodAbovePython",
+         "a.py",
+         {{"a.py", "from b import Base\n\n\nclass Till(Base):\n    def load(self):\n"
+                   "        return 1\n"},
+          {"b.py", "class Base:\n    def fetch(self):\n        return 2\n"}},
+         {"b.py:2  method Base.fetch, which this one would override"}},
+        {"MethodBelowPython",
+         "a.py",
+         {{"a.py", "class Till:\n    def load(self):\n        return 1\n"},
+          {"b.py", "from a import Till\n\n\nclass Low(Till):\n    def fetch(self):\n"
+                   "        return 2\n"}},
+         {"b.py:5  method Low.fetch, which would override this one"}},
+        {"FunctionOfThePackageGo",
+         "till/a.go",
+         {{"till/a.go", "package till\n\nfunc load() int { return 1 }\n"},
+          {"till/b.go", "package till\n\nfunc fetch() int { return 2 }\n"}},
+         {"till/b.go:3  function fetch"}},
+        // What each takes tells them apart, or may.
+        {"OverloadJava",
+         "Till.java",
+         {{"Till.java", "class Till {\n    int load(int a) { return a; }\n"
+                        "    int fetch() { return 2; }\n}\n"}},
+         {},
+         {"Till.java:3  method Till.fetch"}},
+        // An object has no name of its own: whether two methods are of one is read off the
+        // brackets.
+        {"MethodOfAnotherObjectTypeScript",
+         "a.ts",
+         {{"a.ts", "export default {\n  methods: { load() { return 1; } },\n"
+                   "  computed: { fetch() { return 2; } },\n};\n"}},
+         {},
+         {"a.ts:3  method fetch"}},
+        {"LocalOfATypeThatNobodyKnowsKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(): Int {\n    val fetch = made()\n    return load()\n}\n"}},
+         {},
+         {"main.kt:2  val fetch = made()"}},
         // Counter-examples: nothing of that name is in sight there, or it is a name of another
         // kind.
+        {"ParameterThatIsNotCalledKotlin",
+         "a.kt",
+         {{"a.kt", "fun load(): Int = 1\n"},
+          {"main.kt", "fun go(fetch: Int): Int {\n    return load() + fetch\n}\n"}},
+         {}},
+        {"NearerThanAnotherTypeScript",
+         "a.ts",
+         {{"a.ts", "export function fetch(x: number) { return x; }\n"
+                   "export function go() {\n  function load(x: number) { return x; }\n"
+                   "  return load(1);\n}\n"}},
+         {}},
+        {"PrivateMethodAboveJava",
+         "Till.java",
+         {{"Till.java", "class Till extends Base {\n    int load() { return 1; }\n}\n"},
+          {"Base.java", "class Base {\n    private int fetch() { return 2; }\n}\n"}},
+         {}},
+        {"FunctionOfAnotherPackageGo",
+         "till/a.go",
+         {{"till/a.go", "package till\n\nfunc load() int { return 1 }\n"},
+          {"bank/b.go", "package bank\n\nfunc fetch() int { return 2 }\n"}},
+         {}},
         {"VariableOfAnotherFunctionPython",
          "a.py",
          {{"a.py", kPython},
@@ -121,33 +217,110 @@ const std::vector<Taken>& cases() {
     return kCases;
 }
 
-class EngineMcpTakenName : public McpFixture, public ::testing::WithParamInterface<Taken> {};
+const std::string kTaken = "`fetch` is something else there too";
 
-TEST_P(EngineMcpTakenName, IsToldInEachFileThatIsGivenIt) {
-    const Taken& c = GetParam();
-    for (const auto& [path, text] : c.files) {
-        spit(repo() / path, text);
+/// The list of an answer that says `how` they are.
+std::string listed(const std::string& how, const std::vector<std::string>& lines) {
+    std::string out = kTaken + how + " (" + std::to_string(lines.size()) + "):\n";
+    for (const auto& line : lines) {
+        out += "- " + line + "\n";
     }
-    start();
-    const auto done =
-        call("rename", R"({"handle":")" + c.made + R"(:load","new_name":"fetch","apply":true})")
+    return out;
+}
+
+class EngineMcpTakenName : public McpFixture, public ::testing::WithParamInterface<Taken> {
+protected:
+    std::string rename(const std::string& more) {
+        return call("rename", R"({"handle":")" + GetParam().made + R"(:load","new_name":"fetch")" +
+                                  more + "}")
             .text;
-    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
-    const std::string title =
-        "`fetch` is something else there too, and one of them hides the other";
+    }
+
+    void serve() {
+        for (const auto& [path, text] : GetParam().files) {
+            spit(repo() / path, text);
+        }
+        start();
+    }
+
+    /// Nothing was written.
+    void untouched() const {
+        for (const auto& [path, text] : GetParam().files) {
+            EXPECT_EQ(slurp(repo() / path), text);
+        }
+    }
+};
+
+TEST_P(EngineMcpTakenName, StopsWhatWouldMeanSomethingElse) {
+    const Taken& c = GetParam();
+    serve();
+    const auto done = rename(R"(,"apply":true)");
     if (c.told.empty()) {
-        EXPECT_EQ(done.find(title), std::string::npos) << done;
+        EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+        const auto list = listed(", and may stand beside it", c.beside);
+        EXPECT_EQ(done.find(c.beside.empty() ? kTaken : list) == std::string::npos,
+                  c.beside.empty())
+            << list << "\n in\n"
+            << done;
         return;
     }
-    std::string list = title + " (" + std::to_string(c.told.size()) + "):\n";
-    for (const auto& line : c.told) {
-        list += "- " + line + "\n";
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("`fetch` is something else at " + std::to_string(c.told.size()) + " place"),
+              std::string::npos)
+        << done;
+    const auto list = listed(", and one of them hides the other", c.told);
+    EXPECT_NE(done.find(list), std::string::npos) << list << "\n in\n" << done;
+    EXPECT_EQ(done.find("\nnext: "), std::string::npos) << "no call gets past it\n" << done;
+    untouched();
+}
+
+// A guess that is allowed says nothing of it, nor does a file that is kept. Its line does.
+TEST_P(EngineMcpTakenName, PassesOnlyWhereTheCallerNamesIt) {
+    const Taken& c = GetParam();
+    if (c.told.empty()) {
+        return;
     }
+    serve();
+    const auto guess = rename(R"(,"apply":true,"allow_heuristic":true)");
+    EXPECT_TRUE(guess.starts_with("status: refused\n")) << guess;
+    untouched();
+    std::string places;
+    for (const auto& line : c.told) {
+        places += (places.empty() ? "\"" : ",\"") + line.substr(0, line.find(' ')) + '"';
+    }
+    const auto done = rename(R"(,"apply":true,"keep":[)" + places + "]");
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+    const auto list = listed(", as keep says that it may be", c.told);
     EXPECT_NE(done.find(list), std::string::npos) << list << "\n in\n" << done;
 }
 
 INSTANTIATE_TEST_SUITE_P(Each, EngineMcpTakenName, ::testing::ValuesIn(cases()),
                          [](const auto& made) { return made.param.test; });
+
+class EngineMcpTakenByAnImport : public McpFixture {};
+
+// Both names stand in one statement, and in the file that hands both on.
+TEST_F(EngineMcpTakenByAnImport, IsToldWhereOneStatementTakesBoth) {
+    const std::map<std::string, std::string> files{
+        {"a.ts", kScript},
+        {"b.ts", "export function fetch(x: number) { return x; }\n"},
+        {"api.ts", "export { load } from './a';\nexport { fetch } from './b';\n"},
+        {"main.ts", "import { load, fetch } from './api';\nconsole.log(load(1), fetch(1));\n"}};
+    for (const auto& [path, text] : files) {
+        spit(repo() / path, text);
+    }
+    start();
+    const auto done =
+        call("rename", R"({"handle":"a.ts:load","new_name":"fetch","apply":true})").text;
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    const auto list = listed(", and one of them hides the other",
+                             {"api.ts:2  export { fetch } from './b';",
+                              "main.ts:1  import { load, fetch } from './api';"});
+    EXPECT_NE(done.find(list), std::string::npos) << list << "\n in\n" << done;
+    for (const auto& [path, text] : files) {
+        EXPECT_EQ(slurp(repo() / path), text);
+    }
+}
 
 class EngineMcpTakenByAMember : public McpFixture {};
 
@@ -187,7 +360,7 @@ TEST_F(EngineMcpTakenLate, IsToldOfTheFilesThatWereNotRead) {
         const auto answer = call("rename", ask).text;
         stepping_.step = 1;
         if (!answer.starts_with("status: preview\n") ||
-            answer.find("apply is refused") != std::string::npos) {
+            answer.find("the search for") != std::string::npos) {
             break; // the search itself was cut, and says that
         }
         const bool unread = answer.find("of its own, in time or since it changed (1 file):\n"

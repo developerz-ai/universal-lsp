@@ -269,12 +269,16 @@
   (simple_identifier) @definition.implicit)
   (#eq? @_operator "operator"))
 
-; What starts a program: `fun main()` outside every class, and one that is Java's `static main`.
+; What starts a program: a `main` outside every class that takes nothing, an `Array<String>` or
+; `vararg args: String`, `suspend` or not; and one that is Java's `static main`, which takes the same.
 (source_file
-  (function_declaration "fun" . (simple_identifier) @definition.implicit)
-  (#eq? @definition.implicit "main"))
+  (function_declaration "fun" . (simple_identifier) @definition.implicit .
+    (function_value_parameters) @_takes)
+  (#eq? @definition.implicit "main")
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<[^,>]*String>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))
 ((function_declaration
   (modifiers (annotation (user_type (type_identifier) @_static)))
-  "fun" . (simple_identifier) @definition.implicit)
+  "fun" . (simple_identifier) @definition.implicit . (function_value_parameters) @_takes)
   (#eq? @_static "JvmStatic")
-  (#eq? @definition.implicit "main"))
+  (#eq? @definition.implicit "main")
+  (#match? @_takes "^\\(\\s*(\\w+\\s*:\\s*([\\w.]+\\.)?Array<[^,>]*String>[^,]*,?|vararg\\s+\\w+\\s*:\\s*([\\w.]+\\.)?String,?)?\\s*\\)$"))

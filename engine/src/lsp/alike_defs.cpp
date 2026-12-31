@@ -276,12 +276,15 @@ Fit in_one_type(const Def& a, const Def& b) {
         return fixed(a) == fixed(b) ? Fit::same : Fit::another;
     }
     if (indexer::overloads(language)) {
-        if (parameters_alike(a, b) == Fit::same) {
+        const auto alike = parameters_alike(a, b);
+        if (alike == Fit::same) {
             return Fit::same;
         }
         // Where the facts have no parameters, a function typed above another of its name has the
         // place of that one (def_like): which of the two is the one that was indexed nobody tells.
-        const bool told = told_by_what_it_takes(*a.facts, a.def);
+        // C++ and Scala: they have how many it takes, and one type may be written in two ways.
+        const bool told = !a.facts->called_with(a.def).empty() ||
+                          (alike == Fit::another && told_by_what_it_takes(*a.facts, a.def));
         return told || a.symbol.view != b.symbol.view ? Fit::another : Fit::perhaps;
     }
     return a.facts->arguments_of(a.def) == b.facts->arguments_of(b.def) ? Fit::perhaps

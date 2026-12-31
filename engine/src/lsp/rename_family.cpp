@@ -1,5 +1,6 @@
 #include "lsp/rename_family.hpp"
 
+#include "analysis/extract/vocabulary.hpp"
 #include "engine/index/queries.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/typed_kin.hpp"
@@ -34,6 +35,29 @@ indexer::NameFamily family_of(Service& service, const Symbol& symbol, const std:
                "declares it");
     }
     return family;
+}
+
+/// Whether `symbol`, which only its document has, says there that it is another's: by the word
+/// `override`, in Rust by the trait of its `impl`.
+bool says_it_overrides(const Symbol& symbol, const std::stop_token& stop) {
+    const auto& facts = symbol.view->facts(stop);
+    return (facts.defs.modifiers[symbol.def] & analysis::extract::modifier::override_) != 0 ||
+           (facts.language == "rust" && !facts.receiver_of(symbol.def).empty() &&
+            analysis::extract::callable(facts.defs.kind[symbol.def]));
+}
+
+/// While each of `typed`, all there is of a symbol, says that it overrides one, and nobody knows
+/// which: `public override string ToString()` of C# is run by that name.
+void refuse_unknown_base(const std::vector<Symbol>& typed, const std::stop_token& stop) {
+    const auto overrides = [&](const Symbol& each) {
+        return each.view && each.def != kNone && says_it_overrides(each, stop);
+    };
+    if (!typed.empty() && std::ranges::all_of(typed, overrides)) {
+        refuse("rename of `" + typed.front().name +
+                   "` refused: it overrides a method of a base that is not indexed; nothing was "
+                   "changed",
+               "keep the name, or edit it by hand if no library declares it");
+    }
 }
 
 } // namespace
@@ -86,6 +110,9 @@ RenameFamily rename_family(Service& service, const Symbol& symbol, const std::st
                                      name_scan(service, out.symbol, 0, stop));
         }
         if (!more) {
+            if (out.symbol.row == kNoRow) {
+                refuse_unknown_base(out.typed, stop);
+            }
             return out;
         }
     }

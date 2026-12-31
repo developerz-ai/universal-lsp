@@ -164,6 +164,26 @@ TEST_F(LspShortAttribute, IsNamedWholeWhereItsNewShortNameIsTaken) {
     EXPECT_EQ(written("MarkAttribute"), std::set<std::string>{"MarkAttribute"});
 }
 
+// The index was not asked for a type of the short name where it has not the one that is renamed.
+TEST_F(LspShortAttribute, OfATypeThatWasNeverSavedIsNamedWholeWhereItsNewShortNameIsTaken) {
+    spit(repo() / "Mark.cs", "using System;\nnamespace Shop;\npublic class Mark : Attribute { }\n");
+    settle_index();
+    const auto tally = uri("Tally.cs");
+    open(tally,
+         "using System;\nnamespace Shop;\npublic class TallyAttribute : Attribute { }\n"
+         "class New {\n  [Tally] void A() { }\n}\n",
+         "csharp");
+    std::string params = at(tally, 2, 13);
+    params.pop_back();
+    const auto reply = request("textDocument/rename", params + R"(,"newName":"MarkAttribute"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    const auto edits = reply.result().require("changes").require(tally).elements();
+    EXPECT_EQ(edits.size(), 2U) << dump(reply);
+    for (const auto& edit : edits) {
+        EXPECT_EQ(edit.require("newText").as_string(), "MarkAttribute") << dump(reply);
+    }
+}
+
 // Any edit in a file that has one stopped the rename.
 TEST_F(LspShortAttribute, IsRenamedWhereItStandsInATextThatWasEdited) {
     open(uri("Audit.cs"), kAudit, "csharp");

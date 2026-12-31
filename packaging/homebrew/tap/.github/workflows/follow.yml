@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: The formula of the newest release, once its checksums are proven
+      - name: The formula of the newest release, once its signature is proven
         env:
           GH_TOKEN: ${{ github.token }}
           FROM: developerz-ai/universal-lsp
@@ -56,15 +56,10 @@ jobs:
             echo "::error::the signature of ${tag} is of '${signed}'"
             exit 1
           fi
-          # Every archive in the formula is one of this release, under its signed sum.
-          url="https://github.com/${FROM}/releases/download/${tag}/"
-          awk -v url="$url" '
-            { gsub(/"/, "", $2) }
-            $1 == "url" { file = index($2, url) == 1 ? substr($2, length(url) + 1) : "not of this release: " $2 }
-            $1 == "sha256" { print $2 "  " file; file = "a sum of no archive" }
-          ' release/ulsp.rb > named
-          if [ ! -s named ] || grep -vxFf release/SHA256SUMS named; then
-            echo "::error::the formula of ${tag} names what its signed SHA256SUMS does not have"
+          # The formula is a program that brew runs, so all of it has to be what was signed, and not
+          # only the sums of the archives in it. Those of a release before 1.7.0 were not.
+          if ! (cd release && grep -E '^[0-9a-f]{64} [ *]ulsp\.rb$' SHA256SUMS | sha256sum --check --strict); then
+            echo "::error::the formula of ${tag} is not the one in its signed SHA256SUMS"
             exit 1
           fi
 

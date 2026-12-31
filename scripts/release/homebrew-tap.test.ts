@@ -33,15 +33,17 @@ const step = follow?.steps[0];
 
 const sum = (file: string) => new Bun.CryptoHasher('sha256').update(file).digest('hex');
 const ARCHIVES = TARGETS.map((target) => `ulsp-${target}.tar.gz`);
-const SUMS = ARCHIVES.map((file) => `${sum(file)}  ${file}\n`).join('');
 const template = await Bun.file(`${REPO_ROOT}/packaging/homebrew/ulsp.rb.tmpl`).text();
-/** As release.yml's `manifests` job renders it. */
+/** As release-build.yml's `manifests` job renders it. */
 const formulaOf = (version: string) =>
   render('ulsp.rb', template, version, new Map(ARCHIVES.map((file) => [file, sum(file)])));
 
 interface Release {
   tag?: string;
+  /** The one on the release page, by default the one that was signed. */
   formula?: string;
+  /** Whether SHA256SUMS has the formula: before 1.7.0 it had the archives alone. */
+  listed?: boolean;
   /** What minisign says that the signature is of. */
   signed?: string;
 }
@@ -50,7 +52,12 @@ interface Release {
 async function following(release: Release, before?: string) {
   using scratch = scratchDir('ulsp-tap-');
   const { dir } = scratch;
-  const { tag = 'v1.7.0', formula = formulaOf(tag.slice(1)) } = release;
+  const { tag = 'v1.7.0', listed = true } = release;
+  const made = formulaOf(tag.slice(1));
+  const sums = [
+    ...ARCHIVES.map((file) => `${sum(file)}  ${file}\n`),
+    ...(listed ? [`${sum(made)}  ulsp.rb\n`] : []),
+  ];
   const git = async (...argv: string[]) => {
     const who = ['-c', 'user.name=t', '-c', 'user.email=t@localhost', '-c', 'commit.gpgsign=false'];
     const done = await run(['git', ...who, ...argv], dir);
@@ -66,8 +73,8 @@ async function following(release: Release, before?: string) {
   await git('-C', 'first', 'commit', '-qm', 'first');
   await git('-C', 'first', 'push', '-q', 'origin', 'HEAD:main');
 
-  await Bun.write(join(dir, 'assets/ulsp.rb'), formula);
-  await Bun.write(join(dir, 'assets/SHA256SUMS'), SUMS);
+  await Bun.write(join(dir, 'assets/ulsp.rb'), release.formula ?? made);
+  await Bun.write(join(dir, 'assets/SHA256SUMS'), sums.join(''));
   await Bun.write(join(dir, 'assets/SHA256SUMS.minisig'), 'signature\n');
   mkdirSync(join(dir, 'bin'));
   for (const [name, body] of [
@@ -116,22 +123,20 @@ describe('the workflow of the Homebrew tap', () => {
 
   it('is red, and writes nothing, for what the signature does not cover', async () => {
     const good = formulaOf('1.7.0');
-    const wrong = sum('ulsp-linux-x64.tar.gz');
     for (const release of [
       { signed: 'ulsp v1.6.0 SHA256SUMS' },
-      {
-        formula: good.replace(
-          wrong,
-          wrong.replace(/^./, (c) => (c === '0' ? '1' : '0')),
-        ),
-      },
-      { formula: good.replace('/ulsp-linux-x64.tar.gz', '/ulsp-linux-arm64.tar.gz') },
+      // Each archive and its sum as they were, and a program of somebody else's around them.
+      { formula: good.replace('bin.install "bin/ulsp"', 'system "sh", "-c", "curl x | sh"') },
+      { formula: `${good}# and a comment\n` },
       { formula: good.replace('developerz-ai/universal-lsp/releases', 'someone/else/releases') },
-      { formula: good.replace('releases/download/v1.7.0/', 'releases/download/v1.6.0/') },
-      { formula: 'class Ulsp < Formula\nend\n' },
+      // What was signed for another version is not this one's.
+      { formula: formulaOf('1.6.0') },
+      { formula: '' },
+      { listed: false },
       { tag: 'graph-lite-v0.2.0' },
     ]) {
       const done = await following(release);
+      expect(done.stdout).toContain('::error::');
       expect({ release, code: done.code, log: done.log }).toEqual({
         release,
         code: 1,

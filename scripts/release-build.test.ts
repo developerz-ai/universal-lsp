@@ -72,12 +72,14 @@ describe('release-build.yml', () => {
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
     // The profile of the compiler, and what asks whether it fits, inside the build of each system.
-    // And what image.ts reads, and what keeps the exceptions of the Windows binary whole.
+    // And what image.ts reads, what keeps the exceptions of the Windows binary whole, and the
+    // templates of the manifests: of the tap's directory the release reads nothing.
     const read =
       '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
       'cmake/profiles/** scripts/release/profile-fit.ts ' +
       'cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
-      'scripts/lib/windows-throws.ts scripts/release/thread-stack.ts';
+      'scripts/lib/windows-throws.ts scripts/release/thread-stack.ts ' +
+      'packaging/homebrew/ulsp.rb.tmpl packaging/mcp/** packaging/scoop/** packaging/winget/**';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );
@@ -172,6 +174,20 @@ describe('release-build.yml', () => {
     expect([jobs.install?.needs].flat().sort()).toEqual(
       ['linux', 'native', 'windows-zip', 'linux-packages'].sort(),
     );
+  });
+
+  it('makes the manifests of the very archives, among the files that are signed', () => {
+    const { needs, if: when, steps = [] } = jobs.manifests ?? {};
+    // Skipped with them, where the recipe was rehearsed.
+    expect({ needs, when }).toEqual({ needs: ['linux', 'native', 'windows-zip'], when: undefined });
+    // `sign` takes what is called so, and `publish` nothing else.
+    expect(steps.at(-1)?.with?.name).toBe('dist-manifests');
+    const [archives] = steps.flatMap((step) => step.with?.pattern ?? []);
+    const glob = new Bun.Glob(archives ?? '');
+    const taken = ['zip', ...TARGETS].filter((name) =>
+      glob.match(name === 'zip' ? 'dist-windows-x64-zip' : `dist-${name}`),
+    );
+    expect(taken).toEqual(['zip', ...TARGETS.filter((target) => target !== 'windows-x64')]);
   });
 
   it('makes the image of its tarballs on both CPUs, by the script that will publish it', () => {

@@ -291,7 +291,7 @@ bun test scripts/release scripts/readme.test.ts
 gh release download --dir tmp/dry/dist --pattern 'ulsp-*.tar.gz' --pattern SHA256SUMS
 bun run scripts/release/npm.ts --version 1.0.0 --dist tmp/dry/dist --out tmp/dry/npm
 bun run scripts/release/manifests.ts --version 1.0.0 --sums tmp/dry/dist/SHA256SUMS --out tmp/dry/manifests
-grep -h '"version"' tmp/dry/npm/*/package.json tmp/dry/manifests/mcp/server.json   # 1.0.0 only
+grep -h '"version"' tmp/dry/npm/*/package.json tmp/dry/manifests/server.json   # 1.0.0 only
 
 # 4. The binary itself, as release-build.yml's linux job builds and checks it.
 heavy docker buildx build -f docker/release.Dockerfile --output type=local,dest=tmp/dry/out .
@@ -325,7 +325,9 @@ A draft, or a release marked prerelease (a pulled one), is refused. A release pu
 listed stays listed: the registry keeps what was published.
 
 A version the registry already lists with the same entry succeeds. A published version cannot be
-changed: a different entry for it fails.
+changed: a different entry for it fails. The entry names the npm package that our name runs, so it is
+listed only as the release key signed it: `server.json` is in `SHA256SUMS` from 1.7.0 on, and an older
+release is refused.
 
 ## What only the owner can do
 
@@ -334,7 +336,9 @@ done.
 
 1. **Homebrew.** Until then macOS users have the install script and npm. The tap is a repository of its own
    that fetches the formula from our latest release every hour, with the token GitHub gives each of its
-   runs: no key is stored here or there, and none expires. All of it is
+   runs: no key is stored here or there, and none expires. It takes the formula only when it is, byte for
+   byte, the one in the release's signed `SHA256SUMS`: a formula is a program that every `brew install`
+   runs, so right sums in it are not enough. Releases before 1.7.0 did not sign theirs. All of it is
    [`packaging/homebrew/tap/`](../../packaging/homebrew/tap/README.md), tested here
    (`scripts/release/homebrew-tap.test.ts`):
 
@@ -370,19 +374,19 @@ done.
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | `tag`                           | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                                                              | read                       |
 | `verify`                        | waits for CI's required `Aggregate CI` on the tagged commit and those under it, the Rust ground truth and [the deep checks](#the-deep-checks) (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
-| `build`                         | `release-build.yml`, the eight jobs indented here                                                                                                                              | read                       |
+| `build`                         | `release-build.yml`, the nine jobs indented here                                                                                                                               | read                       |
 | · `linux`                       | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                                   | read                       |
 | · `native`                      | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                                     | read                       |
 | · `sbom`                        | CycloneDX from `third_party/manifest.json`                                                                                                                                     | read                       |
 | · `windows-zip`                 | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                               | read                       |
 | · `linux-packages`              | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                        | read                       |
 | · `installers`                  | `install.sh`, `install.ps1` as release assets                                                                                                                                  | read                       |
+| · `manifests`                   | `ulsp.rb`, `ulsp.json`, winget's three and `server.json`, from the templates of `packaging/` and the sums of the archives (`scripts/release/manifests.ts`)                     | read                       |
 | · `image`                       | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                                | read                       |
 | · `install`                     | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                            | read                       |
 | `macos`                         | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                                                         | read                       |
 | `graph-lite`, `graph-lite-deep` | at a graph-lite tag alone: the library's archive, built from what is packed; its fuzzers and thread check ([the deep checks](#the-deep-checks))                                | read                       |
 | `sign`                          | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                      | `id-token`, `attestations` |
-| `manifests`                     | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                                                               | read                       |
 | `notes`                         | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                            | read                       |
 | `publish`                       | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                                    | `contents: write`          |
 | `npm-packages`, `npm`           | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                                | `id-token` (`npm` only)    |
@@ -610,10 +614,10 @@ A system whose compiler ships no profile runtime is taken out of `ULSP_PROFILED_
 | `ulsp-windows-x64.zip`                                              | the same tree as the windows tarball, for Scoop, winget and `install.ps1`     |
 | `ulsp_<ver>_{amd64,arm64}.deb`, `ulsp-<ver>-1.{x86_64,aarch64}.rpm` | `/usr/bin/ulsp`, built by nfpm from the release binary                        |
 | `install.sh`, `install.ps1`                                         | the install scripts ([distribution.md](distribution.md))                      |
+| `ulsp.rb`, `ulsp.json`, `DeveloperzAI.ulsp*.yaml`, `server.json`    | Homebrew, Scoop, winget and MCP registry manifests for this release           |
 | `SHA256SUMS`                                                        | sha256 of every asset above                                                   |
 | `SHA256SUMS.minisig`                                                | minisign signature by the key compiled into `ulsp` (`packaging/minisign.pub`) |
 | `SHA256SUMS.sigstore.json`                                          | cosign bundle: signature, certificate, transparency-log entry                 |
-| `ulsp.rb`, `ulsp.json`, `DeveloperzAI.ulsp*.yaml`, `server.json`    | Homebrew, Scoop, winget and MCP registry manifests for this release           |
 
 The tarball layout is a contract (`scripts/release/package.ts` and its test):
 `tar --strip-components=1` leaves `bin/ulsp`. `licenses/` comes from the build

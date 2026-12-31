@@ -89,7 +89,16 @@ render::Frame about_files(const ToolEnv& env, std::span<const std::uint32_t> fil
                          ? " defines no symbol"
                          : " was not read: " + indexer::why_unread(*snap.files()[files.front()]));
     } else {
-        f.summary = std::to_string(files.size()) + " files, none of which defines a symbol";
+        const auto dark = static_cast<std::size_t>(std::ranges::count_if(
+            files, [&](auto file) { return !indexer::why_unread(*snap.files()[file]).empty(); }));
+        const auto read = files.size() - dark; // of these alone it is known what they define
+        f.summary =
+            std::to_string(files.size()) + " files" +
+            (dark == 0   ? ", none of which defines a symbol"
+             : read == 0 ? ", none of which was read"
+                         : ": " + std::to_string(read) +
+                               (read == 1 ? " defines no symbol, " : " define no symbol, ") +
+                               std::to_string(dark) + (dark == 1 ? " was" : " were") + " not read");
     }
     f.body = std::move(head) + unread;
     std::size_t shown = 0;

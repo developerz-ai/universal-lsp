@@ -1143,7 +1143,8 @@ listed under the first of them. The others say how many there are and under whic
 - 13 of the uncertain uses of `Registration::clear_readiness`: each may mean this one too
 ```
 
-They are in the number of the heading, and a list that is not whole is not referred to.
+They are in the number of the heading, and a list that is not whole is not referred to. Where the
+budget cuts the one that is, the section that names it ends in `cut to the budget` as well.
 
 What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
 `unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that

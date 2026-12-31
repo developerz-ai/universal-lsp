@@ -58,9 +58,9 @@ std::string fit_blast(const std::string& blast, std::size_t room);
 
 /// The sections of call_sites (explore_sites.hpp) within `room` characters: of each its heading and
 /// its last line, and of the places between them those that fit, the first section's first. A
-/// last line that says the list is whole is not left under one that is cut: it says that then.
-/// The symbols whose sections have no room are named at the end. The first section's two lines
-/// are there whatever the room.
+/// last line that says the list is whole is not left under one that is cut, nor under one that
+/// names such a one for some of its places: it says that then. The symbols whose sections have no
+/// room are named at the end. The first section's two lines are there whatever the room.
 std::string fit_uses(const std::string& uses, std::size_t room);
 
 /// The lines of `text` that `room` characters hold, from the top.

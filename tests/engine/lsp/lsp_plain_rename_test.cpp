@@ -41,5 +41,19 @@ TEST_F(LspPlainRename, OfAMethodOfAStructInAHeader) {
     goes_whole("cut");
 }
 
+TEST_F(LspPlainRename, OfAMethodOfRubyToAnotherQuestion) {
+    show({{"lib/till.rb", "class Till\n  def cut?\n    true\n  end\n\n  def go\n"
+                          "    cut? ? 1 : 2\n  end\nend\n\nTill.new.cut?\n"}});
+    const auto [path, line, character] = spot("lib/till.rb", "cut?");
+    const Reply reply = request("textDocument/rename",
+                                R"({"textDocument":{"uri":")" + uri(path) + R"("},"position":)" +
+                                    position(line, character) + R"(,"newName":"free?"})");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited_places(reply), all_of("cut?"));
+    for (const auto& edit : reply.result().require("changes").require(uri(path)).elements()) {
+        EXPECT_EQ(edit.require("newText").as_string(), "free?");
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

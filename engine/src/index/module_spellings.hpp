@@ -36,6 +36,10 @@ struct ModuleSpelling {
 std::optional<bool> module_may_be_called(const IndexSnapshot& snap, analysis::index::Row row,
                                          std::string_view name);
 
+/// `free` of `free?`, where the symbol is called `open?` or `open!`: the methods of Ruby and the
+/// functions of Elixir end so. Any other `new_name` as it is.
+std::string_view less_its_mark(std::string_view old_name, std::string_view new_name);
+
 /// Each place that names the module `node`, of Elixir, or by its name one that stands in it, and
 /// that is not right as it is once it is called `new_name`; its own statement is none. By file,
 /// then offset; none for any other definition. Files are read as they are now, and to their end,

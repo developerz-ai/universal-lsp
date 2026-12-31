@@ -660,6 +660,9 @@ a `defmodule` of its own keeps its name. `apply` is refused, with each place lis
   name;
 - where the new name `is something else there too`: the rule of every language, below.
 
+A method of Ruby and a function of Elixir that ends in `?` or `!` takes a `new_name` with either, or
+with none. One that has none gets none.
+
 A namespace of PHP, C# or Scala is named by its end as well, `Desk\Till` below `use Shop\Desk` and
 `Desk.Till` inside `namespace Shop`, and Clojure's `shop.desk.till` by `[shop.desk [till]]`. No edit
 is made of those: they are listed as another spelling (`engine/src/index/name_modules.cpp`).

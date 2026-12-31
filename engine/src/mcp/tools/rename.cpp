@@ -54,7 +54,8 @@ render::Frame rename(const ToolEnv& env, const detail::RenameParams& p) {
     const auto& t = snap.symbols();
     const std::string old_name(t.name(*row));
     // A module of Elixir is called `Shop.Desk.Till`.
-    if (!indexer::module_may_be_called(snap, *row, p.new_name).value_or(identifier(p.new_name)) ||
+    const bool word = identifier(indexer::less_its_mark(old_name, p.new_name));
+    if (!indexer::module_may_be_called(snap, *row, p.new_name).value_or(word) ||
         p.new_name == old_name) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
                           "pass a valid identifier different from \"" + old_name + "\"");

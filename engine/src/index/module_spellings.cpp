@@ -205,6 +205,13 @@ std::optional<bool> module_may_be_called(const IndexSnapshot& snap, Row row,
                : std::nullopt;
 }
 
+std::string_view less_its_mark(std::string_view old_name, std::string_view new_name) {
+    const auto marked = [](std::string_view name) {
+        return name.size() > 1 && (name.back() == '?' || name.back() == '!');
+    };
+    return new_name.substr(0, new_name.size() - (marked(old_name) && marked(new_name) ? 1U : 0U));
+}
+
 std::vector<ModuleSpelling> module_spellings(const IndexSnapshot& snap, std::uint32_t node,
                                              std::string_view new_name, const NameScan& scan) {
     std::vector<ModuleSpelling> out;

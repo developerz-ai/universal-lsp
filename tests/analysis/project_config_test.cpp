@@ -7,6 +7,8 @@
 
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -146,6 +148,26 @@ TEST(ProjectConfig, AProjectTakesTheFilesItSays) {
         << "of itself";
 }
 
+// `../tsconfig.base.json` is not read, and what the `tsconfig.json` beside it says is of others.
+TEST(ProjectConfig, ATsconfigByAnotherNameIsNotTheOneBesideIt) {
+    const auto app = [](std::string_view extends) {
+        ProjectConfig config("/ws");
+        EXPECT_TRUE(config.set("tsconfig.json", R"({"files": [], "compilerOptions": {
+            "module": "nodenext", "paths": {"@/*": ["./lib/*"]}, "customConditions": ["x"]}})"));
+        EXPECT_TRUE(
+            config.set("app/tsconfig.json", R"({"extends": ")" + std::string(extends) + "\"}"));
+        const auto rules = config.import_rules_for("app/a.ts");
+        return std::tuple{config.one_project("app/a.ts", "app/b.ts"), rules.paths.size(),
+                          rules.conditions.size(), config.takes_whole_paths("app/a.ts")};
+    };
+    const std::tuple said_there{false, std::size_t{1}, std::size_t{1}, true};
+    EXPECT_EQ(app("../tsconfig.json"), said_there);
+    EXPECT_EQ(app("../tsconfig"), said_there);
+    const std::tuple its_own{true, std::size_t{0}, std::size_t{0}, false};
+    EXPECT_EQ(app("../tsconfig.base.json"), its_own);
+    EXPECT_EQ(app("../tsconfig.base"), its_own);
+}
+
 TEST(ProjectConfig, WithoutATsconfigAPackageIsAProject) {
     ProjectConfig config("/ws");
     EXPECT_TRUE(config.one_project("a/x.js", "b/y.js"));
@@ -193,6 +215,24 @@ TEST(ProjectConfig, AHeaderBorrowsEachIncludeDirectoryOnce) {
     EXPECT_EQ(config.include_dirs_for("a.h"), (Dirs{"inc", "lib", "other", "late", "sub/inc"}));
     config.remove("compile_commands.json");
     EXPECT_EQ(config.include_dirs_for("a.h"), (Dirs{"inc", "sub/inc"}));
+}
+
+// An entry may be of a file that is gone, where another one moves to: that one's is meant.
+TEST(ProjectConfig, AFileThatMovesKeepsItsIncludeDirectories) {
+    const auto moved = [](std::string_view from, const std::string& to) {
+        ProjectConfig config("/ws");
+        const auto entry = [](std::string_view file, std::string_view dir) {
+            return R"({"directory": "/ws", "file": ")" + std::string(file) +
+                   R"(", "command": "cc -I)" + std::string(dir) + "\"}";
+        };
+        EXPECT_TRUE(config.set("compile_commands.json",
+                               "[" + entry(from, "inc") + "," + entry(to, "alt") + "]"));
+        config.move_compiled(
+            [&](std::string_view path) { return path == from ? to : std::string(path); });
+        return config.include_dirs_for(to);
+    };
+    EXPECT_EQ(moved("src/a.c", "lib/a.c"), std::vector<std::string>{"inc"});
+    EXPECT_EQ(moved("lib/a.c", "src/a.c"), std::vector<std::string>{"inc"});
 }
 
 // Each is tried for each include: 40 000 of them took a minute for 200 small files.

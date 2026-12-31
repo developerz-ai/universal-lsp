@@ -287,7 +287,10 @@ suite that pins it.
   `jsconfig.json`. `extends` is followed to such a file of another directory, so not to
   `./tsconfig.base.json` or to a package's, and `references` not at all. `paths` that stand there alone
   are unknown, and an import of `@/till` then leads nowhere. A move of the file names such an import
-  and stops ([mcp.md](../engine/mcp.md#moving-a-file)).
+  and stops ([mcp.md](../engine/mcp.md#moving-a-file)). `files`, `include` or `exclude` that stand there
+  alone are taken for unsaid, so the project is all below its `tsconfig.json`: of the 70 configs in
+  four large projects that extend one by another name none extends one that says any. Pinned:
+  `ProjectConfig`.
 - **A type guard makes a guess, it does not narrow.** Behind `if (!desk.hasTill()) return;`, with
   `hasTill(): this is OpenDesk`, behind a call of `isOpen(desk)`, with `d is OpenDesk`, and behind
   `desk instanceof OpenDesk`, `desk.till()` is of `Desk` or of `OpenDesk` where that declares it

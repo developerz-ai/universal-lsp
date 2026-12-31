@@ -41,7 +41,8 @@ struct TsConfig {
     /// `customConditions`, sorted: those of a package's `exports` that this project has met.
     std::vector<std::string> conditions;
     bool has_conditions = false;
-    /// `extends`, workspace-relative; empty when none or outside the workspace.
+    /// `extends`, workspace-relative; empty when none, outside the workspace or of a file by
+    /// another name, `../tsconfig.base.json`, which is not read.
     std::string extends;
     /// `files`, `include` and `exclude`, workspace-relative and without what is outside of it;
     /// nullopt where the file does not say it. The last two are patterns, `src/**/*.ts`.

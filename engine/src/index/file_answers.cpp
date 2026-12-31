@@ -182,6 +182,45 @@ FileAnswers::FileAnswers(const IndexSnapshot& snap, const std::filesystem::path&
     weigh(snap, definitions.size());
 }
 
+namespace {
+
+/// The definition that begins first on each line of `file`, and where: `clerk` of the line
+/// `export default function clerk() {`, whose range begins at `function`.
+struct FirstOnLine {
+    struct Def {
+        Row row = analysis::index::SymbolTable::kNoRow;
+        std::uint32_t begin = 0;
+    };
+
+    std::vector<Def> of;
+
+    FirstOnLine(const IndexSnapshot& snap, std::uint32_t file, std::size_t lines) : of(lines) {
+        const auto& ranges = snap.files()[file]->extracted->surface().defs.range;
+        for (const Row row : snap.rows_of_file(file)) {
+            const auto line = snap.symbols().start_line[row];
+            const auto begin = ranges[snap.row_def(row)].bytes.begin;
+            if (line < lines &&
+                (of[line].row == analysis::index::SymbolTable::kNoRow || begin < of[line].begin)) {
+                of[line] = {row, begin};
+            }
+        }
+    }
+
+    /// The one of `line`, if from `begin` to it there are but words: `export`, `const`.
+    Row behind_words(std::string_view text, std::size_t line, std::uint32_t begin) const {
+        const Def& def = of[line];
+        return def.row != analysis::index::SymbolTable::kNoRow && begin < def.begin &&
+                       def.begin <= text.size() &&
+                       std::ranges::all_of(
+                           text.substr(begin, def.begin - begin),
+                           [](char c) { return c == ' ' || analysis::extract::name_byte(c); })
+                   ? def.row
+                   : analysis::index::SymbolTable::kNoRow;
+    }
+};
+
+} // namespace
+
 std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
                                                  const std::filesystem::path& root,
                                                  std::span<const std::uint32_t> files) {
@@ -218,6 +257,7 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
         const InnermostRows innermost(snap, file);
         const auto prose = record.extracted->prose();
         const std::size_t lines = text.starts.size();
+        const FirstOnLine first(snap, file, lines);
         text.whose.assign(lines, kNoIndex);
         text.above.assign(lines, false);
         // From the end: a comment is of the definition that begins under it. A statement between
@@ -230,8 +270,11 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
                 under = kNoIndex;
                 continue;
             }
-            const auto row = innermost.at(text.starts[line] + static_cast<std::uint32_t>(code))
-                                 .value_or(analysis::index::SymbolTable::kNoRow);
+            const auto begin = text.starts[line] + static_cast<std::uint32_t>(code);
+            auto row = first.behind_words(view, line, begin);
+            if (row == analysis::index::SymbolTable::kNoRow) {
+                row = innermost.at(begin).value_or(analysis::index::SymbolTable::kNoRow);
+            }
             const Row whose = told_as(t, row);
             text.whose[line] = whose;
             if (whose != kNoIndex && t.start_line[whose] == line) {
@@ -239,9 +282,7 @@ std::vector<FileAnswers::Text> FileAnswers::read(const IndexSnapshot& snap,
                 told = line;
             } else if (under == kNoIndex || whose != told_as(t, t.parent[under])) {
                 under = kNoIndex;
-            } else if (const auto what =
-                           over(text.line(line).substr(code),
-                                text.starts[line] + static_cast<std::uint32_t>(code), prose);
+            } else if (const auto what = over(text.line(line).substr(code), begin, prose);
                        what != Over::code) {
                 const auto end = what == Over::attribute ? told : line + 1;
                 std::fill(text.whose.begin() + static_cast<std::ptrdiff_t>(line),

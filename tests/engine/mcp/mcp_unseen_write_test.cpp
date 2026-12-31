@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -243,7 +244,10 @@ TEST_F(EngineMcpUnseenFile, AFileThatGoesAlongIsOfThePlan) {
     unseen("rs/src/till/more.rs", "pub fn more() {}\n");
     const auto refused = answer("rename", module, true);
     EXPECT_TRUE(refused.starts_with("status: refused\n")) << refused;
-    EXPECT_NE(refused.find("the project changed since the preview"), std::string::npos) << refused;
+    EXPECT_NE(refused.find("more than one file has to be renamed with it"), std::string::npos)
+        << refused;
+    EXPECT_TRUE(std::filesystem::exists(repo() / "rs/src/till.rs")) << refused;
+    EXPECT_EQ(slurp(repo() / "rs/src/lib.rs").find("mod till;"), 0U) << refused;
 }
 
 class EngineMcpResumedWrite : public EngineMcpUnseenWrite {

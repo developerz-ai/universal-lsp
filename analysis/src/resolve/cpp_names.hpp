@@ -97,9 +97,10 @@ std::vector<CppNameEntry> cpp_name_set(StringPool& strings, const FileRecord& re
 /// What of a C/C++ file reaches every file that includes it whatever names
 /// they use: its includes, using statements, aliases, inline namespaces and
 /// `#if` regions, each with the definitions it comes after. A file whose
-/// signature changed has every transitive includer resolved again. An include no
-/// file of `files` is called is left out (`<optional>`): nothing is behind it,
-/// and such a file arriving later re-resolves its includers itself.
+/// signature changed has every transitive includer resolved again. Of the includes no
+/// file of `files` is called it says whether there are any, and which are not the
+/// system's: a name may be declared in them (CppLookup::absent). Such a file
+/// arriving later re-resolves its includers itself.
 std::uint64_t include_signature(const StringPool& strings, const FileRecord& record,
                                 const FileSet& files);
 

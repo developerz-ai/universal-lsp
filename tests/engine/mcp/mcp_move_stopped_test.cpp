@@ -96,12 +96,12 @@ TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlace) {
 // The same call may say the directory alone, and the workspace itself is one.
 TEST_F(EngineMcpMoveStopped, WithAnOldFileOutOfItsPlaceOnTheWayIntoADirectory) {
     const std::string text = "export const a = 1\n";
-    const auto aside = "src/" + staging_name('o', text, text, "a.ts") + "/a.ts";
     write_only({{"src/b.ts", "export const b = 1\n"}});
     start();
     for (const auto& [into, now] :
          {std::pair<std::string, std::string>{".", "a.ts"}, {"./", "a.ts"}, {"lib/", "lib/a.ts"}}) {
         SCOPED_TRACE(into);
+        const auto aside = "src/" + aside_name(text, text, "a.ts", "../" + now) + "/a.ts";
         write_all({{now, text}, {aside, text}});
         settle_disk();
         const auto r = move("src/a.ts", into, kApply, 1);

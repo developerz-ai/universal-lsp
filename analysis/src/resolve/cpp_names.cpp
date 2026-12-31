@@ -4,6 +4,7 @@
 #include "engine/core/hash.hpp"
 #include "file_record.hpp"
 #include "file_set.hpp"
+#include "imports.hpp"
 #include "outcome.hpp"
 #include "paths.hpp"
 
@@ -326,11 +327,23 @@ std::uint64_t include_signature(const StringPool& strings, const FileRecord& rec
     const auto kind = [](extract::CppScope scope) {
         return std::to_string(static_cast<unsigned>(scope));
     };
+    bool absent = false;
     for (std::size_t i = 0; i < facts.imports.size(); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         if (!files.by_basename(paths::basename(spec)).empty()) {
             add(facts.imports.range[i].bytes.begin, true, "include", spec);
+            continue;
         }
+        // One that is not here: while there is any, a name may be declared in it, and what a
+        // library calls its header tells whose (CppLookup::absent). One more `<errno.h>` of the
+        // system's changes neither.
+        absent = true;
+        if (!detail::system_header(spec)) {
+            add(facts.imports.range[i].bytes.begin, false, "absent", spec);
+        }
+    }
+    if (absent) {
+        add(0, false, "absent");
     }
     const auto& directives = *facts.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {

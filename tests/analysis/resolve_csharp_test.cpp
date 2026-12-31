@@ -135,9 +135,12 @@ TEST(CSharpNamespaces, APathThatStartsWithAnAliasIsNotProvenByTheNamespaceOfThat
          {"Given -calls[resolved]-> a.cs:A.Desk.Open", "Made -calls[resolved]-> a.cs:A.Desk.Open",
           "Named -calls[resolved]-> a.cs:A.Desk.Shut"}) {
         expect(plain, "u.cs:App.User." + use);
-        expect(elsewhere, "u.cs:App.User." + use);
         EXPECT_EQ(aliased.find("u.cs:App.User." + use), std::string::npos) << aliased;
     }
+    // Of an object the type is asked for in each place that writes `A`, the alias's too
+    // (types/places.hpp), and is a guess where they differ.
+    expect(elsewhere, "u.cs:App.User.Named -calls[resolved]-> a.cs:A.Desk.Shut");
+    expect(elsewhere, "u.cs:App.User.Given -calls[heuristic]-> a.cs:A.Desk.Open");
 }
 
 // The path stands in b.cs, and so does the alias that comes: u.cs, which asks through it, says

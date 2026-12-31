@@ -224,7 +224,7 @@
   parameters: [
     (formal_parameters "(" . ")")
     (formal_parameters . [
-      (formal_parameter type: (array_type element: (_) @_of dimensions: (_) @_rank))
+      (formal_parameter type: (array_type element: (_) @_of dimensions: (_) @_rank) name: (_) .)
       (formal_parameter type: (_) @_of dimensions: (_) @_rank)
       (spread_parameter [(type_identifier) (scoped_type_identifier)] @_of)
     ] .)

@@ -25,6 +25,9 @@ const std::string kGoLow = "package low\n\nimport \"m/mid\"\n\n"
 const std::string kGoMid = "\ntype Mid struct{}\n\n"
                            "func (m Mid) Make() store.Item { return store.Item{} }\n";
 
+const std::string kTwice = "int twice(int x) { return x * 2; }\n";
+const std::string kCallsTwice = "#include \"util.h\"\nint main(void) { return twice(2); }\n";
+
 /// Go: `mid` imports what `before` and then what `after` says.
 test::Save go(std::string name, const std::string& before, const std::string& after) {
     return {std::move(name),
@@ -180,6 +183,17 @@ const std::vector<test::Save> kSaves{
                "export interface Drum { tick(n: number): number }\n"
                "export class Hub { constructor(c: Drum) {} }\n"}}},
     // A parameter of the header is the field of its name that a base has.
+    // A function that nothing declares is a header's that is not here, while there is such a one:
+    // `<stdio.h>` in util.h went, and who includes that stayed in doubt.
+    {"CTheOnlyHeaderThatIsNotHereGoes",
+     {{"util.h", "#include <stdio.h>\n"}, {"twice.c", kTwice}, {"main.c", kCallsTwice}},
+     {{"util.h", "// none\n"}}},
+    {"CAHeaderThatIsNotHereComes",
+     {{"util.h", "// none\n"}, {"twice.c", kTwice}, {"main.c", kCallsTwice}},
+     {{"util.h", "#include <stdio.h>\n"}}},
+    {"CTheHeaderThatIsNotHereIsOfAnotherFile",
+     {{"util.h", "#include \"lib/other.h\"\n"}, {"lib/twice.c", kTwice}, {"main.c", kCallsTwice}},
+     {{"util.h", "#include \"lib/twice.h\"\n"}}},
     {"CSharpTheBaseGetsAFieldOfAParametersName",
      {{"Lib.cs", kCSharp + "public class Base { }\n"}, {"App.cs", kCSharpUse}},
      {{"Lib.cs", kCSharp + "public class Base { public Cache store; }\n"}}},

@@ -100,6 +100,7 @@ TEST_F(FileAnswersTest, AStatementOverADefinitionIsNotOfIt) {
          "# Says kind_word.\nprint('late_word')\ndef accept(peer):\n"
          "    return peer\n\n\n@app.on(\n    'marked_word',\n)\ndef rest():\n"
          "    return 2\n");
+    index_ = open();
     snap_ = index_->settle().snapshot;
     for (const std::string loose : {"loose_word", "late_word"}) {
         const auto text = answers(loose);
@@ -113,6 +114,7 @@ TEST_F(FileAnswersTest, AStatementOverADefinitionIsNotOfIt) {
 // What stands in no definition is said by the file all the same.
 TEST_F(FileAnswersTest, AWordOutsideOfEveryDefinitionIsSaid) {
     spit(repo() / "server.py", "print('robots')\n");
+    index_ = open();
     snap_ = index_->settle().snapshot;
     const auto text = answers("where are the robots and the flurbs");
     EXPECT_TRUE(text.best(5).empty());
@@ -120,10 +122,30 @@ TEST_F(FileAnswersTest, AWordOutsideOfEveryDefinitionIsSaid) {
     EXPECT_FALSE(text.says("flurbs"));
 }
 
+// `export` and `const` stand before what the index has of the definition, and its first line was
+// nobody's, with the comment over it.
+TEST_F(FileAnswersTest, WordsBeforeADefinitionAreOfItsFirstLine) {
+    for (const std::string head :
+         {"export function clerk() {", "export default async function clerk() {",
+          "const clerk = () => {", "export const clerk = (coin = 1) => {"}) {
+        spit(repo() / "server.ts", "import { till } from './till';\n\n// Counts the coins.\n" +
+                                       head + "\n  return till;\n}\n");
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+        const std::vector<std::uint32_t> files{*snap_->file_index("server.ts")};
+        const FileAnswers text(*snap_, repo(), files,
+                               asked_text("who counts coins", kNoFile, true));
+        EXPECT_EQ(names(text.best(5)), Words{"clerk"}) << head;
+        const FileAnswers named(*snap_, repo(), files, asked_text("clerk", kNoFile, false));
+        EXPECT_EQ(names(named.best(5)), Words{"clerk"}) << head;
+    }
+}
+
 // The comments of a page's script are the guest's, and its functions' all the same.
 TEST_F(FileAnswersTest, ACommentInAPagesScriptIsOfTheFunctionUnderIt) {
     spit(repo() / "server.vue", "<template><p/></template>\n<script>\n// Counts the coins.\n"
                                 "export function clerk() {\n  return 1;\n}\n</script>\n");
+    index_ = open();
     snap_ = index_->settle().snapshot;
     const std::vector<std::uint32_t> files{*snap_->file_index("server.vue")};
     const FileAnswers text(*snap_, repo(), files, asked_text("who counts coins", kNoFile, true));

@@ -35,9 +35,8 @@ TEST_F(ModuleSpellings, AnAliasThatIsSavedSinceGivesItsNameToOtherFiles) {
     EXPECT_EQ(spelled("Shop.Till", "Shop.One"), (std::map<std::string, How>{}));
     spit(repo() / "kit.ex", "defmodule Kit do\n  defmacro __using__(_) do\n    quote do\n"
                             "      alias Shop.Till\n    end\n  end\nend\n");
-    EXPECT_EQ(
-        spelled("Shop.Till", "Shop.One"),
-        (std::map<std::string, How>{{"kit.ex:4", How::unproven}, {"use.ex:3", How::unproven}}));
+    EXPECT_EQ(spelled("Shop.Till", "Shop.One"),
+              (std::map<std::string, How>{{"kit.ex:4", How::proven}, {"use.ex:3", How::unproven}}));
 }
 
 } // namespace

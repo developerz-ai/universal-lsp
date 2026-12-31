@@ -271,13 +271,13 @@ TEST_F(LspFileRename, TheEditorIsToldWhichFilesToAskAbout) {
     const auto files = filters[0].require("pattern");
     EXPECT_EQ(files.require("matches").as_string(), "file");
     const std::string glob(files.require("glob").as_string());
-    for (const char* ending : {"ts", "tsx", "js", "vue", "py", "hpp", "rb", "lua", "scss"}) {
+    for (const char* ending : {"ts", "tsx", "js", "vue", "py", "hpp", "rb", "lua", "scss", "go"}) {
         EXPECT_TRUE(glob.find("{" + std::string(ending) + ",") != std::string::npos ||
                     glob.find("," + std::string(ending) + ",") != std::string::npos ||
                     glob.find("," + std::string(ending) + "}") != std::string::npos)
             << ending << " in " << glob;
     }
-    EXPECT_EQ(glob.find(",go,"), std::string::npos) << glob;
+    EXPECT_EQ(glob.find(",sql"), std::string::npos) << glob;
     EXPECT_EQ(filters[1].require("pattern").require("matches").as_string(), "folder");
 }
 

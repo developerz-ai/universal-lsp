@@ -513,6 +513,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `jsxFactory`, is found by its import. Test: `CliAffectedImplied`.
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
+- **Of several definitions that are one name to the language, one that a diff takes away is a change
+  of the name, and not gone**: a signature of a TypeScript function, the setter beside Python's
+  `@property`, one of two `impl From<..>` of a Rust type. Who used that one alone is a dependent of
+  the others. An overload of C++, Java, C#, Kotlin, Scala or Swift may be gone, with all who call the
+  name: by their arguments they are not told apart. And what a deleted file defined is not looked for
+  where only `[languages]` said what it was written in. Tests: `CliGone`.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that
   writes the name of a caller, where no edge says what it means, is none of their possible tests.
   `affected` follows it.

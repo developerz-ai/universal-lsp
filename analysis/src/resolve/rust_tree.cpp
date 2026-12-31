@@ -44,11 +44,6 @@ private:
     std::uint32_t next_ = 0;
 };
 
-/// Whether module `def` has a `#[path]`.
-bool moved(const FileFacts& facts, std::uint32_t def) {
-    return (facts.defs.modifiers[def] & extract::modifier::relocated) != 0;
-}
-
 } // namespace
 
 bool rust_out_of_line(const FileFacts& facts, std::uint32_t def) {
@@ -189,117 +184,6 @@ const std::set<RustItem>& RustTree::parents_of(FileId file) {
     if (out.empty()) { // `#[path = "till_tests.rs"] mod tests;`
         look(declared_for(here, true));
     }
-    return out;
-}
-
-bool RustTree::named_by_path(FileId file) {
-    for (auto dir = paths::dirname(files_.path(file));; dir = paths::dirname(dir)) {
-        const auto [known, fresh] = by_path_.try_emplace(std::string(dir));
-        for (const auto by : fresh ? files_.crates().sources_in(dir) : std::vector<FileId>{}) {
-            const auto* const facts = files_.facts(by);
-            for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
-                if (facts->defs.parent[d] == kNone && moved(*facts, d) &&
-                    rust_out_of_line(*facts, d)) {
-                    if (const auto to = at(dir, facts->receiver_of(d))) {
-                        known->second.insert(*to);
-                    }
-                }
-            }
-        }
-        if (known->second.contains(file)) {
-            return true;
-        }
-        if (dir.empty()) {
-            return false;
-        }
-    }
-}
-
-std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
-    const FileFacts& facts = *files_.facts(file);
-    const auto& defs = facts.defs;
-    const auto path = files_.path(file);
-    std::vector<std::uint32_t> modules{def}; // and those around it
-    for (auto up = defs.parent[def]; up != kNone; up = defs.parent[up])
-        modules.push_back(up);
-    const bool beside =
-        is_root(file) || paths::basename(path) == "mod.rs" || moved(facts, modules.back());
-    std::set<RustItem> out;
-    const auto add = [&](const std::string& its) {
-        if (const auto found = files_.file(its))
-            out.emplace(*found, kNone);
-    };
-    const auto look = [&](std::string_view from) {
-        std::string place(from);
-        for (auto at = modules.rbegin(); at != modules.rend(); ++at) {
-            const auto name =
-                moved(facts, *at) ? facts.receiver_of(*at) : facts.str(defs.name[*at]);
-            auto below = paths::join(place, name);
-            if (defs.kind[*at] != DefKind::module || name.empty() || !below) {
-                return; // which is not told, or out of the workspace
-            }
-            place = *std::move(below);
-        }
-        if (moved(facts, def))
-            add(place);
-        else {
-            add(place + ".rs");
-            add(place + "/mod.rs");
-        }
-    };
-    const bool relocated = !beside && named_by_path(file);
-    // Follow plain mounts iteratively: path-only owners and cycles prove no default layout.
-    const auto plain_mount = [&] {
-        std::set<FileId> seen{file};
-        std::vector<FileId> pending{file};
-        while (!pending.empty()) {
-            const auto wanted = files_.path(pending.back());
-            pending.pop_back();
-            for (auto dir = paths::dirname(wanted);; dir = paths::dirname(dir)) {
-                for (const auto owner : files_.crates().sources_in(dir)) {
-                    const auto* parent = files_.facts(owner);
-                    for (std::uint32_t d = 0; parent != nullptr && d < parent->defs.size(); ++d) {
-                        if (!rust_out_of_line(*parent, d) || moved(*parent, d))
-                            continue;
-                        std::string name;
-                        auto outer = d;
-                        for (auto up = d; up != kNone; up = parent->defs.parent[up]) {
-                            outer = up;
-                            if (!name.empty())
-                                name.insert(0, "/");
-                            name.insert(0, moved(*parent, up) ? parent->receiver_of(up)
-                                                              : parent->str(parent->defs.name[up]));
-                        }
-                        const auto from = files_.path(owner);
-                        const auto matches = [&](std::string_view at) {
-                            const auto target = paths::join(at, name);
-                            return target &&
-                                   (*target + ".rs" == wanted || *target + "/mod.rs" == wanted);
-                        };
-                        const bool beside_owner = is_root(owner) ||
-                                                  paths::basename(from) == "mod.rs" ||
-                                                  moved(*parent, outer);
-                        if (matches(paths::dirname(from)) &&
-                            (beside_owner || named_by_path(owner)) && !roots(owner).empty())
-                            return true;
-                        if (!beside_owner && matches(paths::without_extension(from))) {
-                            if (!named_by_path(owner) && !roots(owner).empty())
-                                return true;
-                            if (seen.insert(owner).second)
-                                pending.push_back(owner);
-                        }
-                    }
-                }
-                if (dir.empty())
-                    break;
-            }
-        }
-        return false;
-    };
-    if (!relocated || plain_mount())
-        look(beside ? paths::dirname(path) : paths::without_extension(path));
-    if (relocated)
-        look(paths::dirname(path));
     return out;
 }
 

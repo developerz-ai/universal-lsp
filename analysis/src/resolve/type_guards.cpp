@@ -101,13 +101,13 @@ void TypeGuards::note(std::uint32_t ref, const Outcome& o) {
             }
             continue;
         }
+        if (refs.context[ref] != RefContext::call) {
+            continue; // `desks.filter(isOpen)` tells of no Desk that has a name here
+        }
         auto said = facts.str(facts.defs.type[target.def]);
         said.remove_prefix(extract::kTellsType.size());
         const bool of_this = said.starts_with(extract::kTellsOfThis);
         said.remove_prefix(of_this ? extract::kTellsOfThis.size() : 0);
-        if (!of_this && refs.context[ref] != RefContext::call) {
-            continue; // `desks.filter(isOpen)` tells of no Desk that has a name here
-        }
         const auto object = of_this && receiver != kExpression ? receiver : std::string_view{};
         Lookup in(in_.ws_, target.file, facts, in_.consulted_, in_.stems_);
         while (!said.empty()) {

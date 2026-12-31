@@ -209,7 +209,8 @@ Own own_folder(const Asked& asked) {
 /// Whether `import aiohttp` in an aiohttp.py may be that very file: Python has it by that name once
 /// another file has imported it so, or as soon as it asks for it where it runs as a script. In a
 /// package it is another name's, `shop.aiohttp`. And who takes a name that the file has not means
-/// the library.
+/// the library. One that it has further down is not there yet, which who reads the module sees
+/// (PythonBound).
 bool means_itself(const Asked& asked) {
     const auto& r = asked.request;
     if (!asked.itself || is_package(asked.files, paths::dirname(r.importer)) ||

@@ -224,10 +224,19 @@ INSTANTIATE_TEST_SUITE_P(
         library("that very file at the root", "aiohttp.py",
                 "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {}, "aiohttp.py:get",
                 "candidate"),
-        library("what that very file has", "aiohttp.py",
-                "from aiohttp import get as far\n\n\ndef get():\n    return 1\n\n\ndef go():\n    "
-                "far()\n",
+        library("what that very file has above it", "aiohttp.py",
+                "def get():\n    return 1\n\n\nfrom aiohttp import get as far\n\n\ndef go():\n"
+                "    far()\n",
                 {}, "aiohttp.py:get", "candidate"),
+        library("what that very file has when it runs", "aiohttp.py",
+                "def go():\n    from aiohttp import get as far\n    far()\n\n\ndef get():\n"
+                "    return 1\n",
+                {}, "aiohttp.py:get", "candidate"),
+        // It has no `get` yet: such an import of itself fails.
+        library("nor what stands below in it", "aiohttp.py",
+                "from aiohttp import get as far\n\n\ndef get():\n    return 1\n\n\ndef go():\n"
+                "    far()\n",
+                {}, "aiohttp.py:get", "none"),
         library("that very file, in a package", "shop/aiohttp.py",
                 "import aiohttp\n\n\ndef get():\n    return 1\n" + kGet, {"shop/__init__.py"},
                 "shop/aiohttp.py:get", "none"),

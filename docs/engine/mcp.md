@@ -1015,6 +1015,10 @@ same call goes on from there.
   anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
   not, for somebody had written to it.
+- **Somebody else moves or removes the old file while the call is at work**, another server or `git mv`: the
+  summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
+  file is found at another place too, or the new one is gone as well, the status is `error`: which place is
+  wanted, only the two who asked know.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text;

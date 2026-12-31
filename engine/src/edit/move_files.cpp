@@ -44,7 +44,7 @@ public:
            const ReplaceFault& fault)
         : root_(root), moves_(moves), edits_(edits.begin(), edits.end()), fault_(fault),
           directories_(root, directories), old_directories_(directories), staged_(moves.size()),
-          records_(moves.size()), how_(moves.size(), How::not_yet) {}
+          records_(moves.size()), how_(moves.size(), How::not_yet), alone_(moves.size()) {}
 
     MoveOutcome run() {
         clear();
@@ -52,6 +52,9 @@ public:
             old_paths_.insert(moves_[i].from);
             if (const auto id = detail::file_id(moves_[i].from)) {
                 old_files_.insert(*id);
+                if (!detail::has_other_name(moves_[i].from)) {
+                    alone_[i] = *id;
+                }
             }
         }
         attempt(0, [&] { directories_.make(); });
@@ -92,6 +95,7 @@ public:
                 out_.left.push_back(std::move(*left));
             }
         }
+        detail::find_gone(root_, moves_, alone_, out_.gone);
         respell();
         directories_.keep(out_.left); // now that no record is in them
         directories_.leave(out_.left);
@@ -346,9 +350,10 @@ private:
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
             if (how_[i] == How::linked || how_[i] == How::copied) {
-                if (auto left = detail::take_away(root_, {move.to, move.text()},
-                                                  {move.from, move.before}, wait_)) {
-                    out_.left.push_back(std::move(*left));
+                auto taken = detail::take_away(root_, {move.to, move.text()},
+                                               {move.from, move.before}, wait_);
+                if (taken.left) {
+                    out_.left.push_back(std::move(*taken.left));
                 }
             } else if (how_[i] == How::renamed) {
                 if (const auto refused = detail::move_new(root_, move.to, move.from)) {
@@ -374,8 +379,12 @@ private:
         // the new one, which is ours as well. Then it is put there again.
         constexpr int rounds = 3;
         for (int round = 1;; ++round) {
-            auto left = detail::take_away(root_, {move.from, move.before}, {move.to, move.text()},
-                                          wait_, fault_, [&] { drop_record(i); });
+            auto [left, by_somebody] =
+                detail::take_away(root_, {move.from, move.before}, {move.to, move.text()}, wait_,
+                                  fault_, [&] { drop_record(i); });
+            if (by_somebody) {
+                out_.gone.push_back({i, {}, !detail::is_there(move.to)});
+            }
             if (left && left->path == move.from && round != rounds && !detail::is_there(move.to) &&
                 place_again(i)) {
                 continue;
@@ -459,6 +468,7 @@ private:
     std::vector<std::unique_ptr<detail::StagedFile>> staged_;
     std::vector<std::vector<fs::path>> records_; // of new files that a stopped call had placed
     std::vector<How> how_;
+    std::vector<std::optional<detail::FileId>> alone_; // the old files that had one name
     std::set<std::uint64_t> asked_; // the disks that a file can go back on (require_way_back)
     bool wait_ = true;              // as take_away() has it
 };

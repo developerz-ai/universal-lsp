@@ -583,6 +583,7 @@ add_library(ulsp_index
     src/mcp/tools/kept_edits.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/move_notes.cpp
+    src/mcp/tools/move_outcome.cpp
     src/mcp/tools/move_path.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp

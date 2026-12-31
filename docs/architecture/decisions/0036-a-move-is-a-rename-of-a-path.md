@@ -97,6 +97,10 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   there is no lock that both know. Each step takes a name that is free or none, so the second one finds
   the first one's file in its way. Where both gave the old file its second name, and one takes that
   back, the other finds it gone at its end and puts it there again, a few times, and says what is left.
+  An old name that is gone when its turn comes is told, never taken for our own work: two servers that
+  moved one file to two places both said `applied`, and it was one file by two names. Which file it was is
+  known from the start, so a walk finds where the other one has put it. The answer is an `error` then; with
+  nothing found (a removal, the same move, a copy with another text) it is `applied`, and says so.
   A record whose process runs is left alone by all others; one of this process counts for as long as
   the call that made it (`InHand`), for in a container each process has the number of the one before.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a

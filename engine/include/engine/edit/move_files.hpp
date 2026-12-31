@@ -88,6 +88,18 @@ struct MoveOutcome {
     /// move that was not made, the new files. On Windows either stays while somebody has the file
     /// open who does not share its removal.
     std::vector<Left> left;
+
+    /// Old files that were gone before their turn came: another process moved or removed them
+    /// meanwhile, so the new file may not be the only one there is of it.
+    struct Gone {
+        std::size_t move = 0;
+        /// Where that one has put it. Empty: it is nowhere below the root, or it has another text
+        /// by now, or had one more name before, and which of them is new nobody knows.
+        std::filesystem::path now;
+        bool new_too = false; // neither is there
+    };
+
+    std::vector<Gone> gone;
     /// The moves whose new file was there before, as it was to be: that of a call that was stopped,
     /// or one more name of the old one.
     std::vector<std::size_t> there;

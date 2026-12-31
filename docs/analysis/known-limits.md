@@ -991,6 +991,11 @@ just read by index. Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
+- **A `fn main()` at the top of a module is taken for a program's.** Which file is the root of a crate
+  no file says, and a rename of the one that starts a program breaks it. So a rename of
+  `cli::main` is refused, though the program calls it by that name: rename it by hand. Of three large
+  projects (rust-analyzer, tokio, bun) three functions are such; `main(args)`, which starts nothing, is
+  none. Pinned: `EntryPoints`.
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions

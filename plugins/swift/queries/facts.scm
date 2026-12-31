@@ -193,10 +193,17 @@
 (subscript_declaration "subscript" @definition.implicit)
 (deinit_declaration "deinit" @definition.implicit)
 
-; What `@main` starts a program with.
+; What `@main` starts a program with: the static `main()` of the type, an `enum` too, `async` or not.
 ((class_declaration
   (modifiers (attribute (user_type (type_identifier) @_main)))
-  body: (class_body
-    (function_declaration name: (simple_identifier) @definition.implicit)))
+  body: [
+    (class_body (function_declaration
+      (modifiers (property_modifier) @_static)
+      name: (simple_identifier) @definition.implicit "(" . ")"))
+    (enum_class_body (function_declaration
+      (modifiers (property_modifier) @_static)
+      name: (simple_identifier) @definition.implicit "(" . ")"))
+  ])
   (#eq? @_main "main")
-  (#eq? @definition.implicit "main"))
+  (#eq? @definition.implicit "main")
+  (#any-of? @_static "static" "class"))

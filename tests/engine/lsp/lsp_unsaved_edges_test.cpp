@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,10 @@ protected:
              {"quay/Mine.java", "package quay;\nclass Mine extends Base {}\n"},
              {"dock/Cart.swift", "struct Cart {\n  func pick(at a: Int) {}\n"
                                  "  func pick(to a: Int) {}\n  func go() { pick(at: 1) }\n}\n"},
+             {"quay/Hatch.java", "package quay;\npublic class Hatch {\n"
+                                 "  public boolean isOpen() { return true; }\n}\n"},
+             {"quay/ashore.kts", "package quay\nval hatch = Hatch()\nprintln(hatch.isOpen)\n"
+                                 "fun other() = 1\n"},
              {"quay/Cart.java", "package quay;\nclass Cart {\n  void add(int a) {}\n"
                                 "  void add(String b, int c) {}\n  void one() { add(1); }\n"
                                 "  void two() { add(\"x\", 2); }\n}\n"}});
@@ -257,6 +262,16 @@ TEST_F(LspUnsavedEdges, AnOverloadHasItsOwnCallers) {
     const Loc two = spot("quay/Cart.java", "two");
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add")), Places{one});
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add", 1)), Places{two});
+}
+
+// Kotlin calls Java's `isOpen()` by what reads it, in no function here: the file itself calls.
+TEST_F(LspUnsavedEdges, AScriptGoesOnCallingWhatItReads) {
+    const Loc open = spot("quay/Hatch.java", "isOpen");
+    const Places before = calls("incomingCalls", open);
+    ASSERT_EQ(before.size(), 1U);
+    EXPECT_EQ(std::get<0>(before.front()), "quay/ashore.kts");
+    edit("quay/ashore.kts", "other() = 1", "other() = 2");
+    EXPECT_EQ(calls("incomingCalls", open), before);
 }
 
 // Swift's labels are part of what a method is called: the call passes as many as it did.

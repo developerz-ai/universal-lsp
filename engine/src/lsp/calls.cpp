@@ -400,7 +400,10 @@ std::vector<Call> callers(Service& service, Places& places, const Symbol& symbol
         live.take(
             ask, places,
             [&](std::uint32_t def) {
-                const Row row = def == kNone ? kNoRow : ask.row(def);
+                if (def == kNone) { // the file's own code, as a script has it
+                    return document.file && reading.contains(snap.file_node(*document.file));
+                }
+                const Row row = ask.row(def);
                 return row != kNoRow && reading.contains(snap.row_node(row));
             },
             out);

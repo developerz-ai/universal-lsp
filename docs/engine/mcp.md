@@ -427,8 +427,10 @@ Every one of the file is then taken as changed: the summary has `the diff does n
 line under `changed` names it.
 
 A diff that was cut in a hunk, by an output limit or a `| head`, has fewer lines than its header
-counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, and the
-summary ends in `the diff is cut short`. One cut stays unseen: a diff that ends with a whole
+counts, and one that was cut in the head of a file has no hunk of it. What is there is judged, the
+summary ends in `the diff is cut short`, and the answer is `partial` without a `retry_after`: the whole
+diff is what brings the rest. `list: "tests"` is every test file, for what else changed is not known.
+One cut stays unseen: a diff that ends with a whole
 line, at most three lines of context short, where the file has blank lines there. It reads as one whose
 last blank lines were stripped, as editors and mail do.
 
@@ -1234,7 +1236,9 @@ answer says how many more there are. `list: "tests"` has them all, a page at a t
 change first, and why, where it is every test file. The answer names that call each time, for of the
 tests that run a function proven edges lead to under half ([evals.md](evals.md)). A deadline that
 passes makes it every test file too, with `status: partial` and no cursor: the next answer has
-another list, so the `next:` is the same call from its start.
+another list, so the `next:` is the same call from its start. The dependents have no cursor either
+where the deadline cut the walk to them, or with `allow_heuristic` the search for what the diff takes
+away.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
@@ -1522,7 +1526,8 @@ main pattern's `$X`):
 but a call that is a whole statement is inside that statement even where the two span
 the same bytes. `limit` counts kept matches. A file whose search was cancelled midway
 is not answered (a rule that did not finish proves no absence): the answer is
-`partial`. The answer repeats the rules under the query (`rules: inside `…`; not
+`partial`. So it is where an indexed file cannot be read any more, or grew over the size limit:
+`not searched (1):` names it. The answer repeats the rules under the query (`rules: inside `…`; not
 has `…``); a rule that does not parse is `isError` naming the rule.
 
 ```json

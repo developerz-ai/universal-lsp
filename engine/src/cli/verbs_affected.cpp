@@ -129,7 +129,7 @@ Answer verb_affected(Session& s) {
     if (args.has("--depth")) {
         ask.depth = static_cast<std::uint32_t>(args.number("--depth"));
     }
-    ask.unknown = !unknown.empty();
+    ask.unknown = !unknown.empty() || !changed.cut.empty();
     ask.gone = changed.gone;
     ask.threads = core::default_thread_count();
     ask.outside = indexer::outside_tests(*snap, workspace::Config::load(s.root(), ""));
@@ -161,7 +161,7 @@ Answer verb_affected(Session& s) {
         }
     } else {
         if (tests.all) {
-            const auto because = render::why_every_test(*snap, unknown, changed.gone, tests.doubts,
+            const auto because = render::why_every_test(*snap, unknown, changed, tests.doubts,
                                                         ask.outside.has_value());
             a.summary += ": " + because;
             err << "ulsp: every test file is "

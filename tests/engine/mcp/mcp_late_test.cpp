@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <string_view>
@@ -211,6 +212,7 @@ protected:
     void SetUp() override {
         spit(repo() / "zoo/test_zoo.py",
              "from app.till import lost_till\n\n\ndef test_lost():\n    assert lost_till()\n");
+        spit(repo() / "app/shop.py", "from app.desk import desk\n\n\ndef shop():\n    desk()\n");
         EngineMcpLateTools::SetUp();
     }
 
@@ -236,6 +238,25 @@ TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
                           "time for: lost_till\n"),
               std::string::npos)
         << r.text;
+}
+
+// Who writes the name is a guess, and one more dependent where those are followed: the next answer
+// may have found it, before the place where this list ends.
+TEST_F(EngineMcpLateGone, AListOfGuessesFromASearchThatWasCutHasNoNextPage) {
+    const auto guessed = impact(R"(,"limit":1,"allow_heuristic":true)");
+    EXPECT_TRUE(guessed.text.starts_with("status: partial\n")) << guessed.text;
+    EXPECT_NE(guessed.text.find(" more (the deadline cut the search: ask again, without a cursor)"),
+              std::string::npos)
+        << guessed.text;
+    for (const auto& next : guessed.next()) {
+        EXPECT_EQ(next.arguments.find("cursor"), std::string::npos) << next.arguments;
+    }
+    // What is proven is the same list each time.
+    const auto proven = impact(R"(,"limit":1)");
+    EXPECT_NE(proven.text.find("(1 listed)"), std::string::npos) << proven.text;
+    EXPECT_TRUE(std::ranges::any_of(proven.next(), [](const auto& next) {
+        return next.arguments.find("cursor") != std::string::npos;
+    })) << proven.text;
 }
 
 // Nor are the tests that were found those to run.

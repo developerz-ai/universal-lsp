@@ -11,16 +11,16 @@
 namespace ulsp::mcp {
 
 TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds,
-                        const indexer::Gone& gone, const std::vector<std::string>& unknown,
+                        const indexer::DiffSeeds& changes, const std::vector<std::string>& unknown,
                         const std::string& told, std::size_t offset, std::size_t limit) {
     const auto& snap = *env.snap;
     TestsToRun out;
     indexer::AffectedAsk ask;
-    ask.unknown = !unknown.empty();
-    ask.gone = gone;
+    ask.unknown = !unknown.empty() || !changes.cut.empty();
+    ask.gone = changes.gone;
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
     ask.threads = env.threads_to_use();
-    std::atomic<bool> cut{gone.cut}; // it was told to stop, not that it ended late
+    std::atomic<bool> cut{changes.gone.cut}; // it was told to stop, not that it ended late
     ask.expired = [&] {
         const bool over = env.deadline.passed();
         if (over) {
@@ -33,8 +33,10 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     out.cut = cut;
     render::Frame& f = out.frame;
-    if (out.cut) {
+    if (out.cut || !changes.cut.empty()) {
         f.status = "partial";
+    }
+    if (out.cut) { // time does not bring back what the diff lacks
         f.retry_after_s = 1;
     }
     f.summary = (tests.all ? "every test file (" + total + ")"
@@ -42,7 +44,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
                 " to run, " + std::to_string(tests.sure.size()) +
                 " of them tied to the change by proven edges";
     if (tests.all) {
-        f.summary += ": " + render::why_every_test(snap, unknown, gone, tests.doubts,
+        f.summary += ": " + render::why_every_test(snap, unknown, changes, tests.doubts,
                                                    ask.outside.has_value());
     } else if (const auto most = render::most_tests(tests); !most.empty()) {
         f.summary += "; " + most;

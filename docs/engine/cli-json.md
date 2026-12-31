@@ -326,7 +326,7 @@ true, `deeper` is and `all` is not, `tests_not_indexed`, `too_large` or `cut` is
 | `paths[]`             | string            | a path                                                                                                           |
 | `total`               | integer           | how many there are of them                                                                                       |
 | `truncated`           | boolean           | `--limit` cut `paths`                                                                                            |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file               |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `cut`, `doubts`): `paths` is, without `--sure`, every test file        |
 | `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`            |
 | `sure[]`              | string            | a path                                                                                                           |
 | `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that                |

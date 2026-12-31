@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -167,6 +168,12 @@ TEST_F(CliDiffLines, ADiffThatIsCutInAHunkIsNoWholeOne) {
         EXPECT_EQ(impact.exit, Exit::verdict_false);
         EXPECT_NE(impact.out.substr(0, impact.out.find('\n')).find(note), std::string::npos)
             << impact.out;
+        // It may have been a change of what `core.py` is tested by: every test is safe to run.
+        EXPECT_NE(affected.err.find("every test file is listed: " + std::string(note) +
+                                    ", so what else changed is unknown"),
+                  std::string::npos)
+            << affected.err;
+        EXPECT_EQ(std::ranges::count(affected.out, '\n'), 3) << affected.out;
         const auto json = run({"affected", "--diff", "-", "--json"}, diff).json();
         const auto cut = json.root().require("data").field("cut");
         ASSERT_TRUE(cut.present());

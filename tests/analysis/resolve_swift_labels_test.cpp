@@ -96,6 +96,9 @@ INSTANTIATE_TEST_SUITE_P(
                 "certain"),
         on_self("a type that is given types", kOfFile, "func open<T>(as t: T.Type) {}",
                 "open(as: Row<Int, Till>.self)", kOwn, "certain"),
+        // Swift takes `<` to `>` for types where a `.` is behind them, blanks or not.
+        on_self("what reads as two comparisons", "func open(_ a: Bool, _ b: Bool) {}",
+                "func open(_ n: Int) {}", "open(a < b, c > .zero)", kOwn, "certain"),
         on_self("a block and no parentheses", kOfFile, "func open(then: () -> Void) {}", "open { }",
                 kOwn, "certain"),
         on_self("a block where none is taken", "func open(then: () -> Void) {}", "func open() {}",

@@ -7,7 +7,8 @@
 // so only a text over kShort is matched so, and its regex is compiled when the first one comes.
 //
 // It cannot look back at what a group matched (`\1`). Such a pattern matches no text over kShort,
-// on every system: a plugin that has one for names and short words has its answers.
+// on every system, and tells() says that this is no answer: a plugin that has one for names and
+// short words has its answers.
 #ifndef ULSP_ANALYSIS_PARSE_TEXT_REGEX_HPP
 #define ULSP_ANALYSIS_PARSE_TEXT_REGEX_HPP
 
@@ -29,6 +30,11 @@ public:
     /// The regex to give std::regex_search and its like for `text`. Of any thread.
     [[nodiscard]] const std::regex& of(std::string_view text) const;
 
+    /// Whether that says which it is where it matches nothing in `text`.
+    [[nodiscard]] bool tells(std::string_view text) const noexcept {
+        return text.size() <= kShort || !looks_back_;
+    }
+
 private:
     static constexpr std::size_t kShort = 256; // 186 KiB of stack for the worst of our patterns
 
@@ -38,6 +44,7 @@ private:
     };
 
     std::string pattern_;
+    bool looks_back_;
     std::regex short_;
     std::unique_ptr<Looping> long_;
 };

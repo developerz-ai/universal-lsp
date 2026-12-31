@@ -111,7 +111,7 @@ void add_place(Variable& out, TSNode node, TSNode root, std::string_view source)
         const TSNode value = beside(node, list, parse::last_named_child(set));
         const bool given = declares ? parse::type_of(value) != "nil"
                                     : another_value(value, parse::node_text(node, source), source);
-        out.values += given ? 1 : 0;
+        out.values += given ? 1U : 0U;
     } else if (around == "function_declaration") {
         ++out.values;
     }

@@ -241,6 +241,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "cut", strings(changed.cut)); // what came after is not answered for
     out.set(answer, "gone", gone);                // no symbol of the index, so none of `seeds`
     out.set(answer, "goneUnread", out.integer(static_cast<std::int64_t>(changed.gone.unread)));
+    out.set(answer, "goneCut", out.boolean(changed.gone.cut)); // more may write a name of `gone`
     out.set(answer, "total", out.integer(static_cast<std::int64_t>(result.items.size())));
     out.set(answer, "truncated", out.boolean(listed < result.items.size()));
     out.set(answer, "deeper", out.boolean(result.deeper));

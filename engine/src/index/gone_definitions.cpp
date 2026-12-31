@@ -86,6 +86,13 @@ bool named_as_before(const FileFacts& before, const FileFacts& now, const Earlie
            (!by_directory || directory_of(file.path) == directory_of(file.now));
 }
 
+/// How what is in a definition is told of.
+enum class Inner : std::uint8_t {
+    by_itself,
+    unless_moved, // of a type that moved: what moved with it is where the type is
+    never,        // of a function, which alone sees it, or of a type that is gone
+};
+
 /// The definitions of `facts` that other code can name and that `left` says are gone. What was in a
 /// type that is gone goes with it: who has one of those wrote the name of the type. So does a
 /// constructor, whose class says who makes one. And a test: a runner starts it, and no code.
@@ -93,16 +100,23 @@ void add_gone(const FileFacts& facts, const EarlierFile& file, LeftOfFile& left,
               std::string_view package, const analysis::parse::Language& language,
               std::vector<GoneName>& out) {
     const auto& defs = facts.defs;
-    std::vector<bool> within(defs.size(), false); // a function, or a type that is gone
+    std::vector<Inner> inner(defs.size(), Inner::by_itself);
     for (std::uint32_t def = 0; def < defs.size(); ++def) {
         const auto kind = defs.kind[def];
         const auto up = defs.parent[def];
         const auto fate = left.of(def);
         const bool placed = left.placed(def); // else `up` is of another hunk, and nothing to it
         const bool field = kind == DefKind::field;
-        const bool in_function = up != kNone && analysis::extract::callable(defs.kind[up]);
-        const bool hidden = up != kNone && placed && (within[up] || (in_function && !field));
-        within[def] = hidden || (fate != Fate::stays && analysis::extract::names_type(kind));
+        const auto around = up == kNone || !placed ? Inner::by_itself
+                            : analysis::extract::callable(defs.kind[up]) && !field ? Inner::never
+                                                                                   : inner[up];
+        const bool hidden =
+            around == Inner::never || (around == Inner::unless_moved && fate == Fate::moved);
+        inner[def] = hidden                                 ? around
+                     : !analysis::extract::names_type(kind) ? Inner::by_itself
+                     : fate == Fate::gone                   ? Inner::never
+                     : fate == Fate::moved                  ? Inner::unless_moved
+                                                            : Inner::by_itself;
         const auto test = tested(facts, def);
         const bool provider = test && analysis::extract::provides(*test);
         if (hidden || fate == Fate::stays || kind == DefKind::section || kind == DefKind::route ||
@@ -186,7 +200,7 @@ Gone gone_from(const IndexSnapshot& snap, const std::filesystem::path& root,
     }
     Gone out;
     out.cut = !find_uses(snap, root, names, ask.expired) || cut;
-    out.unread = out.cut ? files.size() : unread.load();
+    out.unread = unread.load();
     std::erase_if(names, [&](const GoneName& name) {
         return name.told.uses.empty() && stands_elsewhere(snap, name);
     });

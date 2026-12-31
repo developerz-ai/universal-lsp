@@ -23,7 +23,8 @@ std::vector<std::string> gone_lines(const indexer::IndexSnapshot& snap, const in
 /// a diff that takes none.
 std::string gone_count(const indexer::Gone& gone);
 
-/// `what the diff takes out of 2 files was not looked for in time`; "" of a search that is whole.
+/// `what the diff takes out of 2 files was not looked for in time`, that not every file was asked
+/// who writes it, or both; "" of a search that is whole.
 std::string gone_unread(const indexer::Gone& gone);
 
 /// `data.gone` and `gone_unread`.

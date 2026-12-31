@@ -230,11 +230,12 @@ ChangedLines at_its_numbers(const DiffFile& diff, Side side) {
 
 /// `text`, the new side of `diff`, as it was before it; its caller asks the hash whether that is
 /// so. nullopt: the hunks are not in order, or past the end.
-std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
+std::optional<EarlierText> undone(const DiffFile& diff, std::string_view text) {
     // With core.autocrlf git writes the lines of such a file without the '\r'.
     const auto nl = text.find('\n');
     const bool crlf = nl != std::string_view::npos && text.substr(0, nl).ends_with('\r');
-    std::string out;
+    EarlierText before;
+    auto& out = before.text;
     out.reserve(text.size());
     std::uint32_t at = 1; // the line that `text` begins with
     const auto next = [&] {
@@ -247,6 +248,7 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
     for (const DiffHunk& hunk : diff.hunks) {
         while (at < hunk.after.first && !text.empty()) {
             out += next();
+            before.lines.emplace_back();
         }
         if (at != hunk.after.first) {
             return std::nullopt;
@@ -255,15 +257,17 @@ std::optional<std::string> undone(const DiffFile& diff, std::string_view text) {
             if (line.mark == DiffMark::before) {
                 out += line.text;
                 out += !line.ended ? "" : crlf && !line.text.ends_with('\r') ? "\r\n" : "\n";
+                before.lines.push_back({.goes = true});
             } else if (text.empty()) {
                 return std::nullopt;
             } else if (const auto held = next(); line.mark == DiffMark::both) {
                 out += held;
+                before.lines.emplace_back();
             }
         }
     }
     out += text;
-    return out;
+    return before;
 }
 
 /// How many lines of context a hunk has at the end that `from_there` begins at.
@@ -331,8 +335,8 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
     }
     if (core::hash128(text) != indexed) {
         const auto before = undone(diff, text);
-        if (!before || core::hash128(*before) != indexed ||
-            !TextLines(*before).has(diff, Side::before)) {
+        if (!before || core::hash128(before->text) != indexed ||
+            !TextLines(before->text).has(diff, Side::before)) {
             return std::nullopt;
         }
         return at_its_numbers(diff, Side::before);
@@ -344,7 +348,7 @@ std::optional<ChangedLines> changed_lines(const DiffFile& diff, std::string_view
         diff.hunks, [](const DiffHunk& hunk) { return !lines_of(hunk, Side::after).empty(); });
     const auto text_before = [text](const DiffFile& applied) {
         auto whole = undone(applied, text);
-        return whole ? EarlierText{.text = std::move(*whole)} : lines_before(applied);
+        return whole ? std::move(*whole) : lines_before(applied);
     };
     // Both sides at their numbers, and not for what they have in common: of a part of a diff.
     if (before && lines.has(diff, Side::after) &&

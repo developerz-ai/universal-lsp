@@ -86,6 +86,10 @@ TEST_F(LspImpact, WhatADiffTakesAwayIsNamedWithWhoStillWritesIt) {
     const auto possible = r.result().require("possibleTests").elements();
     ASSERT_EQ(possible.size(), 1U) << dump(r);
     EXPECT_EQ(possible[0].require("why").as_string(), "unexplained_use");
+    EXPECT_EQ(r.result().require("goneUnread").as_uint32(), 0U);
+    const auto cut = r.result().field("goneCut");
+    ASSERT_TRUE(cut.present()) << dump(r);
+    EXPECT_FALSE(cut.as_bool()) << "there was time for every file";
 }
 
 TEST_F(LspImpact, NoTestFoundIsUnknown) {

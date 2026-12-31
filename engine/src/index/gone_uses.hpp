@@ -11,6 +11,7 @@
 #include "engine/index/gone.hpp"
 #include "engine/index/index_snapshot.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <span>
@@ -34,6 +35,9 @@ struct GoneName {
     bool anywhere = false;  // the diff does not show whether it was a member, nor of what
     bool file_only = false; // no other file could name it
     bool provider = false;  // a framework gave its result to who takes its name (pytest)
+    /// The overloads of it that stand where it did, as canonical nodes: what is proven to mean one
+    /// of them may have meant this one before. find_uses() fills it in.
+    std::vector<std::uint32_t> beside{};
 
     bool was_in(std::string_view path) const {
         return path == told.path || (!since.empty() && path == since);

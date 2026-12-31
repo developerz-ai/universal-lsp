@@ -23,14 +23,15 @@ struct EarlierText {
     /// False: the lines that the hunks have of it alone, for want of the others.
     bool whole = true;
 
-    /// Of a line of a text that is not whole.
     struct Line {
-        std::size_t hunk = 0; // between two hunks nobody knows what is missing
-        bool goes = false;    // the diff takes it out
+        /// Of a text that is not whole: between two hunks nobody knows what is missing.
+        std::size_t hunk = 0;
+        bool goes = false; // the diff takes it out
 
         friend bool operator==(const Line&, const Line&) = default;
     };
 
+    /// Its lines, from the first one on: none of those after them goes.
     std::vector<Line> lines{};
     /// Beside a text that is not whole: what the hunks have of the one after the diff.
     std::string after{};

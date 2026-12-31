@@ -228,8 +228,8 @@ TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
     EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
     EXPECT_NE(
         r.text.find("1 definition is gone, and no use of it was found in the files that there "
-                    "was time for; what the diff takes out of 1 file was not looked for in "
-                    "time"),
+                    "was time for; who still writes what the diff takes away was not looked for in "
+                    "every file in time\n"),
         std::string::npos)
         << r.text;
     EXPECT_NE(r.text.find("\ngone (1):\n- 1 of which no use was found in the files that there was "
@@ -242,7 +242,8 @@ TEST_F(EngineMcpLateGone, ASearchThatWasCutDoesNotSayThatNobodyUsesWhatIsGone) {
 TEST_F(EngineMcpLateGone, TheTestsToRunAreAllWhereWhoUsesWhatIsGoneIsNotKnown) {
     const auto r = impact(R"(,"list":"tests")");
     EXPECT_TRUE(r.text.starts_with("status: partial\nsummary: every test file (")) << r.text;
-    EXPECT_NE(r.text.find(": what the diff takes out of 1 file was not looked for in time"),
+    EXPECT_NE(r.text.find(": who still writes what the diff takes away was not looked for in every "
+                          "file in time"),
               std::string::npos)
         << r.text;
     EXPECT_NE(r.text.find("\n- zoo/test_zoo.py\n"), std::string::npos) << r.text;

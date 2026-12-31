@@ -2,6 +2,7 @@
 #include "engine/index/affected.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
+#include "engine/render/gone.hpp"
 #include "index/affected_walk.hpp"
 #include "index/innermost_rows.hpp"
 #include "index/program_starts.hpp"
@@ -120,6 +121,27 @@ TEST_F(ChangedSeeds, APathTheIndexDoesNotHoldIsNamed) {
     std::vector<std::string> unknown;
     EXPECT_TRUE(indexer::seeds_for_changes(*snap_, {{"app/gone.py", {{1, 2}}}}, unknown).empty());
     EXPECT_EQ(unknown, Names{"app/gone.py"});
+}
+
+// The time ended while the uses were looked for, and the answer was that no file of the diff had
+// been read, beside what was found in one.
+TEST_F(ChangedSeeds, WhatADiffTakesAwayAndWhoWritesItAreTwoSearches) {
+    const std::string diff = "--- a/app/pool.py\n+++ b/app/pool.py\n@@ -1,5 +1,3 @@\n LIMIT = 4\n"
+                             "-def lost():\n-    return 1\n \n \n";
+    for (const int looks : {0, 1}) {
+        SCOPED_TRACE(looks);
+        int asked = 0;
+        const auto gone = indexer::seeds_for_diff(*snap_, repo(), diff, {.expired = [&] {
+                              return asked++ >= looks;
+                          }}).gone;
+        EXPECT_TRUE(gone.cut);
+        EXPECT_FALSE(gone.whole());
+        EXPECT_EQ(gone.unread, looks == 0 ? 1U : 0U);
+        EXPECT_EQ(gone.definitions.size(), looks == 0 ? 0U : 1U);
+        const auto told = render::gone_unread(gone);
+        EXPECT_EQ(told.find("takes out of 1 file") != std::string::npos, looks == 0) << told;
+        EXPECT_NE(told.find("who still writes"), std::string::npos) << told;
+    }
 }
 
 /// Over the polyglot fixture: every byte of every file is in what enclosing_definition() says.

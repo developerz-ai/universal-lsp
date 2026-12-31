@@ -3,6 +3,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/unread_files.hpp"
 #include "index/diff_lines.hpp"
 #include "index/gone_definitions.hpp"
 #include "index/unified_diff.hpp"
@@ -155,20 +156,30 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
             out.cut.push_back(path);
         }
         const bool whole = file.whole || (file.hunks.empty() && !file.torn);
-        if (whole || !indexed || snap.rows_of_file(*indexed).empty()) {
-            if (auto before = whole ? before_whole(file, text) : std::nullopt) {
+        if (whole || !indexed) {
+            if (auto before =
+                    whole ? before_whole(file, text) : std::optional(lines_before(file))) {
                 was(std::move(*before));
             }
             continue;
         }
-        auto lines = changed_lines(file, text, snap.files()[*indexed]->content);
+        const auto& record = *snap.files()[*indexed];
+        const bool bare = snap.rows_of_file(*indexed).empty(); // the file is all that changed
+        if (bare && (record.is_config() || !why_unread(record).empty())) {
+            continue; // what it defines nobody read, so that nothing is known to be gone
+        }
+        auto lines = changed_lines(file, text, record.content);
         if (!lines) {
-            out.taken_whole.push_back(path);
             was(lines_before(file));
+        } else if (lines->before) {
+            was(std::move(*lines->before));
+        }
+        if (bare) {
             continue;
         }
-        if (lines->before) {
-            was(std::move(*lines->before));
+        if (!lines) {
+            out.taken_whole.push_back(path);
+            continue;
         }
         if (lines->top) {
             tops.insert(snap.file_node(*indexed));

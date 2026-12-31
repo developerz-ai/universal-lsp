@@ -8,7 +8,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/reference_sites.hpp"
-#include "index/index_layout.hpp"
+#include "index/gone_imports.hpp"
 #include "index/name_subject.hpp"
 #include "index/name_syntax.hpp"
 #include "index/named_files.hpp"
@@ -20,15 +20,11 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
-#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <stop_token>
 #include <string_view>
 #include <tuple>
@@ -43,147 +39,6 @@ using analysis::extract::kNone;
 using analysis::extract::RefContext;
 using analysis::extract::UnseenNames;
 using analysis::index::Row;
-
-/// Whether the package of an import that brings `name`, or what is around it, is `spec`:
-/// `shop`, `shop.Till` and `shop.Till.open` of the `open` of `shop.Till`.
-bool says_whole(std::string_view spec, const GoneName& name) {
-    auto said = spec_components(spec);
-    if (!said.empty() && (said.back() == "*" || said.back() == "_")) {
-        said.pop_back();
-    }
-    if (said.empty()) {
-        return false;
-    }
-    if (name.package.empty()) {
-        return said.back() == name.name || said.back() == name.owner;
-    }
-    auto whole = spec_components(name.package);
-    const auto told = spec_components(name.told.name); // with the package in some languages
-    if (told.size() > whole.size() &&
-        std::ranges::equal(whole, std::span(told).first(whole.size()))) {
-        whole.clear();
-    }
-    std::ranges::copy(told, std::back_inserter(whole));
-    return said.size() <= whole.size() &&
-           std::ranges::equal(said, std::span(whole).first(said.size()));
-}
-
-/// What the imports of any file bring, over all the files asked about.
-class Brought {
-public:
-    Brought(const IndexSnapshot& snap, const std::filesystem::path& root)
-        : snap_(snap), root_(root) {}
-
-    /// Whether nothing of this workspace is called `spec` in a file of `language`.
-    bool outside(std::string_view language, std::string_view spec) {
-        const auto group = speech(language);
-        auto& at = words_[group];
-        if (!at) {
-            at = std::make_unique<WorkspaceWords>(snap_, root_, group);
-        }
-        return at->outside(spec, language);
-    }
-
-    /// Whether statement `import` of `file` may bring `name`, or the module that had it.
-    bool by(std::uint32_t file, std::uint32_t import, const GoneName& name) {
-        const auto& record = *snap_.files()[file];
-        const auto language = record.language();
-        const auto& facts = record.extracted->facts();
-        const auto spec = facts.str(facts.imports.spec[import]);
-        if (says_whole_names(language)) {
-            return says_whole(spec, name);
-        }
-        if (names_file(language, spec, name)) {
-            return true;
-        }
-        if (outside(language, spec)) {
-            return false;
-        }
-        const auto files = named(file).of(spec, members(facts, import));
-        return files.empty() ||
-               std::ranges::any_of(files, [&](std::uint32_t to) { return hands_on(to, name); });
-    }
-
-private:
-    /// Whether `spec` ends in what an import calls the file that had it, or its directory where
-    /// that is the package.
-    bool names_file(std::string_view language, std::string_view spec, const GoneName& name) const {
-        const auto* rules = snap_.languages().find(language);
-        const bool packages = rules != nullptr && rules->rules().receivers.directory_package;
-        return std::ranges::any_of(
-            std::array<std::string_view, 2>{name.told.path, name.since}, [&](auto path) {
-                const auto directory = directory_of(path);
-                return !path.empty() &&
-                       (spec_names(spec, path) ||
-                        (packages && !directory.empty() &&
-                         spec_names(spec, std::string(directory.substr(0, directory.size() - 1)) +
-                                              ".x")));
-            });
-    }
-
-    static std::vector<std::string_view> members(const FileFacts& facts, std::uint32_t import) {
-        const auto& imports = facts.imports;
-        std::vector<std::string_view> out;
-        for (std::uint32_t k = 0; k < imports.bound_count[import]; ++k) {
-            const auto at = imports.first_bound[import] + k;
-            const auto exported = at < imports.exported_names.size()
-                                      ? facts.str(imports.exported_names[at])
-                                      : std::string_view{};
-            if (!exported.empty() || facts.language != "python") {
-                out.push_back(exported.empty() ? facts.str(imports.bound_names[at]) : exported);
-            }
-        }
-        return out;
-    }
-
-    /// Whether `file` may give out what the file of `name` had: it is that one, or imports it, or
-    /// what imports it. Not where it has one of its own.
-    bool hands_on(std::uint32_t file, const GoneName& name) {
-        constexpr std::size_t most = 64; // files on the way
-        std::deque<std::uint32_t> queue{file};
-        std::set<std::uint32_t> seen{file};
-        for (std::size_t looked = 0; looked < most && !queue.empty(); ++looked) {
-            const auto at = queue.front();
-            queue.pop_front();
-            const auto& record = *snap_.files()[at];
-            if (name.was_in(record.path)) {
-                return true;
-            }
-            if (record.is_config() || defines(at, name.name)) {
-                continue;
-            }
-            const auto& imports = record.extracted->surface();
-            if (std::ranges::any_of(imports.imports.spec, [&](const auto& spec) {
-                    return names_file(record.language(), imports.str(spec), name);
-                })) {
-                return true;
-            }
-            for (const auto next : named(at).all()) {
-                if (seen.insert(next).second) {
-                    queue.push_back(next);
-                }
-            }
-        }
-        return false;
-    }
-
-    /// Whether `file` declares one called `name` that an import can take.
-    bool defines(std::uint32_t file, std::string_view name) const {
-        const auto& t = snap_.symbols();
-        return std::ranges::any_of(snap_.exact(name), [&](Row row) {
-            return snap_.row_file(row) == file && t.name(row) == name && t.parent[row] == kNoIndex;
-        });
-    }
-
-    NamedFiles& named(std::uint32_t file) {
-        return named_.try_emplace(file, snap_, file, root_).first->second;
-    }
-
-    const IndexSnapshot& snap_;
-    const std::filesystem::path& root_;
-    std::map<std::uint32_t, NamedFiles> named_;
-    std::map<std::string_view, std::unique_ptr<WorkspaceWords>> words_; // by speech
-};
 
 /// One file, as it was indexed.
 class Writer {
@@ -202,7 +57,7 @@ public:
             return false;
         }
         const bool import = refs.context[ref] == RefContext::import;
-        if (!import && proven(name.name, ref)) {
+        if (!import && proven(name, ref)) {
             return false;
         }
         return refs.receiver[ref].length != 0 && !import ? behind(name, ref)
@@ -210,10 +65,15 @@ public:
     }
 
 private:
-    /// Whether it is proven to mean something, which is here then.
-    bool proven(const std::string& name, std::uint32_t ref) {
-        auto& of = proven_.try_emplace(name, snap_, file_, name).first->second;
-        return !of.of(ref, facts_.refs.enclosing[ref]).empty();
+    /// Whether it is proven to mean something, which is here then, and that is no overload of
+    /// `name`: a call that meant what is gone means that one since, or fails.
+    bool proven(const GoneName& name, std::uint32_t ref) {
+        const auto at = proven_.try_emplace(name.name, snap_, file_, name.name).first;
+        const auto& meant = at->second.of(ref, facts_.refs.enclosing[ref]);
+        return !meant.empty() && !std::ranges::all_of(meant, [&](std::uint32_t node) {
+            return std::ranges::find(name.beside, snap_.graph().canonical(node)) !=
+                   name.beside.end();
+        });
     }
 
     /// The statements that bind `name`, or take what is called so.
@@ -424,6 +284,26 @@ private:
     std::unique_ptr<NameSyntax> syntax_;
 };
 
+/// The definitions of its whole name where `name` stood, which may be it or overloads of it.
+std::vector<std::uint32_t> standing(const IndexSnapshot& snap, const GoneName& name) {
+    std::vector<std::uint32_t> out;
+    if (name.told.certain || name.anywhere) {
+        return out;
+    }
+    const auto& t = snap.symbols();
+    for (const Row row : snap.exact(name.name)) {
+        if (t.qualified_name(row) == name.told.name && name.was_in(t.path(row))) {
+            out.push_back(snap.graph().canonical(snap.row_node(row)));
+        }
+    }
+    return out;
+}
+
+/// Whether a test framework calls `def`, and gives it what its parameters are called.
+bool is_given(const FileFacts& facts, std::uint32_t def) {
+    return std::ranges::find(facts.tests.def, def) != facts.tests.def.end();
+}
+
 } // namespace
 
 bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
@@ -431,6 +311,7 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
     analysis::FlatMap<std::string_view, std::vector<GoneName*>> called;
     for (GoneName& each : names) {
         called[each.name].push_back(&each);
+        each.beside = standing(snap, each);
     }
     Brought brought(snap, root);
     ParseBudget budget(named_parses);
@@ -477,10 +358,11 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
         }
         for (std::uint32_t p = 0; p < facts.params.size(); ++p) { // `def test_total(store)`
             const auto found = called.find(facts.str(facts.params.name[p]));
+            const auto owner = facts.params.owner[p];
             for (std::size_t n = 0; found != called.end() && n < found->second.size(); ++n) {
                 GoneName& name = *found->second[n];
-                if (name.provider && speech(name.language) == speech(record.language())) {
-                    const auto owner = facts.params.owner[p];
+                if (name.provider && speech(name.language) == speech(record.language()) &&
+                    is_given(facts, owner)) {
                     add(name, owner, facts.defs.name_range[owner].start_line);
                 }
             }

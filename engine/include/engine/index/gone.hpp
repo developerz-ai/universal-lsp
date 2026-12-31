@@ -33,8 +33,8 @@ struct GoneDefinition {
     std::uint32_t line = 0;
     /// The file that has it since, of one that only moved; "" for none.
     std::string now{};
-    /// False: the file still has a definition of the name, and the diff shows too little to tell
-    /// whether that is this one.
+    /// False: the file still has a definition of the name, and nothing tells whether that is this
+    /// one: the diff shows too little, or the two are overloads.
     bool certain = true;
     std::vector<GoneUse> uses; // by path, then line, each line once for a user
 };

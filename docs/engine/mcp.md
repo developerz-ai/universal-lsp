@@ -450,7 +450,9 @@ the deadline ended the search `in the files that there was time for`: the answer
 listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
 not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
 the file has another of the name, it `may be gone`; and where they do not parse without the class around
-them (a method of TypeScript) nothing is said of it.
+them (a method of TypeScript) nothing is said of it. An overload that went while another of its name
+stays `may be gone` too, with everybody who calls the name: a call that meant it means the other since,
+or fails. In TypeScript, where all the signatures are one function, that is a change of the function.
 
 ### What a zero says
 

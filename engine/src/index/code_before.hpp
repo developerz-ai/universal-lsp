@@ -51,6 +51,9 @@ private:
     /// Whether what looks like an accessor at `begin`, before `at`, is a string's: PHP's
     /// `"Open.$till"`.
     bool in_prose(std::size_t begin, std::size_t at) const;
+    /// Whether the `::` at `at`, which has a blank before it, begins a path, as in `return ::a::b`,
+    /// and does not go on with one, as in `ns :: a`. Without a tree it is taken for a begin.
+    bool from_root(std::size_t at) const;
 
     std::string_view text_;
     const analysis::extract::ReceiverRules& rules_;

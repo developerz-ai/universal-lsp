@@ -81,7 +81,8 @@ TEST(DiffLines, AHunkThatLacksLinesIsCutShort) {
 // that they replace, or that replaces them.
 TEST(DiffLines, BlankLinesInTheFileDoNotSayThatNothingWasCutOff) {
     const auto cut = [](const std::string& hunks, std::string_view now) {
-        return indexer::cut_short(parse_unified_diff(kHead + hunks).at("x"), now);
+        const std::string diff = kHead + hunks;
+        return indexer::cut_short(parse_unified_diff(diff).at("x"), now);
     };
     const std::string begins = "@@ -1,4 +1,4 @@\n a\n-b\n+c";
     const std::string_view now = "a\nc\n\n\n\n\n\n\n\n\n";
@@ -127,8 +128,10 @@ TEST(UnifiedDiff, AHeadThatNoHunkFollowsIsCut) {
         EXPECT_FALSE(diff.at("x").cut) << "git says no more of it";
     }
     const std::string whole = kHead + "@@ -1 +1 @@\n-a\n+b\n";
-    EXPECT_EQ(parse_unified_diff(whole + "--- the end of it ---\n").size(), 1U) << "words";
-    EXPECT_EQ(parse_unified_diff(whole + "--- a/y\nSee you\n").size(), 1U) << "words as well";
+    for (const std::string words : {"--- the end of it ---\n", "--- a/y\nSee you\n"}) {
+        const std::string text = whole + words;
+        EXPECT_EQ(parse_unified_diff(text).size(), 1U) << words;
+    }
 }
 
 // The index of the text after a diff has nothing of what it took out: only the diff tells that.
@@ -194,8 +197,9 @@ TEST(UnifiedDiff, AFileBeginsWhereItsHeadIsWhateverTheHunkBeforeItCounts) {
          {"--- a/c.py\n+++ b/c.py\n", "--- c.py\n+++ c.py\n", "--- /dev/null\n+++ b/c.py\n",
           "--- a/c.py\r\n+++ /dev/null\r\n"}) {
         SCOPED_TRACE(head);
-        const auto two = parse_unified_diff("--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-a\n+b\n" +
-                                            head + "@@ -1 +1 @@\n-c\n+d\n");
+        const std::string text =
+            "--- a/a.py\n+++ b/a.py\n@@ -1,2 +1,2 @@\n-a\n+b\n" + head + "@@ -1 +1 @@\n-c\n+d\n";
+        const auto two = parse_unified_diff(text);
         ASSERT_EQ(two.size(), 2U);
         EXPECT_EQ(two.at("a.py").hunks.at(0).lines.size(), 2U);
         EXPECT_TRUE(indexer::cut_short(two.at("a.py"), "b\nx\n"));

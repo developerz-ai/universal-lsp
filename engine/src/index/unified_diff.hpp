@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_UNIFIED_DIFF_HPP
 #define ULSP_ENGINE_SRC_INDEX_UNIFIED_DIFF_HPP
 
+#include <concepts>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -64,6 +65,11 @@ using UnifiedDiff = std::map<std::string, DiffFile>;
 /// `git diff` output, any prefixes and quoting git is configured to give. Empty when `diff` holds
 /// no file: it is then no diff at all.
 UnifiedDiff parse_unified_diff(std::string_view diff);
+
+/// Of a text that is gone after the call the lines would be views into nothing.
+template <class Text>
+    requires std::same_as<Text, std::string>
+UnifiedDiff parse_unified_diff(Text&& diff) = delete;
 
 } // namespace ulsp::indexer
 

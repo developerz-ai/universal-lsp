@@ -127,12 +127,10 @@ std::string_view signature_hook(const parse::Language& language, const MutationD
         const auto modifiers = child_of_type(declaration, "modifiers");
         const auto owner = parse::parent_of(parse::parent_of(declaration));
         const auto interfaces = child_of_type(owner, "super_interfaces");
-        const auto implements = parse::node_text(interfaces, from.text);
-        // A superclass can inherit Serializable outside this file. Without a
-        // workspace proof, its serialization signature cannot be renamed safely.
+        // Either a superclass or an interface can inherit Serializable outside
+        // this file. Its spelling cannot prove the serialization hook absent.
         const bool inherited = present(child_of_type(owner, "superclass"));
-        if ((implements.find("Serializable") != std::string_view::npos || inherited) &&
-            present(child_of_type(modifiers, "private")) &&
+        if ((present(interfaces) || inherited) && present(child_of_type(modifiers, "private")) &&
             !present(child_of_type(modifiers, "static"))) {
             return "readObject";
         }

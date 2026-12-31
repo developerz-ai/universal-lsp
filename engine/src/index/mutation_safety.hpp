@@ -42,7 +42,8 @@ std::optional<MutationBlocker> mutation_hook(const analysis::parse::Language& la
                                              const std::stop_token& stop);
 std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                              std::span<const MutationDefinition> definitions,
-                                             const NameScan& scan);
+                                             const NameScan& scan,
+                                             std::optional<std::string_view> destination = {});
 /// No destination means delete. A rename also checks the entity parts of its family.
 std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap, analysis::index::Row row,
                                                 std::optional<std::string_view> destination,

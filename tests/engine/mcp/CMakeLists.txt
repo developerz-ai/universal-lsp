@@ -137,7 +137,10 @@ set(safety
     MutationFamilyReadsAndParsesFileOnce CsharpMethodNeedsNoMutationEvidenceReads
     CsharpTypeSkipsUnrelatedEvidenceParsing ModuleLocalMemberWithGlobalAugmentation
     SelectedGlobalAugmentationStillRefuses SelectedGlobalAugmentationMemberStillRefuses
-    ElixirAliasEvidenceReadsEachFileOnce)
+    ElixirAliasEvidenceReadsEachFileOnce
+    JavaIndirectSerializable JavaIndirectSerializableDestination SwiftExtensionConformance
+    SwiftCrossFileConformance SwiftCrossFileConformanceDestination
+    SwiftEvidenceNeedsNoParsing SwiftOrdinaryLoad)
 set(lsp RefusesSavedRuntimeHook ChecksDestinationInOpenClass OrdinaryMethodReturnsExactEdit
     RefusesPythonEntryPoint)
 list(TRANSFORM safety PREPEND "MutationSafety.")

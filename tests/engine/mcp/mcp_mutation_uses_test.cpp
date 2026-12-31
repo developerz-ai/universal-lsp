@@ -36,6 +36,12 @@ TEST_F(MutationSafety, SwiftProjection) {
           "isOpen", "View.swift:2", "wrapped property");
 }
 
+TEST_F(MutationSafety, SwiftOrdinaryLoad) {
+    check({{"App.swift", "func load() {}\n"}, {"Other.swift", "// load\n"}}, "load", "App.swift:1",
+          {}, "fetch", {{"App.swift", "func fetch() {}\n"}, {"Other.swift", "// load\n"}}, true,
+          std::nullopt, {{"App.swift", ""}, {"Other.swift", "// load\n"}});
+}
+
 TEST_F(MutationSafety, SwiftProjectionOtherFile) {
     check({{"View.swift", "struct Panel {\n    @Wrapped var isOpen = false\n}\n"},
            {"Use.swift", "func use(panel: Panel) { let copy = panel.$isOpen }\n"}},
@@ -158,6 +164,29 @@ TEST_F(MutationSafety, MutationFamilyReadsAndParsesFileOnce) {
     const auto blocked = indexer::mutation_uses(*snap, family, scan);
     ASSERT_TRUE(blocked);
     EXPECT_EQ(blocked->reason, "mutation evidence exceeds the scan budget");
+}
+
+TEST_F(MutationSafety, SwiftEvidenceNeedsNoParsing) {
+    fs::remove_all(repo());
+    const std::string text = "func load() {}\n";
+    spit(repo() / "App.swift", text);
+    spit(repo() / "Other.swift", "// load\n");
+    start();
+    const auto snap = session_->workspace("").settle({}, std::chrono::minutes{1}).snapshot;
+    ASSERT_TRUE(snap);
+    std::vector<indexer::MutationDefinition> family;
+    for (const auto& rec : snap->files()) {
+        if (rec->path == "App.swift") {
+            ASSERT_TRUE(rec->extracted);
+            const auto& facts = rec->extracted->facts();
+            ASSERT_EQ(facts.defs.size(), 1U);
+            family.push_back({facts, 0, rec->path, text});
+        }
+    }
+    ASSERT_EQ(family.size(), 1U);
+    indexer::NameScan scan{.root = repo()};
+    scan.most_parsed = 0;
+    EXPECT_FALSE(indexer::mutation_uses(*snap, family, scan));
 }
 
 TEST_F(MutationSafety, CsharpMethodNeedsNoMutationEvidenceReads) {

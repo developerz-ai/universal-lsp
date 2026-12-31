@@ -236,7 +236,7 @@ std::optional<MutationBlocker> mutation_blocker(const IndexSnapshot& snap, analy
             }
         }
     }
-    return mutation_uses(snap, definitions, scan);
+    return mutation_uses(snap, definitions, scan, destination);
 }
 
 } // namespace ulsp::indexer

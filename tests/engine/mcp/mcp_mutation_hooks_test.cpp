@@ -122,6 +122,38 @@ TEST_F(MutationSafety, JavaReadObject) {
           "readObject", "Till.java:2", "runtime hook");
 }
 
+TEST_F(MutationSafety, JavaIndirectSerializable) {
+    check({{"Till.java", "class Till implements Snapshot {\n"
+                         "    private void readObject(java.io.ObjectInputStream in) {}\n}\n"},
+           {"Snapshot.java", "interface Snapshot extends java.io.Serializable {}\n"}},
+          "readObject", "Till.java:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, JavaIndirectSerializableDestination) {
+    check({{"Till.java", "class Till implements Snapshot {\n"
+                         "    private void load(java.io.ObjectInputStream in) {}\n}\n"},
+           {"Snapshot.java", "interface Snapshot extends java.io.Serializable {}\n"}},
+          "load", "Till.java:2", "runtime hook", "readObject", {}, false);
+}
+
+TEST_F(MutationSafety, SwiftExtensionConformance) {
+    check({{"Till.swift", "struct Till {\n    var description: String { \"till\" }\n}\n"
+                          "extension Till: CustomStringConvertible {}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftCrossFileConformance) {
+    check({{"Till.swift", "struct Till {\n    var description: String { \"till\" }\n}\n"},
+           {"Display.swift", "extension Till: CustomStringConvertible {}\n"}},
+          "description", "Till.swift:2", "runtime hook");
+}
+
+TEST_F(MutationSafety, SwiftCrossFileConformanceDestination) {
+    check({{"Till.swift", "struct Till {\n    var detail: String { \"till\" }\n}\n"},
+           {"Display.swift", "extension Till: CustomStringConvertible {}\n"}},
+          "detail", "Till.swift:2", "runtime hook", "description", {}, false);
+}
+
 TEST_F(MutationSafety, JavaOrdinaryReadObject) {
     check({{"Till.java", "class Till {\n    void readObject(int x) {}\n}\n"}}, "readObject",
           "Till.java:2", {}, "load", {{"Till.java", "class Till {\n    void load(int x) {}\n}\n"}},

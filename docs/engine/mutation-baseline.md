@@ -1,5 +1,24 @@
 # Issue 562 mutation evidence
 
+## PR 568 review regressions
+
+The review-round tests reproduced applied renames and deletes of Java `readObject`
+through an indirectly Serializable interface and Swift `description` with conformance
+in another file. Renaming into either hook also applied. The zero-parse-budget Swift
+control failed because ordinary symbols entered the evidence parser. The same-file
+Swift extension case already refused and remains pinned.
+
+The repair treats any Java superinterface as possibly Serializable and checks indexed
+Swift conformance evidence across the workspace before edits, including destination
+names. An ownerless conformance or changed Swift evidence cannot prove safety and
+refuses conservatively. Swift wrapper checks remain textual, and Swift subjects no
+longer consume the evidence parser budget.
+
+`bin/dev test '^engine_mcp_mutation_test\.'` passed 103 tests, including the rehearsal
+matrix, in this round. Logs: `tmp/dz/review-red.log` and `tmp/dz/review-green.log`.
+The zero-budget control proves no Swift evidence parsing is required without a large
+fixture. Sanitizers and the full repository suite were not run in this round.
+
 ## Retained pre-repair results
 
 The mutation-enabled dev build in run `run_917360af0fb449359b54279600727098` ran

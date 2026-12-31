@@ -206,7 +206,8 @@ bool relevant(const MutationDefinition& from, std::string_view lang, std::string
 
 std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                              std::span<const MutationDefinition> definitions,
-                                             const NameScan& scan) {
+                                             const NameScan& scan,
+                                             std::optional<std::string_view> destination) {
     struct Subject {
         const MutationDefinition* from;
         std::string_view name;
@@ -369,6 +370,32 @@ std::optional<MutationBlocker> mutation_uses(const IndexSnapshot& snap,
                                     (rec.path == from.path && subject.builtin_wrapper))) {
                 return MutationBlocker{
                     "wrapped property may have generated backing or projection names", rec.path, 1};
+            }
+            if (facts.language == "swift") {
+                if ((name == "description" || destination == "description") &&
+                    holds_value(facts.defs.kind[from.def]) && !subject.owner.empty() &&
+                    (facts.defs.modifiers[from.def] & modifier::static_) == 0) {
+                    if (!rec.extracted || core::hash128(bytes) != rec.content) {
+                        return MutationBlocker{
+                            "Swift runtime hook conformance could not be checked", rec.path, 1};
+                    }
+                    const auto& other = rec.extracted->facts();
+                    for (std::uint32_t r = 0; r < other.refs.size(); ++r) {
+                        if (other.refs.context[r] != RefContext::inherit ||
+                            other.str(other.refs.name[r]) != "CustomStringConvertible") {
+                            continue;
+                        }
+                        const auto owner = other.refs.enclosing[r];
+                        // A cross-file extension may have no local owner row.
+                        // Without a proven owner it cannot exclude this type.
+                        if (owner == kNone ||
+                            other.str(other.defs.qualified_name[owner]) == subject.owner) {
+                            return MutationBlocker{"runtime hook conformance may be declared here",
+                                                   rec.path, other.refs.range[r].start_line + 1};
+                        }
+                    }
+                }
+                continue;
             }
             const bool c = facts.language == "c" || facts.language == "cpp";
             const auto short_name =

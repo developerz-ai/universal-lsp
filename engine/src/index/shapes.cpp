@@ -174,6 +174,21 @@ const Shapes::Asked* Shapes::asked(std::string_view name, bool script) {
     return cut_ ? nullptr : &asked_.emplace(std::pair(name, script), std::move(out)).first->second;
 }
 
+std::optional<std::vector<std::uint32_t>> Shapes::fits(std::uint32_t node) {
+    const auto& t = snap_.symbols();
+    auto out = stood_for(node);
+    if (!out || out->empty()) {
+        return out;
+    }
+    const Type& has = type(snap_.row_node(t.parent[snap_.graph().ref(node).row]));
+    std::erase_if(*out, [&](std::uint32_t other) {
+        const Row wanted = t.parent[snap_.graph().ref(other).row];
+        return (t.kind[wanted] == NodeKind::class_ && is_script(t.language(wanted))) ||
+               !has_all(has, type(snap_.row_node(wanted)));
+    });
+    return cut_ ? std::nullopt : std::move(out);
+}
+
 std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) {
     const auto& t = snap_.symbols();
     const Row row = snap_.graph().ref(node).row;

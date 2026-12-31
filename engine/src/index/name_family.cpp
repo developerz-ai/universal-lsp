@@ -10,12 +10,14 @@
 #include "index/delegates.hpp"
 #include "index/name_kin.hpp"
 #include "index/name_subject.hpp"
+#include "index/shape_kin.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -354,6 +356,9 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
     }
     leave_renamed(snap, family, scan, out.taken, [](const NameUse&) { return true; });
     leave_renamed(snap, family, scan, out.unexplained, [](const NameUse&) { return false; });
+    if (scan.again) { // whoever writes
+        ask_by_shape(snap, family.nodes, scan, out);
+    }
     if (each.size() == 1) {
         return out;
     }
@@ -403,10 +408,7 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
         }
     }
     std::vector<ReferenceSite> out;
-    out.reserve(found.size());
-    for (auto& [place, site] : found) {
-        out.push_back(std::move(site));
-    }
+    std::ranges::move(found | std::views::values, std::back_inserter(out));
     leave_renamed(snap, family, scan, out, [](const ReferenceSite& site) { return site.certain; });
     return out;
 }
@@ -420,10 +422,7 @@ std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const Nam
         }
     }
     std::vector<ReferenceSite> out;
-    out.reserve(found.size());
-    for (auto& [place, site] : found) {
-        out.push_back(std::move(site));
-    }
+    std::ranges::move(found | std::views::values, std::back_inserter(out));
     return out;
 }
 

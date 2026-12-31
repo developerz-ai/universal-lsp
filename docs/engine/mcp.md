@@ -652,6 +652,12 @@ be of the type, `allow_heuristic` renames it too, and `op: delete` stops at it. 
 given, or a table or an object that is written out (`const kit = {}`), is not
 (`engine/src/index/name_given.hpp`).
 
+**A class that fits a type by its shape** says nothing of it: `class Job { run() {} }` is given where an
+`interface Runs { run(): void }` of TypeScript is wanted, or a `Protocol` of Python. Where the class has
+each member of the type, and something calls the method through that, a rename of either method lists
+where the other is declared, and `allow_heuristic` renames both. A class that fits another class, or whose
+base is not here, is not asked about: `relations` says so of it (`engine/src/index/shape_kin.hpp`).
+
 **PHP takes `OPEN()` for `open()`**, and `new TILL` for a `Till`: a function, a class or a method that is
 spelled in another case is a use all the same. A rename and `op: delete` list each such place as
 unexplained, and `allow_heuristic` writes it, where the receiver, the namespace or the `use` of the file

@@ -505,6 +505,7 @@ add_library(ulsp_index
     src/index/syntax_text.cpp
     src/index/far_tests.cpp
     src/index/test_evidence.cpp
+    src/index/shape_kin.cpp
     src/index/shapes.cpp
     src/index/through_bases.cpp
     src/index/test_files.cpp

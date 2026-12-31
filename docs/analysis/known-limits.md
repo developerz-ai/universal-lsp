@@ -882,6 +882,9 @@ Each of these breaks the program, and nothing in the answer says so.
   `[Shop.AuditAttribute]` asked about.
 - **GDScript: a function that a script gives anew** (`func open()` below `extends Till`), and **Objective-C:
   every message** (`[till open]`), by which its methods are called: neither has an edge or is told.
+- **What a doc comment says of the name**: `@param {import('./a').Till}`, `{@link Till#open()}`, `>>> area(3)`
+  in a docstring. A rename writes none of them and lists none. Where a tool reads them, `checkJs` of
+  TypeScript or doctest, it fails from then on.
 - **JavaScript: a second function for an object whose class is a function.** `Till.prototype.open =
   function () {}` is no method to the index, and `t.open = () => 5` in another file is not told when that
   one is renamed. Of a `class Till` it is asked about, as Ruby's and Lua's are.

@@ -26,8 +26,10 @@ std::optional<FileRename> rename_own_file(Service& service, Places& places, cons
                                           const std::string& new_name,
                                           const std::stop_token& stop) {
     const auto at = place(places, symbol, stop);
-    const auto path =
-        at && at->facts != nullptr && at->def != kNone ? uri_to_path(at->text.uri) : std::nullopt;
+    if (!at || at->facts == nullptr || at->def == kNone) {
+        return std::nullopt;
+    }
+    const auto path = uri_to_path(at->text.uri);
     if (!path) {
         return std::nullopt;
     }

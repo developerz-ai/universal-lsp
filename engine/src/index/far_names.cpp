@@ -249,6 +249,7 @@ std::optional<FarNames::Member> FarNames::in_package(std::uint32_t file, const F
     if (!fresh || beside(rows_.front()) == InPackage::seen) {
         return known->second; // of its own package index/taken_beside.hpp tells
     }
+    std::optional<Member>& found = known->second;
     for (const Row row : tops_) {
         // No code of Java calls a function of Kotlin by its bare name.
         const bool meant = t.language(row) == facts.language ||
@@ -258,11 +259,11 @@ std::optional<FarNames::Member> FarNames::in_package(std::uint32_t file, const F
                                ? beside(row)
                                : InPackage::unseen;
         const bool one = side == SideBySide::hidden && where != InPackage::elsewhere;
-        if (where != InPackage::unseen && (!known->second || (one && !known->second->one))) {
-            known->second = Member{.row = row, .within = kWhole, .one = one, .of_package = true};
+        if (where != InPackage::unseen && (!found || (one && !found->one))) {
+            found = Member{.row = row, .within = kWhole, .one = one, .of_package = true};
         }
     }
-    return known->second;
+    return found;
 }
 
 bool FarNames::may_be_inherited(std::uint32_t file, const FileFacts& facts, std::uint32_t at,

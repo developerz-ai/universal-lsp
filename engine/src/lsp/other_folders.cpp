@@ -195,7 +195,10 @@ void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
         const bool may =
             path.ends_with('/') || (!language.empty() && languages.family(language) == family);
         if (may && ++count <= uses_named) {
-            list += (count == 1 ? "" : ", ") + path + ": " + reason;
+            list += count == 1 ? "" : ", ";
+            list += path;
+            list += ": ";
+            list += reason;
         }
     }
     if (count != 0) {

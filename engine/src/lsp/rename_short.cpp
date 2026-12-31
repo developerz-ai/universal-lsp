@@ -97,11 +97,15 @@ std::string written_in_an_attribute(const indexer::IndexSnapshot& snap, const Sy
 bool stands_as_proven(const indexer::IndexSnapshot& snap, const Unsaved& document,
                       std::uint32_t ref, const std::vector<indexer::ReferenceSite>& sites,
                       const std::stop_token& stop) {
-    const auto compared = document.view->compared(snap.files()[*document.file], stop);
+    const auto file = document.file;
+    if (!file) {
+        return false; // of no index: nothing is proven of it
+    }
+    const auto compared = document.view->compared(snap.files()[*file], stop);
     const auto* were = compared->as(ref);
     const auto place = [](const indexer::ReferenceSite& s) { return std::pair(s.file, s.begin); };
     return were != nullptr && std::ranges::all_of(*were, [&](std::uint32_t begin) {
-               const std::pair at(*document.file, begin);
+               const std::pair at(*file, begin);
                const auto site = std::ranges::lower_bound(sites, at, {}, place);
                return site != sites.end() && place(*site) == at && site->certain;
            });

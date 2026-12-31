@@ -142,6 +142,9 @@ Cursor Asked::cursor(std::uint32_t ref) const {
 /// that stood as the one around it does.
 static std::optional<indexer::ParameterRef> bound_by(const Asked& ask, std::uint32_t ref) {
     const auto& snap = *ask.ctx.snap;
+    if (!ask.ctx.file) {
+        return std::nullopt; // the index has no call of it
+    }
     const auto file = *ask.ctx.file;
     if (ask.indexed) {
         return indexer::keyword_parameter(snap, file, ref);

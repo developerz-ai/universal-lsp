@@ -122,7 +122,7 @@ inline std::error_code give_access(const fs::path& root, const fs::path& from, c
     const auto new_dir = old_dir.valid() ? open_dir(root, to) : core::UniqueFd();
     auto access = new_dir.valid() ? FileAccess::read(old_dir.get()) : std::nullopt;
     const auto made = access ? FileAccess::read(new_dir.get()) : std::nullopt;
-    if (!made) {
+    if (!access || !made) {
         return {errno, std::system_category()};
     }
     access->owner = made->owner;

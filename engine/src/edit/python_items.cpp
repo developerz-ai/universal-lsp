@@ -179,7 +179,8 @@ private:
             one.text.append(between(at, each.begin)).append(each.text);
             at = each.end;
         }
-        edits_.assign(1, std::move(one));
+        edits_.clear();
+        edits_.push_back(std::move(one));
     }
 
     std::string_view text_;

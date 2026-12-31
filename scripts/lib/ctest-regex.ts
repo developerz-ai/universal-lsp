@@ -6,7 +6,8 @@
  * of everything.
  *
  * It is read here once, for who asks whether ctest reads it as it was meant, for what matches it in
- * JavaScript, and for what a match begins with. ctest-regex.test.ts asks CMake itself.
+ * JavaScript, and for what a match begins with. Only the first is for whoever types one: a property of
+ * a test (PASS_REGULAR_EXPRESSION) says what CMake reads. ctest-regex.test.ts asks CMake itself.
  */
 
 /** For the letters that are a class elsewhere, what says the same here. */
@@ -20,7 +21,7 @@ const CLASSES: Record<string, string> = {
   b: '(^|[./_]) and (\\.|$)',
 };
 
-/** Where ctest reads another thing than whoever wrote it. */
+/** Where ctest reads another thing than whoever wrote it, or does not compile it. */
 class Fault extends Error {
   constructor(
     /** The part of the regex that is meant. */
@@ -33,7 +34,10 @@ class Fault extends Error {
   }
 }
 
-/** A regex that was not asked `unreadable` first. */
+/** What to do where ctest reads a regex, and as something else than it says elsewhere. */
+type Otherwise = (part: string, reads: string, fix: string) => void;
+
+/** A regex that ctest does not compile. */
 export class CtestRegexError extends Error {
   constructor(message: string) {
     super(message);
@@ -67,27 +71,33 @@ export const endOfSet = (regex: string, from: number): number =>
   regex.indexOf(']', from + (regex[from + 1] === '^' ? 3 : 2));
 
 /** The set `[..]` in JavaScript, which reads `[]` as one of nothing and `[^]` as one of everything. */
-function setOf(set: string): string {
+function setOf(set: string, otherwise: Otherwise): string {
   const named = /\[[:.=]\w+[:.=]$/.exec(set.slice(0, -1))?.[0];
-  if (named !== undefined)
-    throw new Fault(`${named}]`, 'its characters', 'write them out, as [A-Za-z]');
-  if (set.includes('\\'))
-    throw new Fault(set, 'a backslash too', 'write the character without one');
+  if (named !== undefined) otherwise(`${named}]`, 'its characters', 'write them out, as [A-Za-z]');
+  if (set.includes('\\')) otherwise(set, 'a backslash too', 'write the character without one');
   const [, not = '', characters = ''] = /^\[(\^?)([\s\S]*)\]$/.exec(set) ?? [];
-  const js = characters.replace(
-    /([\s\S])-([\s\S])/g,
-    (range, from: string, to: string, at: number) => {
-      // `[a-c-e]`: ctest goes on from the c, JavaScript takes the second `-` for a character.
-      if (from > to || /^-[\s\S]/.test(characters.slice(at + 3)))
-        throw new Fault(range, 'no range', 'write each range from its lower end, and a - last');
-      return range;
-    },
-  );
-  return `[${not}${js.replace(/^\]/, '\\]')}]`;
+  const plain = (at: number) => (characters[at] as string).replace(/[\\\]^-]/, '\\$&');
+  let js = '';
+  let ended = -1;
+  for (let at = 0; at < characters.length; at++) {
+    // A `-` that comes first or last is one of the characters.
+    if (characters[at] !== '-' || at === 0 || at === characters.length - 1) {
+      js += plain(at);
+      continue;
+    }
+    const range = characters.slice(at - 1, at + 2);
+    const fix = 'write each range from its lower end, and a - last';
+    if ((range[0] as string) > (range[2] as string)) throw new Fault(range, 'no range', fix);
+    // `[a-c-e]`: ctest goes on from the c, JavaScript takes the second `-` for a character.
+    if (at - 1 === ended) otherwise(characters.slice(at - 3, at), 'no range', fix);
+    js += `${plain(at - 1)}-${plain(++at)}`;
+    ended = at;
+  }
+  return `[${not}${js}]`;
 }
 
-/** The branches of `regex`; throws a Fault. */
-function read(regex: string): Piece[][] {
+/** The branches of `regex` as ctest has them; throws a Fault for one that it does not compile. */
+function read(regex: string, otherwise: Otherwise = () => {}): Piece[][] {
   let at = 0;
   const atom = (): Omit<Piece, 'repeat'> => {
     const c = regex[at++] as string;
@@ -97,13 +107,9 @@ function read(regex: string): Piece[][] {
       const next = regex[at++];
       if (next === undefined)
         throw new Fault(c, 'an escape of nothing', 'write \\\\ for a backslash');
-      if (/\w/.test(next))
-        throw new Fault(
-          c + next,
-          `the plain character '${next}'`,
-          `write ${CLASSES[next] ?? next}`,
-        );
-      return { js: c + next, char: next };
+      if (!/\w/.test(next)) return { js: c + next, char: next };
+      otherwise(c + next, `the plain character '${next}'`, `write ${CLASSES[next] ?? next}`);
+      return { js: next, char: next };
     }
     if (c === '[') {
       const end = endOfSet(regex, at - 1);
@@ -111,7 +117,7 @@ function read(regex: string): Piece[][] {
         throw new Fault(regex.slice(at - 1), 'a set that nothing ends', 'close it with ]');
       const set = regex.slice(at - 1, end + 1);
       at = end + 1;
-      return { js: setOf(set) };
+      return { js: setOf(set, otherwise) };
     }
     if (c === '(') {
       if (regex[at] === '?') {
@@ -127,12 +133,14 @@ function read(regex: string): Piece[][] {
       at++;
       return { js: `(${written(group)})`, group };
     }
-    if (c === '{')
-      throw new Fault(
+    if (c === '{') {
+      otherwise(
         /^\{[^}]*\}?/.exec(regex.slice(at - 1))?.[0] ?? c,
         'plain characters',
         'write out what repeats, xx for x{2}: no test has a brace in its name',
       );
+      return { js: '\\{', char: c };
+    }
     if (/[*+?]/.test(c)) throw new Fault(c, 'a repeat of nothing', `write \\${c}, or drop it`);
     return { js: c, char: c };
   };
@@ -144,8 +152,12 @@ function read(regex: string): Piece[][] {
     const next = regex[++at] ?? '';
     if (/[*+?]/.test(next))
       throw new Fault(repeat + next, 'a repeat of a repeat', `write ${repeat}`);
-    if (one.anchor !== undefined)
-      throw new Fault(repeat, 'a repeat of nothing', `write \\${repeat}, or drop it`);
+    if (one.anchor !== undefined) {
+      const nothing = [repeat, 'a repeat of nothing', `write \\${repeat}, or drop it`] as const;
+      if (repeat !== '?') throw new Fault(...nothing);
+      otherwise(...nothing);
+      return { ...one, js: `(?:${one.js})`, repeat };
+    }
     if (repeat !== '?' && mayBeNothing(one))
       throw new Fault(
         regex.slice(from, at),
@@ -175,23 +187,30 @@ function read(regex: string): Piece[][] {
 const written = (branches: readonly Piece[][]): string =>
   branches.map((pieces) => pieces.map(({ js, repeat }) => js + repeat).join('')).join('|');
 
-/** Why ctest does not read `regex` as whoever wrote it, or undefined: then ctestPattern does too. */
+const told = (regex: string, { part, reads, fix }: Fault) =>
+  `ctest reads '${part}' in '${regex}' as ${reads}. Fix: ${fix}`;
+
+/** Why ctest does not read `regex` as whoever typed it meant it; undefined when it does. */
 export function unreadable(regex: string): string | undefined {
   try {
-    read(regex);
+    read(regex, (...as) => {
+      throw new Fault(...as);
+    });
     return undefined;
   } catch (error) {
     if (!(error instanceof Fault)) throw error;
-    const { part, reads, fix } = error;
-    return `ctest reads '${part}' in '${regex}' as ${reads}. Fix: ${fix}`;
+    return told(regex, error);
   }
 }
 
-/** `regex` in JavaScript: it matches what ctest matches. Throws for one that is `unreadable`. */
+/** `regex` in JavaScript: it matches what ctest matches. Throws for one that ctest does not compile. */
 export function ctestPattern(regex: string): RegExp {
-  const why = unreadable(regex);
-  if (why !== undefined) throw new CtestRegexError(why);
-  return new RegExp(written(read(regex)));
+  try {
+    return new RegExp(written(read(regex)));
+  } catch (error) {
+    if (!(error instanceof Fault)) throw error;
+    throw new CtestRegexError(told(regex, error));
+  }
 }
 
 /** Whether each match of `pieces` has its `^`, so that what follows is at the start of the name. */

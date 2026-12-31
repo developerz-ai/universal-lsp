@@ -62,13 +62,26 @@ TEST_F(EngineMcpMoveOutcome, NorIsOneThatIsNotWhereItWasToGo) {
     EXPECT_NE(f.body.find("- src/b.ts  not at lib/b.ts\n"), std::string::npos) << f.body;
 }
 
-// Somebody saved the old one meanwhile: it says something that the new one does not. Where the new
-// one is gone by now the old one is the only one, and nobody is told to remove it.
+// The imports are written for the new one, which somebody removed since: the old one is the only
+// one, and nobody is told to remove it.
+TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileWhoseNewOneIsGone) {
+    MoveOutcome done;
+    done.moved = true;
+    done.left = {{root_ / "src/b.ts", "lib/b.ts is not another file with the text"}};
+    const auto f = said(done);
+    EXPECT_EQ(f.status, "error");
+    EXPECT_TRUE(f.body.starts_with(
+        "cause: lib/b.ts is gone since this call put it there, and src/b.ts is the only one there "
+        "is of it: lib/b.ts is not another file with the text\nfix: keep src/b.ts, "))
+        << f.body;
+    EXPECT_EQ(f.body.find("remove the old one"), std::string::npos) << f.body;
+}
+
+// Somebody saved the old one meanwhile: it says something that the new one does not.
 TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
     MoveOutcome done;
     done.moved = true;
     done.left = {{root_ / "src/b.ts", "it was saved since"}};
-    EXPECT_EQ(said(done).body.find("remove the old one"), std::string::npos);
     ulsp::test::spit(root_ / "lib/b.ts", "b");
     const auto f = said(done);
     EXPECT_EQ(f.status, "error");

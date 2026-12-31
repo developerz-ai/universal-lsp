@@ -10,6 +10,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -210,6 +211,36 @@ TEST_F(EngineMoveOpenFiles, ASaveByRenameMeanwhileStays) {
     EXPECT_EQ(slurp(at("lib/dev.log")), "one\n");
 }
 
+// The new file is made anew, and then another one with the same text is in its place, or one of the
+// two is closed to others: that one is somebody's, and the old one may not go for it.
+TEST_F(EngineMoveOpenFiles, AnOldFileDoesNotGoForAnotherThanItsNewOne) {
+    const auto moved = [&](const std::string& why, const std::function<void()>& meanwhile) {
+        SCOPED_TRACE(why);
+        SetUp();
+        fs::permissions(at("util.ts"), fs::perms{0644});
+        const auto out = move_files(dir_.path(), util(), main(), {}, [&](const fs::path& path) {
+            if (path == at("main.ts")) {
+                meanwhile();
+            }
+        });
+        EXPECT_TRUE(out.moved);
+        ASSERT_EQ(out.left.size(), 1U);
+        EXPECT_EQ(out.left[0].path, at("util.ts"));
+        EXPECT_NE(out.left[0].why.find(why), std::string::npos) << out.left[0].why;
+        EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+        EXPECT_EQ(slurp(at("lib/util.ts")), "import '../log'\n");
+        fs::remove_all(at("lib"));
+    };
+    moved("lib/util.ts is another file by now",
+          [&] { ulsp::test::save_by_rename(at("lib/util.ts"), "import '../log'\n"); });
+#if !defined(_WIN32) // where the lists of the two are not compared
+    moved("its mode or its access list is not that of lib/util.ts",
+          [&] { fs::permissions(at("util.ts"), fs::perms{0600}); });
+    moved("its mode or its access list is not that of lib/util.ts",
+          [&] { fs::permissions(at("lib/util.ts"), fs::perms{0600}); });
+#endif
+}
+
 TEST_F(EngineMoveOpenFiles, WhatComesToTheNewPlaceMeanwhileStays) {
     const auto out = move_files(dir_.path(), log(), main(), {}, [&](const fs::path& path) {
         if (path == at("lib/dev.log")) {
@@ -335,6 +366,35 @@ TEST_F(EngineMoveOpenFiles, KilledWithTheOldNameOutOfItsPlaceAndThenMovedElsewhe
     const auto resumed = ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("desk/util.ts"));
     EXPECT_EQ(resumed.finished, 0U);
     EXPECT_EQ(resumed.back, std::vector<fs::path>{at("util.ts")});
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+}
+
+// The same, and since then there is another file at the new place that says what that one said, or
+// one of the two lets in others: the old one, with all it has of its own, is put back.
+TEST_F(EngineMoveOpenFiles, KilledWithTheOldNameOutOfItsPlaceAndThenAnotherNewFile) {
+    const auto killed = [&] {
+        fs::remove_all(at("lib"));
+        SetUp();
+        fs::permissions(at("util.ts"), fs::perms{0644});
+        killed_at(dir_.path(), util(), main(), at("util.ts"));
+        EXPECT_FALSE(fs::exists(at("util.ts")));
+    };
+    const auto resumed = [&] {
+        return ulsp::edit::finish_move(dir_.path(), at("util.ts"), at("lib/util.ts"));
+    };
+    const std::vector<fs::path> old{at("util.ts")};
+    killed();
+    EXPECT_EQ(resumed().finished, 1U);
+    EXPECT_FALSE(fs::exists(at("util.ts")));
+
+    killed();
+    ulsp::test::save_by_rename(at("lib/util.ts"), "import '../log'\n");
+    EXPECT_EQ(resumed().back, old);
+    EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
+
+    killed();
+    fs::permissions(at("lib/util.ts"), fs::perms{0600});
+    EXPECT_EQ(resumed().back, old);
     EXPECT_EQ(slurp(at("util.ts")), "import './log'\n");
 }
 

@@ -86,12 +86,13 @@ struct TakenAway {
 
 /// Removes the name `old` once `kept` is proven to be there without it: reached from `root` by
 /// directories alone, and either the same file, by a name that is there while the old one is not,
-/// or another one with the text it is to hold, where `old` holds its own still, and is the file
-/// that it is to be: somebody may have put one of their own there, with that text. Else `old` stays
-/// or goes back. `proven` is called in between: the record of `old`, out of its place, says all
-/// from then on. Windows lets nobody move a file that a process has open, unless that shares its
-/// removal: with `wait` it is tried for a second, and `wait` is false once that was in vain, for
-/// one process may have all of a directory open.
+/// or another one with the text it is to hold, where `old` holds its own still. Then each has to be
+/// the file that it is to be, for somebody may have put one of their own there, with that text, and
+/// both have to let in the same: that is changed without a save. Else `old` stays or goes back.
+/// `proven` is called in between: the record of `old`, out of its place, says all from then on.
+/// Windows lets nobody move a file that a process has open, unless that shares its removal: with
+/// `wait` it is tried for a second, and `wait` is false once that was in vain, for one process may
+/// have all of a directory open.
 TakenAway take_away(const fs::path& root, const FileText& old, const FileText& kept, bool& wait,
                     const ReplaceFault& fault = {}, const std::function<void()>& proven = {});
 
@@ -120,7 +121,8 @@ public:
     void leave(std::vector<MoveOutcome::Left>& left) const;
 
 private:
-    void add(const fs::path& path);
+    /// `whose`: only for this account, till it is given the rules of the old one.
+    void add(const fs::path& path, Made whose);
 
     struct Mode {
         fs::path path;

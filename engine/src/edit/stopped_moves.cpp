@@ -43,24 +43,34 @@ std::vector<fs::path> directories_of(const fs::path& dir) {
     return out;
 }
 
+/// Whether `path` is `dir` or in it.
+bool is_below(const fs::path& path, const fs::path& dir) {
+    const auto rest = below(path, dir);
+    return !rest.empty() && *rest.begin() != "..";
+}
+
 /// Ends what `staging` has out of its place: a file of `was` that goes once the one of `is` is
 /// there, each the path itself or a directory with it. `finished` counts those that are gone,
 /// `back` gets those that are in their places again.
 void end_one(const fs::path& root, const fs::path& staging, const fs::path& was, const fs::path& is,
              std::size_t& finished, std::vector<fs::path>& back) {
     const auto of = record_of(staging);
-    if (!of || of->what != Staged::old || at_work(staging, *of)) {
+    if (!of || of->what != Staged::old || owner_of(staging, *of) != Owner::gone) {
         return;
     }
     const auto held = entries_of(staging);
     std::error_code ignored; // it stays, and is told
     if (held.empty()) {      // it was not out of its place yet, or was gone already
-        const auto now =
-            of->names(was) && of->leads(was, is) && !is_there(was) ? known_text(is) : std::nullopt;
+        const bool asked = of->names(was) && of->leads(was, is);
+        const auto now = asked && !is_there(was) ? known_text(is) : std::nullopt;
         if (now && of->becomes(*now)) {
             ++finished;
         }
-        fs::remove(staging, ignored);
+        // Else it is the receipt of another call, which would find nothing without it: till the
+        // file is there again. In a directory that goes itself it would only be in the way.
+        if (asked || (of->names(was) && is_there(was)) || is_below(staging, was)) {
+            fs::remove(staging, ignored);
+        }
         return;
     }
     const auto& file = held.front();
@@ -68,10 +78,10 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
         return;
     }
     const auto old = staging.parent_path() / file.filename();
-    const auto rest = below(old, was); // `.` where it is the file itself
-    if (rest.empty() || *rest.begin() == "..") {
+    if (!is_below(old, was)) {
         return;
     }
+    const auto rest = below(old, was);   // `.` where it is the file itself
     if (is_same_file(root, old, file)) { // it was put back by a second name, as in move_new
         fs::remove(file, ignored);
         fs::remove(staging, ignored);
@@ -79,13 +89,17 @@ void end_one(const fs::path& root, const fs::path& staging, const fs::path& was,
     }
     const auto kept = rest == "." ? is : is / rest;
     // Else it was to go for another file than the one that is asked for now. This one may have the
-    // text by chance, or be a copy or one more name: no call of ours has put it there.
+    // text by chance, or be a copy or one more name: no call of ours has put it there. So may the
+    // one that has come to the new place since. And whoever changed whom one of the two lets in has
+    // seen neither go.
     const bool leads = of->leads(old, kept);
     bool proven = leads && is_same_file(root, kept, file);
     if (leads && !proven) {
+        const auto which = held_at(kept); // before it is read
         const auto text = workspace::read_text_if_exists(file);
         const auto other = another_file(root, kept, file);
-        proven = text && other && of->was(*text) && of->becomes(*other);
+        proven = text && other && of->was(*text) && of->becomes(*other) && of->is_for(which) &&
+                 has_access_of(file, kept);
         if (proven) {
             for (const auto& record : records_of_new(kept, old, *text, *other)) {
                 fs::remove(record, ignored);

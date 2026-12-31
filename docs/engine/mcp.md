@@ -1121,16 +1121,16 @@ Refused, with the reason and nothing written:
   answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
 - what version control keeps, from there or to there: `.git` (a directory, or the file of a worktree) in
-  any case, `.hg`, `.svn`, `.jj`, and a bare repository by any name. A hook that is put there is run by the
+  any case, `.hg`, `.svn`, `.jj`, and a bare repository by any name, the workspace itself too, but not a
+  worktree that has its place in one. A hook that is put there is run by the
   next commit. So is a directory that has one in it. No other tool writes there either, `edit_symbol`,
   `rename` of a symbol and `ulsp sg --rewrite`, also where an `ulsp.toml` has it indexed. And a place that
   no index ever sees: `.ulsp-tmp-*`, `.ulsp`, `src~`;
 - a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
   would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
   `a.ts.`);
-- a directory whose group or access list this account cannot give to the new one: others would get into it.
-  One that you make yourself first is used as it is. On Windows a new directory has the list of the one it
-  is made in, and each file keeps its own;
+- a directory whose owner, group or access list this account cannot give to the new one: others would get
+  into it, or its owner would not. One that you make yourself first is used as it is;
 - a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
   come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
@@ -1183,9 +1183,11 @@ same call goes on from there.
   wanted, only the two who asked know.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
-  read once more, and has to be that same file, or the one that this move made, with the planned text;
+  read once more, and has to be that same file, or the one that this move made, with the planned text and the
+  access rules of the old one;
   else the old one goes back, and the answer lists it under `still there` with the reason, status
-  `error`: there are two files then, and somebody has to take over what the old one has. An empty
+  `error`: there are two files then, and somebody has to take over what the old one has. Where somebody removed
+  the new one meanwhile, the answer says to keep the old one, and to make the same call again. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
   or the next move of the file, removes it. It is of that old file alone: another one with the same text
   finds the new one in its way. Who deletes the old file by hand removes it too. Of a process
@@ -1194,12 +1196,15 @@ same call goes on from there.
   could not follow it is an error that names them, not `applied`.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
-  where the file that it is of is there with one of its two texts, and where a text was not written to its end. Every other `.ulsp-tmp-*` stays, for what is in it may
+  where the file that it is of is there with one of its two texts and the same access rules, and where a text was not written to its end. Every other `.ulsp-tmp-*` stays, for what is in it may
   be the one copy of a save, and each answer names it, a preview and a refusal too, under `left by a call
   that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
   the old one was edited since, the refusal says that it is that, and whether somebody has written to it.
   The name of such a directory ends with the number and the start of the process that made it. While that
-  one runs, nobody else touches it. A process in another container or on another machine is not seen: let one at a
+  one runs, nobody else touches it. Whether a process in another container runs is not seen from here, nor of one
+  in this container before it was started again: what such a one has staged stays, and the answer says where it was
+  made. If no call is at work there, look what is in it, move a file that is out of its place back by hand, and
+  remove the directory. A process on another machine is not told from one that is gone: let one at a
   time write to a workspace that two of them share. Without a `/proc` to read (some sandboxes) the number alone counts: if it
   is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,

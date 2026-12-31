@@ -51,10 +51,18 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     if (old.only && held_at(aside) != old.only) {
         return "it is another file by now, with the same text";
     }
+    const auto name = core::path_beneath(root, kept.path);
+    const auto which = held_at(kept.path); // before it is read
     const auto other = another_file(root, kept.path, aside);
     if (!other || *other != kept.text.value_or(*text)) {
-        return core::path_beneath(root, kept.path) +
-               " is not another file with the text that was to go there";
+        return name + " is not another file with the text that was to go there";
+    }
+    if (kept.only && which != kept.only) {
+        return name +
+               " is another file by now than the one that was to go there, with the same text";
+    }
+    if (!has_access_of(aside, kept.path)) {
+        return "its owner, its mode or its access list is not that of " + name;
     }
     return {};
 }
@@ -260,7 +268,8 @@ TakenAway take_away(const fs::path& root, const FileText& old, const FileText& k
     try {
         AsideFile aside(root, old.path,
                         staging_tag(Staged::old, old.text.value_or(""), kept.text.value_or(""),
-                                    old.path, kept.path));
+                                    old.path, kept.path,
+                                    kept.only ? kept.only : held_at(kept.path)));
         if (const auto refused = aside.take(wait)) {
             if (!is_there(old.path)) {
                 return {{}, true};
@@ -312,9 +321,9 @@ MovedDirectories::~MovedDirectories() {
     }
 }
 
-void MovedDirectories::add(const fs::path& path) {
+void MovedDirectories::add(const fs::path& path, Made whose) {
     if (kind_of(path) == fs::file_type::not_found) {
-        const auto refused = make_dir(root_, path);
+        const auto refused = make_dir(root_, path, whose);
         if (!refused) {
             made_.push_back(path);
             return;
@@ -335,7 +344,7 @@ void MovedDirectories::make_for(const fs::path& to) {
     const auto way = below(to, root_).parent_path();
     for (const auto& part : way) {
         at /= part;
-        add(at);
+        add(at, Made::as_any_other);
     }
 }
 
@@ -343,8 +352,8 @@ void MovedDirectories::make() {
     for (const auto& move : moves_ | std::views::reverse) {
         make_for(move.to);
         const auto before = made_.size();
-        add(move.to);
-#if !defined(_WIN32) // where a new directory has the list of the one it is in
+        // Who has a directory open lists what comes into it, whatever its rules are by then.
+        add(move.to, Made::own);
         if (made_.size() != before) {
             std::error_code ec;
             const auto mode = fs::status(move.from, ec).permissions();
@@ -352,16 +361,13 @@ void MovedDirectories::make() {
                 ec = give_access(root_, move.from, move.to);
             }
             if (ec) {
-                cannot("give the group and the access rules of the old directory to", move.to,
-                       ec.value(),
+                cannot("give the owner, the group and the access rules of the old directory to",
+                       move.to, ec.value(),
                        "make that directory yourself, for whom it is to be open, then make the "
                        "same call: one that is there is used as it is");
             }
             modes_.push_back({move.to, mode});
         }
-#else
-        static_cast<void>(before);
-#endif
     }
 }
 

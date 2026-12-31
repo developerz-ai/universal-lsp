@@ -60,25 +60,25 @@ std::string end_declarations(const ToolEnv& env, const fs::path& old, const fs::
 
 std::optional<render::Frame> end_stopped_call(const ToolEnv& env, const std::string& from,
                                               const std::string& to) {
-    std::size_t finished = 0;
     std::vector<fs::path> back;
     const auto end = [&](const std::string& old, const std::string& now) {
         auto resumed = edit::finish_move(env.root, env.root / core::path_from_utf8(old),
                                          env.root / core::path_from_utf8(now));
-        finished += resumed.finished;
         std::ranges::move(resumed.back, std::back_inserter(back));
+        return resumed.finished;
     };
-    end(from, to);
+    const auto finished = end(from, to);
     const auto beside = edit::declarations_of(from);
     const auto now = edit::declarations_of(to);
     const bool two = !beside.empty() && !now.empty();
     if (two) {
-        end(beside, now);
+        static_cast<void>(end(beside, now));
     }
     if (!back.empty()) {
         return put_back(env, back);
     }
-    // The declarations alone may have been on their way, and somebody has removed the script since.
+    // The declarations go before the script, so with them alone on their way that was at its old
+    // place still. If it is not, somebody else took it, and what is at the new one may be anything.
     if (finished == 0 ||
         kind_on_disk(env.root / core::path_from_utf8(from)) != fs::file_type::not_found ||
         kind_on_disk(env.root / core::path_from_utf8(to)) == fs::file_type::not_found) {
@@ -122,11 +122,22 @@ void LeftStagings::look_beside(std::string_view path) {
     }
 }
 
-std::string LeftStagings::that_has(std::string_view path) const {
+std::optional<render::Frame> LeftStagings::refusal_of(std::string_view path) const {
     const auto at = env_.root / core::path_from_utf8(path);
     const auto it = std::ranges::find_if(
         found_, [&](const fs::path& each) { return edit::out_of_its_place(each) == at; });
-    return it == found_.end() ? std::string{} : core::path_beneath(env_.root, *it) + "/";
+    if (it == found_.end()) {
+        return std::nullopt;
+    }
+    const auto name = std::string(path);
+    const auto aside = core::path_beneath(env_.root, *it) + "/";
+    if (edit::is_made_elsewhere(*it)) {
+        return move_refused(name + " is out of its place: a call in another container has it in " +
+                                aside + ", and whether that is at work is not seen from here",
+                            "if none is, move it back by hand and settle, then make the same call");
+    }
+    return move_refused(name + " is out of its place: a call that was stopped has it in " + aside,
+                        "the same call with apply goes on from there, or puts it back");
 }
 
 void LeftStagings::tell(render::Frame& f) const {
@@ -141,6 +152,10 @@ void LeftStagings::tell(render::Frame& f) const {
         return "- " + core::path_beneath(env_.root, left[i]) + "/" +
                (place ? "  the file of it belongs to " + core::path_beneath(env_.root, *place)
                       : "") +
+               (edit::is_made_elsewhere(left[i]) ? "  made in another container, or before this "
+                                                   "one was started again: see that no call is at "
+                                                   "work there"
+                                                 : "") +
                "\n";
     });
     // Right behind what is to be done, or first: a long answer is cut at its end.

@@ -475,4 +475,16 @@ void copy_file_access(const fs::path& staged, const fs::path& source) {
     take_access(staged, source, status);
 }
 
+#if defined(_WIN32)
+void copy_directory_access(const fs::path& made, const fs::path& source) {
+    std::error_code ec;
+    const auto status = fs::symlink_status(source, ec);
+    if (ec || !fs::is_directory(status)) {
+        throw IoError("core::copy_directory_access", path_to_utf8(source) + " is no directory",
+                      "ensure the original is available");
+    }
+    take_access(made, source, status);
+}
+#endif
+
 } // namespace ulsp::core

@@ -1,11 +1,72 @@
 // Who may enter a directory that a move makes: nobody who could not enter the old one, whatever the
 // directory it is made in would give it. The files in it may be open to everybody.
+#include "edit/file_access_posix.hpp"
 #include "edit_files.hpp"
+#include "engine/core/handles.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/edit/move_files.hpp"
 
 #include <gtest/gtest.h>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// windows.h first: it needs its types.
+#include <sddl.h>
+
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+/// Whether the directory `path` lets in this account and nobody else but the system's own.
+bool is_closed(const fs::path& path) {
+    const auto held = ulsp::core::own_handle(
+        ::CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    return held && ulsp::core::owner_controls_recovery(held.get(), true);
+}
+
+/// Makes a directory that everybody may enter, and all that is made in it.
+void make_open(const fs::path& path) {
+    PSECURITY_DESCRIPTOR rules = nullptr;
+    ASSERT_NE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                  L"D:P(A;OICI;FA;;;WD)", SDDL_REVISION_1, &rules, nullptr),
+              0);
+    const ulsp::core::WinLocal held(rules);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), held.get(), FALSE};
+    ASSERT_NE(::CreateDirectoryW(path.c_str(), &attributes), 0);
+}
+
+// What is made in the place that it goes to is open to whom that lets in.
+TEST(EngineMovedDirectoryAccess, ItHasTheListOfTheOldOne) {
+    const ulsp::test::TempDir dir;
+    const auto root = dir.path();
+    ASSERT_FALSE(ulsp::core::create_private_directories(root / "src"));
+    ASSERT_TRUE(is_closed(root / "src"));
+    fs::create_directories(root / "src/deep");
+    dir.write("src/deep/a.ts", "a");
+    make_open(root / "shared");
+    ASSERT_FALSE(is_closed(root / "shared"));
+    const std::vector<ulsp::edit::FileMove> files{
+        {root / "src/deep/a.ts", root / "shared/src/deep/a.ts", "a", std::nullopt}};
+    const std::vector<ulsp::edit::DirectoryMove> directories{
+        {root / "src/deep", root / "shared/src/deep"}, {root / "src", root / "shared/src"}};
+    const auto out = ulsp::edit::move_files(root, files, {}, directories);
+    EXPECT_TRUE(out.moved) << (out.blocked.empty() ? "" : out.blocked[0].problem);
+    EXPECT_EQ(ulsp::test::slurp(root / "shared/src/deep/a.ts"), "a");
+    EXPECT_FALSE(fs::exists(root / "src"));
+    EXPECT_TRUE(is_closed(root / "shared/src"));
+}
+
+} // namespace
+#else
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -87,6 +148,33 @@ TEST_F(EngineMovedDirectoryAccess, ItHasTheGroupOfTheOldOneAndNotThatOfItsNewPla
     move_into_shared();
     EXPECT_EQ(info_of(at("shared/src")).st_gid, group);
     EXPECT_EQ(info_of(at("shared/src/deep")).st_gid, group);
+}
+
+// Only root gives a directory away. Anybody else would make it their own: the old owner of one that
+// is closed to others could not enter it again.
+TEST_F(EngineMovedDirectoryAccess, ItHasTheOwnerOfTheOldOne) {
+    if (::geteuid() != 0) {
+        GTEST_SKIP() << "only root can give a directory another owner";
+    }
+    constexpr uid_t somebody = 12345;
+    ASSERT_EQ(::chown(at("src").c_str(), somebody, info_of(at("src")).st_gid), 0);
+    ASSERT_EQ(::chown(at("src/deep").c_str(), somebody, info_of(at("src/deep")).st_gid), 0);
+    move_into_shared();
+    EXPECT_EQ(info_of(at("shared/src")).st_uid, somebody);
+    EXPECT_EQ(info_of(at("shared/src/deep")).st_uid, somebody);
+}
+
+TEST_F(EngineMovedDirectoryAccess, OneOfAnotherOwnerIsNotMadeOurs) {
+    const auto roots = info_of("/");
+    if (roots.st_uid == ::geteuid() || (roots.st_mode & 0777U) == 0777U) {
+        GTEST_SKIP() << "`/` is ours, or everybody's";
+    }
+    EXPECT_TRUE(ulsp::edit::detail::give_access({}, "/", at("shared")))
+        << "its owner may do there what others may not";
+    // Where everybody may do the same, it says nothing whose it is.
+    ASSERT_EQ(::chmod(at("src").c_str(), 0777), 0);
+    EXPECT_FALSE(ulsp::edit::detail::give_access({}, at("src"), at("shared")));
+    EXPECT_EQ(info_of(at("shared")).st_mode & 0777U, 0777U);
 }
 
 #if defined(__linux__)

@@ -140,10 +140,8 @@ std::optional<render::Frame> path_renamed(const ToolEnv& env, const PathRename& 
                 return ended;
             }
         }
-        if (const auto aside = left.that_has(*from); !aside.empty()) {
-            return move_refused(*from + " is out of its place: a call that was stopped has it in " +
-                                    aside,
-                                "the same call with apply goes on from there, or puts it back");
+        if (auto refused = left.refusal_of(*from)) {
+            return refused;
         }
         if (!slashed && kind == fs::file_type::not_found) {
             return std::nullopt; // a symbol's name, as `src/a.ts:open` is

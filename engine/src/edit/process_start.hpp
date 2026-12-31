@@ -1,6 +1,6 @@
 // Which process it is that has a number. The system gives each number out again: the first process
 // of a container has the same one at every start, and what a killed one left would be in the hands
-// of a process that never heard of it.
+// of a process that never heard of it. Two containers have it at the same time.
 #ifndef ULSP_ENGINE_SRC_EDIT_PROCESS_START_HPP
 #define ULSP_ENGINE_SRC_EDIT_PROCESS_START_HPP
 
@@ -24,9 +24,14 @@
 #endif
 
 #if defined(__linux__)
+#include "engine/core/path_encoding.hpp"
+
+#include <array>
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <ios>
+#include <system_error>
 #elif defined(__APPLE__)
 #include <sys/sysctl.h>
 
@@ -41,6 +46,17 @@ inline long own_process() {
     return static_cast<long>(::GetCurrentProcessId());
 #else
     return ::getpid();
+#endif
+}
+
+/// The PID namespace of this process: in another one its number is that of another process, or of
+/// none. Empty: the system has none, or does not say.
+inline std::string own_pid_space() {
+#if defined(__linux__)
+    std::error_code ignored; // no /proc
+    return core::path_to_utf8(std::filesystem::read_symlink("/proc/self/ns/pid", ignored));
+#else
+    return {};
 #endif
 }
 
@@ -71,9 +87,15 @@ inline std::string start_of(long process) {
     }
     return std::to_string((std::uint64_t{made.dwHighDateTime} << 32U) | made.dwLowDateTime);
 #elif defined(__linux__)
-    const auto text_of = [](const std::string& path) {
+    const auto text_of = [](const std::string& path) { // of no size before it is read
         std::ifstream in(path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(in), {});
+        std::array<char, 1024> part{};
+        std::string text;
+        do {
+            in.read(part.data(), static_cast<std::streamsize>(part.size()));
+            text.append(part.data(), static_cast<std::size_t>(in.gcount()));
+        } while (in);
+        return text;
     };
     // `7 (a name) S 1 7 ...`, and a name has any sign in it. The 22nd field is the time since the
     // machine was started, so which start that was belongs to it.

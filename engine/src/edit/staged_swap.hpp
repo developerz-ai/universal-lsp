@@ -59,9 +59,14 @@ inline void require_beneath(const fs::path& root, const fs::path& path) {
 inline constexpr const char* staging_prefix = ".ulsp-tmp-";
 
 /// What Windows calls the two files in a staging directory: the text that is to be written, and the
-/// file that it replaces. The others have the name of the file itself there.
+/// file that it replaces. The others have the name of the file itself there, but for the moment in
+/// which a disk without a swap has both (swap_by_link).
 inline constexpr const char* staged_name = "new";
+#if defined(_WIN32)
 inline constexpr const char* replaced_name = "old";
+#else
+inline constexpr const char* replaced_name = ".ulsp-tmp-replaced"; // no file of a workspace's
+#endif
 
 /// What a text is called there while it is written. It gets the other name once it is whole, so a
 /// later call that finds this one has something that nobody but us ever had, and what has the other
@@ -82,6 +87,9 @@ enum class Swap : std::uint8_t {
     unsupported, // this filesystem cannot
     drifted,     // the target is no longer the kind of file it was
 };
+
+/// Whom a new directory lets in: as any that is made there, or this account alone.
+enum class Made : std::uint8_t { as_any_other, own };
 
 /// What came of giving a file another name.
 enum class Link : std::uint8_t {

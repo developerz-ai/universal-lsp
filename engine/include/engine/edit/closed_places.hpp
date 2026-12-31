@@ -14,9 +14,14 @@ namespace ulsp::edit {
 /// that name. In any case, for many disks take `.GIT` for it. Empty: there is none.
 std::string_view repository_data(std::string_view path) noexcept;
 
+/// The same, or by what is there, for Windows has `GIT~1` for it too and a bare repository any
+/// name:
+/// `.` where the workspace itself is one. Not in a checkout that has its place in such a one.
+std::string_view repository_of(const std::filesystem::path& root, std::string_view path);
+
 /// Why nobody moves something from or to the workspace-relative `path`: it is in what version
-/// control keeps, by its name or by what is there, for Windows has `GIT~1` for it too and a bare
-/// repository any name; or in a directory of another tool that no index ever sees. Empty: they may.
+/// control keeps (repository_of); or in a directory of another tool that no index ever sees. Empty:
+/// they may.
 std::string closed_place(const std::filesystem::path& root, std::string_view path);
 
 } // namespace ulsp::edit

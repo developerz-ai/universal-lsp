@@ -43,12 +43,15 @@ public:
     bool add(const fs::path& from, const std::string& name, bool& linked) {
         const fs::path source = from / name;
         const fs::path to = dir_ / name;
-        const auto known = core::identify(source); // a link is the same file
+        const auto before = core::identify(source);
         std::error_code ec;
         fs::create_hard_link(source, to, ec);
         linked = !ec;
         if (linked) {
-            made_.emplace_back(to, known);
+            // The same file as the source. A checkpoint may have put a newer one there right
+            // before: then it is that. What is neither, somebody has saved there since.
+            const auto after = core::identify(source);
+            made_.emplace_back(to, core::still_is(to, after) ? after : before);
             return true;
         }
         if (ec == std::errc::no_such_file_or_directory) {

@@ -5,7 +5,9 @@
 // that save. Where the system can swap two names (Linux, macOS, NTFS), the file
 // that comes out is compared with the one the edit was planned on, and goes
 // back when it differs. Two windows remain. A filesystem without a swap has
-// the moment between the last check and the rename. Everywhere, a program that
+// the moment between the second name that the old file gets for it and the
+// rename, and one without second names (exFAT) that between the last check
+// and the rename. Everywhere, a program that
 // opened the file before the swap and writes into it afterwards, in place,
 // writes into the old file.
 //
@@ -92,7 +94,7 @@ public:
     /// is in place, and what it was made from was the new text. Throws IoError when the old file
     /// cannot go back, or somebody removed the new one, which is no word on the old: it is kept.
     bool take_back(std::string_view before, std::string_view after, const ReplaceFault& fault) {
-        if (!staged_) { // no swap on this filesystem: the old text, for the old file is gone
+        if (!staged_) { // neither a swap nor a second name here: the old file is gone, not its text
             StagedWrite old(path_, before, staging_tag(Staged::written, after, before, path_),
                             root_);
             try {
@@ -164,7 +166,8 @@ private:
         if (fault) {
             fault(path_);
         }
-        return staged_->exchange();
+        const auto swapped = staged_->exchange();
+        return swapped == Swap::unsupported ? staged_->exchange_by_link() : swapped;
     }
 
     /// The file held now was saved since the check, so it goes back. When what

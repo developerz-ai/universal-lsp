@@ -118,6 +118,7 @@ target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/e
 target_include_directories(engine_mcp_wide_rename_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_move_outcome_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_move_stopped_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_mcp_qualified_rename_test PRIVATE
     ${PROJECT_SOURCE_DIR}/engine/src)
 

@@ -49,7 +49,10 @@ TEST(EngineReplaceFiles, WritesThemAll) {
 TEST(EngineReplaceFiles, NothingThatVersionControlKeeps) {
     const TempDir dir;
     auto files = three_files(dir);
-    for (const std::string hook : {".git/hooks/p.ts", "sub/.HG/p.ts"}) {
+    for (const std::string head : {"HEAD", "objects/x", "refs/x"}) {
+        dir.write("store/shop/" + head, ""); // a bare repository has any name
+    }
+    for (const std::string hook : {".git/hooks/p.ts", "sub/.HG/p.ts", "store/shop/hooks/p.ts"}) {
         files[1].path = dir.write(hook, "old");
         const auto out = ulsp::edit::replace_files(files, {}, dir.path());
         ASSERT_EQ(out.blocked.size(), 1U) << hook;

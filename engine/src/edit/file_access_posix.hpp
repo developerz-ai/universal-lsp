@@ -140,11 +140,11 @@ inline bool has_access_of(const fs::path& file, const fs::path& other) {
     return one && one == access(other);
 }
 
-/// Lets into the new directory `to` whom the old one, `from`, lets in, and the owner for all: its
-/// group, its lists and its mode. What a directory has from the one it is made in would let in
-/// others: the group, where that one has the set-group-id bit and on macOS always, and a default
-/// list, which is also what each file gets that is made in it later. An error: this account cannot,
-/// and somebody would get more than before.
+/// Lets into the new directory `to` whom the old one, `from`, lets in, and its owner for all: its
+/// owner, its group, its lists and its mode. What a directory has from the one it is made in would
+/// let in others: the group, where that one has the set-group-id bit and on macOS always, and a
+/// default list, which is also what each file gets that is made in it later. An error: this account
+/// cannot, and somebody would get more than before, or its owner less.
 inline std::error_code give_access(const fs::path& root, const fs::path& from, const fs::path& to) {
     const auto old_dir = open_dir(root, from);
     const auto new_dir = old_dir.valid() ? open_dir(root, to) : core::UniqueFd();
@@ -153,12 +153,16 @@ inline std::error_code give_access(const fs::path& root, const fs::path& from, c
     if (!access || !made || !FileAccess::give_default_acl(old_dir.get(), new_dir.get())) {
         return {errno, std::system_category()};
     }
-    access->owner = made->owner;
+    const auto others = access->mode & S_IRWXO;
+    const bool group_as_others = access->acl.empty() && (access->mode & S_IRWXG) >> 3U == others;
+    const bool owner_as_others = group_as_others && (access->mode & S_IRWXU) >> 6U == others;
     access->mode = static_cast<mode_t>(access->mode | S_IRWXU);
-    const bool same_for_all = (access->mode & S_IRWXG) >> 3U == (access->mode & S_IRWXO);
-    if (same_for_all && access->acl.empty() &&
-        ::fchown(new_dir.get(), made->owner, access->group) != 0) {
-        access->group = made->group; // to be in one of the two says nothing then
+    // To be the one or the other, or in one of the two groups, says nothing then.
+    if (owner_as_others && ::fchown(new_dir.get(), access->owner, access->group) != 0) {
+        access->owner = made->owner;
+    }
+    if (group_as_others && ::fchown(new_dir.get(), access->owner, access->group) != 0) {
+        access->group = made->group;
     }
     if (access->give(new_dir.get())) {
         return {};

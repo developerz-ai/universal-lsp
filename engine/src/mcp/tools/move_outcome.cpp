@@ -53,6 +53,29 @@ void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveO
         "one; what imports it is written for the new one\n";
 }
 
+/// An old file that stays, for its new one is gone by now. What imports it is written for the new
+/// place, so that is broken until it is there again.
+void say_which_is_missing(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
+                          std::span<const edit::FileMove> moves) {
+    for (const auto& left : done.left) {
+        const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
+        std::error_code ignored; // then nothing says that it is gone
+        if (move == moves.end() ||
+            fs::symlink_status(move->to, ignored).type() != fs::file_type::not_found) {
+            continue;
+        }
+        const auto old = core::path_beneath(root, move->from);
+        const auto now = core::path_beneath(root, move->to);
+        f.status = "error";
+        f.body +=
+            "cause: " + now + " is gone since this call put it there, and " + old +
+            " is the only one there is of it: " + left.why + "\nfix: keep " + old +
+            ", settle, then make the same call for it again; what imports it is written for " +
+            now + "\n";
+        return;
+    }
+}
+
 /// Whether the file is at two places, or not where it was to go.
 bool is_conflict(const edit::MoveOutcome::Gone& gone) {
     return gone.new_too || !gone.now.empty();
@@ -95,6 +118,7 @@ void say_of_move(render::Frame& f, const fs::path& root, const edit::MoveOutcome
     };
     say_who_else(f, root, done, moves);
     say_which_are_two(f, root, done, moves);
+    say_which_is_missing(f, root, done, moves);
     say_what_stays(f, root, done);
     f.body += listed("there before, with the text it was to have, and the old one is gone",
                      done.there.size(), [&](std::size_t i) { return new_path(done.there[i]); });

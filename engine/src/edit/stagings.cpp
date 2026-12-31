@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::edit {
 
@@ -49,13 +50,26 @@ bool is_placed(const fs::path& staging, const fs::path& file) {
     return held.empty() || (held.size() == 1 && is_one_file(file, held.front()));
 }
 
-/// Whether nobody needs what `staging` holds, by what its record says and the disk has.
+/// `all` that is in `staging`, but for a second name of the file that is in its place: the kill
+/// came inside of a swap that is made of two steps (swap_by_link).
+std::vector<fs::path> held_alone(const fs::path& staging, const StagingRecord& of,
+                                 std::vector<fs::path> all) {
+    std::erase_if(all, [&](const fs::path& file) {
+        return of.what == Staged::written && file.filename() == replaced_name &&
+               is_one_file(file, in_place(staging, of));
+    });
+    return all;
+}
+
+/// Whether nobody needs what `staging` holds, by what its record says and the disk has. `held` is
+/// that, by held_alone().
 bool is_done_with(const fs::path& staging, const StagingRecord& of,
                   const std::vector<fs::path>& held) {
     if (held.size() == 1 && held.front().filename() == unfinished_name) {
         return true; // the kill came while it was written: it was nobody's yet
     }
-    const auto there = known_text(in_place(staging, of));
+    const auto place = in_place(staging, of);
+    const auto there = known_text(place);
     if (held.empty()) {
         return of.what == Staged::written || !there || !of.becomes(*there);
     }
@@ -67,9 +81,22 @@ bool is_done_with(const fs::path& staging, const StagingRecord& of,
     if (of.what == Staged::made) {
         return of.becomes(*text); // the text of a plan, and what it was made from is still there
     }
-    // An old text is let go only once the new one is seen in its place, or the old one itself.
+    // An old text is let go only once the new one is seen in its place, or the old one itself. And
+    // only for a file that lets in the same: whoever changed that right before the swap changed it
+    // of the one that is held here, and has not seen it go.
     const auto is_of_it = [&](std::string_view each) { return of.becomes(each) || of.was(each); };
-    return there && is_of_it(*text) && is_of_it(*there);
+    return there && is_of_it(*text) && is_of_it(*there) && has_access_of(held.front(), place);
+}
+
+/// The same as owner_of(); without a record it is nobody who is known to be at work.
+Owner maker_of(const fs::path& staging, const std::optional<StagingRecord>& of) {
+    return of ? owner_of(staging, *of) : Owner::gone;
+}
+
+/// Such a directory below `root`, reached by directories alone.
+bool is_staging_below(const fs::path& root, const fs::path& staging) {
+    return kind_of(staging) == fs::file_type::directory &&
+           core::stays_beneath(root, staging.lexically_relative(root));
 }
 
 } // namespace
@@ -111,7 +138,7 @@ std::vector<fs::path> records_of_new(const fs::path& file, const fs::path& old,
     std::erase_if(out, [&](const fs::path& staging) {
         const auto of = record_of(staging);
         return !of || of->what != Staged::made || !of->names(file) || !of->leads(file, old) ||
-               !of->was(before) || !of->becomes(after) || at_work(staging, *of) ||
+               !of->was(before) || !of->becomes(after) || owner_of(staging, *of) != Owner::gone ||
                !is_placed(staging, file);
     });
     return out;
@@ -122,7 +149,7 @@ std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old) 
     for (const auto& staging : stagings_in(file.parent_path())) {
         const auto of = record_of(staging);
         if (of && of->what == Staged::made && of->names(file) && of->leads(file, old) &&
-            !at_work(staging, *of) && is_placed(staging, file)) {
+            owner_of(staging, *of) == Owner::gone && is_placed(staging, file)) {
             const auto text = known_text(file);
             out = out.value_or(false) || (text && of->becomes(*text));
         }
@@ -132,10 +159,11 @@ std::optional<bool> is_as_it_was_put(const fs::path& file, const fs::path& old) 
 
 bool clear_staging(const fs::path& staging) {
     const auto of = record_of(staging);
-    if (!of || of->what == Staged::old || at_work(staging, *of)) {
+    if (!of || of->what == Staged::old || owner_of(staging, *of) != Owner::gone) {
         return false;
     }
-    const auto held = entries_of(staging);
+    const auto all = entries_of(staging);
+    const auto held = held_alone(staging, *of, all);
     std::error_code ignored; // it stays, as it did
     if (of->what == Staged::made && held.size() == 1 &&
         is_one_file(in_place(staging, *of), held.front())) {
@@ -145,7 +173,7 @@ bool clear_staging(const fs::path& staging) {
     if (!is_done_with(staging, *of, held)) {
         return false;
     }
-    for (const auto& file : held) {
+    for (const auto& file : all) {
         fs::remove(file, ignored);
     }
     return fs::remove(staging, ignored);
@@ -168,16 +196,18 @@ std::vector<fs::path> left_by_stopped(const fs::path& root, std::span<const fs::
     std::vector<fs::path> out;
     for (const auto& staging : stagings) {
         const auto of = detail::record_of(staging);
-        if (detail::kind_of(staging) != fs::file_type::directory ||
-            !core::stays_beneath(root, staging.lexically_relative(root)) ||
-            (of && detail::at_work(staging, *of))) {
+        const auto owner = detail::maker_of(staging, of);
+        if (owner == detail::Owner::at_work || !detail::is_staging_below(root, staging)) {
             continue;
         }
-        const auto held = detail::entries_of(staging);
+        auto held = detail::entries_of(staging);
+        if (of) {
+            held = detail::held_alone(staging, *of, std::move(held));
+        }
         if (held.empty()) {
             continue; // the record of a new file, or nothing at all
         }
-        const bool known = of && of->what != detail::Staged::old;
+        const bool known = of && of->what != detail::Staged::old && owner == detail::Owner::gone;
         if (!known || !(detail::is_done_with(staging, *of, held) ||
                         detail::is_one_file(detail::in_place(staging, *of), held.front()))) {
             out.push_back(staging);
@@ -190,18 +220,27 @@ std::optional<fs::path> out_of_its_place(const fs::path& staging) {
     const auto of = detail::record_of(staging);
     const auto held = detail::entries_of(staging);
     return of && of->what == detail::Staged::old && held.size() == 1 && of->names(held.front()) &&
-                   !detail::at_work(staging, *of)
+                   detail::owner_of(staging, *of) != detail::Owner::at_work
                ? std::optional(staging.parent_path() / held.front().filename())
                : std::nullopt;
+}
+
+bool is_made_elsewhere(const fs::path& staging) {
+    return detail::maker_of(staging, detail::record_of(staging)) == detail::Owner::unknown;
 }
 
 std::vector<fs::path> clear_stopped(const fs::path& root, std::span<const fs::path> stagings) {
     std::vector<fs::path> out;
     for (const auto& staging : stagings) {
         const auto of = detail::record_of(staging);
-        if (detail::kind_of(staging) == fs::file_type::directory &&
-            core::stays_beneath(root, staging.lexically_relative(root)) &&
-            !(of && detail::at_work(staging, *of)) && !detail::clear_staging(staging)) {
+        const auto owner = detail::maker_of(staging, of);
+        if (owner == detail::Owner::at_work || !detail::is_staging_below(root, staging) ||
+            detail::clear_staging(staging)) {
+            continue;
+        }
+        // A receipt is another call's to take (finish_move), and nothing is in it to look at.
+        const bool receipt = of && of->what == detail::Staged::old;
+        if (!(receipt || owner == detail::Owner::unknown) || !detail::entries_of(staging).empty()) {
             out.push_back(staging);
         }
     }

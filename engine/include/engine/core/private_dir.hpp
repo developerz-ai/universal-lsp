@@ -92,6 +92,12 @@ std::error_code create_private_directories(const std::filesystem::path& dir);
 /// naming `source` when any of it cannot be kept.
 void copy_file_access(const std::filesystem::path& staged, const std::filesystem::path& source);
 
+#if defined(_WIN32)
+/// The same for the directory `made`, which is new and has nothing in it, and the directory
+/// `source`.
+void copy_directory_access(const std::filesystem::path& made, const std::filesystem::path& source);
+#endif
+
 /// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber
 /// operation (the staged name goes with its PrivateDir). Throws IoError when
 /// `dest` exists, or appears meanwhile.

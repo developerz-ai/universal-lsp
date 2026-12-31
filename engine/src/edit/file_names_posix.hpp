@@ -84,10 +84,10 @@ inline core::UniqueFd enter_dir(const fs::path& root, const fs::path& dir) {
 }
 
 /// Makes the directory `path`. std::errc::file_exists: something has the name.
-inline std::error_code make_dir(const fs::path& root, const fs::path& path) {
+inline std::error_code make_dir(const fs::path& root, const fs::path& path, Made whose) {
     const auto in = open_dir(root, path.parent_path());
-    if (!in.valid() ||
-        ::mkdirat(in.get(), path.filename().c_str(), S_IRWXU | S_IRWXG | S_IRWXO) != 0) {
+    const mode_t mode = whose == Made::own ? S_IRWXU : S_IRWXU | S_IRWXG | S_IRWXO;
+    if (!in.valid() || ::mkdirat(in.get(), path.filename().c_str(), mode) != 0) {
         return {errno, std::system_category()};
     }
     return {};
@@ -167,6 +167,24 @@ inline std::error_code rename_new(int from, const char* old_name, int to, const 
     return {none ? ENOTSUP : errno, std::system_category()};
 }
 
+/// Swaps the files called `name` of the staging directory `own` and of `in`, in one step.
+/// std::errc::not_supported: this system or this disk has no such step, and nothing was done.
+inline std::error_code swap_names(int own, int in, const char* name) {
+#if defined(__linux__)
+    const bool refused = ::syscall(SYS_renameat2, own, name, in, name, RENAME_EXCHANGE) != 0;
+#elif defined(__APPLE__)
+    const bool refused = ::renameatx_np(own, name, in, name, RENAME_SWAP) != 0;
+#else
+    const bool refused = true;
+    errno = ENOSYS;
+#endif
+    if (!refused) {
+        return {};
+    }
+    const bool none = errno == ENOSYS || errno == EINVAL || errno == ENOTSUP;
+    return {none ? ENOTSUP : errno, std::system_category()};
+}
+
 /// The same in a directory that no other account can enter: a look is enough where there is no such
 /// step.
 inline std::error_code rename_private(int dir, const char* old_name, const char* new_name) {
@@ -205,6 +223,32 @@ inline std::error_code move_new(int from, const char* old_name, int to, const ch
         errno = taken ? EEXIST : ENOTSUP;
     }
     return {errno, std::system_category()};
+}
+
+/// The same as swap_names() where the disk has no such step: the file of `in` gets a second name in
+/// `own`, and then loses its own to the other. So it is the very file that is held, with its other
+/// names. What somebody renames there between the two is lost. std::errc::not_supported: it can
+/// have no second name, or is a link.
+inline std::error_code swap_by_link(int own, int in, const char* name) {
+    struct stat there {};
+
+    if (::fstatat(in, name, &there, AT_SYMLINK_NOFOLLOW) != 0) {
+        return {errno, std::system_category()};
+    }
+    if (!S_ISREG(there.st_mode)) {
+        return std::make_error_code(std::errc::not_supported);
+    }
+    if (::linkat(in, name, own, replaced_name, 0) != 0) {
+        return {is_no_link(errno) ? ENOTSUP : errno, std::system_category()};
+    }
+    if (::renameat(own, name, in, name) != 0) {
+        const std::error_code refused(errno, std::system_category());
+        ::unlinkat(own, replaced_name, 0);
+        return refused;
+    }
+    return ::renameat(own, replaced_name, own, name) == 0
+               ? std::error_code{}
+               : std::error_code{errno, std::system_category()};
 }
 
 /// One of the two for paths below `root`.

@@ -30,8 +30,10 @@ using analysis::extract::names_type;
 using analysis::graph::EdgeKind;
 
 /// Which type of a file says that it is built on what.
-std::set<std::pair<std::string_view, std::string_view>> bases_in(const FileFacts& facts) {
-    std::set<std::pair<std::string_view, std::string_view>> out;
+using Bases = std::set<std::pair<std::string_view, std::string_view>>;
+
+Bases bases_in(const FileFacts& facts) {
+    Bases out;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         if (facts.refs.context[r] == analysis::extract::RefContext::inherit) {
             const auto in = facts.refs.enclosing[r];
@@ -85,12 +87,14 @@ private:
     };
 
     /// The definitions of the name in the documents that the index has not, but for what a function
-    /// has for itself, and whether one of them says other bases of its types than were indexed.
+    /// has for itself, and whether one of them says other bases of its types than were indexed: one
+    /// that the index has no file of says so with any.
     void read_documents(std::string_view language) {
         for (const auto& document : unsaved_documents(service_, folder_, *snap_, language)) {
             Asked ask = asked_of(service_, folder_, snap_, document, stop_);
-            typed_bases_ = typed_bases_ || !ask.record ||
-                           bases_in(ask.facts) != bases_in(ask.record->extracted->facts());
+            typed_bases_ = typed_bases_ ||
+                           bases_in(ask.facts) !=
+                               (ask.record ? bases_in(ask.record->extracted->facts()) : Bases{});
             for (const auto d : ask.view->declared(stop_).called(name_)) {
                 const auto local =
                     local_at(ask.view, ask.facts, ask.facts.defs.name_range[d].bytes.begin, stop_);

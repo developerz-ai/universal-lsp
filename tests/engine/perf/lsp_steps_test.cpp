@@ -299,6 +299,29 @@ TEST_F(LspSteps, AnUnsavedLineBesideADefinitionHasNobodyWhoUsesItReadAgain) {
     }
 }
 
+// For each method of the chain all that is above and below it was gone through once more, as soon
+// as a file was open that was never saved, whatever that said.
+TEST_F(LspSteps, AFileThatHasNothingToDoWithAMethodCostsItsRenameNothing) {
+    constexpr int classes = 80;
+    put("dock.ts",
+        "export class Quay0 { dock() { return 0; } }\n" + lines(classes, [](const auto& i) {
+            return "export class Quay" + std::to_string(std::stoi(i) + 1) + " extends Quay" + i +
+                   " { dock() { return 1; } }";
+        }));
+    start();
+    settle_index();
+    show("dock.ts");
+    const auto cost = [&] {
+        const auto params = at(uri("dock.ts"), 0, 22);
+        const auto [reply, taken] = measured(
+            "textDocument/rename", params.substr(0, params.size() - 1) + R"(,"newName":"tie"})");
+        return taken;
+    };
+    const auto saved = cost();
+    open(uri("other.ts"), "export function idle() { return 1; }\n");
+    EXPECT_LE(cost(), 2 * saved);
+}
+
 // Each module that an unsaved text calls something of was read as a tree, for it writes the name
 // that is asked about, somewhere: in vscode's source who calls `Disposable` took 1.2 s with three
 // such texts, and 1 ms without. What a module declares itself is no other name of anything.

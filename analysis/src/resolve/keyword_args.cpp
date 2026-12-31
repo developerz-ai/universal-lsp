@@ -42,6 +42,21 @@ std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref)
     return KeywordTarget{ref, target, parameter};
 }
 
+void forget_labels(Workspace& ws, FileId file) {
+    auto& targets = ws.records[file].keyword_targets;
+    for (const auto& target : targets) {
+        const auto readers = ws.labelled.find(target.callee.file);
+        if (readers == ws.labelled.end()) {
+            continue; // that file is gone, or names itself alone
+        }
+        readers->second.erase(file);
+        if (readers->second.empty()) {
+            ws.labelled.erase(readers);
+        }
+    }
+    targets.clear();
+}
+
 bool Lookup::parameter_bound(std::string_view text, extract::RefContext context,
                              std::uint32_t enclosing) const {
     if (context != extract::RefContext::read && context != extract::RefContext::write &&

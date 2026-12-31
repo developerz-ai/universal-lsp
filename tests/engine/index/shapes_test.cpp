@@ -57,7 +57,16 @@ TEST_F(ShapesTest, WhoCallsATypeMayRunWhateverHasItsMembers) {
         {"a protocol", kProtocol,
          "class Barn:\n    def swing(self) -> int:\n        return 2\n\n"
          "    def shut(self) -> None:\n        pass\n",
-         "Barn.swing"}};
+         "Barn.swing"},
+        {"a protocol by the name of its module",
+         "import typing\n\n\nclass Door(typing.Protocol):\n    def swing(self) -> int: ...\n\n\n"
+         "def walk(door: Door) -> int:\n    return door.swing()\n",
+         "class Barn:\n    def swing(self) -> int:\n        return 2\n", "Barn.swing"},
+        {"a protocol of a type",
+         "from typing import Protocol\n\n\nclass Door(Protocol[T]):\n"
+         "    def swing(self) -> int: ...\n\n\n"
+         "def walk(door: Door) -> int:\n    return door.swing()\n",
+         "class Barn:\n    def swing(self) -> int:\n        return 2\n", "Barn.swing"}};
     for (const Shape& each : shapes) {
         const auto found = uses(each);
         EXPECT_EQ(found.through, 1U) << each.what;

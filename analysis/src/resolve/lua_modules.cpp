@@ -145,11 +145,17 @@ bool LuaModules::ran(FileId file, std::uint32_t enclosing) const {
         return true;
     }
     const auto at = in_.place(enclosing);
-    const auto& visible = in_.facts_.imports.visible;
+    const auto& facts = in_.facts_.imports;
     const auto& imports = in_.self_.imports;
     for (std::size_t i = 0; i < imports.size(); ++i) {
+        // One that binds no name is seen by the whole file, and says apart whether a block holds
+        // it: not which, so nothing is known to come after it there.
+        const bool in_block = (facts.conditional[i] & extract::Imports::kInBlock) != 0;
+        const auto after = !facts.visible[i].empty() || in_block
+                               ? facts.visible[i]
+                               : extract::Span{facts.range[i].bytes.begin, extract::kNone};
         const auto& targets = imports[i].targets;
-        if (visible[i].begin <= at && at < visible[i].end &&
+        if (after.begin <= at && at < after.end &&
             std::ranges::find(targets, file) != targets.end()) {
             return true;
         }

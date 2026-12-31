@@ -227,13 +227,11 @@ struct Imports {
     /// macro is given it (FileFacts::given), which may too. kCalled of ECMAScript's
     /// `import("bun")`: a call or a type, no statement. kDefault of its `import d from "bun"`: a
     /// name with none in `exported_names` is the module's default. kRelative of a path from no root
-    /// (Ruby's `require_relative`).
+    /// (Ruby's `require_relative`). kInBlock of Lua's `require "more"` that binds no name, in a
+    /// function or an `if`: it may never run, and `visible` is the whole file.
     std::vector<std::uint8_t> conditional;
-    static constexpr std::uint8_t kConditional = 1;
-    static constexpr std::uint8_t kGiven = 2;
-    static constexpr std::uint8_t kCalled = 4;
-    static constexpr std::uint8_t kDefault = 8;
-    static constexpr std::uint8_t kRelative = 16;
+    static constexpr std::uint8_t kConditional = 1, kGiven = 2, kCalled = 4;
+    static constexpr std::uint8_t kDefault = 8, kRelative = 16, kInBlock = 32;
     /// The module a restricted re-export shows its names in, as a Rust path: `super` for
     /// `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty for any other statement.
     std::vector<StrRef> restriction;

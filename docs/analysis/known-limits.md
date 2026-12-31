@@ -627,8 +627,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   not: that is no fact. Each of the 892 such uses in neovim is right.
 - **Lua and Luau: a function that a third file adds to a module's table is certain only where the
   file that calls it requires that one too**, in view of the call. That another module it requires
-  does so is not looked at: such a call is a guess, as is one of a function that only another table
-  of the name has. neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
+  does so is not looked at, nor in which function or `if` a `require("more")` stands that binds no
+  name: such a call is a guess, as is one of a function that only another table of the name has.
+  neovim has neither. Pinned, both: `HandedTables`, `resolve_lua_modules_test.cpp`.
+- **Luau: `require("./more")` that binds no name is no import**: `affected` does not go by it, and the
+  file it runs is not known to have run.
 - **JavaScript, TypeScript, Zig: a list of modules that is taken apart binds no name.** After
   `const [a, b] = await Promise.all([import("./a"), import("./b")])`, or `[require("./a"), ...]`, both
   files are imported and `b.f()` is a guess, at every `f`; Zig's `const a, const b = .{ @import("a.zig"),
@@ -652,11 +655,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
-- **C: a variable of the file with more blanks behind it than its name is long is not followed.**
+- **C: a variable of a header with more blanks behind it than its name is long is not followed.**
   `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
   may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained
   use; so is that of a chain with blanks inside it, `it . unit->port`. redis and neovim have two
-  such uses among 120,000, neither of a variable of the file. Pinned:
+  such uses among 120,000, neither of a variable of a header. Pinned:
   `BlanksAroundADotLeaveTheVariable`, `resolve_c_receivers_test.cpp`.
 - **C: a function that has half a block in an `#ifdef` is not read.** neovim's `flush_stream` opens
   an `if` in each branch and closes one: the parser gives up on the function, what is in it stands

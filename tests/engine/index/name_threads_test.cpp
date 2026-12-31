@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,13 +56,15 @@ protected:
     }
 
     /// `each` of `got` is what `want` has.
-    void expect_same(const std::vector<std::uint32_t>& nodes,
+    void expect_same(std::span<const std::uint32_t> nodes,
                      const std::vector<indexer::NameUses>& want,
                      const std::vector<indexer::NameUses>& got) const {
-        ASSERT_EQ(want.size(), got.size());
+        ASSERT_EQ(nodes.size(), want.size());
+        ASSERT_EQ(nodes.size(), got.size());
         std::size_t found = 0;
         for (std::size_t i = 0; i < want.size(); ++i) {
-            const auto& [a, b] = std::pair(want[i], got[i]);
+            const auto& a = want[i];
+            const auto& b = got[i];
             const bool same = a.unexplained == b.unexplained && a.along == b.along &&
                               a.again == b.again && a.aliases == b.aliases &&
                               a.elsewhere == b.elsewhere && a.taken == b.taken &&
@@ -75,14 +78,24 @@ protected:
     }
 };
 
-/// By NameScan::limit; a test each, for one with all of them takes longer than a test may.
-class NameThreadsLimit : public NameThreads, public testing::WithParamInterface<std::size_t> {};
+struct ScanLimit {
+    std::size_t limit;
+    bool second_half = false;
+};
+
+class NameThreadsLimit : public NameThreads, public testing::WithParamInterface<ScanLimit> {};
 
 TEST_P(NameThreadsLimit, SeveralSayWhatOneDoes) {
     load_samples();
-    const auto nodes = every_symbol();
-    ASSERT_GT(nodes.size(), 1000U);
-    const std::size_t limit = GetParam();
+    const auto all = every_symbol();
+    ASSERT_GT(all.size(), 1000U);
+    const auto [limit, second_half] = GetParam();
+    std::span<const std::uint32_t> nodes = all;
+    if (limit == 50) {
+        // Compare every symbol over both cases, each scanning the entire workspace.
+        const auto middle = nodes.size() / 2;
+        nodes = second_half ? nodes.subspan(middle) : nodes.first(middle);
+    }
     indexer::NameScan scan{.root = repo(),
                            .limit = limit,
                            .strings_count = limit == 1,
@@ -93,7 +106,9 @@ TEST_P(NameThreadsLimit, SeveralSayWhatOneDoes) {
     expect_same(nodes, one, indexer::unexplained_uses(*snap_, nodes, scan));
 }
 
-INSTANTIATE_TEST_SUITE_P(Limits, NameThreadsLimit, testing::Values(1U, 3U, 50U));
+INSTANTIATE_TEST_SUITE_P(Limits, NameThreadsLimit,
+                         testing::Values(ScanLimit{1}, ScanLimit{3}, ScanLimit{50},
+                                         ScanLimit{50, true}));
 
 // Which files are on disk what was indexed is asked by the thread that has to answer: DiskLooks is
 // not for several at once, and those that judge the files are given the ones to open.
@@ -145,11 +160,19 @@ TEST_F(NameThreads, AndSoDoesTheWalkToTheTests) {
 }
 
 // Cut short and asked again, until all of it is read, each time on several threads.
-TEST_F(NameThreads, AScanCutShortGoesOnToTheSameAnswer) {
+class NameThreadsResume : public NameThreads, public testing::WithParamInterface<bool> {};
+
+TEST_P(NameThreadsResume, AScanCutShortGoesOnToTheSameAnswer) {
     load_samples();
-    const auto nodes = every_symbol();
+    const auto all_nodes = every_symbol();
+    ASSERT_GT(all_nodes.size(), 1000U);
+    const std::span<const std::uint32_t> symbols = all_nodes;
+    const auto middle = symbols.size() / 2;
+    // Both halves ask about disjoint symbols across the same whole workspace.
+    const auto nodes = GetParam() ? symbols.subspan(middle) : symbols.first(middle);
     indexer::NameScan scan{.root = repo(), .limit = 2, .strings_count = true, .threads = several};
     const auto all = indexer::unexplained_uses(*snap_, nodes, scan);
+    ASSERT_TRUE(std::ranges::all_of(all, &indexer::NameUses::complete));
     indexer::ScanProgress progress;
     scan.progress = &progress;
     std::vector<indexer::NameUses> uses;
@@ -157,14 +180,19 @@ TEST_F(NameThreads, AScanCutShortGoesOnToTheSameAnswer) {
     bool done = false;
     while (!done && ++calls < 200) {
         const auto had = progress.files();
-        scan.expired = [&, had] { return progress.files() >= had + 120; };
+        scan.expired = [&progress, had] { return progress.files() >= had + 120; };
         uses = indexer::unexplained_uses(*snap_, nodes, scan);
         done = std::ranges::all_of(uses, &indexer::NameUses::complete);
         ASSERT_TRUE(done || progress.files() > had) << "after " << calls << " calls";
     }
     EXPECT_GT(calls, 2) << "it has to go on more than once";
+    ASSERT_TRUE(done);
     expect_same(nodes, all, uses);
 }
+
+INSTANTIATE_TEST_SUITE_P(Halves, NameThreadsResume, testing::Bool(), [](const auto& test_case) {
+    return test_case.param ? "Second" : "First";
+});
 
 // A client that gives up has the work stop: each thread is done with the file it is at.
 TEST_F(NameThreads, NothingIsOpenedOnceTheTimeIsUp) {

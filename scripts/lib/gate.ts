@@ -240,10 +240,11 @@ export const GATE_STEPS: GateStep[] = [
   },
   {
     // -O2-only miscompiles in vendored grammar scanners pass every -O0 suite (#95).
+    // As in CI, omit debug info from the static archives, not any smoke or cost checks.
     id: 'release-configure',
     label: 'cmake configure (release)',
     tree: 'release',
-    argv: ['cmake', '--preset', 'release'],
+    argv: ['cmake', '--preset', 'release', '-DULSP_DEBUG_INFO=OFF'],
     scope: 'full',
   },
   {

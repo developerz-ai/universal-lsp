@@ -134,6 +134,18 @@ TEST(Highlight, APluginWithoutHighlightsHasNoTokens) {
     EXPECT_TRUE(json("", R"({"a": 1})").empty());
 }
 
+TEST(Highlight, CMakeBooleansMatchWholeWordsAndNotFoundSuffixes) {
+    const auto lines = official("cmake", "message(oN FaLsE nOtFoUnD Widget-nOtFoUnD xTrUe Onward "
+                                         "Widget-nOtFoUnD-extra)\n");
+    EXPECT_NE(std::ranges::find(lines, "keyword oN"), lines.end());
+    EXPECT_NE(std::ranges::find(lines, "keyword FaLsE"), lines.end());
+    EXPECT_NE(std::ranges::find(lines, "keyword nOtFoUnD"), lines.end());
+    EXPECT_NE(std::ranges::find(lines, "keyword Widget-nOtFoUnD"), lines.end());
+    EXPECT_EQ(std::ranges::find(lines, "keyword xTrUe"), lines.end());
+    EXPECT_EQ(std::ranges::find(lines, "keyword Onward"), lines.end());
+    EXPECT_EQ(std::ranges::find(lines, "keyword Widget-nOtFoUnD-extra"), lines.end());
+}
+
 TEST(Highlight, RubyLocalsAreVariablesAndOtherBareNamesAreCalls) {
     EXPECT_EQ(official("ruby", "def total(items)\n  sum = region\n  sum\nend\n"),
               (Lines{"keyword def", "method total", "parameter items", "variable sum",

@@ -141,4 +141,24 @@ TEST_F(EngineMcpUnreadable, StatusNamesItAndEveryAnswerCountsIt) {
     EXPECT_TRUE(r.text.starts_with("status: ok\n")) << "no wait makes it more: " << r.text;
 }
 
+// "0 matches in 0 of 2 files", and it was no word of the third.
+TEST_F(EngineMcpUnreadable, AFileThatWasNeverReadIsNamedAsNotSearched) {
+    spit(repo() / "till/hidden.ts", "import { openTill } from './open';\n\nopenTill();\n");
+    fs::permissions(repo() / "till/hidden.ts", fs::perms::none);
+    events_->add(repo(), "till/hidden.ts");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto search = [&](const std::string& pattern, const std::string& more) {
+        return call("structural_search", "{\"pattern\":\"" + pattern + "\"," + more + "}");
+    };
+    const auto r = search("shutTill()", R"("lang":"typescript")");
+    EXPECT_TRUE(r.text.starts_with("status: partial\nsummary: 0 matches in ")) << r.text;
+    EXPECT_TRUE(has(r, "; 1 file was not searched\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nnot searched (1):\n- till/hidden.ts: ")) << r.text;
+    for (const std::string other :
+         {R"("lang":"typescript","paths":["till/desk.ts"])", R"("lang":"python")"}) {
+        const auto none = search("shutTill()", other);
+        EXPECT_TRUE(none.text.starts_with("status: ok\n")) << none.text;
+    }
+}
+
 } // namespace

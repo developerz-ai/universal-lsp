@@ -283,4 +283,19 @@ TEST_F(EngineMcpVerdicts, AChangedFileWithNoDependentInItIsListedToo) {
     EXPECT_TRUE(has(r, "\nfiles (2):\n- core/crowd.py (21)\n- core/lone.py (0)\n")) << r.text;
 }
 
+// The first lines of a file that is new: they change nothing that is indexed, and what was cut off
+// may. It was "the change names nothing indexed", as of a diff that is all there.
+TEST_F(EngineMcpVerdicts, ADiffThatIsCutInANewFileIsNoWholeAnswer) {
+    const auto of = [&](const std::string& count) {
+        return call("impact", R"({"diff":"--- /dev/null\n+++ b/core/new.py\n@@ -0,0 +1)" + count +
+                                  R"( @@\n+# the desk\n"})");
+    };
+    const auto cut = of(",9");
+    EXPECT_TRUE(cut.text.starts_with("status: partial\n")) << cut.text;
+    EXPECT_TRUE(has(cut, "; the diff is cut short\n")) << cut.text;
+    EXPECT_TRUE(has(cut, "\nthe diff is cut short at core/new.py: ")) << cut.text;
+    EXPECT_FALSE(has(cut, "retry_after")) << cut.text;
+    EXPECT_TRUE(of("").text.starts_with("status: not_found\n")) << "and this one is whole";
+}
+
 } // namespace

@@ -408,17 +408,19 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
     doc_.set(data_, "index", obj);
 }
 
-std::vector<std::string> Session::unseen(bool left_out) const {
+std::vector<std::string> Session::unseen(Unseen what) const {
     std::vector<std::string> out;
     if (pending_ != 0) {
         out.push_back(core::counted(pending_, "file") +
                       " changed on disk since the last sync (run `ulsp sync`)");
     }
-    for (const std::string* note : {&left_out_, &unreadable_}) {
-        if (left_out && !note->empty()) {
-            out.push_back(*note + " (`ulsp status` says why)");
+    const auto add = [&](bool wanted, const std::string& note) {
+        if (wanted && !note.empty()) {
+            out.push_back(note + " (`ulsp status` says why)");
         }
-    }
+    };
+    add(what == Unseen::all, left_out_);
+    add(what != Unseen::pending, unreadable_);
     return out;
 }
 
@@ -437,9 +439,9 @@ Exit Session::emit(const Answer& answer) {
     }
     if (json()) {
         // Beside `data.index`: who reads the summary alone must not take "0 callers" of an
-        // index that lacks files for a fact.
+        // index that lacks files for a fact. What is left out has its fields there.
         Answer whole = answer;
-        for (const std::string& note : unseen(false)) {
+        for (const std::string& note : unseen(Unseen::but_left_out)) {
             whole.summary += "; " + note;
         }
         env_.out << envelope(doc_, whole, data_);
@@ -448,7 +450,7 @@ Exit Session::emit(const Answer& answer) {
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
     // Raw output is data (paths for a pipe, an export): a note goes to stderr.
     std::ostream& notes = answer.raw ? env_.err : env_.out;
-    for (const std::string& note : unseen(!answer.lists_left_out)) {
+    for (const std::string& note : unseen(answer.lists_left_out ? Unseen::pending : Unseen::all)) {
         notes << "note: " << note << "\n";
     }
     if (!root_note_.empty()) { // never on stdout: `sync` prints one promised line there

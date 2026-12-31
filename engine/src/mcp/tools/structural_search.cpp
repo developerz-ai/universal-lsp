@@ -11,9 +11,14 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/unreadable.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
+#include <string>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace ulsp::mcp {
 namespace {
@@ -43,6 +48,21 @@ std::string why_not_searched(const std::filesystem::path& path, render::SourceFi
     }
     std::error_code failed;
     return std::filesystem::exists(path, failed) || failed ? "it cannot be read" : "";
+}
+
+/// The files of `scope` in `language` that the index has not, for they could not be read. What is
+/// in a directory that could not be nobody knows: each answer counts those (render::freshness).
+std::vector<indexer::UnreadFile> never_read(const indexer::IndexSnapshot& snap,
+                                            const indexer::PathScope& scope,
+                                            std::string_view language) {
+    std::vector<indexer::UnreadFile> out;
+    if (const auto& all = snap.status().unreadable; all != nullptr) {
+        std::ranges::copy_if(*all, std::back_inserter(out), [&](const indexer::UnreadFile& each) {
+            return each.language == language && scope.covers(each.path) &&
+                   !snap.file_index(each.path);
+        });
+    }
+    return out;
 }
 
 /// `text` as far as `most` characters of it go.
@@ -101,7 +121,7 @@ StructuralAnswer structural_search(const ToolEnv& env, const StructuralParams& p
     std::size_t matches = 0;
     std::size_t files = 0;
     std::size_t scanned = 0;
-    std::vector<indexer::UnreadFile> unsearched;
+    auto unsearched = never_read(snap, scope, language->id());
     bool partial = false;
     bool cut = false;  // by the limit
     bool full = false; // the answer has no room for another match

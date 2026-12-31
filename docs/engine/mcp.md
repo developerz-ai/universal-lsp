@@ -302,8 +302,9 @@ A frame's line is one of the text that ran. Where the trace also names the funct
 Desk.open (..)`, Go's and Rust's line above) and another one is at the line now, the function it names
 is answered for, and `not the text that ran:` says what is at the line. So does a line behind the last
 of the file. A name that no definition of the file has is told as `the trace says ..`; not of a
-JavaScript frame, where V8 makes names up (`_onTimeout`). A `get_Total` of .NET is the method of that
-name where the file has one, and else the property `Total`.
+JavaScript frame, where V8 makes names up (`_onTimeout`). Of two classes of the file that have the
+name, the one that the trace names is meant; not in JavaScript, where that is the class of the object. A
+`get_Total` of .NET is the method of that name where the class has one, and else the property `Total`.
 
 A file that the question of `explore` names is found however it is written (`./src//till.py`, an
 absolute path). One that is not in the index is answered for first: `` `secrets/key.py` is not
@@ -455,10 +456,11 @@ the deadline ended the search `in the files that there was time for`: the answer
 `list: "tests"` is every test file. A file that the diff only moves has its definitions still: one is
 listed where code asks for it by the old path or package, with `in app/desk.py now`. Of a diff that does
 not fit its file only the lines of the hunks are known. Where they do not show what a method was in and
-the file has another of the name, it `may be gone`; and where they do not parse without the class around
-them (a method of TypeScript) nothing is said of it. An overload that went while another of its name
-stays `may be gone` too, with everybody who calls the name: a call that meant it means the other since,
-or fails. In TypeScript, where all the signatures are one function, that is a change of the function.
+the file has another of the name, it `may be gone`, as one does that came to another class; and where
+they do not parse without the class around them (a method of TypeScript) nothing is said of it. An
+overload that went while another of its name stays `may be gone` too, with everybody who calls the name:
+a call that meant it means the other since, or fails. In TypeScript, where all the signatures are one
+function, that is a change of the function.
 
 ### What a zero says
 
@@ -1390,7 +1392,9 @@ changed since it was indexed: the others are named (`text not searched: app/log.
 may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
 A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
-lines and where it writes the names that were asked for, and one that was not read by why.
+lines, those around what else is asked and where it writes the names that were asked for, and one that
+was not read by why. `Not shown:` has the lines behind those. What it defines is not told of one that
+changed since it was indexed.
 
 Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it
@@ -1554,9 +1558,10 @@ main pattern's `$X`):
 but a call that is a whole statement is inside that statement even where the two span
 the same bytes. `limit` counts kept matches. A file whose search was cancelled midway
 is not answered (a rule that did not finish proves no absence): the answer is
-`partial`. So it is where an indexed file cannot be read any more, or grew over the size limit:
-`not searched (1):` names it. The answer repeats the rules under the query (`rules: inside `…`; not
-has `…``); a rule that does not parse is `isError` naming the rule.
+`partial`. So it is where a file of the language could not be read, now or when it was to be indexed,
+or grew over the size limit: `not searched (1):` names it. A directory that cannot be read is counted
+in the `index:` line, as in every answer. The answer repeats the rules under the query (`rules:
+inside `…`; not has `…``); a rule that does not parse is `isError` naming the rule.
 
 ```json
 {

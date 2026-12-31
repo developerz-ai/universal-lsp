@@ -10,6 +10,7 @@
 #include "engine/rpc/json.hpp"
 #include "engine/session/demand.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -114,9 +115,15 @@ public:
     /// errors, unparsed and failed files (index_stats.hpp).
     void attach_index(const indexer::IndexSnapshot& snap, bool counts = true, bool stats = false);
 
-    /// What an answer from the snapshot attached last does not know of, a sentence each:
-    /// files changed since, source left out. None when the index has everything.
-    std::vector<std::string> unseen(bool left_out = true) const;
+    enum class Unseen : std::uint8_t {
+        pending,      // files changed since the last sync
+        but_left_out, // those, and what could not be read
+        all,          // and source left out
+    };
+
+    /// What an answer from the snapshot attached last does not know of, a sentence each. None when
+    /// the index has everything.
+    std::vector<std::string> unseen(Unseen what = Unseen::all) const;
 
     /// Shows a person who watches how far a search for names is (NameScan::reading). Null when
     /// nobody does.

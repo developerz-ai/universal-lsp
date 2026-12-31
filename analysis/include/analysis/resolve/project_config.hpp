@@ -49,9 +49,10 @@ struct TsConfig {
     std::optional<std::vector<std::string>> files;
     std::optional<std::vector<std::string>> include;
     std::optional<std::vector<std::string>> exclude;
-    /// `moduleResolution`, or `module` for it, is one of Node's own: a path is taken as written.
-    bool whole_paths = false;
-    bool has_resolution = false;
+    /// Whether `moduleResolution` is one of Node's own, by which a path is taken as written, and
+    /// whether `module` is, which counts where no config of the chain has the other.
+    std::optional<bool> whole_paths;
+    std::optional<bool> whole_by_module;
 
     bool operator==(const TsConfig&) const = default;
 };

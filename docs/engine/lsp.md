@@ -246,8 +246,9 @@ the same from either, and `rename` edits both.
 ([mcp.md](mcp.md#moving-a-file)), one that was never saved or that git ignores too. A symbolic link
 moves by itself: who imports it by its name follows, and who imports the file it leads to stays. File
 filters ask for it: the languages whose imports name files, those where the place of a file says what it
-declares, and every folder. The editor moves the files itself, whatever is answered, so a
-`window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
+declares, and every folder. A file of another kind that moves alone (`logo.svg`, `art.bin`) is not asked
+about, so `import logo from "./logo.svg"` stays as it is, and nothing says so. The editor moves the files
+itself, whatever is answered, so a `window/showMessage` says what is not followed: an import that no spelling keeps, one that nothing
 here can place and that may be of it (`@/till`), a string of the moved file that names something from
 the old place alone (`vi.mock("./dep")`), a file whose place says what it declares (Go, Java, Rust), a
 `.d.ts` or a `.pyi` that stays when the file it is of moves, a file that nobody can read and that has the

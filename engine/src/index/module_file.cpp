@@ -45,6 +45,21 @@ std::vector<std::uint32_t> files_of(const IndexSnapshot& snap, Row row) {
     return out;
 }
 
+/// Whether `file` has a `mod row;`, whose file the compiler looks for in the folder that is called
+/// after this one, indexed or not. A `#[path]` that stands in no other module is of a file beside.
+bool has_modules_below(const IndexSnapshot& snap, std::uint32_t file) {
+    const auto& defs = snap.files()[file]->extracted->surface().defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.kind[d] == analysis::extract::DefKind::module &&
+            defs.signature[d].end == defs.range[d].bytes.end &&
+            ((defs.modifiers[d] & analysis::extract::modifier::relocated) == 0 ||
+             defs.parent[d] != kNone)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether a module other than `row` is `file` too: one of its name, or one that a `#[path]` ties
 /// to it, `#[path = "title.rs"] mod other;`.
 bool declared_again(const IndexSnapshot& snap, Row row, std::uint32_t file) {
@@ -84,7 +99,7 @@ std::optional<ModuleFile> module_file(const IndexSnapshot& snap, Row row) {
         files.size() > 1 || path != folder + name + ".rs" ||
         std::ranges::any_of(snap.files(),
                             [&](const auto& each) { return each->path.starts_with(below); }) ||
-        declared_again(snap, row, files.front());
+        has_modules_below(snap, files.front()) || declared_again(snap, row, files.front());
     return ModuleFile{files.front(), !with_more};
 }
 

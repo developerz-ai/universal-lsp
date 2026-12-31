@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -82,9 +83,9 @@ private:
     Fit path(const analysis::resolve::ImportText& text, ImportStyle style, std::string& what) const;
 
     const std::filesystem::path& root_;
-    std::multimap<std::string, Named, std::less<>> names_; // by the last part
-    std::vector<const std::string*> packages_;             // the texts of package.json files
-    mutable std::map<std::string, bool> asked_for_;        // by a package.json: of each name
+    std::multimap<std::string, Named, std::less<>> names_;   // by the last part
+    std::vector<const std::string*> packages_;               // the texts of package.json files
+    mutable std::optional<std::set<std::string>> asked_for_; // the packages that those ask for
     /// Whether a directory, or one above it, has a package in its node_modules: by the two.
     mutable std::map<std::pair<std::string, std::string>, bool> installed_;
 };

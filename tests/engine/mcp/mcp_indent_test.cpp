@@ -81,6 +81,15 @@ TEST_F(EngineMcpIndent, ABodyIsPutAsItsPlaceIs) {
     }
 }
 
+// It stands by itself as a doc does, and what it runs is given the text as it is written.
+TEST_F(EngineMcpIndent, AFormattedStringIsNoDoc) {
+    serve("app/a.py", kHead + kLoad + kTwo + kTail);
+    for (const std::string text : {"f\"\"\"{print('''a\nb''')}\"\"\"", "'' f'''\n{print()}\n'''"}) {
+        becomes(edit("A.load", "replace_body", "def load(self):\n    " + text),
+                kHead + "def load(self):\n        " + text + kTwo + kTail);
+    }
+}
+
 TEST_F(EngineMcpIndent, WhatStandsRightIsPutAsItIsGiven) {
     serve("app/a.py", kHead + kLoad + kTwo + kTail);
     for (const std::string text : {"def load(self):\n        return 6", "def load(self): return 8",

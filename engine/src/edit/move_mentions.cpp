@@ -58,11 +58,18 @@ std::string_view given_next(std::string_view behind) {
 /// Whether the string whose quote ends `before` is what a function takes a module by its name from:
 /// `till` is any word elsewhere.
 bool is_loaded(std::string_view before) {
-    before.remove_suffix(std::min<std::size_t>(before.size(), 1));
-    before = before.substr(0, before.find_last_not_of(" \t\r\n") + 1); // npos + 1 is 0
-    return std::ranges::any_of(std::initializer_list<std::string_view>{"import_module(",
-                                                                       "__import__(", "run_module(",
-                                                                       "patch("},
+    const auto less_last = [&] { // and the blanks before it
+        before.remove_suffix(std::min<std::size_t>(before.size(), 1));
+        before = before.substr(0, before.find_last_not_of(" \t\r\n") + 1); // npos + 1 is 0
+    };
+    less_last();
+    if (!before.ends_with('(')) {
+        return false;
+    }
+    less_last();
+    return std::ranges::any_of(std::initializer_list<std::string_view>{"import_module",
+                                                                       "__import__", "run_module",
+                                                                       "patch"},
                                [&](std::string_view call) { return before.ends_with(call); });
 }
 

@@ -1,6 +1,7 @@
 // Sass: `@use "theme/colors"` is theme/colors.scss or theme/_colors.scss, a partial, which most
 // sheets that are used are. Where neither is there it is what theme/colors/ has as an index:
-// _index.scss or index.scss. The plugin's table says the first of each.
+// _index.scss or index.scss. The plugin's table says the first of each. Where both of a pair are
+// there Sass says that it is not clear which, and takes none.
 #include "imports.hpp"
 #include "paths.hpp"
 
@@ -19,7 +20,6 @@ ImportResolution or_partial(ImportResolution found, const ImportRequest& r, cons
     auto index = std::exchange(found.targets, {});
     if (!index.empty() && paths::basename(files.path(index.front())) != "_index.scss") {
         found.targets.push_back(index.front());
-        return found;
     }
     const std::string dir(paths::dirname(r.spec));
     const auto partial = "_" + std::string(name) + (name.ends_with(".scss") ? "" : ".scss");
@@ -34,10 +34,9 @@ ImportResolution or_partial(ImportResolution found, const ImportRequest& r, cons
     look(dir.empty() ? partial : dir + "/" + partial);
     if (found.targets.empty()) {
         found.targets = std::move(index);
-    }
-    if (found.targets.empty()) {
         look(std::string(r.spec) + "/index.scss");
     }
+    found.perhaps = found.targets.size() > 1;
     found.external = found.targets.empty();
     return found;
 }

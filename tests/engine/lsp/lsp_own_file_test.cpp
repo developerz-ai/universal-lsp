@@ -120,6 +120,16 @@ TEST_F(LspOwnFile, IsNotPutInThePlaceOfAnotherNorRenamedBeforeItIsThere) {
     refused(rename("shop/Till.java", 1, 13), "there is one of that name");
 }
 
+#if !defined(_WIN32)
+// It leads to the same file, and is another entry of the directory all the same.
+TEST_F(LspOwnFile, IsNotPutInThePlaceOfALinkToIt) {
+    begin(kRenames);
+    fs::create_symlink("Till.java", repo() / "shop/Chest.java");
+    open(uri("shop/Till.java"), kTill, "java");
+    refused(rename("shop/Till.java", 1, 13), "there is one of that name");
+}
+#endif
+
 // Counter-examples: what is not public may stand in any file, and what stands in a class is in the
 // file of that one.
 TEST_F(LspOwnFile, StaysWhereNothingAsksForIt) {

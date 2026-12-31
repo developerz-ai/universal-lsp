@@ -247,6 +247,19 @@ TEST(ProjectConfig, AnIncludeDirectoryMayBeTheWorkspaceItself) {
     EXPECT_EQ(config.include_dirs_for("c.c"), Dirs{""});
 }
 
+// `inc` of a build in /tmp/build is /tmp/build/inc, and `../ws/inc` of one beside is in here.
+TEST(ProjectConfig, ARelativePathIsOfTheDirectoryTheBuildRunsIn) {
+    ProjectConfig config("/srv/ws");
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/tmp/build", "file": "/srv/ws/src/a.c", "command": "cc -Iinc -I/srv/ws/lib"},
+        {"directory": "/srv/ws-build", "file": "../ws/src/b.c", "command": "cc -I../ws/inc -Iinc"},
+        {"directory": "/srv/ws/build", "file": "../src/c.c", "command": "cc -I../inc -Iinc"}])"));
+    using Dirs = std::vector<std::string>;
+    EXPECT_EQ(config.include_dirs_for("src/a.c"), Dirs{"lib"});
+    EXPECT_EQ(config.include_dirs_for("src/b.c"), Dirs{"inc"});
+    EXPECT_EQ(config.include_dirs_for("src/c.c"), (Dirs{"inc", "build/inc"}));
+}
+
 // What a response file says is not read, so such a command does not say all the directories.
 TEST(ProjectConfig, ACommandWithAResponseFileIsNotWhole) {
     ProjectConfig config("/ws");
@@ -257,6 +270,11 @@ TEST(ProjectConfig, ACommandWithAResponseFileIsNotWhole) {
     EXPECT_TRUE(config.compiled("b.c"));
     EXPECT_FALSE(config.compiled("a.h"));
     EXPECT_EQ(config.include_dirs_for("a.c"), std::vector<std::string>{"inc"});
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/ws", "file": "b.c", "command": "cc -Ialt -c b.c"},
+        {"directory": "/ws", "file": "a.c", "command": "cc -Iinc @includes.rsp -c a.c"}])"));
+    EXPECT_EQ(config.include_dirs_for("a.c"), (std::vector<std::string>{"alt", "inc"}))
+        << "a known limit: its own is before";
 }
 
 // Each is tried for each include: 40 000 of them took a minute for 200 small files.
@@ -313,6 +331,15 @@ TEST(ProjectConfig, WhereAPathIsWrittenWithItsEnding) {
     EXPECT_TRUE(config.takes_whole_paths("app/src/a.ts"));
     ASSERT_TRUE(config.set("web/tsconfig.json", R"({"extends": "./tsconfig.json"})")); // itself
     EXPECT_FALSE(config.takes_whole_paths("web/a.ts"));
+
+    // Each option is taken from the config that says it: `module` is not `moduleResolution`.
+    ASSERT_TRUE(
+        config.set("tsconfig.json", R"({"compilerOptions": {"moduleResolution": "node16"}})"));
+    ASSERT_TRUE(config.set("app/tsconfig.json", R"({"extends": "../tsconfig.json",
+        "compilerOptions": {"module": "esnext"}})"));
+    EXPECT_TRUE(config.takes_whole_paths("app/src/a.ts"));
+    ASSERT_TRUE(config.set("tsconfig.json", R"({"compilerOptions": {"module": "node16"}})"));
+    EXPECT_FALSE(config.takes_whole_paths("app/src/a.ts"));
 }
 
 } // namespace

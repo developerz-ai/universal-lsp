@@ -195,6 +195,30 @@ TEST(ProjectConfig, AHeaderBorrowsEachIncludeDirectoryOnce) {
     EXPECT_EQ(config.include_dirs_for("a.h"), (Dirs{"inc", "sub/inc"}));
 }
 
+TEST(ProjectConfig, AnIncludeDirectoryMayBeTheWorkspaceItself) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/ws/build", "file": "../a.c", "command": "cc -I/ws -I/ws/inc -c ../a.c"},
+        {"directory": "/ws/build", "file": "../b.c", "command": "cc -I.. -I/ws2/inc -c ../b.c"},
+        {"directory": "/ws", "file": "c.c", "command": "cc -I. -I../far -I/usr/inc -c c.c -I"}])"));
+    using Dirs = std::vector<std::string>;
+    EXPECT_EQ(config.include_dirs_for("a.c"), (Dirs{"", "inc"}));
+    EXPECT_EQ(config.include_dirs_for("b.c"), Dirs{""});
+    EXPECT_EQ(config.include_dirs_for("c.c"), Dirs{""});
+}
+
+// What a response file says is not read, so such a command does not say all the directories.
+TEST(ProjectConfig, ACommandWithAResponseFileIsNotWhole) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("compile_commands.json", R"([
+        {"directory": "/ws", "file": "a.c", "command": "cc -Iinc @includes.rsp -c a.c"},
+        {"directory": "/ws", "file": "b.c", "command": "cc -c b.c"}])"));
+    EXPECT_FALSE(config.compiled("a.c"));
+    EXPECT_TRUE(config.compiled("b.c"));
+    EXPECT_FALSE(config.compiled("a.h"));
+    EXPECT_EQ(config.include_dirs_for("a.c"), std::vector<std::string>{"inc"});
+}
+
 // Each is tried for each include: 40 000 of them took a minute for 200 small files.
 TEST(ProjectConfig, IncludeDirectoriesAreCapped) {
     ProjectConfig config("/ws");

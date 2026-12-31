@@ -436,14 +436,18 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
                 if (a.empty() && k + 1 < args.size()) {
                     a = args[++k];
                 }
-                if (auto rel = relativize(directory, a); !rel.empty() || a == ".") {
-                    if (db.all.size() < max_include_dirs && known.insert(rel).second) {
-                        db.all.push_back(rel);
+                if (auto rel = a.empty() ? std::nullopt : workspace_dir(directory, a)) {
+                    if (db.all.size() < max_include_dirs && known.insert(*rel).second) {
+                        db.all.push_back(*rel);
                     }
-                    dirs.push_back(std::move(rel));
+                    dirs.push_back(*std::move(rel));
                 }
                 break;
             }
+        }
+        // `@includes.rsp` may say more of them, and is not read.
+        if (std::ranges::any_of(args, [](const auto& arg) { return arg.starts_with('@'); })) {
+            continue;
         }
         // A file compiled twice keeps its first command.
         db.by_file.try_emplace(relativize(directory, str(yyjson_obj_get(e, "file"))),
@@ -464,13 +468,18 @@ void ProjectConfig::merge_include_dirs() {
     }
 }
 
-const std::vector<std::string>& ProjectConfig::include_dirs_for(std::string_view file) const {
+const std::vector<std::string>* ProjectConfig::own_include_dirs(std::string_view file) const {
     for (const auto& [dir, db] : compile_dbs_) {
         if (const auto own = db.by_file.find(file); own != db.by_file.end()) {
-            return own->second;
+            return &own->second;
         }
     }
-    return all_include_dirs_;
+    return nullptr;
+}
+
+const std::vector<std::string>& ProjectConfig::include_dirs_for(std::string_view file) const {
+    const auto* own = own_include_dirs(file);
+    return own != nullptr ? *own : all_include_dirs_;
 }
 
 } // namespace ulsp::analysis::resolve

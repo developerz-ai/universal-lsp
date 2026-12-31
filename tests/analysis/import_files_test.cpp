@@ -342,33 +342,57 @@ TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
               Paths{"p/src/internal/till.js"});
 }
 
-// No compiler looks beside the file for `<till.h>`: the build names a directory, or the system has
-// it.
-TEST_F(ImportFilesTest, OfAnAngledIncludeAreThoseThatACompilerFinds) {
-    ASSERT_TRUE(project_.set("compile_commands.json",
-                             R"([{"directory":"/w","file":"src/a.c","command":"cc -Iinc src/a.c"},)"
-                             R"({"directory":"/w","file":"src/b.c","command":"cc src/b.c"}])"));
-    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project_);
+/// What an include of `importer` names in `project`.
+Paths included(const resolve::ProjectConfig& project, std::string_view importer,
+               std::string_view spec, bool angled) {
+    resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project);
     for (const char* path : {"inc/till.h", "src/till.h", "src/lamp.h", "src/math.h", "time.h",
-                             "include/time.h", "src/glib.h"}) {
+                             "include/time.h", "include/desk.h", "src/glib.h", "lib/shop/oven.h"}) {
         files.add(path);
     }
     const extract::FileFacts none;
-    const auto included = [&](std::string_view importer, std::string_view spec, bool angled) {
-        return files.named({.language = "c",
-                            .importer = importer,
-                            .spec = spec,
-                            .taken = {},
-                            .angled = angled,
-                            .facts = &none});
-    };
-    EXPECT_EQ(included("src/a.c", "till.h", true), Paths{"inc/till.h"});
-    EXPECT_EQ(included("src/a.c", "till.h", false), Paths{"src/till.h"});
-    EXPECT_EQ(included("src/b.c", "lamp.h", true), Paths{"src/lamp.h"}) << "nothing else has it";
-    EXPECT_EQ(included("src/b.c", "math.h", true), Paths{}) << "the system's";
-    EXPECT_EQ(included("src/b.c", "math.h", false), Paths{"src/math.h"});
-    EXPECT_EQ(included("src/b.c", "time.h", true), Paths{"include/time.h"});
-    EXPECT_EQ(included("src/glib.h", "glib.h", true), Paths{}) << "never itself";
+    return files.named({.language = "c",
+                        .importer = importer,
+                        .spec = spec,
+                        .taken = {},
+                        .angled = angled,
+                        .facts = &none});
+}
+
+// No compiler looks beside the file for `<till.h>`: the build names a directory, or the system has
+// it.
+TEST_F(ImportFilesTest, OfAnAngledIncludeAreThoseThatACompilerFinds) {
+    EXPECT_EQ(included(project_, "src/b.c", "lamp.h", true), Paths{"src/lamp.h"})
+        << "nothing else has it";
+    EXPECT_EQ(included(project_, "src/b.c", "math.h", true), Paths{}) << "the system's";
+    EXPECT_EQ(included(project_, "src/b.c", "math.h", false), Paths{"src/math.h"});
+    EXPECT_EQ(included(project_, "src/b.c", "time.h", true), Paths{"include/time.h"});
+    EXPECT_EQ(included(project_, "src/glib.h", "glib.h", true), Paths{}) << "never itself";
+}
+
+// A compile command says every directory that is looked in, and what they have not is of a place
+// that is not indexed.
+TEST_F(ImportFilesTest, OfAFileWithACompileCommandAreInItsDirectories) {
+    ASSERT_TRUE(project_.set(
+        "compile_commands.json",
+        R"([{"directory":"/w","file":"src/a.c","command":"cc -Iinc src/a.c"},)"
+        R"({"directory":"/w","file":"src/b.c","command":"cc src/b.c"},)"
+        R"({"directory":"/w","file":"src/far.c","command":"cc -I/usr/inc -I/w src/far.c"}])"));
+    EXPECT_EQ(included(project_, "src/a.c", "till.h", true), Paths{"inc/till.h"});
+    EXPECT_EQ(included(project_, "src/a.c", "till.h", false), Paths{"src/till.h"});
+    for (const char* importer : {"src/a.c", "src/b.c"}) {
+        for (const char* spec : {"lamp.h", "desk.h", "time.h", "shop/oven.h"}) {
+            EXPECT_EQ(included(project_, importer, spec, true), Paths{}) << importer << spec;
+        }
+        EXPECT_EQ(included(project_, importer, "lamp.h", false), Paths{"src/lamp.h"}) << importer;
+        EXPECT_EQ(included(project_, importer, "desk.h", false), Paths{}) << importer;
+    }
+    EXPECT_EQ(included(project_, "src/far.c", "src/lamp.h", true), Paths{"src/lamp.h"});
+    EXPECT_EQ(included(project_, "src/far.c", "lamp.h", true), Paths{});
+    // A header has none, nor has a source that came since: another's are a guess, as `include` is.
+    EXPECT_EQ(included(project_, "src/glib.h", "till.h", true), Paths{"inc/till.h"});
+    EXPECT_EQ(included(project_, "src/new.c", "desk.h", true), Paths{"include/desk.h"});
+    EXPECT_EQ(included(project_, "src/new.c", "lamp.h", true), Paths{});
 }
 
 // The directories of a compile command are of the file, wherever it goes.

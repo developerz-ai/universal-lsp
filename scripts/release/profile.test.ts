@@ -4,16 +4,23 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { count, packed, SYSTEMS, tarOf, UNFINISHED } from './profile.ts';
+import { count, packed, SYSTEMS, tarOf, UNFINISHED, WORK_MS } from './profile.ts';
 
 setDefaultTimeout(60_000);
+
+/** What is wrong with an `ulsp`: the command that leaves no counts, that hangs, or that ends with 1. */
+interface Fault {
+  silent?: string;
+  hangs?: string;
+  fails?: string;
+}
 
 /**
  * An `ulsp` that says what the workload reads, and leaves its counts at the end but where `silent` says.
  * A served session loads its index first: until it was waited for twice it knows no references, as the
  * real one that counts, which is slower than the one on this machine.
  */
-const program = (silent: string) => `#!${process.execPath}
+const program = ({ silent, hangs, fails }: Fault) => `#!${process.execPath}
 import { appendFileSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2);
 appendFileSync(process.cwd() + '.asked', args.join(' ') + '\\n');
@@ -32,6 +39,8 @@ const answer = ({ id, method, params }) => {
   return { jsonrpc: '2.0', id, ...(result === undefined ? { error } : { result }) };
 };
 const note = (said) => { if (said.method) appendFileSync(process.cwd() + '.asked', '  ' + said.method + '\\n'); };
+if (args[0] === '${hangs}') await new Promise(() => setInterval(() => {}, 1e6));
+if (args[0] === '${fails}') process.exitCode = 1;
 if (args[0] === 'search' && !process.cwd().endsWith('empty')) console.log('{"handles":["#abc123","#abc124"]}');
 if (args[0] === 'symbol') console.log('f  #abc123  src/a.py:1');
 if (args[1] === '--mcp')
@@ -60,11 +69,15 @@ if (args[0] !== '${silent}') writeFileSync(process.env.LLVM_PROFILE_FILE.replace
 `;
 
 /** Counts it at work in projects of fifty files, of which nothing is found in an `empty` one. */
-async function counted(silent = '', names = ['project']) {
+async function counted(
+  fault: Fault = {},
+  names = ['project'],
+  limits?: { patienceMs: number; workMs: number },
+) {
   using scratch = scratchDir('ulsp-profile-test-');
   const { dir } = scratch;
   const binary = join(dir, 'ulsp.mjs');
-  await Bun.write(binary, program(silent));
+  await Bun.write(binary, program(fault));
   chmodSync(binary, 0o755);
   const projects = names.map((name) => join(dir, name));
   for (const project of projects) {
@@ -72,11 +85,12 @@ async function counted(silent = '', names = ['project']) {
     await Bun.write(join(project, 'src/a.py'), 'def f(): pass\n');
   }
   mkdirSync(join(dir, 'work'));
-  const failed = await count(binary, projects, join(dir, 'work'));
+  const failed = await count(binary, projects, join(dir, 'work'), limits);
   const last = projects.at(-1);
+  const asked = Bun.file(`${last}.asked`);
   return {
     failed,
-    asked: (await Bun.file(`${last}.asked`).text()).trimEnd().split('\n'),
+    asked: (await asked.exists()) ? (await asked.text()).trimEnd().split('\n') : [],
     counts: readdirSync(join(dir, 'work/counts')).length,
     edited: await Bun.file(`${last}/src/49.py`).text(),
   };
@@ -116,14 +130,34 @@ describe('the work that a profile is taken from', () => {
     const wrote = (step: string) => [
       expect.stringContaining(`${step}: it ended and wrote no counts`),
     ];
-    expect((await counted('serve')).failed).toEqual(wrote('ulsp serve --mcp'));
-    expect((await counted('sync')).failed).toEqual(wrote('ulsp sync'));
+    expect((await counted({ silent: 'serve' })).failed).toEqual(wrote('ulsp serve --mcp'));
+    expect((await counted({ silent: 'sync' })).failed).toEqual(wrote('ulsp sync'));
   });
 
   it('goes on to the next project where one fails: the binary took half an hour to make', async () => {
-    const { failed, asked } = await counted('', ['empty', 'project']);
+    const { failed, asked } = await counted({}, ['empty', 'project']);
     expect(failed).toEqual([expect.stringMatching(/^empty: .*nothing is found to ask about$/)]);
     expect(asked.at(-1)).toBe('  exit');
+  });
+
+  it('takes nothing for done that failed, though it wrote its counts: 1 is an answer of questions alone', async () => {
+    for (const fails of ['init', 'sync', 'symbol'])
+      expect((await counted({ fails })).failed).toEqual([
+        expect.stringMatching(new RegExp(`^project: ulsp ${fails}\\b.* exited 1: `)),
+      ]);
+    for (const fails of ['explore', 'path', 'affected'])
+      expect({ fails, failed: (await counted({ fails })).failed }).toEqual({ fails, failed: [] });
+  });
+
+  it('ends by itself where the binary hangs: what was counted is lost with a step that is ended', async () => {
+    const limits = { patienceMs: 4000, workMs: 3000 };
+    const { failed, asked, counts } = await counted({ hangs: 'map' }, ['hung', 'late'], limits);
+    expect(failed).toEqual([
+      'hung: ulsp map did not end in 4 s',
+      'late: not begun, 0.05 minutes after the first one',
+    ]);
+    expect(asked).toEqual([]);
+    expect(counts).toBeGreaterThan(5);
   });
 });
 
@@ -222,6 +256,8 @@ describe('profile.yml', async () => {
     const work = steps.find(({ run }) => run === 'bun run scripts/release/profile.ts');
     // A step that hangs ends by its own limit: the job's would cancel what comes after it too.
     expect(work?.['timeout-minutes']).toBeLessThan(take?.['timeout-minutes'] ?? 0);
+    // And before that the work gives up by itself and packs what it has, the longest project included.
+    expect(work?.['timeout-minutes']).toBeGreaterThan(WORK_MS / 60_000 + 21 + 5);
     const kept = steps.find((step) => step.with?.name === `unfinished-$\{{ matrix.system }}`);
     expect(kept?.if).toBe(`$\{{ !cancelled() && steps.${work?.id}.outcome == 'failure' }}`);
     const paths = kept?.with?.path?.trim().split('\n').sort();

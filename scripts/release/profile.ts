@@ -33,6 +33,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { resolveTarget } from '../qa/corpus.ts';
+import { timed } from '../qa/lib/proc.ts';
 import { questionsOf } from '../qa/lib/questions.ts';
 import { QaError } from '../qa/lib/stats.ts';
 import { LspClient } from '../qa/lsp/client.ts';
@@ -43,8 +44,16 @@ import { toolchain } from './native-build.ts';
 
 /** A project of each language that most people have, pinned in tests/corpus/manifest.json. */
 const CORPUS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
+/** What may end with 1, which says that nothing matches. Of any other command it says that it failed. */
+const MAY_FIND_NOTHING = ['explore', 'search', 'path', 'affected'];
 /** One question of the binary may take: it counts, and that takes it several times as long. */
 const PATIENCE_MS = 300_000;
+/**
+ * After that no other project is begun: all of them take two minutes. One that hangs in each step it
+ * can hang in takes 21 (the editor's wait for the index), and the step of profile.yml ends after 45,
+ * with nothing packed.
+ */
+export const WORK_MS = 15 * 60_000;
 
 /** This system as CMake calls it, in lower case, and where its build leaves the binary. */
 export const SYSTEMS: Partial<Record<NodeJS.Platform, { name: string; binary: string }>> = {
@@ -94,13 +103,14 @@ class Work {
   private steps = 0;
   constructor(
     private readonly binary: string,
-    private readonly counts: string,
+    private readonly scratch: string,
     private readonly home: Env,
+    private readonly patienceMs: number,
   ) {}
 
   /** Does `work` with the environment it is given, and looks whether that left any counts. */
   async counted(what: string, work: (env: Env) => Promise<void>): Promise<void> {
-    const dir = join(this.counts, String(++this.steps));
+    const dir = join(this.scratch, 'counts', String(++this.steps));
     mkdirSync(dir);
     await work({ ...this.home, LLVM_PROFILE_FILE: join(dir, '%p.profraw') });
     if (!readdirSync(dir).some((file) => statSync(join(dir, file)).size > 0))
@@ -110,12 +120,16 @@ class Work {
       );
   }
 
-  /** `ulsp <args>` in `project`: what it says. Exit 1 is an answer too: nothing matches. */
+  /** `ulsp <args>` in `project`: what it says. */
   async ask(project: string, ...args: string[]): Promise<string> {
     let said = '';
     await this.counted(`ulsp ${args.join(' ')}`, async (env) => {
-      const done = await run([this.binary, ...args], project, { ...process.env, ...env });
-      if (done.code > 1)
+      const done = await timed([this.binary, ...args], {
+        ...{ cwd: project, env, scratch: this.scratch, timeoutMs: this.patienceMs },
+      });
+      if (done.timedOut)
+        throw new ProfileError(`ulsp ${args.join(' ')} did not end in ${this.patienceMs / 1000} s`);
+      if (done.code > (MAY_FIND_NOTHING.includes(args[0] ?? '') ? 1 : 0))
         throw new ProfileError(`ulsp ${args.join(' ')} exited ${done.code}: ${done.stderr.trim()}`);
       said = done.stdout;
     });
@@ -127,7 +141,7 @@ class Work {
     await this.counted('ulsp serve --mcp', async (env) => {
       await using client = new McpClient(this.serve('--mcp'), project, env);
       const ask = async (method: string, params: Parameters<McpClient['request']>[1]) => {
-        const { msg } = await client.request(method, params, PATIENCE_MS);
+        const { msg } = await client.request(method, params, this.patienceMs);
         if (msg === null) throw new ProfileError(`no answer to ${method}: ${client.stderr.trim()}`);
         return resultOf(msg);
       };
@@ -140,7 +154,7 @@ class Work {
       await settleAll(client);
       for (const { tool, args } of questionsOf(toolsOf(await ask('tools/list', {})), [about]))
         await ask('tools/call', { name: tool, arguments: args });
-      const { code } = await client.closeAndTimeExit(PATIENCE_MS);
+      const { code } = await client.closeAndTimeExit(this.patienceMs);
       if (code !== 0) throw new ProfileError(`ulsp serve --mcp exited ${code} at its end`);
     });
   }
@@ -149,7 +163,8 @@ class Work {
   async lsp(project: string, file: string): Promise<void> {
     await this.counted('ulsp serve --lsp', async (env) => {
       await using client = new LspClient(this.serve('--lsp'), project, env);
-      const ask = (method: string, params: object) => client.request(method, params, PATIENCE_MS);
+      const ask = (method: string, params: object) =>
+        client.request(method, params, this.patienceMs);
       const folder = Bun.pathToFileURL(project).href;
       await ask('initialize', {
         processId: process.pid,
@@ -184,7 +199,7 @@ class Work {
       });
       await ask('textDocument/documentSymbol', { textDocument });
       await ask('workspace/symbol', { query: 'open' });
-      await client.shutdown(PATIENCE_MS);
+      await client.shutdown(this.patienceMs);
     });
   }
 
@@ -290,19 +305,27 @@ async function merged(dir: string, whole: boolean): Promise<Uint8Array> {
  * Takes the counts of `binary` at work in each of `dirs`; they are in `<scratch>/counts` then. Says what
  * failed, one line for each project where something did.
  */
-export async function count(binary: string, dirs: string[], scratch: string): Promise<string[]> {
+export async function count(
+  binary: string,
+  dirs: string[],
+  scratch: string,
+  { patienceMs = PATIENCE_MS, workMs = WORK_MS } = {},
+): Promise<string[]> {
   const home: Env = { ULSP_NO_UPDATE_CHECK: '1' };
   for (const name of ['XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR']) {
     home[name] = join(scratch, name);
     mkdirSync(home[name], { mode: 0o700 });
   }
   mkdirSync(join(scratch, 'counts'));
-  const work = new Work(binary, join(scratch, 'counts'), home);
+  const work = new Work(binary, scratch, home, patienceMs);
   const failed: string[] = [];
+  const began = performance.now();
   for (const dir of dirs) {
     const name = dir.split(/[\\/]/).at(-1);
     step(`${name}: indexed, questioned, edited, served to an agent and an editor`);
     try {
+      if (performance.now() - began > workMs)
+        throw new ProfileError(`not begun, ${workMs / 60_000} minutes after the first one`);
       await work.project(dir);
     } catch (error) {
       if (!(error instanceof ProfileError || error instanceof QaError)) throw error;

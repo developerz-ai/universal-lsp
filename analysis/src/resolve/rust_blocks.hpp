@@ -35,7 +35,8 @@ private:
     From from(const RustUse& use) const;
     /// What that name, wanted as `need`, is in the block.
     RustFound start(const RustUse& use, RustNeed need);
-    /// What it is by the globs, those of the innermost block that show it.
+    /// What it is by the globs: those of the blocks around it, up to the first that shows it in
+    /// every build.
     RustFound shown(const RustUse& use, RustNeed need, RustTrace& trace);
     /// `without_`, and `use`.
     std::vector<std::uint32_t> without(const RustUse& use) const;

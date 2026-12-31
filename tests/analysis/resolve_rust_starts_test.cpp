@@ -104,6 +104,18 @@ TEST(RustGlobOfABlock, SaysWhichFileAUseBesideItNames) {
     EXPECT_EQ(test::edge(asked), "certain");
 }
 
+/// Of two that each some builds leave out, the inner one hides nothing.
+TEST(RustGlobOfABlock, IsEitherWhereOneOfTheBlockAroundIsOfTheOtherBuilds) {
+    auto asked = block("",
+                       "#[cfg(not(unix))] use crate::a::*; "
+                       "{ #[cfg(unix)] use crate::c::*; use only::f; f(); }",
+                       kShown, "candidate");
+    asked.files["src/a.rs"] += "pub mod only {\n    pub fn f() {}\n}\n";
+    EXPECT_EQ(test::edge(asked), "candidate");
+    asked.to = "src/a.rs:only::f";
+    EXPECT_EQ(test::edge(asked), "candidate");
+}
+
 /// `body` in a module of a crate whose manifest has `kit` and `other`, both with a `far()`, and
 /// whose root begins with `root`.
 std::map<std::string, std::string> crates(const std::string& root, const std::string& body) {

@@ -93,15 +93,17 @@ RustFound RustBlocks::shown(const RustUse& use, RustNeed need, RustTrace& trace)
     const auto& uses = in_.ws_.rust.uses(in_.file_);
     RustFound out;
     auto block = kNone;
+    bool settled = false; // in every build: it hides what the blocks around show
     uses.globs.around(0, in_.facts_.imports.range[use.row].bytes.begin, [&](const auto& entry) {
         const auto& glob = uses.all[entry.row];
-        if (left == 0 || !glob.in_block || (entry.begin != block && !out.refs.empty())) {
+        if (left == 0 || !glob.in_block || (entry.begin != block && settled)) {
             return false;
         }
         block = entry.begin;
         if (glob.space == use.space && std::ranges::find(rows, glob.row) == rows.end()) {
             auto found = others.used(glob, use.path.front(), need, trace);
             found.absent = found.absent || glob.conditional;
+            settled = settled || (!found.refs.empty() && !found.absent);
             out.add(found);
             --left;
         }

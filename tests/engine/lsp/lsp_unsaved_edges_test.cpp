@@ -46,6 +46,8 @@ protected:
              {"quay/Base.java", "package quay;\nclass Base {\n  void ride() {}\n}\n"},
              {"quay/Other.java", "package quay;\nclass Other {\n  void drop() {}\n}\n"},
              {"quay/Mine.java", "package quay;\nclass Mine extends Base {}\n"},
+             {"dock/Cart.swift", "struct Cart {\n  func pick(at a: Int) {}\n"
+                                 "  func pick(to a: Int) {}\n  func go() { pick(at: 1) }\n}\n"},
              {"quay/Cart.java", "package quay;\nclass Cart {\n  void add(int a) {}\n"
                                 "  void add(String b, int c) {}\n  void one() { add(1); }\n"
                                 "  void two() { add(\"x\", 2); }\n}\n"}});
@@ -255,6 +257,16 @@ TEST_F(LspUnsavedEdges, AnOverloadHasItsOwnCallers) {
     const Loc two = spot("quay/Cart.java", "two");
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add")), Places{one});
     EXPECT_EQ(calls("incomingCalls", spot("quay/Cart.java", "add", 1)), Places{two});
+}
+
+// Swift's labels are part of what a method is called: the call passes as many as it did.
+TEST_F(LspUnsavedEdges, ACallWithAnotherLabelIsOfAnotherMethod) {
+    const Loc at = spot("dock/Cart.swift", "pick(at a");
+    EXPECT_EQ(jump(spot("dock/Cart.swift", "pick(at: 1")), Places{at});
+    EXPECT_EQ(calls("incomingCalls", at), Places{spot("dock/Cart.swift", "go")});
+    edit("dock/Cart.swift", "pick(at: 1", "pick(to: 1");
+    EXPECT_EQ(std::ranges::count(jump(spot("dock/Cart.swift", "pick(to: 1")), at), 0);
+    EXPECT_EQ(calls("incomingCalls", at), Places{});
 }
 
 TEST_F(LspUnsavedEdges, AnItemIsOfItsOverloadWhereAnotherWasTypedAboveIt) {

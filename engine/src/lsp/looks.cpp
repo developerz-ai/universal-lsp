@@ -250,15 +250,28 @@ std::string Looks::of(std::uint32_t ref) const {
     const auto in = refs.enclosing[ref];
     const auto receiver = facts_.str(refs.receiver[ref]);
     const auto first = receiver.empty() ? facts_.written(ref) : receiver;
-    return joined({in == kNone ? "" : facts_.str(defs.qualified_name[in]),
-                   in == kNone ? "" : to_string(defs.kind[in]),
-                   std::to_string(in == kNone ? 0 : defs.ordinal[in]), to_string(refs.context[ref]),
-                   receiver, std::to_string(refs.receiver_is_path[ref]),
-                   facts_.str(refs.receiver_type[ref]),
-                   std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
-                   std::to_string(refs.mixin[ref]),
-                   std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), held(first, ref),
-                   bound(first, ref), blocks_around(refs.range[ref].bytes.begin)});
+    return joined(
+        {in == kNone ? "" : facts_.str(defs.qualified_name[in]),
+         in == kNone ? "" : to_string(defs.kind[in]),
+         std::to_string(in == kNone ? 0 : defs.ordinal[in]), to_string(refs.context[ref]), receiver,
+         std::to_string(refs.receiver_is_path[ref]), facts_.str(refs.receiver_type[ref]),
+         std::to_string(static_cast<unsigned>(refs.receiver_via[ref])),
+         std::to_string(refs.mixin[ref]),
+         std::to_string(facts_.arity->passes(ref).value_or(UINT8_MAX)), given(ref),
+         held(first, ref), bound(first, ref), blocks_around(refs.range[ref].bytes.begin)});
+}
+
+/// What call `ref` passes, where its language tells functions of one name apart by that: Swift's
+/// labels, the types of C++.
+std::string Looks::given(std::uint32_t ref) const {
+    const auto& cpp = *facts_.cpp;
+    const auto rows = std::ranges::equal_range(cpp.argument_call, ref);
+    std::string out;
+    for (auto row = rows.begin(); row != rows.end(); ++row) {
+        const auto at = static_cast<std::size_t>(row - cpp.argument_call.begin());
+        out.append(facts_.str(cpp.argument_type[at])).push_back(';');
+    }
+    return out;
 }
 
 /// The type of variable `name` where `ref` stands.

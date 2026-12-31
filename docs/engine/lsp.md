@@ -190,10 +190,11 @@ shows each of them.
 Each folder has an index of its own, and `references`, the hierarchies and `rename` answer from the
 one that the document is in: what a file of another folder uses of it is not among the references.
 A rename is refused, with the places, where a file or an open document of another folder imports from
-this one and writes the name (`engine/src/lsp/other_folders.hpp`), and while the index of another is
-not complete. An import leads here by its path (`../shop/total`), by the name of a package of this
-folder, or when it says the name of the folder, of the file or of a directory around that, and its own
-index does not know the module. To rename in both, open the folder that has both.
+this one and writes the name (`engine/src/lsp/other_folders.hpp`), while the index of another is not
+complete, and while something in another cannot be read. An import leads here by its path
+(`../shop/total`, or `../shop`, the folder itself), by the name of a package of this folder, or when it
+says the name of the folder, of the file or of a directory around that, and its own index does not know
+the module. To rename in both, open the folder that has both.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more

@@ -4,12 +4,14 @@
 #include "analysis/resolve/project_config.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/unread_files.hpp"
 #include "index/name_syntax.hpp"
 #include "index/single_refs.hpp"
 #include "lsp/rename_refusals.hpp"
 #include "lsp/unsaved_documents.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -53,11 +55,16 @@ public:
 
     /// Of module `spec`, as the file `importer` of `folder` writes it.
     Leads leads(const Folder& folder, std::string_view importer, std::string_view spec) const {
-        if (spec.starts_with("./") || spec.starts_with("../")) {
+        if (spec == "." || spec == ".." || spec.starts_with("./") || spec.starts_with("../")) {
             const auto from = (folder.root / core::path_from_utf8(importer)).parent_path();
-            const auto hit =
-                folders_.locate((from / core::path_from_utf8(spec)).lexically_normal());
-            return hit && hit->folder == folder_ ? Leads::there : Leads::away;
+            auto path = (from / core::path_from_utf8(spec)).lexically_normal();
+            if (!path.has_filename()) { // `../../shop/`
+                path = path.parent_path();
+            }
+            // `../../shop` is the folder itself, whose index.ts or package.json says the rest.
+            const auto hit = folders_.locate(path);
+            return path == folder_->root || (hit && hit->folder == folder_) ? Leads::there
+                                                                            : Leads::away;
         }
         // `@shop/desk` of `@shop/desk/till`.
         const auto first = spec.find('/');
@@ -173,6 +180,34 @@ std::optional<std::uint32_t> taken(const Here& here, const Importer& from, std::
     return std::nullopt;
 }
 
+/// While something of `folder`, whose index is `snap`, cannot be read, and may be of `family`: what
+/// is in it takes the name, or does not.
+void refuse_unreadable(const Folder& folder, const indexer::IndexSnapshot& snap,
+                       std::string_view family, const std::string& name) {
+    const auto& all = snap.status().unreadable;
+    if (all == nullptr) {
+        return;
+    }
+    const auto& languages = snap.languages();
+    std::string list;
+    std::size_t count = 0;
+    for (const auto& [path, reason] : *all) {
+        const auto* language = languages.detect(path, {});
+        const bool may = path.ends_with('/') ||
+                         (language != nullptr && languages.family(language->id()) == family);
+        if (may && ++count <= uses_named) {
+            list += (count == 1 ? "" : ", ") + path + ": " + reason;
+        }
+    }
+    if (count != 0) {
+        refuse("rename of `" + name + "` refused: " + std::to_string(count) + " path(s) of " +
+                   folder.uri + " cannot be read, and may take the name from this folder (" + list +
+                   (count > uses_named ? ", ..." : "") + "); nothing was changed",
+               "make it readable, or leave it out (`exclude` under [index] in that folder's "
+               "ulsp.toml)");
+    }
+}
+
 } // namespace
 
 void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
@@ -204,6 +239,7 @@ void refuse_other_folders(Service& service, const std::vector<Symbol>& symbols,
         }
         const auto& languages = snap->languages();
         const auto family = languages.family(language);
+        refuse_unreadable(*folder, *snap, family, symbol.name);
         const auto add = [&](const std::string& path, std::optional<std::uint32_t> line) {
             if (line) {
                 places.push_back(service.uri_for(*folder, path) + ":" + std::to_string(*line + 1));

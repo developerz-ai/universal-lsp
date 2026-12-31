@@ -1133,7 +1133,8 @@ same call goes on from there.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text;
-  else the old one goes back, and the answer lists it under `still there` with the reason. An empty
+  else the old one goes back, and the answer lists it under `still there` with the reason, status
+  `error`: there are two files then, and somebody has to take over what the old one has. An empty
   `.ulsp-tmp-n*` directory beside the new one is then kept as the record of it, for the same call: that,
   or the next move of the file, removes it. Who deletes the old file by hand removes it too. Of a process
   killed at that moment the same call finishes the file or puts it back. A script whose declarations

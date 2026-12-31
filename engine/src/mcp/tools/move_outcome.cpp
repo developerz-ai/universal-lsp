@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <system_error>
 
 namespace ulsp::mcp::detail {
 namespace {
@@ -26,6 +27,28 @@ void say_what_stays(render::Frame& f, const fs::path& root, const edit::MoveOutc
     f.body += listed("still there", done.left.size(), [&](std::size_t i) {
         return core::path_beneath(root, done.left[i].path) + "  " + done.left[i].why;
     });
+}
+
+/// An old file that stays, or came back, though its new one is there, and is another file than
+/// that: two that say different things. Not a directory, nor a file that somebody has open on
+/// Windows and that has both names till he is done.
+void say_which_are_two(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
+                       std::span<const edit::FileMove> moves) {
+    const auto two = std::ranges::find_if(done.left, [&](const edit::MoveOutcome::Left& left) {
+        const auto move = std::ranges::find(moves, left.path, &edit::FileMove::from);
+        std::error_code ignored; // then nothing says that it is one
+        return !fs::is_directory(left.path, ignored) &&
+               (move == moves.end() || !fs::equivalent(move->from, move->to, ignored));
+    });
+    if (two == done.left.end()) {
+        return;
+    }
+    f.status = "error";
+    f.body +=
+        "cause: " + core::path_beneath(root, two->path) + " is still there, beside its new " +
+        "file: " + two->why +
+        "\nfix: take over into the new one what the old one has of its own, and remove the old "
+        "one; what imports it is written for the new one\n";
 }
 
 /// Whether the file is at two places, or not where it was to go.
@@ -69,6 +92,7 @@ void say_of_move(render::Frame& f, const fs::path& root, const edit::MoveOutcome
         return core::path_beneath(root, moves[move].to);
     };
     say_who_else(f, root, done, moves);
+    say_which_are_two(f, root, done, moves);
     say_what_stays(f, root, done);
     f.body += listed("there before, with the text it was to have, and the old one is gone",
                      done.there.size(), [&](std::size_t i) { return new_path(done.there[i]); });

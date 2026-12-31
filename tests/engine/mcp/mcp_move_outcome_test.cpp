@@ -1,5 +1,7 @@
 // What an answer says of a move that somebody else got in the way of, or that did not get to its
 // end: outcomes that no call makes by itself (tests/engine/edit/ has those that make them).
+#include "../core/spit.hpp"
+#include "../core/temp_dir.hpp"
 #include "mcp/tools/move_outcome.hpp"
 
 #include <gtest/gtest.h>
@@ -57,6 +59,40 @@ TEST_F(EngineMcpMoveOutcome, NorIsOneThatIsNotWhereItWasToGo) {
     const auto f = said(done);
     EXPECT_EQ(f.status, "error");
     EXPECT_NE(f.body.find("- src/b.ts  not at lib/b.ts\n"), std::string::npos) << f.body;
+}
+
+// Somebody saved the old one meanwhile: it says something that the new one does not.
+TEST_F(EngineMcpMoveOutcome, NorIsAnOldFileThatStaysBesideItsNewOne) {
+    MoveOutcome done;
+    done.moved = true;
+    done.left = {{root_ / "src/b.ts", "it was saved since"}};
+    const auto f = said(done);
+    EXPECT_EQ(f.status, "error");
+    EXPECT_EQ(f.summary, "src → lib: 2 files moved; 1 path could not go");
+    EXPECT_TRUE(f.body.starts_with(
+        "cause: src/b.ts is still there, beside its new file: it was saved since\nfix: "))
+        << f.body;
+    EXPECT_NE(f.body.find("still there (1):\n- src/b.ts  it was saved since\n"), std::string::npos)
+        << f.body;
+}
+
+// Counter-examples: a directory that stays, and one file that has both names for as long as
+// somebody has it open.
+TEST_F(EngineMcpMoveOutcome, ADirectoryOrANameThatStaysIsToldBesideASuccess) {
+    const ulsp::test::TempDir dir;
+    ulsp::test::spit(dir.path() / "src/a.ts", "a");
+    fs::create_directories(dir.path() / "lib");
+    fs::create_hard_link(dir.path() / "src/a.ts", dir.path() / "lib/a.ts");
+    const std::vector<FileMove> moves{{dir.path() / "src/a.ts", dir.path() / "lib/a.ts", "a", {}}};
+    MoveOutcome done;
+    done.moved = true;
+    done.left = {{dir.path() / "src/a.ts", "it cannot be moved"},
+                 {dir.path() / "src", "it holds a.ts"}};
+    Frame f;
+    f.status = "applied";
+    ulsp::mcp::detail::say_of_move(f, dir.path(), done, moves);
+    EXPECT_EQ(f.status, "applied") << f.body;
+    EXPECT_NE(f.summary.find("2 paths could not go"), std::string::npos) << f.summary;
 }
 
 // Another process made the same move, as far as anybody can see.

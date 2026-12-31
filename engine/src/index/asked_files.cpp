@@ -39,6 +39,7 @@ struct Phrase {
     std::size_t begin = 0;
     std::size_t end = 0;
     std::string_view text;
+    bool quoted = true;
 };
 
 std::vector<Phrase> phrases_of(std::string_view query) {
@@ -56,7 +57,7 @@ std::vector<Phrase> phrases_of(std::string_view query) {
     if (query.find_first_of(quotes) == std::string_view::npos) {
         const auto first = std::min(query.find_first_not_of(" \t\r\n"), query.size());
         const auto last = query.find_last_not_of(" \t\r\n") + 1; // npos + 1 is 0
-        out.push_back({0, query.size(), query.substr(first, last - std::min(first, last))});
+        out.push_back({0, query.size(), query.substr(first, last - std::min(first, last)), false});
     }
     return out;
 }
@@ -99,6 +100,19 @@ public:
         return below && !below->empty() &&
                std::filesystem::exists(
                    std::filesystem::symlink_status(root_ / core::path_from_utf8(*below), ec));
+    }
+
+    /// Whether `text`, in quotes, is the path of one source file and no message with one in it
+    /// (`cannot read app/till.py`), nor two of them: a directory comes before its first space.
+    bool one_source(std::string_view text) const {
+        for (auto space = text.find(' '); space != std::string_view::npos;
+             space = text.find(' ', space + 1)) {
+            const auto until = text.substr(0, space);
+            if (until.find('/') == std::string_view::npos || snap_.languages().claims_name(until)) {
+                return false;
+            }
+        }
+        return snap_.languages().claims_name(text);
     }
 
     /// Why the file `text` is not in the index; nullopt where it is, or where that is no file.
@@ -197,10 +211,13 @@ static std::string without_spaced(const IndexSnapshot& snap, const Asked& asked,
             continue;
         }
         auto spelled = asked.spelled(path).value_or(std::string(path));
-        if (!files_called(snap, spelled).empty()) {
+        const auto absent = [&] { return asked.absent(path, question); };
+        if (auto here = asked.there(path) ? absent() : std::nullopt) {
+            out.absent.push_back(std::move(*here)); // whatever else ends in it
+        } else if (!files_called(snap, spelled).empty()) {
             out.spaced.push_back(std::move(spelled));
-        } else if (auto absent = asked.there(path) ? asked.absent(path, question) : std::nullopt) {
-            out.absent.push_back(std::move(*absent));
+        } else if (auto gone = phrase.quoted && asked.one_source(path) ? absent() : std::nullopt) {
+            out.absent.push_back(std::move(*gone));
         } else {
             continue; // a message, a question with a file in it, or two files
         }

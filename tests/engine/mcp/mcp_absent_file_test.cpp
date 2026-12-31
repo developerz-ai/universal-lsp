@@ -87,6 +87,32 @@ TEST_F(EngineMcpAbsentFile, APathWithASpaceIsLeftOutByItsRule) {
     }
 }
 
+// Another file that ends in the same path is not the one that is there, and the words of one that
+// is not there are looked for no more than those of one without a space.
+TEST_F(EngineMcpAbsentFile, APathWithASpaceIsOfNoOtherFile) {
+    write_file("web/secrets/my key.py", "def shown():\n    return 1\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto there = explore(R"(\"secrets/my key.py\")");
+    EXPECT_TRUE(has(there, "status: not_found\nsummary: `secrets/my key.py` is not indexed: git "
+                           "ignores `secrets/` (.gitignore)\n"))
+        << there.text;
+    EXPECT_TRUE(has(explore(R"(\"web/secrets/my key.py\")"), "\n1\tdef shown():\n"));
+    const auto gone = explore(R"(\"app/missing till.py\")");
+    EXPECT_TRUE(has(gone, "status: not_found\nsummary: `app/missing till.py` is not indexed: "
+                          "there is no such file\n"))
+        << gone.text;
+    const auto asked = explore(R"(how does \"app/missing till.py\" open_till)");
+    EXPECT_TRUE(has(asked, "`app/missing till.py` is not indexed: there is no such file.\n"))
+        << asked.text;
+    // Counter-examples: a message that ends in a path, and two files.
+    for (const std::string text :
+         {R"(\"cannot read app/till.py\")", R"(\"app/till.py app/till.py\")"}) {
+        const auto r = explore(text);
+        EXPECT_TRUE(has(r, "\n1\tdef open_till():\n")) << r.text;
+        EXPECT_FALSE(has(r, "not indexed")) << r.text;
+    }
+}
+
 // What else was asked for is answered, and before that it says what is missing.
 TEST_F(EngineMcpAbsentFile, BesideWhatIsThereItIsSaidFirst) {
     const auto r = explore("app/nope.py open_till");

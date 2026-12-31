@@ -31,6 +31,26 @@ TEST_F(LspPlainRename, OfAnElixirFunctionInClauses) {
               (Places{spot("lib/till.ex", "shut", 1), spot("lib/till.ex", "shut", 2)}));
 }
 
+// How many each place says, a `@spec` too, tells which of the two it is of.
+TEST_F(LspPlainRename, OfEachArityOfAnElixirFunction) {
+    const std::string till = "lib/till.ex";
+    const std::string box = "lib/box.ex";
+    show({{till, "defmodule Till do\n  @spec cut(integer) :: integer\n  def cut(0), do: 0\n"
+                 "  def cut(n), do: cut(n, 1)\n  @spec cut(integer, integer) :: integer\n"
+                 "  def cut(n, 0), do: n\n  def cut(n, m), do: cut(n + m)\nend\n"},
+          {box, "defmodule Box do\n  def go, do: Till.cut(1)\n"
+                "  def two, do: Till.cut(1) + Till.cut(1, 2)\nend\n"}});
+    const Places one{spot(box, "cut"),     spot(box, "cut", 1),  spot(till, "cut"),
+                     spot(till, "cut", 1), spot(till, "cut", 2), spot(till, "cut", 7)};
+    const Places two{spot(box, "cut", 2), spot(till, "cut", 3), spot(till, "cut", 4),
+                     spot(till, "cut", 5), spot(till, "cut", 6)};
+    for (const auto& all : {one, two}) {
+        for (const auto& from : all) {
+            EXPECT_EQ(renamed(from), std::optional(all)) << refusal(from);
+        }
+    }
+}
+
 // No class, no namespace and no template: read as C, its declaration was of no method.
 TEST_F(LspPlainRename, OfAMethodOfAStructInAHeader) {
     show({{"src/till.h", "#pragma once\nstruct Till {\n  virtual int cut(int n) const;\n"

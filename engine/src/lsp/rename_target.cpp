@@ -4,6 +4,7 @@
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/symbol_parts.hpp"
 #include "lsp/asked.hpp"
 #include "lsp/members.hpp"
 #include "lsp/rename_local.hpp"
@@ -65,6 +66,31 @@ std::string at_the_definition(Service& service, const std::vector<Symbol>& symbo
                : "rename at the definition itself, " + places + (count > named ? ", ..." : "");
 }
 
+/// Leaves the first of `symbols` where the others are proven to be its other definitions, as the
+/// clauses of an Elixir function are: they are renamed with it, whichever of them the place means.
+/// Whether it can mean something else, what is asked of all their uses says (refuse_unproven).
+void join_parts(Service& service, std::vector<Symbol>& symbols, const std::stop_token& stop) {
+    if (symbols.size() < 2 || std::ranges::any_of(symbols, [&](const Symbol& each) {
+            return each.snap == nullptr || each.snap != symbols.front().snap ||
+                   each.row == kNoRow || each.local || each.namesake;
+        })) {
+        return;
+    }
+    const Symbol& first = symbols.front();
+    const auto parts =
+        indexer::other_parts(*first.snap, first.row, name_scan(service, first, 0, stop));
+    const auto joined = [&](const Symbol& each) {
+        return each.row == first.row ||
+               std::ranges::any_of(parts, [&](const indexer::SymbolPart& part) {
+                   return part.proven && part.row == each.row;
+               });
+    };
+    if (std::ranges::all_of(symbols, joined)) {
+        symbols.erase(symbols.begin() + 1, symbols.end());
+        symbols.front().certain = true;
+    }
+}
+
 bool is_route(const Symbol& symbol, const std::stop_token& stop) {
     if (symbol.snap && symbol.row != kNoRow) {
         return symbol.snap->symbols().kind[symbol.row] == analysis::graph::NodeKind::route;
@@ -110,6 +136,7 @@ RenameTarget rename_target(Service& service, const rpc::RequestContext& context,
         }
     }
     name_types(service, symbols, *cursor, context.stop());
+    join_parts(service, symbols, context.stop());
     if (symbols.empty()) {
         refuse("`" + cursor->name + "` resolves to no definition",
                "rename at a definition, or wait for the index (ulsp/settle)");

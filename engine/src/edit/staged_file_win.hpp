@@ -7,6 +7,7 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/move_file.hpp"
 #include "engine/core/owned_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
 #include "staged_swap.hpp"
 
@@ -15,6 +16,9 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -24,12 +28,16 @@
 
 namespace ulsp::edit::detail {
 
+/// The entry itself, whatever else has it open; empty, with the last error set, when it refuses.
+inline core::WinHandle opened(const fs::path& path, DWORD access) {
+    return core::own_handle(::CreateFileW(
+        path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+}
+
 /// Nothing, with the last error set, when it cannot be read.
 inline std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& path) {
-    const auto file = core::own_handle(::CreateFileW(
-        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-        nullptr));
+    const auto file = opened(path, FILE_READ_ATTRIBUTES);
     BY_HANDLE_FILE_INFORMATION info{};
     if (!file || ::GetFileInformationByHandle(file.get(), &info) == 0) {
         return std::nullopt;
@@ -37,14 +45,28 @@ inline std::optional<BY_HANDLE_FILE_INFORMATION> information(const fs::path& pat
     return info;
 }
 
-/// Which file `path` is, of a link the link itself; nullopt: none.
+/// Which file `path` is, of a link the link itself; nullopt: none, or its file system does not say.
 inline std::optional<FileId> file_id(const fs::path& path) {
-    const auto info = information(path);
-    if (!info) {
+    const auto file = opened(path, FILE_READ_ATTRIBUTES);
+    if (!file) {
         return std::nullopt;
     }
-    return FileId{info->dwVolumeSerialNumber,
-                  std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow};
+    FileId out{};
+    FILE_ID_INFO whole{};
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandleEx(file.get(), FileIdInfo, &whole, sizeof(whole)) != 0) {
+        out[0] = whole.VolumeSerialNumber;
+        static_assert(sizeof(whole.FileId.Identifier) == 2 * sizeof(out[1]));
+        std::memcpy(&out[1], whole.FileId.Identifier, sizeof(whole.FileId.Identifier));
+    } else if (::GetFileInformationByHandle(file.get(), &info) != 0) { // FAT, some shares
+        out = {info.dwVolumeSerialNumber,
+               std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow, 0};
+    }
+    // All files have one of these numbers where none is known: two would be taken for one.
+    constexpr auto all = ~std::uint64_t{0};
+    const bool none = out[1] == 0 && out[2] == 0;
+    const bool unknown = out[1] == all && (out[2] == 0 || out[2] == all);
+    return none || unknown ? std::nullopt : std::optional(out);
 }
 
 /// Whether another name than `path` leads to the file too.
@@ -84,6 +106,15 @@ inline std::error_code move_new(const fs::path& from, const fs::path& to) {
     });
 }
 
+/// Why the file at `path` could not be renamed now: somebody has it open and lets nobody.
+inline std::error_code rename_refused(const fs::path& path) {
+    return core::when_free([&]() -> std::error_code {
+        return opened(path, DELETE)
+                   ? std::error_code{}
+                   : std::error_code{static_cast<int>(::GetLastError()), std::system_category()};
+    });
+}
+
 /// Gives the file at `from` the name `to` as well. Throws IoError where no other way is better.
 inline Link link_new(const fs::path& from, const fs::path& to) {
     if (::CreateHardLinkW(to.c_str(), from.c_str(), nullptr) != 0) {
@@ -95,19 +126,35 @@ inline Link link_new(const fs::path& from, const fs::path& to) {
         return Link::taken;
     case ERROR_NOT_SAME_DEVICE:
         return Link::across;
-    case ERROR_INVALID_FUNCTION: // FAT, exFAT, some shares
-    case ERROR_NOT_SUPPORTED:
-    case ERROR_CALL_NOT_IMPLEMENTED:
-    case ERROR_TOO_MANY_LINKS:
-    case ERROR_ACCESS_DENIED:
-        return Link::none;
-    default:
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND:
+    case ERROR_WRITE_PROTECT:
+    case ERROR_DISK_FULL:
+    case ERROR_INVALID_NAME:
+    case ERROR_FILENAME_EXCED_RANGE:
         cannot("create", to, static_cast<int>(error), space_fix);
+    default: // no links on FAT, some shares and in OneDrive's directories, each by its own error
+        return Link::none;
     }
 }
 
 /// Windows writes a name when it is made, or never says so.
 inline void settle_names(const fs::path& /*directory*/) {}
+
+/// How the staging directory of `file` is called, but for the random end. Windows makes none whose
+/// path is longer than 247 characters: then `tag`, which only says what a crash has left, stays
+/// out.
+inline std::string staging_name(const fs::path& file, const std::string& tag) {
+    constexpr std::size_t longest_dir = 247;
+    constexpr std::size_t longest_file = 259;
+    constexpr std::size_t random = 10;
+    std::error_code ec;
+    const auto in = fs::canonical(file.parent_path(), ec); // `RUNNER~1` is longer than it looks
+    const auto dir = (ec ? file.parent_path() : in).native().size() + 1 +
+                     std::string_view(staging_prefix).size() + tag.size() + random;
+    const auto held = dir + 1 + std::max(file.filename().native().size(), std::size_t{3}); // "old"
+    return staging_prefix + (dir <= longest_dir && held <= longest_file ? tag : std::string{});
+}
 
 /// A file taken out of its place, into a staging directory beside it: no walk or watch sees it
 /// there, and what a crash leaves is known by its name.
@@ -115,13 +162,15 @@ class AsideFile {
 public:
     /// `tag` says something of what is held, for whoever finds it after a crash.
     AsideFile(const fs::path& path, const std::string& tag)
-        : from_(path), dir_(fs::absolute(path).parent_path(), staging_prefix + tag),
+        : from_(path),
+          dir_(fs::absolute(path).parent_path(), staging_name(fs::absolute(path), tag)),
           held_(dir_.path() / path.filename()) {}
 
     const fs::path& path() const noexcept { return held_; }
 
-    std::error_code take() {
-        const auto refused = core::move_file(from_, held_);
+    /// `wait`: for a second, where somebody has it open.
+    std::error_code take(bool wait) {
+        const auto refused = wait ? core::move_file(from_, held_) : once();
         dir_.keep_contents(!refused); // its end is not to take a file along that nobody has read
         return refused;
     }
@@ -142,6 +191,12 @@ public:
     }
 
 private:
+    std::error_code once() const {
+        return ::MoveFileExW(from_.c_str(), held_.c_str(), 0) != 0
+                   ? std::error_code{}
+                   : std::error_code{static_cast<int>(::GetLastError()), std::system_category()};
+    }
+
     fs::path from_;
     core::PrivateDir dir_;
     fs::path held_;
@@ -155,7 +210,7 @@ public:
     StagedFile(const fs::path& target, std::string_view text,
                const std::optional<fs::path>& original, const std::string& tag = {})
         : target_(target), link_(fs::is_symlink(target)),
-          dir_(fs::absolute(target).parent_path(), staging_prefix + tag),
+          dir_(fs::absolute(target).parent_path(), staging_name(fs::absolute(target), tag)),
           held_(dir_.path() / "new"), free_(dir_.path() / replaced_name) {
         core::NewFile out(held_);
         out.write(text);
@@ -194,7 +249,8 @@ public:
             return Swap::unsupported;
         }
         cannot("replace", target_, static_cast<int>(error),
-               kept_ ? "its text is in " + held_.string() + ": move it back" : replace_fix);
+               kept_ ? "its text is in " + core::path_to_utf8(held_) + ": move it back"
+                     : replace_fix);
     }
 
     /// Puts the file in place where nothing is; false: something is there.
@@ -230,9 +286,8 @@ public:
         if (!info) {
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
-        return {info->dwVolumeSerialNumber,
-                std::uint64_t{info->nFileIndexHigh} << 32U | info->nFileIndexLow,
-                std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
+        const auto id = file_id(held_).value_or(FileId{});
+        return {id[1], id[2], std::uint64_t{info->nFileSizeHigh} << 32U | info->nFileSizeLow,
                 info->ftLastWriteTime.dwHighDateTime, info->ftLastWriteTime.dwLowDateTime};
     }
 

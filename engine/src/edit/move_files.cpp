@@ -135,7 +135,7 @@ private:
         if (!core::stays_beneath(root_, move.from.lexically_relative(root_)) ||
             fs::symlink_status(move.from, ec).type() != fs::file_type::regular) {
             throw core::IoError("edit::move_files",
-                                core::path_text(move.from) +
+                                core::path_beneath(root_, move.from) +
                                     " is no regular file, or is reached through a link",
                                 "move the file itself, by the path it has");
         }
@@ -163,8 +163,7 @@ private:
                 id && (old_paths_.contains(move.to) ||
                        (old_files_.contains(*id) && id != detail::file_id(move.from)))) {
                 out_.blocked.push_back(
-                    {i,
-                     core::path_text(move.to.lexically_relative(root_)) + " is to be moved itself",
+                    {i, core::path_beneath(root_, move.to) + " is to be moved itself",
                      "move them one after the other"});
             }
             how_[i] = How::was_there;
@@ -190,7 +189,7 @@ private:
     }
 
     ReplaceOutcome::Problem drifted(std::size_t i) const {
-        return {i, core::path_text(moves_[i].from) + " changed on disk since it was read",
+        return {i, core::path_beneath(root_, moves_[i].from) + " changed on disk since it was read",
                 "make the same call again", true};
     }
 
@@ -211,7 +210,16 @@ private:
                     out_.blocked.push_back(drifted(i));
                 }
                 return;
-            case Link::none:
+            case Link::none: // who imports it is written before, and the rename has to be sure
+                if (const auto refused = detail::rename_refused(move.from)) {
+                    out_.blocked.push_back(
+                        {i,
+                         core::path_beneath(root_, move.from) +
+                             " can have no second name on this disk, and cannot be renamed: " +
+                             refused.message(),
+                         "close the program that has it open, then make the same call again"});
+                    return;
+                }
                 how_[i] = How::renamed;
                 return;
             case Link::across:
@@ -223,9 +231,10 @@ private:
             }
         }
         if (!staged_[i] || !staged_[i]->place()) {
-            out_.blocked.push_back(
-                {i, core::path_text(move.to) + " is there already, and nothing is overwritten",
-                 "name another path, or move what is there away first"});
+            out_.blocked.push_back({i,
+                                    core::path_beneath(root_, move.to) +
+                                        " is there already, and nothing is overwritten",
+                                    "name another path, or move what is there away first"});
             return;
         }
         how_[i] = How::copied;
@@ -243,14 +252,17 @@ private:
         std::ranges::for_each(directories, detail::settle_names);
     }
 
-    /// The new files go, but for one that somebody wrote to since, or whose old one is not there.
+    /// The new files go, but for one that somebody wrote to since or has open, or whose old one is
+    /// not there: those are told.
     void take_back() {
         staged_.clear();
         for (std::size_t i = 0; i < moves_.size(); ++i) {
             const auto& move = moves_[i];
             if (how_[i] == How::linked || how_[i] == How::copied) {
-                static_cast<void>(
-                    detail::take_away(root_, {move.to, move.text()}, {move.from, move.before}));
+                if (auto left = detail::take_away(root_, {move.to, move.text()},
+                                                  {move.from, move.before}, wait_)) {
+                    out_.left.push_back(std::move(*left));
+                }
             }
         }
     }
@@ -263,11 +275,11 @@ private:
         }
         if (how_[i] == How::renamed) {
             const auto refused = detail::move_new(move.from, move.to);
-            return refused
-                       ? std::optional(MoveOutcome::Left{
-                             move.from, "it cannot be renamed to " + core::path_text(move.to) +
-                                            ", which its imports name now: " + refused.message()})
-                       : std::nullopt;
+            return refused ? std::optional(MoveOutcome::Left{
+                                 move.from,
+                                 "it cannot be renamed to " + core::path_beneath(root_, move.to) +
+                                     ", which its imports name now: " + refused.message()})
+                           : std::nullopt;
         }
         if (how_[i] == How::was_there) {
             out_.there.push_back(i);
@@ -276,8 +288,8 @@ private:
         // the new one, which is ours as well. Then it is put there again.
         constexpr int rounds = 3;
         for (int round = 1;; ++round) {
-            auto left =
-                detail::take_away(root_, {move.from, move.before}, {move.to, move.text()}, fault_);
+            auto left = detail::take_away(root_, {move.from, move.before}, {move.to, move.text()},
+                                          wait_, fault_);
             if (!left || round == rounds || left->path != move.from || detail::is_there(move.to) ||
                 !place_again(i)) {
                 return left;
@@ -327,6 +339,7 @@ private:
     std::set<detail::FileId> old_files_;
     std::vector<std::unique_ptr<detail::StagedFile>> staged_;
     std::vector<How> how_;
+    bool wait_ = true; // as take_away() has it
 };
 
 } // namespace

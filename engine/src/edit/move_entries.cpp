@@ -38,8 +38,8 @@ bool is_file_of(const fs::path& root, const fs::path& path) {
     return core::stays_beneath(root, below(path, root)) && kind_of(path) == fs::file_type::regular;
 }
 
-/// Whether `path` is one more name of the file `old`, which is out of its place: were it the one
-/// entry of both, by a mount, a link on the way or another spelling, it would lead nowhere now.
+/// Whether `path` is one more name of the file `old`. With that one out of its place it is no other
+/// way to the one entry, by a mount, a link on the way or another spelling: it would lead nowhere.
 bool is_same_file(const fs::path& root, const fs::path& path, const fs::path& old) {
     const auto id = file_id(path);
     return is_file_of(root, path) && id && id == file_id(old);
@@ -65,7 +65,7 @@ std::string unproven(const fs::path& root, const fs::path& aside, const FileText
     }
     const auto other = another_file(root, kept.path, aside);
     if (!other || *other != kept.text.value_or(*text)) {
-        return core::path_text(kept.path) +
+        return core::path_beneath(root, kept.path) +
                " is not another file with the text that was to go there";
     }
     return {};
@@ -125,7 +125,7 @@ Target target_of(const fs::path& root, const FileMove& move) {
             return {};
         }
         if (kind != fs::file_type::directory) {
-            return blocked(core::path_text(below(at, root)) +
+            return blocked(core::path_beneath(root, at) +
                                (kind == fs::file_type::regular
                                     ? " is no directory"
                                     : " is a symbolic link, which leads elsewhere"),
@@ -136,7 +136,7 @@ Target target_of(const fs::path& root, const FileMove& move) {
     if (!id) {
         return {};
     }
-    const auto name = core::path_text(below(move.to, root));
+    const auto name = core::path_beneath(root, move.to);
     if (id == file_id(move.from)) {
         if (!respellings(root, move.from, move.to).empty()) {
             return {Target::Is::respelled, {}};
@@ -144,7 +144,7 @@ Target target_of(const fs::path& root, const FileMove& move) {
         // Without a second name it is there twice by a mount.
         return has_other_name(move.to) && !move.changes()
                    ? Target{Target::Is::done, {}}
-                   : blocked(name + " and " + core::path_text(below(move.from, root)) +
+                   : blocked(name + " and " + core::path_beneath(root, move.from) +
                                  " are one file, by two names",
                              "remove one of them, and move the other if it is not where it is to "
                              "be");
@@ -161,14 +161,22 @@ Target target_of(const fs::path& root, const FileMove& move) {
 }
 
 std::optional<MoveOutcome::Left> take_away(const fs::path& root, const FileText& old,
-                                           const FileText& kept, const ReplaceFault& fault) {
+                                           const FileText& kept, bool& wait,
+                                           const ReplaceFault& fault) {
     using Left = MoveOutcome::Left;
     try {
         AsideFile aside(old.path, aside_tag(old.text.value_or(""), kept.text.value_or("")));
-        if (const auto refused = aside.take()) {
-            return is_there(old.path)
-                       ? std::optional(Left{old.path, "it cannot be moved: " + refused.message()})
-                       : std::nullopt;
+        if (const auto refused = aside.take(wait)) {
+            if (!is_there(old.path)) {
+                return std::nullopt;
+            }
+            wait = false;
+            auto why = "it cannot be moved: " + refused.message();
+            if (is_same_file(root, kept.path, old.path)) {
+                why +=
+                    "; till it can, the two names are one file, and nothing written to it is lost";
+            }
+            return Left{old.path, std::move(why)};
         }
         std::string why;
         try {
@@ -211,7 +219,7 @@ void MovedDirectories::add(const fs::path& path) {
         }
     } else if (kind != fs::file_type::directory) {
         throw core::IoError("edit::move_files",
-                            core::path_text(path) + " is no directory, or a link to one",
+                            core::path_beneath(root_, path) + " is no directory, or a link to one",
                             "name a place that is reached by directories alone");
     }
     if (ec) {
@@ -264,8 +272,8 @@ void MovedDirectories::keep(std::vector<MoveOutcome::Left>& left) {
 
 void MovedDirectories::leave(std::vector<MoveOutcome::Left>& left) const {
     for (const auto& move : moves_) {
-        if (kind_of(move.from) != fs::file_type::directory ||
-            file_id(move.from) == file_id(move.to)) {
+        const auto id = file_id(move.from);
+        if (kind_of(move.from) != fs::file_type::directory || (id && id == file_id(move.to))) {
             continue; // gone, or the new one itself by another spelling
         }
         std::error_code ec;
@@ -284,7 +292,7 @@ void MovedDirectories::leave(std::vector<MoveOutcome::Left>& left) const {
             });
         });
         if (!held.empty()) {
-            left.push_back({move.from, "it holds " + core::path_text(held.front().filename())});
+            left.push_back({move.from, "it holds " + core::path_to_utf8(held.front().filename())});
         }
     }
 }

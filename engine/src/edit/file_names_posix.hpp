@@ -105,6 +105,11 @@ inline Link link_new(const fs::path& from, const fs::path& to) {
     }
 }
 
+/// Why the file at `path` could not be renamed: here a process that has it open is in nobody's way.
+inline std::error_code rename_refused(const fs::path& /*path*/) {
+    return {};
+}
+
 /// Brings the names in `directory` to the disk.
 inline void settle_names(const fs::path& directory) {
     const core::UniqueFd dir(::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));

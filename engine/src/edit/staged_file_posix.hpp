@@ -179,12 +179,13 @@ private:
 class AsideFile {
 public:
     AsideFile(const fs::path& path, const std::string& tag)
-        : name_(path.filename().string()),
+        : name_(core::path_to_utf8(path.filename())),
           dir_(path.parent_path(), [&tag] { return random_staging_name(tag); }) {}
 
     fs::path path() const { return dir_.path() / name_; }
 
-    std::error_code take() {
+    /// Nobody who has it open is waited for: that is Windows'.
+    std::error_code take(bool /*wait*/) {
         const auto here = dir_.open();
         if (!here.dir.valid() ||
             ::renameat(here.parent.get(), name_.c_str(), here.dir.get(), name_.c_str()) != 0) {
@@ -222,7 +223,7 @@ class StagedFile {
 public:
     StagedFile(const fs::path& target, std::string_view text,
                const std::optional<fs::path>& original, const std::string& tag = {})
-        : target_(target), name_(target.filename().string()),
+        : target_(target), name_(core::path_to_utf8(target.filename())),
           dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
                [&tag] { return random_staging_name(tag); }) {
         const auto here = open();
@@ -239,7 +240,7 @@ public:
             }
             if (!S_ISREG(info.st_mode)) {
                 throw core::IoError("edit::atomic_write",
-                                    target_.string() + " is not a regular file",
+                                    core::path_to_utf8(target_) + " is not a regular file",
                                     "edit regular files only");
             }
             access_ = FileAccess::read(source.get());
@@ -388,8 +389,8 @@ private:
         auto here = dir_.open();
         if (!here.dir.valid()) {
             throw core::IoError("edit::atomic_write",
-                                dir_.path().string() + " was replaced while " + target_.string() +
-                                    " was being written",
+                                core::path_to_utf8(dir_.path()) + " was replaced while " +
+                                    core::path_to_utf8(target_) + " was being written",
                                 "check who else writes to this directory, then try again");
         }
         return here;

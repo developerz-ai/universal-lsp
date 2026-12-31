@@ -60,8 +60,8 @@ struct MoveProblem {
 std::optional<MoveProblem> in_the_way(const std::filesystem::path& root, const FileMove& move);
 
 struct MoveOutcome {
-    /// What cannot be done, found before anything was: everything is as it was. `file` is an index
-    /// into the moves, and past them into the edits.
+    /// What cannot be done, found before anything was: everything is as it was, but for what `left`
+    /// names. `file` is an index into the moves, and past them into the edits.
     std::vector<ReplaceOutcome::Problem> blocked;
     /// The new files are there.
     bool moved = false;
@@ -79,7 +79,9 @@ struct MoveOutcome {
     };
 
     /// What was to go and stays: an old file that somebody saved since, or whose new one is not
-    /// proven to be there. Beside its old path is one that a newer file came in the place of.
+    /// proven to be there. Beside its old path is one that a newer file came in the place of. Of a
+    /// move that was not made, the new files. On Windows either stays while somebody has the file
+    /// open who does not share its removal.
     std::vector<Left> left;
     /// The moves whose new file was there before, as it was to be: of a call that was stopped, or
     /// somebody's.

@@ -936,6 +936,14 @@ same call goes on from there.
   owner and attributes stay. Where the file system has no links, or refuses this one, it is renamed at
   the end, never onto a file that is there. On another file system it is a copy, and the answer says so:
   what a process that has the old one open writes from then on is in neither.
+- **On Windows a file that somebody has open may keep both names.** A program that does not share the
+  removal of its file (SQLite, Python, Go, a stream of C++; Node and Rust do share it) lets nobody take a
+  name away. The move is made all the same, status `applied`, and the summary says `1 path could not
+  go`: the old name is under `still there` with the reason. The two are one file, so what is written
+  goes into both. The same call takes the old name away once the program is done. Where the disk gives
+  no second name (FAT, a directory of OneDrive) such a file stops the move before anything is written.
+- **A move that was stopped** names under `still there` what of the new files it could not remove, or did
+  not, for somebody had written to it.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or another with the planned text; else the old one goes

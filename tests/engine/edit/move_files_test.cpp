@@ -153,7 +153,7 @@ TEST_F(EngineMoveFiles, MovesAndWritesThemAll) {
 
 TEST_F(EngineMoveFiles, WhatIsThereIsNotOverwritten) {
     fs::create_directories(at("lib/deep"));
-    std::ofstream(at("lib/deep/util.ts")) << "somebody's";
+    std::ofstream(at("lib/deep/util.ts"), std::ios::binary) << "somebody's";
     const auto out = moved(moves(), edits());
     EXPECT_FALSE(out.moved);
     ASSERT_EQ(out.blocked.size(), 1U);
@@ -167,7 +167,7 @@ TEST_F(EngineMoveFiles, WhatIsThereIsNotOverwritten) {
 TEST_F(EngineMoveFiles, NorWhatComesWhileItIsStaged) {
     const auto out = moved(moves(), edits(), {}, [&](const fs::path& path) {
         if (path == at("lib/deep/util.ts")) {
-            std::ofstream(path) << "somebody's";
+            std::ofstream(path, std::ios::binary) << "somebody's";
         }
     });
     EXPECT_FALSE(out.moved);
@@ -180,13 +180,13 @@ TEST_F(EngineMoveFiles, NorWhatComesWhileItIsStaged) {
 TEST_F(EngineMoveFiles, AFileThatChangedStopsItBeforeAnythingIsDone) {
     for (const std::string changed : {"util.ts", "b.ts"}) {
         const auto was = slurp(at(changed));
-        std::ofstream(at(changed)) << "saved";
+        std::ofstream(at(changed), std::ios::binary) << "saved";
         const auto out = moved(moves(), edits());
         EXPECT_FALSE(out.moved) << changed;
         ASSERT_EQ(out.blocked.size(), 1U) << changed;
         EXPECT_TRUE(out.blocked[0].drifted) << changed;
         EXPECT_EQ(slurp(at(changed)), "saved");
-        std::ofstream(at(changed)) << was;
+        std::ofstream(at(changed), std::ios::binary) << was;
         expect_untouched(); // the directories made for it are gone too
     }
 }
@@ -310,12 +310,13 @@ TEST_F(EngineMoveFiles, ALinkThatComesInThePlaceOfTheNewDirectory) {
 }
 #endif
 
-#if !defined(_WIN32)
 // To move a file is no write to it, as `mv` has it. To write another text into the new one is.
 TEST_F(EngineMoveFiles, AReadOnlyFileMovesWithTheTextItHas) {
+#if !defined(_WIN32)
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root writes any file";
     }
+#endif
     fs::permissions(at("util.ts"), fs::perms{0444});
     const auto changed = moved(moves(), edits());
     EXPECT_FALSE(changed.moved);
@@ -326,9 +327,16 @@ TEST_F(EngineMoveFiles, AReadOnlyFileMovesWithTheTextItHas) {
         {at("util.ts"), at("lib/util.ts"), "import './log'\n", std::nullopt}};
     EXPECT_TRUE(moved(as_it_is, {}).moved);
     EXPECT_EQ(slurp(at("lib/util.ts")), "import './log'\n");
-    EXPECT_EQ(fs::status(at("lib/util.ts")).permissions(), fs::perms{0444});
-}
+    EXPECT_FALSE(fs::exists(at("util.ts")));
+    // The two names are of one file, so nothing may make it writable to remove the old one.
+    const auto now = fs::status(at("lib/util.ts")).permissions();
+    fs::permissions(at("lib/util.ts"), fs::perms::owner_all); // so that the test can go
+#if defined(_WIN32)
+    EXPECT_EQ(now & fs::perms::owner_write, fs::perms::none);
+#else
+    EXPECT_EQ(now, fs::perms{0444});
 #endif
+}
 
 TEST_F(EngineMoveFiles, ADirectoryGoesWithWhatWasInIt) {
     dir_.write("old/deep/x.ts", "x");

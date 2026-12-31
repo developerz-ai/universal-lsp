@@ -70,7 +70,7 @@ TEST(EngineStaging, AStagingDirectorySomebodyReplacedIsNeitherPublishedNorRemove
             fs::rename(staged, dir.path() / "moved");
             fs::create_directory(staged);
             fs::permissions(staged, fs::perms::owner_all);
-            std::ofstream(staged / "b.ts") << "theirs";
+            std::ofstream(staged / "b.ts", std::ios::binary) << "theirs";
         }
     });
     EXPECT_EQ(out.written, 0U);
@@ -139,7 +139,7 @@ TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
                 fs::last_write_time(path, fs::last_write_time(path) - std::chrono::minutes(1));
             } else if (calls == 3 && first != First::untouched) {
                 const auto before = fs::last_write_time(path);
-                std::ofstream(path) << again;
+                std::ofstream(path, std::ios::binary) << again;
                 fs::last_write_time(path,
                                     before + std::chrono::minutes(first == First::written ? 1 : 0));
             }
@@ -166,7 +166,7 @@ TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
             if (++calls == 1) {
                 save_by_rename(path, "first save");
             } else if (calls == 2 && written) {
-                std::ofstream(path) << "second save";
+                std::ofstream(path, std::ios::binary) << "second save";
             } else if (calls == 2) {
                 fs::permissions(path, fs::perms{0600});
             }

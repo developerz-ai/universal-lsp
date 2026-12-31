@@ -3,6 +3,7 @@
 #define ULSP_ENGINE_SRC_EDIT_STAGED_SWAP_HPP
 
 #include "engine/core/error.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <array>
 #include <cstdint>
@@ -16,9 +17,10 @@ namespace fs = std::filesystem;
 
 [[noreturn]] inline void cannot(const std::string& what, const fs::path& path, int error,
                                 const std::string& fix) {
-    throw core::IoError(
-        "edit::atomic_write",
-        "cannot " + what + " " + path.string() + ": " + std::system_category().message(error), fix);
+    throw core::IoError("edit::atomic_write",
+                        "cannot " + what + " " + core::path_to_utf8(path) + ": " +
+                            std::system_category().message(error),
+                        fix);
 }
 
 inline constexpr const char* space_fix = "check the directory is writable and the disk has space";
@@ -33,8 +35,9 @@ inline constexpr const char* staging_prefix = ".ulsp-tmp-";
 /// What Windows calls the file that is replaced, for as long as it is in the staging directory.
 inline constexpr const char* replaced_name = "old";
 
-/// Which file it is, on which disk, by whatever path it is reached.
-using FileId = std::array<std::uint64_t, 2>;
+/// Which file it is, on which disk, by whatever path it is reached. Windows has 128 bits for the
+/// file, and ReFS, where a developer's drive may be, needs them.
+using FileId = std::array<std::uint64_t, 3>;
 
 enum class Swap : std::uint8_t {
     done,        // the target holds the staged file, and the stage the target's

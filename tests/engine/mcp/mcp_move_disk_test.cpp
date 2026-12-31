@@ -88,26 +88,6 @@ TEST_F(EngineMcpMoveDisk, ADirectoryBelowALink) {
     refuses("app/core", "shared/core", "shared is a symbolic link, which leads elsewhere");
 }
 
-// As a call leaves it that was killed: with both names, of which the old one goes.
-TEST_F(EngineMcpMoveDisk, AHardLink) {
-    begin(kTill);
-    fs::create_directories(repo() / "lib");
-    fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
-    const auto r = move("src/till.ts", "lib/till.ts", kApply, 1);
-    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-    EXPECT_FALSE(there("src/till.ts")) << r.text;
-    EXPECT_EQ(slurp(repo() / "lib/till.ts"), files_.at("src/till.ts"));
-}
-
-// The two are one file, and the new one has to say something else: neither text is right for both.
-TEST_F(EngineMcpMoveDisk, AHardLinkWhoseTextChanges) {
-    begin({{"src/till.ts", "import './log';\n"}, {"src/log.ts", "export {};\n"}});
-    fs::create_directories(repo() / "lib");
-    fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
-    files_["lib/till.ts"] = files_.at("src/till.ts");
-    refuses("src/till.ts", "lib/till.ts", "lib/till.ts and src/till.ts are one file");
-}
-
 TEST_F(EngineMcpMoveDisk, AnEmptyDirectoryThatCannotGo) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root removes any";
@@ -150,6 +130,38 @@ TEST_F(EngineMcpMoveDisk, ALinkThatLeadsToWhatMovesIsTold) {
 }
 
 #endif
+
+// As a call leaves it that was killed: with both names, of which the old one goes.
+TEST_F(EngineMcpMoveDisk, AHardLink) {
+    begin(kTill);
+    fs::create_directories(repo() / "lib");
+    fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
+    const auto r = move("src/till.ts", "lib/till.ts", kApply, 1);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_FALSE(there("src/till.ts")) << r.text;
+    EXPECT_EQ(slurp(repo() / "lib/till.ts"), files_.at("src/till.ts"));
+}
+
+// The two are one file, and the new one has to say something else: neither text is right for both.
+TEST_F(EngineMcpMoveDisk, AHardLinkWhoseTextChanges) {
+    begin({{"src/till.ts", "import './log';\n"}, {"src/log.ts", "export {};\n"}});
+    fs::create_directories(repo() / "lib");
+    fs::create_hard_link(repo() / "src/till.ts", repo() / "lib/till.ts");
+    files_["lib/till.ts"] = files_.at("src/till.ts");
+    refuses("src/till.ts", "lib/till.ts", "lib/till.ts and src/till.ts are one file");
+}
+
+// So Windows leaves a file that a process had open: with both names. The one that is left is in no
+// index, and nothing else is in its directory.
+TEST_F(EngineMcpMoveDisk, AFileThatWasHeldGoesWithTheNextCall) {
+    begin({{"lib/a/x.ts", "export const x = 1\n"}, {"lib/a/dev.log", "one\n"}});
+    fs::create_directories(repo() / "src/a");
+    fs::create_hard_link(repo() / "lib/a/dev.log", repo() / "src/a/dev.log");
+    const auto r = move("src/a", "lib/a", kApply, 1);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_FALSE(there("src/a")) << r.text;
+    expect_all(files_, r.text);
+}
 
 // `src/a/a/x.ts` goes where `src/a/x.ts` is, which goes too, and says the same.
 TEST_F(EngineMcpMoveDisk, ADirectoryIntoTheOneItIsIn) {
@@ -246,10 +258,16 @@ TEST_F(EngineMcpMoveDisk, ADirectoryOntoOneThatIsThere) {
 // A log, a database: nothing is planned on what is in it, so a write to it stops nothing.
 TEST_F(EngineMcpMoveDisk, AFileThatAProcessWritesTo) {
     begin({{"src/a/x.ts", "export const x = 1\n"}, {"src/a/dev.log", "one\n"}});
-    std::ofstream process(repo() / "src/a/dev.log", std::ios::app);
+    std::ofstream process(repo() / "src/a/dev.log", std::ios::app | std::ios::binary);
     const auto r = call("rename", to_move("src/a", "lib/a", kApply));
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
-#if !defined(_WIN32) // which lets nobody take the name of a file that is open so
+#if defined(_WIN32) // which lets nobody take a name of a file that is open so
+    EXPECT_NE(r.text.find("; 1 path could not go"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("still there (1):\n- src/a/dev.log  it cannot be moved: "),
+              std::string::npos)
+        << r.text;
+    EXPECT_NE(r.text.find("the two names are one file"), std::string::npos) << r.text;
+#else
     EXPECT_FALSE(there("src/a")) << r.text;
 #endif
     process << "two\n" << std::flush;

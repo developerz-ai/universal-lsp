@@ -31,7 +31,13 @@ namespace fs = std::filesystem;
 constexpr std::size_t mentions_shown = 20;
 
 std::string below_root(const ToolEnv& env, const fs::path& path) {
-    return core::path_to_utf8(path.lexically_relative(env.root));
+    return core::path_beneath(env.root, path);
+}
+
+std::string listed(const std::string& what, std::size_t count, const auto& line) {
+    return count == 0 ? std::string{}
+                      : what + " (" + std::to_string(count) + "):\n" +
+                            first_of(count, [&](std::size_t i) { return "- " + line(i) + "\n"; });
 }
 
 class PathMove {
@@ -318,22 +324,23 @@ private:
         return out;
     }
 
+    /// The old names that could not go; of a move that was not made, the new ones.
+    void say_what_stays(render::Frame& f, const edit::MoveOutcome& done) const {
+        if (!done.left.empty()) {
+            f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
+        }
+        f.body += listed("still there", done.left.size(), [&](std::size_t i) {
+            return below_root(env_, done.left[i].path) + "  " + done.left[i].why;
+        });
+    }
+
     /// What a move that is made did not do as its plan says.
     void say_what_is_left(render::Frame& f, const edit::MoveOutcome& done,
                           const std::vector<edit::FileMove>& moves) const {
         const auto list = [&](const std::string& what, std::size_t count, const auto& line) {
-            f.body +=
-                count == 0
-                    ? ""
-                    : what + " (" + std::to_string(count) + "):\n" +
-                          first_of(count, [&](std::size_t i) { return "- " + line(i) + "\n"; });
+            f.body += listed(what, count, line);
         };
-        if (!done.left.empty()) {
-            f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
-        }
-        list("still there", done.left.size(), [&](std::size_t i) {
-            return below_root(env_, done.left[i].path) + "  " + done.left[i].why;
-        });
+        say_what_stays(f, done);
         list("there before, with the text it was to have, and the old one is gone",
              done.there.size(),
              [&](std::size_t i) { return below_root(env_, moves[done.there[i]].to); });
@@ -382,6 +389,7 @@ private:
             });
             f.body += "retry: after the fix, same call\n";
         }
+        say_what_stays(f, done);
         f.next.push_back({"settle", {}});
         return f;
     }

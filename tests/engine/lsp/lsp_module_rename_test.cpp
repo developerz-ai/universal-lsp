@@ -79,12 +79,36 @@ TEST_F(LspModuleRename, TakesWhatStandsBehindItsParent) {
               "  def go(x), do: [Desk.One, One.open(x)]\nend\n");
 }
 
+// Of two that one block has the last is meant from there on.
+TEST_F(LspModuleRename, LeavesWhatALaterAliasBinds) {
+    const std::string rest = "  alias Shop.Other.Till\n  def go(x), do: Till.open(x)\nend\n";
+    const std::string use = "defmodule Use do\n  alias Shop.Desk.Till\n" + rest;
+    write(use);
+    const auto reply = rename("Shop.Desk.One");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("use.ex"), use),
+              "defmodule Use do\n  alias Shop.Desk.One\n" + rest);
+}
+
+// The `else` of an `if` does not see what its `do` binds.
 TEST_F(LspModuleRename, StopsWhereThatIsNotProven) {
-    write("defmodule Use do\n  alias Shop.Desk.Till\n  alias Shop.Other.Till\n"
-          "  def go(x), do: Till.open(x)\nend\n");
+    write("defmodule Use do\n  alias Shop.Desk.Till\n  def go(x) do\n    if x do\n"
+          "      alias Shop.Other.Till\n      Till.open(1)\n    else\n      Till.open(2)\n"
+          "    end\n  end\nend\n");
     const auto reply = rename("Shop.Desk.One");
     EXPECT_NE(reply.error(), 0);
-    EXPECT_NE(reply.message().find("use.ex:4 (`Till` is not proven to mean it)"), std::string::npos)
+    EXPECT_NE(reply.message().find("use.ex:8 (`Till` is not proven to mean it)"), std::string::npos)
+        << reply.message();
+    EXPECT_EQ(reply.message().find("use.ex:6"), std::string::npos) << reply.message();
+}
+
+TEST_F(LspModuleRename, StopsWhereAMacroMayBindIt) {
+    spit(repo() / "kit.ex", "defmodule Kit do\n  defmacro __using__(_) do\n    quote do\n"
+                            "      alias Shop.Desk.Till\n    end\n  end\nend\n");
+    write("defmodule Use do\n  use Kit\n  def go(x), do: Till.open(x)\nend\n");
+    const auto reply = rename("Shop.Desk.One");
+    EXPECT_NE(reply.error(), 0);
+    EXPECT_NE(reply.message().find("use.ex:3 (`Till` is not proven to mean it)"), std::string::npos)
         << reply.message();
 }
 

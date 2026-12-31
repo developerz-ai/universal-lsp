@@ -203,6 +203,7 @@ private:
         };
         for (const auto& each : carried_.files) {
             const auto to = edit::path_after(carried_.moves, each.from);
+            writes.push_back(each.from + "\n" + to); // one more, or one less, is another move
             const auto its = edited.find(each.file);
             edit::FileMove move{on_disk(each.from), on_disk(to), std::nullopt, std::nullopt};
             if (its != edited.end()) {
@@ -252,9 +253,6 @@ private:
                           core::counted(edits, "edit") + " in " +
                           core::counted(plan_.files.size(), "file");
         const auto look = to_look_at(plan_);
-        for (const auto& [from, to] : carried_.moves) {
-            writes.push_back(std::string(from).append("\n").append(to));
-        }
         const bool news = is_news(env_, request_, std::move(writes));
         if (!asked_.apply || news) {
             f.status = "preview";

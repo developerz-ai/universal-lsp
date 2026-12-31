@@ -255,6 +255,21 @@ TEST_F(EngineMcpMoveDisk, ADirectoryOntoOneThatIsThere) {
     EXPECT_EQ(names("src/b"), (std::vector<std::string>{"same.ts", "x.ts", "y.ts"})) << r.text;
 }
 
+// A preview is agreed to, and then somebody puts one more file there.
+TEST_F(EngineMcpMoveDisk, AFileThatComesAfterThePreviewIsAnotherMove) {
+    begin({{"src/a/x.ts", "export const x = 1\n"}});
+    EXPECT_TRUE(move("src/a", "lib/a").text.starts_with("status: preview\n"));
+    write_all({{"src/a/notes.txt", "mine\n"}}); // which no index has
+    const auto r = move("src/a", "lib/a", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("the project changed since the preview"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("2 files moved"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "src/a/notes.txt"), "mine\n");
+    const auto again = move("src/a", "lib/a", kApply);
+    EXPECT_TRUE(again.text.starts_with("status: applied\n")) << again.text;
+    EXPECT_EQ(slurp(repo() / "lib/a/notes.txt"), "mine\n");
+}
+
 #if defined(__linux__)
 // Where the disk has both, `App` is no other spelling of `app`.
 TEST_F(EngineMcpMoveDisk, ADirectoryThatDiffersInItsCaseAlone) {

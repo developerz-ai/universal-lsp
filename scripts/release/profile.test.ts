@@ -195,7 +195,7 @@ describe('the merge of what was counted', () => {
       `merged: merge -o ${dir}/profdata ${dir}/counts\n`,
     );
     await expect(profdataOf({ ...env, CXX: await script('gcc', 'exit 4') })).rejects.toThrow(
-      'gcc -print-prog-name=llvm-profdata` exited 4',
+      '`$CXX -print-prog-name=llvm-profdata` exited 4',
     );
   });
 });

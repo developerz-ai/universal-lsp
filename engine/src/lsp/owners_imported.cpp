@@ -2,6 +2,7 @@
 // and else by the edges that the index has of them.
 #include "engine/index/queries.hpp"
 #include "index/name_subject.hpp"
+#include "lsp/files_now.hpp"
 #include "lsp/import_names.hpp"
 #include "lsp/imported.hpp"
 #include "lsp/module_exports.hpp"
@@ -133,14 +134,20 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
     }
     const auto module = spec.substr(spec.find_last_of("/.:\\") + 1); // npos + 1 is 0
     std::set<std::uint32_t> files;
-    std::set<std::string_view> directories;
+    std::vector<ViewPtr> documents; // those that the index has not
+    std::set<std::string, std::less<>> directories;
     const auto given = rewritten(from) ? givers(*from.facts, name) : std::vector<std::uint32_t>{};
     if (given.size() > 1 || (from.view != nullptr && !stands(snap, from, name, *bound))) {
         for (const auto import : given) {
             for (const Symbol& each : taken(from, import, name)) {
                 if (each.module != kNone) {
                     files.insert(each.module);
-                    directories.insert(directory_of(snap.files()[each.module]->path));
+                    directories.emplace(directory_of(snap.files()[each.module]->path));
+                } else if (each.view != nullptr && is_whole(each) &&
+                           std::ranges::find(documents, each.view) == documents.end()) {
+                    const auto there = written_in({&each.view->facts(stop_), {}, each.view});
+                    directories.emplace(there ? directory_of(there->relative) : "");
+                    documents.push_back(each.view);
                 }
             }
         }
@@ -151,17 +158,23 @@ std::vector<Declared> Owners::exported(std::string_view name, const Source& from
             if (edge.kind == EdgeKind::imports && indexer::certain(edge) &&
                 is_module_file(path, module)) {
                 files.insert(file);
-                directories.insert(directory_of(path));
+                directories.emplace(directory_of(path));
             }
         }
     }
     const auto* language_rules = rules(from);
     const bool package = language_rules != nullptr && language_rules->receivers.directory_package;
-    if (files.empty() || directories.size() > 1 || (files.size() > 1 && !package)) {
+    std::vector<Source> modules;
+    for (const auto file : files) {
+        modules.push_back(source(file));
+    }
+    for (const ViewPtr& document : documents) {
+        modules.push_back({&document->facts(stop_), std::nullopt, document});
+    }
+    if (modules.empty() || directories.size() > 1 || (modules.size() > 1 && !package)) {
         return out;
     }
-    for (const auto file : files) {
-        const Source in = source(file);
+    for (const Source& in : modules) {
         for (std::uint32_t d = 0; d < in.facts->defs.size(); ++d) {
             const auto kind = in.facts->defs.kind[d];
             if (in.facts->defs.parent[d] == kNone && kind != DefKind::section &&

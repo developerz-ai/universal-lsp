@@ -13,6 +13,7 @@
 
 #include <array>
 #include <exception>
+#include <memory_resource>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -401,7 +402,10 @@ ViewPtr Documents::view(std::string_view uri) const {
         throw refuse(" is not open, and over the limit of " +
                      std::to_string(workspace::max_index_bytes) + " bytes for a file");
     }
-    const auto file = core::MappedFile::open(path); // which waits for no pipe
+    // Which waits for no pipe, takes no more of one that grows meanwhile, and maps none: one that
+    // is cut short while it is read is as long as it is by then.
+    const auto file =
+        core::MappedFile::open(path, std::pmr::new_delete_resource(), workspace::max_index_bytes);
     if (!file) {
         throw refuse(" is neither open nor a readable file");
     }

@@ -2,6 +2,7 @@
 
 #include "engine/core/error.hpp"
 #include "engine/index/queries.hpp"
+#include "index/name_subject.hpp"
 #include "lsp/import_names.hpp"
 #include "lsp/unsaved_documents.hpp"
 
@@ -124,15 +125,24 @@ std::optional<Declared> Owners::lookup(std::string_view path, const Source& from
     if (!ctx_.snap) {
         return std::nullopt;
     }
-    bool moved = false; // `shop` of `shop.Till` is from elsewhere than when its edges were found
+    // An import brought it when its edges were found, and the text has none that does.
+    const auto gone = [&](std::string_view first) {
+        return rewritten(from) && from.file && !ctx_.snap->files()[*from.file]->is_config() &&
+               !binding(facts, first) &&
+               binding(ctx_.snap->files()[*from.file]->extracted->surface(), first);
+    };
+    // `shop` of `shop.Till` is from elsewhere than then. In Java that is a package, which needs no
+    // import.
+    bool moved =
+        (name == path || !indexer::says_whole_names(facts.language)) && gone(first_of(path));
     if (name != path && rewritten(from)) {
         const auto first = first_of(path);
         if (auto its = behind_import(first, path, from, wanted)) {
             return its;
         }
         const auto taken_from = binding(facts, first);
-        moved = taken_from &&
-                (givers(facts, first).size() > 1 || !stands(*ctx_.snap, from, first, *taken_from));
+        moved = moved || (taken_from && (givers(facts, first).size() > 1 ||
+                                         !stands(*ctx_.snap, from, first, *taken_from)));
         const auto& names = facts.defs.name;
         if (taken_from && (binding(facts, name) || std::ranges::any_of(names, [&](auto each) {
                                return facts.str(each) == name;

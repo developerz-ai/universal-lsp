@@ -242,19 +242,37 @@ private:
         }
     }
 
-    /// Has a client that was told `before` of the document `uri` ask again when the index says
-    /// something else of it as it is now.
-    std::optional<Told> refresh(const std::string& uri, const Told& before,
+    /// The document of `was`, which a client asked about, as it is now; null: it was closed, or is
+    /// a file that nobody opened and that is gone.
+    ViewPtr now(const detail::DocView& was) {
+        ViewPtr open = service_.documents().find(was.uri());
+        if (open != nullptr || was.client_version()) {
+            return open;
+        }
+        try {
+            return service_.documents().view(was.uri());
+        } catch (const std::exception&) {
+            return nullptr; // who asks for it again is told why
+        }
+    }
+
+    /// Has a client that was told `before` of the document of `was` ask again when the index says
+    /// something else of it as it is now. Of a file that it did not open that is once, for no event
+    /// says when it is no longer shown.
+    std::optional<Told> refresh(const detail::DocView& was, const Told& before,
                                 const std::stop_token& stop) {
-        const ViewPtr view = service_.documents().find(uri);
+        const ViewPtr view = now(was);
         if (view == nullptr) {
-            return std::nullopt; // closed
+            return std::nullopt;
         }
         detail::FromIndex index{.found = {}, .whole = false};
         detail::attempt(service_, *view, stop,
                         [&] { index = detail::from_index(service_, *view, stop); });
-        if (!index.whole || index.found == before) {
+        if (!index.whole) {
             return before;
+        }
+        if (index.found == before) {
+            return was.client_version() ? std::optional(before) : std::nullopt;
         }
         publisher_->forget_all(); // it asks for every document it shows
         service_.server().ask("workspace/diagnostic/refresh");
@@ -265,7 +283,7 @@ private:
     std::optional<Told> publish(const detail::DocView& view, const Told* before,
                                 const std::stop_token& stop) {
         if (service_.client().pulls_diagnostics) {
-            return before == nullptr ? std::nullopt : refresh(view.uri(), *before, stop);
+            return before == nullptr ? std::nullopt : refresh(view, *before, stop);
         }
         {
             const std::scoped_lock lock(sending_);

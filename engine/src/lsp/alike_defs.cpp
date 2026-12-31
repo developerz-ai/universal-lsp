@@ -38,6 +38,20 @@ bool hidden(const Def& of) {
     return of.facts->defs.visibility[of.def] == Visibility::private_;
 }
 
+/// Whether its package alone sees it: a method of Java that says nothing, but for an interface's.
+bool of_its_package(const Def& of) {
+    return of.language() == "java" && analysis::extract::callable(of.kind()) &&
+           of.owner_kind != DefKind::interface &&
+           of.facts->defs.visibility[of.def] == Visibility::unspecified;
+}
+
+/// Whether what is built on it has to have a `static` one of its own: `static abstract void Run();`
+/// in an interface of C#.
+bool asks_for_a_static_one(const Def& of) {
+    return of.language() == "csharp" && of.owner_kind == DefKind::interface &&
+           (of.facts->defs.modifiers[of.def] & (modifier::abstract_ | modifier::virtual_)) != 0;
+}
+
 /// Whether nothing is called `word` where C++ declares a parameter: the `int` of `unsigned int`.
 bool part_of_a_type(std::string_view word) {
     constexpr std::array<std::string_view, 17> words{
@@ -332,8 +346,12 @@ Fit overrides(const Def& a, const Def& b) {
         return Fit::another;
     }
     constexpr std::array<std::string_view, 3> hiding{"java", "csharp", "cpp"};
-    if (fixed(b) && one_of(language, hiding)) {
+    if (fixed(b) && one_of(language, hiding) && !asks_for_a_static_one(a) &&
+        !asks_for_a_static_one(b)) {
         return Fit::another; // `static void run()` hides that of the base
+    }
+    if ((of_its_package(a) || of_its_package(b)) && a.facts->package != b.facts->package) {
+        return Fit::another; // nothing of another package overrides it
     }
     if (language == "csharp" && !csharp_override(a, b)) {
         return Fit::another; // without the word it hides that of the base, `new` or not

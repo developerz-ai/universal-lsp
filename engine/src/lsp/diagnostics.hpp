@@ -65,7 +65,8 @@ public:
 
     /// The client asked for `view` itself, and `told` is what the index had to say: `publish` is
     /// called with that once there may be more, which is at once when one of the `events` came
-    /// since `seen`: nobody else looks for the sake of that one again.
+    /// since `seen`: nobody else looks for the sake of that one again. Of a file that it did not
+    /// open only the URI of `view` is looked at.
     void told(ViewPtr view, Told told, std::uint64_t seen);
 
     /// A document was saved, which others may have waited for too: after the delay `publish` is

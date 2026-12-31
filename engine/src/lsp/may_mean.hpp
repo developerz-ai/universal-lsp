@@ -50,6 +50,9 @@ public:
 
     bool type() const noexcept { return type_; }
 
+    /// Whether it is what a place wants of a method and a field of one name (means_a_method()).
+    bool is_as_meant(std::optional<bool> method) const;
+
     /// The name, with nothing before it.
     bool bare(const Writer& in);
 
@@ -90,7 +93,9 @@ private:
     std::stop_token stop_;
     std::string language_;
     std::string package_;
-    std::string path_; // of the symbol's file in its folder
+    std::string path_;                 // of the symbol's file in its folder
+    const FileFacts* facts_ = nullptr; // of that, which the symbol holds
+    std::uint32_t def_ = kNone;
     bool member_ = false;
     bool nested_ = false;
     bool type_ = false;

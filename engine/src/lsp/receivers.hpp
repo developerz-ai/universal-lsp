@@ -22,6 +22,23 @@ bool own_word(std::string_view word, std::string_view language);
 /// `static veer()` beside `veer()`. What a member is asked of says which.
 bool static_apart(std::string_view language);
 
+/// Whether own_word() `word` is a parameter like any other at byte `at`, in definition `enclosing`:
+/// `def turn(self: Two)`, `turn(this: Two)`, whose type says what it is; and in a static method of
+/// Python, which is called on nothing.
+bool own_word_declared(const FileFacts& facts, std::string_view word, std::uint32_t enclosing,
+                       std::uint32_t at);
+
+/// Whether only an instance has `def`: the method of a class that no `static` marks. The case of an
+/// enum is the type's, and what a module or an interface has is asked of what is called so.
+bool of_an_instance(const FileFacts& facts, std::uint32_t def);
+
+/// Whether a type may have a method and a field of one name, and reference `ref` stands where it
+/// means the one, true, or the other. nullopt: its language has them in one, or nothing says.
+std::optional<bool> means_a_method(const FileFacts& facts, std::uint32_t ref);
+
+/// Whether `def` is what means_a_method() says: the component of a Java record is both.
+bool is_as_meant(const FileFacts& facts, std::uint32_t def, std::optional<bool> method);
+
 /// What a member is asked of.
 struct Receiver {
     std::vector<Declared> types; // one; the bases for `super`
@@ -47,8 +64,9 @@ public:
                     const std::optional<Declared>& on = {});
 
     /// The member of `on` or of a base of it that a path step names; none when a type
-    /// has two of the name that `on` does not tell apart.
-    std::optional<Declared> member(const Receiver& on, std::string_view name);
+    /// has two of the name that neither `on` nor `method`, means_a_method(), tells apart.
+    std::optional<Declared> member(const Receiver& on, std::string_view name,
+                                   std::optional<bool> method = std::nullopt);
 
     Owners& owners() { return owners_; }
 

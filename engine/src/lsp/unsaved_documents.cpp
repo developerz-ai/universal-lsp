@@ -43,7 +43,8 @@ static std::vector<Unsaved> unsaved_where(Service& service, const FolderPtr& fol
     std::vector<Unsaved> out;
     for (const ViewPtr& view : service.documents().all()) {
         const auto& path = view->path();
-        if (!path || view->language() == nullptr || !wanted(view->language()->id())) {
+        const auto* shown = view->language();
+        if (!path || (shown != nullptr && !wanted(shown->id()))) {
             continue;
         }
         auto hit = service.folders().locate(*path);
@@ -51,8 +52,12 @@ static std::vector<Unsaved> unsaved_where(Service& service, const FolderPtr& fol
             continue;
         }
         const auto file = snap.file_index(hit->relative);
-        if (!file || (!snap.files()[*file]->is_config() &&
-                      snap.files()[*file]->content != view->content())) {
+        const auto* record = file ? snap.files()[*file].get() : nullptr;
+        if (record == nullptr ? shown == nullptr
+                              : record->is_config() || record->content == view->content()) {
+            continue;
+        }
+        if (shown != nullptr || wanted(record->extracted->summary().language)) {
             out.push_back({view, std::move(hit->relative), file});
         }
     }
@@ -115,7 +120,7 @@ std::vector<Spelled> spelled_in(Asked& ask, std::string_view name) {
     const FileFacts& facts = ask.facts;
     const std::string_view text = view.text();
     std::vector<Spelled> out;
-    if (name.empty() || text.find(name) == std::string_view::npos) {
+    if (name.empty() || view.language() == nullptr || text.find(name) == std::string_view::npos) {
         return out;
     }
     std::map<std::uint32_t, std::uint32_t> refs; // by where the name begins

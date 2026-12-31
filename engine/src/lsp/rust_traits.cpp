@@ -84,6 +84,30 @@ bool may_be_called(const Def& method, std::string_view trait) {
     return false;
 }
 
+/// Whether the `use`s of both take the same, and show it to the same.
+bool same_uses(const FileFacts& was, const FileFacts& now) {
+    const auto& before = was.imports;
+    const auto& since = now.imports;
+    if (before.size() != since.size()) {
+        return false;
+    }
+    for (std::uint32_t i = 0; i < before.size(); ++i) {
+        if (was.str(before.spec[i]) != now.str(since.spec[i]) ||
+            was.str(before.restriction[i]) != now.str(since.restriction[i]) ||
+            before.reexport[i] != since.reexport[i] ||
+            before.bound_count[i] != since.bound_count[i]) {
+            return false;
+        }
+        for (std::uint32_t k = 0; k < before.bound_count[i]; ++k) {
+            if (was.str(before.bound_names[before.first_bound[i] + k]) !=
+                now.str(since.bound_names[since.first_bound[i] + k])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 /// What follows them, and keeps what it has worked out.
@@ -107,6 +131,14 @@ RustTraits::~RustTraits() = default;
 
 bool RustTraits::in_an_impl(const Def& of) {
     return of.language() == "rust" && !trait_path(of).empty();
+}
+
+bool RustTraits::lead_elsewhere(const std::vector<Unsaved>& documents,
+                                const indexer::IndexSnapshot& snap, const std::stop_token& stop) {
+    return std::ranges::any_of(documents, [&](const Unsaved& each) {
+        return each.file &&
+               !same_uses(snap.files()[*each.file]->extracted->surface(), each.view->facts(stop));
+    });
 }
 
 Fit RustTraits::implements(const Def& a, const Def& b) {

@@ -1,17 +1,16 @@
 #include "lsp/navigation.hpp"
 
-#include "analysis/extract/arity.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/reference_sites.hpp"
-#include "engine/index/symbol_parts.hpp"
+#include "engine/workspace/defaults.hpp"
 #include "lsp/renamed_defs.hpp"
-#include "workspace/read_text.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <memory_resource>
 #include <optional>
 #include <string_view>
 
@@ -27,19 +26,6 @@ bool word_byte(char c) noexcept {
 
 bool contains(Span span, std::uint32_t offset) noexcept {
     return span.begin <= offset && offset <= span.end && !span.empty();
-}
-
-struct Identity {
-    std::string_view qualified_name;
-    analysis::extract::DefKind kind;
-    std::uint32_t ordinal;
-
-    friend bool operator==(const Identity&, const Identity&) = default;
-};
-
-Identity identity(const FileFacts& facts, std::uint32_t def) {
-    return {facts.str(facts.defs.qualified_name[def]), facts.defs.kind[def],
-            facts.defs.ordinal[def]};
 }
 
 const FileFacts* snapshot_facts(const indexer::IndexSnapshot& snap, std::uint32_t file) {
@@ -154,106 +140,6 @@ ViewPtr open_view(Service& service, const Folder& folder, std::string_view relat
     return service.documents().find_path(folder.root / core::path_from_utf8(relative));
 }
 
-/// def_like() by the identity alone.
-static std::uint32_t def_at_place(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
-    const Identity want = identity(from, def);
-    const auto count = static_cast<std::uint32_t>(in.defs.size());
-    // From where it was: an edit moves it by the few that it adds or takes away above it, and who
-    // asks of a thousand definitions goes through no thousand for each.
-    for (std::uint32_t away = 0; away <= std::max(def, count); ++away) {
-        if (away <= def && def - away < count && identity(in, def - away) == want) {
-            return def - away;
-        }
-        if (def + away < count && identity(in, def + away) == want) {
-            return def + away;
-        }
-    }
-    return kNone;
-}
-
-namespace {
-
-/// What tells a definition from another of its name: how it is called as its facts say it, else how
-/// many arguments it takes, and in C and C++ of which types. Nothing where none of them does.
-struct Taken {
-    std::string_view called_with;
-    std::uint8_t least = 0;
-    std::uint8_t most = 0;
-    analysis::extract::CppTypes types = 0;
-
-    friend bool operator==(const Taken&, const Taken&) = default;
-};
-
-std::optional<Taken> taken(const FileFacts& facts, std::uint32_t def) {
-    if (const auto said = facts.called_with(def); !said.empty()) {
-        return Taken{.called_with = said};
-    }
-    const auto& arity = *facts.arity;
-    const auto at = std::ranges::lower_bound(arity.function, def);
-    if (at == arity.function.end() || *at != def) {
-        return std::nullopt;
-    }
-    const auto row = static_cast<std::size_t>(at - arity.function.begin());
-    return Taken{.called_with = {},
-                 .least = arity.least[row],
-                 .most = arity.most[row],
-                 .types = arity.types(row)};
-}
-
-} // namespace
-
-bool told_by_what_it_takes(const FileFacts& facts, std::uint32_t def) {
-    return taken(facts, def).has_value();
-}
-
-/// The definition of `in` that has the full name, the kind and the parameters of `def`, which is
-/// told from others of its name by those; kNone for none, `but` among them.
-static std::uint32_t called_as(const FileFacts& from, std::uint32_t def, const FileFacts& in,
-                               std::uint32_t but = kNone) {
-    const Identity want = identity(from, def);
-    const auto takes = taken(from, def);
-    for (std::uint32_t d = 0; d < in.defs.size(); ++d) {
-        const Identity each = identity(in, d);
-        if (d != but && each.qualified_name == want.qualified_name && each.kind == want.kind &&
-            taken(in, d) == takes) {
-            return d;
-        }
-    }
-    return kNone;
-}
-
-/// Whether both have as many definitions of the full name and the kind of `def`, one of `from`.
-static bool as_many(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
-    const Identity want = identity(from, def);
-    const auto count = [&](const FileFacts& facts) {
-        std::size_t out = 0;
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            const Identity each = identity(facts, d);
-            out += each.qualified_name == want.qualified_name && each.kind == want.kind ? 1U : 0U;
-        }
-        return out;
-    };
-    return count(from) == count(in);
-}
-
-std::uint32_t def_like(const FileFacts& from, std::uint32_t def, const FileFacts& in) {
-    const auto placed = def_at_place(from, def, in);
-    const auto takes = taken(from, def);
-    if (!takes || (placed != kNone && taken(in, placed) == takes)) {
-        return placed;
-    }
-    // An overload that was typed above another has the place that this one had.
-    if (const auto same = called_as(from, def, in); same != kNone) {
-        return same;
-    }
-    // It has other parameters by now, but where the one at its place is another's. With an overload
-    // more or less than there were nobody tells which of them that is.
-    const bool another =
-        placed != kNone && (called_as(in, placed, from, def) != kNone ||
-                            (indexer::overloads(in.language) && !as_many(from, def, in)));
-    return another ? kNone : placed;
-}
-
 std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const DocView& view,
                        const std::stop_token& stop) {
     const auto file = snap.row_file(row);
@@ -317,8 +203,10 @@ Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::
                       Row row, bool certain, const std::stop_token& stop) {
     Symbol symbol{
         folder, snap, row, nullptr, kNone, certain, std::string(snap->symbols().name(row))};
-    const std::string& path = snap->files()[snap->row_file(row)]->path;
-    if (ViewPtr view = open_view(service, *folder, path); view && view->language() != nullptr) {
+    const auto& record = *snap->files()[snap->row_file(row)];
+    // One that was made text alone, minified or binary, has nothing of what was indexed.
+    if (ViewPtr view = open_view(service, *folder, record.path);
+        view && (view->language() != nullptr || view->content() != record.content)) {
         symbol.def = live_def(*snap, row, *view, stop);
         symbol.view = std::move(view);
     }
@@ -353,13 +241,13 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
     const std::string key = core::path_to_utf8(folder.root / core::path_from_utf8(relative));
     auto found = disk_.find(key);
     if (found == disk_.end()) {
-        const auto path = core::path_from_utf8(relative);
-        if (workspace::over_index_limit(folder.root / path)) {
-            return std::nullopt; // grown since it was indexed, which has it no more either
-        }
-        auto mapped = core::MappedFile::open_beneath(folder.root, path);
+        auto mapped = core::MappedFile::open_beneath(folder.root, core::path_from_utf8(relative),
+                                                     std::pmr::new_delete_resource(),
+                                                     workspace::max_index_bytes);
         if (!mapped) {
-            return std::nullopt; // deleted since it was indexed
+            // Deleted since it was indexed, or grown over the limit: the index has it no more
+            // either.
+            return std::nullopt;
         }
         found =
             disk_.emplace(key, std::make_unique<Owned>(std::string(mapped.value().view()))).first;

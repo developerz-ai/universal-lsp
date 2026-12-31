@@ -145,7 +145,7 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         const ViewPtr open = open_view(service, *symbol.folder, path);
         // In one pass: a file may have as many of them as references.
         const auto here = std::ranges::equal_range(sites, file, {}, &indexer::ReferenceSite::file);
-        if (open && open->language() != nullptr && open->content() != snap.files()[file]->content) {
+        if (open && open->content() != snap.files()[file]->content) {
             const auto& refs = open->facts(stop).refs;
             const auto shown = places.doc(open);
             Asked ask = asked_of(service, symbol, file, open, stop);

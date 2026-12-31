@@ -123,6 +123,44 @@ TEST_F(LspNeverSaved, WhatStandsBehindTwoColonsIsTheMethodOfJava) {
     EXPECT_EQ(jump(spot("quay/Bay.java", "hold", 5)), places("quay/Bay.java", "hold", {0}));
 }
 
+// `run(1)` is no call of the method, which takes nothing: the property holds what it calls.
+TEST_F(LspNeverSaved, APropertyOfKotlinIsCalledWhereNoFunctionTakesWhatIsPassed) {
+    create("dock/Crew.kt", "package dock\nclass Crew {\n  val run: (Int) -> Int = { it }\n"
+                           "  fun run(): Int = 1\n  fun one() = run(1)\n  fun two() = run()\n}\n");
+    EXPECT_EQ(jump(spot("dock/Crew.kt", "run", 2)), places("dock/Crew.kt", "run", {0}));
+    EXPECT_EQ(jump(spot("dock/Crew.kt", "run", 3)), places("dock/Crew.kt", "run", {1}));
+}
+
+// PHP has a property and a method of one name side by side, and no way from the one to the other.
+TEST_F(LspNeverSaved, APropertyOfPhpIsNoMethodOfItsName) {
+    create("quay/till.php", "<?php\nclass Other {\n  public function map() { return 1; }\n}\n"
+                            "function read(Other $other) { return $other->map; }\n"
+                            "function call(Other $other) { return $other->map(); }\n");
+    EXPECT_EQ(jump(spot("quay/till.php", "map", 1)), Places{});
+    EXPECT_EQ(jump(spot("quay/till.php", "map", 2)), places("quay/till.php", "map", {0}));
+    EXPECT_EQ(renamed(spot("quay/till.php", "map")), places("quay/till.php", "map", {0, 2}))
+        << refusal(spot("quay/till.php", "map"));
+    // The base has the property.
+    create("quay/more.php", "<?php\nclass Base {\n  public $reef = 1;\n}\n"
+                            "class Late extends Base {\n  public function reef() { return 1; }\n}\n"
+                            "function read_it(Late $late) { return $late->reef; }\n");
+    EXPECT_EQ(jump(spot("quay/more.php", "reef", 2)), places("quay/more.php", "reef", {0}));
+}
+
+// The module that `kit` is no index has: what it exports is offered all the same.
+TEST_F(LspNeverSaved, AModuleHasWhatItExportsForAnotherThatIsNotSavedEither) {
+    create("bay/kit.ts", "export function moor() { return 1; }\n");
+    create("bay/new.ts", "import * as kit from './kit';\nexport const go = () => kit.m;\n");
+    const auto [path, line, character] = spot("bay/new.ts", "kit.m");
+    const Reply r = request("textDocument/completion", at(uri(path), line, character + 5));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    std::vector<std::string> labels;
+    for (const auto& item : r.result().require("items").elements()) {
+        labels.emplace_back(item.require("label").as_string());
+    }
+    EXPECT_EQ(labels, std::vector<std::string>{"moor"}) << dump(r);
+}
+
 // What `1` is nobody works out in a text that no index has.
 TEST_F(LspNeverSaved, OfTwoOverloadsThatTakeAsManyNoneIsProven) {
     create("quay/Crate.java", "package quay;\nclass Crate {\n  void put(int a) {}\n"

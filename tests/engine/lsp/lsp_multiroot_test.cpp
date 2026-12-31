@@ -115,6 +115,21 @@ TEST_F(LspTwoFolders, ARenameGoesOnWhereAnotherFolderHasTheNameForItself) {
     EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
 }
 
+// A module of the same folder that has a `stow` of its own, and hands on the `total` of the other.
+TEST_F(LspTwoFolders, AnImportTakesWhatItsModuleHasByTheName) {
+    spit(shop() / "src/door.ts", "export { total } from './total';\n"
+                                 "export function stow() { return 3; }\n");
+    spit(desk() / "src/run.ts", "import { stow } from '../../shop/src/door';\n"
+                                "export const run = stow();\n");
+    settle_index();
+    EXPECT_EQ(renamed(1).error(), 0) << renamed(1).message();
+    spit(desk() / "src/run.ts", "import { total } from '../../shop/src/door';\n"
+                                "export const run = total();\n");
+    settle_index();
+    const Reply r = renamed(0);
+    EXPECT_NE(r.message().find("desk/src/run.ts:1"), std::string::npos) << r.message();
+}
+
 // `stow as total` takes `stow`, whatever this file calls it.
 TEST_F(LspTwoFolders, AnImportTakesTheNameThatTheModuleHas) {
     spit(desk() / "src/run.ts", "import { stow as total } from '../../shop/src/total';\n"

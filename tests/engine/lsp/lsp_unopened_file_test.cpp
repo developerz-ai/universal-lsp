@@ -1,10 +1,13 @@
 // What a request makes of a file that the client did not open: it is read as the index would read
 // it, a regular file and no larger than that takes. A workspace is somebody's clone, and what is in
 // it holds no request and fills no memory.
+#include "core/meddle_with_read.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "lsp_navigation_fixture.hpp"
 
+#include <atomic>
 #include <string>
+#include <utility>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -41,6 +44,44 @@ TEST_F(LspUnopenedFile, OverTheLimitOfTheIndexIsRefused) {
     const Reply r = symbols("src/huge.ts");
     EXPECT_NE(r.error(), 0);
     EXPECT_NE(r.message().find("over the limit"), std::string::npos) << r.message();
+}
+
+/// Has the file of a test grow over the limit once the first of it was read.
+class Grower {
+public:
+    explicit Grower(fs::path file) {
+        file_ = std::move(file);
+        grown_ = false;
+        core::meddle_with_read = [] {
+            if (!grown_.exchange(true)) {
+                spit(file_, over_the_limit());
+            }
+        };
+    }
+
+    ~Grower() { core::meddle_with_read = nullptr; }
+
+    Grower(const Grower&) = delete;
+    Grower& operator=(const Grower&) = delete;
+    Grower(Grower&&) = delete;
+    Grower& operator=(Grower&&) = delete;
+
+    static bool grown() { return grown_; }
+
+private:
+    static inline fs::path file_;
+    static inline std::atomic<bool> grown_{false};
+};
+
+// The look at its size was before that. It is read again, for it was written meanwhile, and no
+// limit held then.
+TEST_F(LspUnopenedFile, ThatGrowsOverTheLimitWhileItIsReadIsRefused) {
+    spit(repo() / "src/tide.ts", "export function low() {}\n");
+    settle_index();
+    const Grower grower(repo() / "src/tide.ts");
+    const Reply r = symbols("src/tide.ts");
+    EXPECT_TRUE(Grower::grown());
+    EXPECT_NE(r.error(), 0);
 }
 
 // The index has it as it was; nobody has said that it is another by now.

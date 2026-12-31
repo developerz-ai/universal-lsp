@@ -70,9 +70,11 @@ std::optional<FileRename> rename_own_file(Service& service, Places& places, cons
                 "(workspace.workspaceEdit.resourceOperations)",
                 "use the MCP rename tool, which renames the file too");
     }
-    const auto& from = at->text.uri; // the client's own spelling of the directory
+    const auto& from = at->text.uri;
+    // The client's own spelling of the directory. A `?` or `#` begins what is of no path.
+    const auto old = from.substr(0, from.find_first_of("?#"));
     const auto made = path_to_uri(to);
-    return FileRename{from, from.substr(0, from.rfind('/')) + made.substr(made.rfind('/'))};
+    return FileRename{from, old.substr(0, old.rfind('/')) + made.substr(made.rfind('/'))};
 }
 
 } // namespace ulsp::lsp::detail

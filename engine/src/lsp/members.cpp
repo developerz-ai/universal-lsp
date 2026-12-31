@@ -120,7 +120,9 @@ std::vector<std::string_view> assigned(const Declared& type,
             continue;
         }
         const auto around = Owners::around(type.in, facts.refs.enclosing[r]);
-        if (around && around->def == type.def) {
+        if (around && around->def == type.def &&
+            !own_word_declared(facts, on, facts.refs.enclosing[r],
+                               facts.refs.range[r].bytes.begin)) {
             out.push_back(name);
         }
     }
@@ -306,7 +308,9 @@ std::optional<TypedMember> member_meant(Asked& ask, const Cursor& cursor) {
     }
     const auto exported = std::ranges::find(on.exported, cursor.name, &Declared::name);
     const auto found =
-        exported != on.exported.end() ? std::optional(*exported) : reader.member(on, cursor.name);
+        exported != on.exported.end()
+            ? std::optional(*exported)
+            : reader.member(on, cursor.name, means_a_method(ask.facts, cursor.index));
     auto symbol = found ? symbol_of(ask.view, reader, *found, ask.stop) : std::nullopt;
     if (!symbol) {
         return std::nullopt;

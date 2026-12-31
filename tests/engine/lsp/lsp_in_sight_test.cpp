@@ -129,6 +129,28 @@ TEST_F(LspInSight, OfAnotherTypeIsNotTheOneInSightOfPython) {
         << refusal(spot("bay/two.py", "veer"));
 }
 
+// `self` is what the parameter of the name says: of a static method no object stands in front.
+TEST_F(LspInSight, OfASelfThatIsDeclaredIsItsTypesInPython) {
+    create("bay/new.py", "from bay.two import Two\n\n\nclass Quay:\n    def veer(self):\n"
+                         "        return 0\n\n    @staticmethod\n    def turn(self: Two):\n"
+                         "        return self.veer()\n\n    def own(self):\n"
+                         "        return self.veer()\n");
+    const auto to = [&](int nth) {
+        const auto [path, line, character] = spot("bay/new.py", "veer", nth);
+        return definition(path, line, character);
+    };
+    EXPECT_EQ(to(1), places("bay/two.py", {0}));
+    EXPECT_EQ(to(2), places("bay/new.py", {0}));
+    EXPECT_EQ(renamed(spot("bay/new.py", "veer")), places("bay/new.py", {0, 2}))
+        << refusal(spot("bay/new.py", "veer"));
+    // `self: T` is of the class still, whatever `T` stands for.
+    create("bay/more.py", "from typing import TypeVar\n\nT = TypeVar(\"T\")\n\n\nclass Buoy:\n"
+                          "    def heel(self):\n        return 0\n\n    def turn(self: T) -> T:\n"
+                          "        self.heel()\n        return self\n");
+    const auto [path, line, character] = spot("bay/more.py", "heel", 1);
+    EXPECT_EQ(definition(path, line, character), (Places{spot("bay/more.py", "heel")}));
+}
+
 // Nobody knows what `other` is: no answer calls it proven, and no rename goes past it in silence.
 TEST_F(LspInSight, OfAnUnknownTypeIsAGuess) {
     create("bay/new.ts", "export class Quay {\n  veer() { return 0; }\n"
@@ -197,6 +219,21 @@ TEST_F(LspInSight, OfItsOwnTypeIsProven) {
     create("bay/kit.js", "const kit = {};\nkit.reef = () => 1;\n"
                          "kit.go = () => kit.reef();\n");
     EXPECT_EQ(hover(spot("bay/kit.js", "reef", 1)).find(guessed), std::string::npos);
+}
+
+// A class has none of the methods of its objects: what is asked of it is the base's `static` one,
+// or nobody's.
+TEST_F(LspInSight, OfTheClassIsNoMethodOfItsObjects) {
+    create("bay/new.ts", "export class Base {\n  static veer() { return 1; }\n}\n"
+                         "export class Late extends Base {\n  veer() { return 2; }\n}\n"
+                         "export const go = () => Late.veer();\n");
+    const auto [path, line, character] = spot("bay/new.ts", "veer", 2);
+    EXPECT_EQ(definition(path, line, character), places("bay/new.ts", {0}));
+    create("bay/more.ts", "export class Buoy {\n  heel() { return 0; }\n}\n"
+                          "export const go = () => Buoy.heel();\n"
+                          "export enum Tide { Low }\nexport const at = Tide.Low;\n");
+    EXPECT_NE(hover(spot("bay/more.ts", "heel", 1)).find(guessed), std::string::npos);
+    EXPECT_EQ(hover(spot("bay/more.ts", "Low", 1)).find(guessed), std::string::npos);
 }
 
 // The method of the class is no `dock()`: that is what the import brings.

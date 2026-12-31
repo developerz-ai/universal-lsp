@@ -112,19 +112,42 @@ written_in(const FileFacts& facts, std::uint32_t def) {
     return out;
 }
 
+bool calls(RefContext context) {
+    const auto kind = analysis::graph::edge_kind(context);
+    return kind && analysis::graph::is_call(*kind);
+}
+
+/// How definition `def` of `facts` writes any of `words`.
+std::set<RefContext> ways_of(const FileFacts& facts, std::uint32_t def,
+                             const std::set<std::string>& words) {
+    std::set<RefContext> out;
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.enclosing[r] == def && facts.refs.context[r] != RefContext::import &&
+            words.contains(std::string(facts.written(r)))) {
+            out.insert(facts.refs.context[r]);
+        }
+    }
+    return out;
+}
+
 /// Whether definition `def` of a buffer still has the call that `source`, what it was when it was
-/// indexed, makes by one of `words`. Where nobody knows by which (Kotlin's `super(1)` of a class
-/// that takes its arguments in its head), all that it wrote has to be there yet.
+/// indexed, makes by one of `words`: `return start` in place of `return start()` is none. Where
+/// nobody knows by which (Kotlin's `super(1)` of a class that takes its arguments in its head), all
+/// that it wrote has to be there yet.
 bool still_calls(const indexer::IndexSnapshot& snap, std::uint32_t source, const FileFacts& facts,
                  std::uint32_t def, const std::set<std::string>& words) {
-    const auto now = written_in(facts, def);
-    if (!words.empty()) {
-        return std::ranges::any_of(
-            now, [&](const auto& each) { return words.contains(std::string(each.first.second)); });
-    }
     const auto& ref = snap.graph().ref(source);
-    const auto was = written_in(snap.files()[ref.file]->extracted->facts(),
-                                ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row));
+    const FileFacts& indexed = snap.files()[ref.file]->extracted->facts();
+    const auto from = ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row);
+    if (!words.empty()) {
+        const auto before = ways_of(indexed, from, words);
+        const bool called = std::ranges::any_of(before, calls);
+        return std::ranges::any_of(ways_of(facts, def, words), [&](RefContext way) {
+            return calls(way) || (before.contains(way) && !(called && way == RefContext::read));
+        });
+    }
+    const auto now = written_in(facts, def);
+    const auto was = written_in(indexed, from);
     return std::ranges::all_of(was, [&](const auto& each) {
         const auto its = now.find(each.first);
         return its != now.end() && its->second >= each.second;
@@ -150,8 +173,7 @@ Symbol end_of(Service& service, const Symbol& of, std::uint32_t node, bool certa
 std::set<std::string_view> called_in(const FileFacts& facts) {
     std::set<std::string_view> out;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        const auto kind = analysis::graph::edge_kind(facts.refs.context[r]);
-        if (kind && analysis::graph::is_call(*kind)) {
+        if (calls(facts.refs.context[r])) {
             out.insert(facts.written(r));
         }
     }
@@ -251,8 +273,7 @@ std::vector<Call> live_callees(Asked& ask, Places& places, std::uint32_t def) {
         }
     };
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        const auto kind = analysis::graph::edge_kind(facts.refs.context[r]);
-        if (facts.refs.enclosing[r] != def || !kind || !analysis::graph::is_call(*kind) ||
+        if (facts.refs.enclosing[r] != def || !calls(facts.refs.context[r]) ||
             facts.refs.keyword_owner(r) != nullptr) {
             continue;
         }

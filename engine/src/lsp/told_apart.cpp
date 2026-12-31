@@ -27,21 +27,6 @@ void prefer(std::vector<Symbol>& found, const auto& wanted) {
     }
 }
 
-/// A method and a field of one name, which Java and Kotlin have side by side: the place says which
-/// it wants.
-void by_use(const FileFacts& facts, std::uint32_t ref, std::vector<Symbol>& found) {
-    const auto calls = [&](const Symbol& each) {
-        return analysis::extract::callable(facts.defs.kind[each.def]);
-    };
-    const bool handed = facts.refs.behind_colons(ref); // `this:: total`: in Java a method
-    const auto context = facts.refs.context[ref];
-    if (context == RefContext::call || (handed && facts.language == "java")) {
-        prefer(found, calls);
-    } else if ((context == RefContext::read || context == RefContext::write) && !handed) {
-        prefer(found, std::not_fn(calls));
-    }
-}
-
 /// Whether function `def` takes so many arguments, or its text does not tell.
 bool takes(const FileFacts& facts, std::uint32_t def, std::uint8_t passed) {
     const auto& arity = *facts.arity;
@@ -52,6 +37,27 @@ bool takes(const FileFacts& facts, std::uint32_t def, std::uint8_t passed) {
     const auto row = static_cast<std::size_t>(at - arity.function.begin());
     return arity.least[row] <= passed &&
            (arity.most[row] == analysis::extract::kAnyArity || passed <= arity.most[row]);
+}
+
+/// A method and a field of one name, which Java and Kotlin have side by side: the place says which
+/// it wants. Kotlin calls a property too, `val run: (Int) -> Int`, where no method takes what the
+/// call passes.
+void by_use(const FileFacts& facts, std::uint32_t ref, std::vector<Symbol>& found) {
+    const auto calls = [&](const Symbol& each) {
+        return analysis::extract::callable(facts.defs.kind[each.def]);
+    };
+    const bool handed = facts.refs.behind_colons(ref); // `this:: total`: in Java a method
+    const auto context = facts.refs.context[ref];
+    if (context == RefContext::call || (handed && facts.language == "java")) {
+        const auto passed = facts.arity->passes(ref);
+        const bool runs = facts.language == "java" || !passed ||
+                          std::ranges::any_of(found, [&](const Symbol& each) {
+                              return calls(each) && takes(facts, each.def, *passed);
+                          });
+        prefer(found, [&](const Symbol& each) { return calls(each) == runs; });
+    } else if ((context == RefContext::read || context == RefContext::write) && !handed) {
+        prefer(found, std::not_fn(calls));
+    }
 }
 
 /// Whether `each` is a type or what makes one, which go by one name together.

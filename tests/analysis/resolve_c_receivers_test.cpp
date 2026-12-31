@@ -297,11 +297,15 @@ TEST(CReceivers, BlanksAroundADotLeaveTheVariable) {
     // as another one of it can stand, nobody says that it is none; nor is a chain read past blanks.
     for (const std::string run :
          {"void) { use(it);void*it;it->port = 1; }", "void) { use(it.unit);void*it;it->port = 1; }",
-          "void) { return it    ->port; }", "void) { return it .unit->port; }"}) {
+          "void) { return it .unit->port; }"}) {
         for (const auto& said : with_it(run, "main.port")) {
             EXPECT_NE(said, "certain") << run;
         }
     }
+    // Of a variable that the same file declares its text says the type.
+    const auto far = with_it("void) { return it    ->port; }", "main.port");
+    EXPECT_NE(far.front(), "certain");
+    EXPECT_EQ(far.back(), "certain");
 }
 
 // Whoever knows its type or not: from where it is declared to the end of its block, it is meant.

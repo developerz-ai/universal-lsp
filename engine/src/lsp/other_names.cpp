@@ -37,9 +37,9 @@ bool of_a_module(const Symbol& symbol, const std::stop_token& stop) {
     return up == kNone || defs.kind[up] == DefKind::module;
 }
 
-/// Whether module `path` may hand on what is called `name` as its `exported`: a cheap look before
-/// its tree is read. Either it writes `name`, or it has what it hands on from another module. An
-/// open text is read as it is.
+/// Whether module `path` may hand on what is called `name` as its `exported`, another name: a cheap
+/// look before its tree is read. What it declares by that name itself is something else. Either it
+/// writes `name`, or it has what it hands on from another module. An open text is read as it is.
 bool may_hand_on(FilesNow& files, const std::string& path, std::string_view exported,
                  std::string_view name) {
     const auto file = files.at(path);
@@ -50,11 +50,11 @@ bool may_hand_on(FilesNow& files, const std::string& path, std::string_view expo
     if (record.is_config()) {
         return false;
     }
-    if (analysis::extract::may_have(record.extracted->beside().words, name)) {
-        return true;
-    }
     const auto from = handed_on(record.extracted->surface(), exported, true);
-    return std::ranges::any_of(from, [](const auto& each) { return each != kItself; });
+    if (from == From{kItself}) {
+        return false;
+    }
+    return !from.empty() || analysis::extract::may_have(record.extracted->beside().words, name);
 }
 
 } // namespace

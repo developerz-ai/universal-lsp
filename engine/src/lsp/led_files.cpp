@@ -65,13 +65,15 @@ bool hands_on_imports(const DocView& view, std::string_view language) {
            (script(language) && (has("export {") || has("export{") || has("exports")));
 }
 
-/// Whether the document `view` has definition `def` of `record` no more, by whatever name.
-bool gone(const DocView& view, const indexer::RecordPtr& record, std::uint32_t def,
+/// Whether `view`, a document of its file, has the definition of `row` no more, by whatever name.
+bool gone(const DocView& view, const indexer::IndexSnapshot& snap, Row row,
           const std::stop_token& stop) {
-    const auto renamed = view.renamed(record, stop);
-    return !renamed->now.contains(def) &&
-           std::ranges::none_of(renamed->called_before,
-                                [&](const auto& each) { return each.second == def; });
+    if (live_def(snap, row, view, stop) != kNone) {
+        return false;
+    }
+    const auto renamed = view.renamed(snap.files()[snap.row_file(row)], stop);
+    return std::ranges::none_of(renamed->called_before,
+                                [&](const auto& each) { return each.second == snap.row_def(row); });
 }
 
 /// Adds the files that import one of `files`, and those that import them.
@@ -164,8 +166,7 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
             auto since = handed_on(now, name, all);
             if (before.contains(kItself) && !since.contains(kItself) &&
                 std::ranges::any_of(snap->rows_of_file(file), [&](Row row) {
-                    return t.name(row) == name &&
-                           !gone(*document.view, record, snap->row_def(row), stop);
+                    return t.name(row) == name && !gone(*document.view, *snap, row, stop);
                 })) {
                 since.insert(kItself); // it is there by the name that it was given by hand
             }
@@ -177,8 +178,7 @@ std::set<std::uint32_t> led_files(Service& service, const Symbol& symbol,
             }
         }
         for (const Row row : snap->rows_of_file(file)) {
-            if (!names->contains(t.name(row)) ||
-                !gone(*document.view, record, snap->row_def(row), stop)) {
+            if (!names->contains(t.name(row)) || !gone(*document.view, *snap, row, stop)) {
                 continue;
             }
             const auto node = snap->row_node(row);

@@ -15,6 +15,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -66,9 +67,13 @@ protected:
             return; // growth() asks for each size again
         }
         open(uri(path), slurp(repo() / path));
-        if (line.empty()) {
-            return;
+        if (!line.empty()) {
+            type(path, line);
         }
+    }
+
+    /// Puts `line` on top of what the editor shows of the file.
+    void type(const std::string& path, const std::string& line) {
         notify("textDocument/didChange",
                R"({"textDocument":{"uri":")" + uri(path) +
                    R"(","version":2},"contentChanges":[{"range":{"start":)" + position(0, 0) +
@@ -91,9 +96,10 @@ protected:
     }
 
     /// The hierarchy item of what stands there, as the parameters of a request.
-    std::string item(const std::string& path, std::uint32_t line, std::uint32_t character) {
+    std::string item(const std::string& path, std::uint32_t line, std::uint32_t character,
+                     const std::string& of = "Call") {
         const Reply prepared =
-            request("textDocument/prepareCallHierarchy", at(uri(path), line, character));
+            request("textDocument/prepare" + of + "Hierarchy", at(uri(path), line, character));
         EXPECT_EQ(prepared.result().elements().size(), 1U) << path << ":" << line;
         rpc::MutDoc d;
         return R"({"item":)" + d.write(d.copy(prepared.result().elements().at(0))) + "}";
@@ -237,6 +243,94 @@ TEST_F(LspSteps, TheReferencesInABufferThatIsNotSaved) {
         return taken;
     };
     EXPECT_LE(growth(cost, 100), linear);
+}
+
+// Every file that uses a name was parsed again, for each request, once the file that defines it had
+// a line that was not saved: 5 s for a method of Django, where the index alone needs 40 ms. That is
+// linear too, so it is measured by what the same request takes while all is saved.
+TEST_F(LspSteps, AnUnsavedLineBesideADefinitionHasNobodyWhoUsesItReadAgain) {
+    put("port.py", "class Quay:\n    def dock(self):\n        return 1\n\n\n"
+                   "def moor():\n    return Quay().dock()\n");
+    constexpr int users = 60;
+    for (int i = 0; i < users; ++i) {
+        put("user" + std::to_string(i) + ".py",
+            "from port import Quay, moor\n\n\nclass Pier(Quay):\n    pass\n\n\n"
+            "def go(quay: Quay):\n    return quay.dock() + moor()\n");
+    }
+    start();
+    settle_index();
+    show("port.py");
+
+    struct Asked {
+        std::string what;
+        std::string method;
+        std::uint32_t line;
+        std::uint32_t character;
+        std::uint64_t saved = 0;
+    };
+
+    std::vector<Asked> all{{"a method", "textDocument/references", 1, 8},
+                           {"a function", "textDocument/references", 5, 4},
+                           {"a class", "textDocument/references", 0, 6},
+                           {"a new name", "textDocument/rename", 5, 4},
+                           {"who calls it", "callHierarchy/incomingCalls", 5, 4},
+                           {"what is built on it", "typeHierarchy/subtypes", 0, 6}};
+    const auto cost = [&](const Asked& asked, std::uint32_t down) {
+        const auto line = asked.line + down;
+        std::string params = R"({"textDocument":{"uri":")" + uri("port.py") + R"("},"position":)" +
+                             position(line, asked.character) +
+                             R"(,"context":{"includeDeclaration":true},"newName":"tie"})";
+        if (!asked.method.starts_with("textDocument")) {
+            const bool types = asked.method.starts_with("type");
+            params = item("port.py", line, asked.character, types ? "Type" : "Call");
+        }
+        const auto [reply, taken] = measured(asked.method, params);
+        if (asked.method != "textDocument/rename") {
+            EXPECT_GE(reply.result().elements().size(), static_cast<std::size_t>(users));
+        }
+        return taken;
+    };
+    for (auto& asked : all) {
+        asked.saved = cost(asked, 0);
+    }
+    type("port.py", "# said");
+    for (const auto& asked : all) {
+        EXPECT_LE(cost(asked, 1), 3 * asked.saved) << asked.what;
+    }
+}
+
+// Each module that an unsaved text calls something of was read as a tree, for it writes the name
+// that is asked about, somewhere: in vscode's source who calls `Disposable` took 1.2 s with three
+// such texts, and 1 ms without. What a module declares itself is no other name of anything.
+TEST_F(LspSteps, WhoCallsAFunctionReadsNoModuleThatHasItsOwnOfWhatItGives) {
+    constexpr int modules = 40;
+    put("quay.ts", "export function dock() { return 1; }\n");
+    const auto part = [](const auto& i) {
+        return "import { dock } from './quay';\nexport function moor" + i +
+               "() { return dock(); }\n" + lines(50, [](const auto& k) {
+                   return "function idle" + k + "() { return " + k + "; }";
+               });
+    };
+    for (int i = 0; i < modules; ++i) {
+        put("part" + std::to_string(i) + ".ts", part(std::to_string(i)));
+    }
+    put("all.ts",
+        lines(modules,
+              [](const auto& i) { return "import { moor" + i + " } from './part" + i + "';"; }) +
+            "export function all() {\n" +
+            lines(modules, [](const auto& i) { return "  moor" + i + "();"; }) + "}\n");
+    start();
+    settle_index();
+    show("quay.ts");
+    show("all.ts");
+    const auto cost = [&] {
+        const auto [reply, taken] = measured("callHierarchy/incomingCalls", item("quay.ts", 0, 17));
+        EXPECT_EQ(reply.result().elements().size(), static_cast<std::size_t>(modules));
+        return taken;
+    };
+    const auto saved = cost();
+    type("all.ts", "// said");
+    EXPECT_LE(cost(), 3 * saved);
 }
 
 } // namespace

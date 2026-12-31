@@ -703,6 +703,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   it, of hiredis, Lua and its own modules' API, and each is right by its header. A file with a compile command of its
   own says where it looks: there it is a guess. Pinned: `AHeaderNobodyFoundHasTheTypeThatNoOtherFileHas`,
   `ATypeOfAHeaderThatACompileCommandLeadsElsewhereIsAGuess`.
+- **C and C++: a compile command with a response file counts for nothing, its own `-I` neither.**
+  `cc -Iinc @flags.rsp` may name more directories in the file, which is not read, so the ones of every
+  command are looked in, in the order of `compile_commands.json`. Where another file's `-Ialt` comes first
+  and both have a `till.h`, that one is taken, for certain and wrongly. Pinned:
+  `ACommandWithAResponseFileIsNotWhole`.
 - **C: a variable of a header with more blanks behind it than its name is long is not followed.**
   `it    ->port`: the facts have no use of a variable of the function, so an `it` that far in front
   may be another one, `use(it); { void *it; it->port; }`. The field is a guess, or an unexplained

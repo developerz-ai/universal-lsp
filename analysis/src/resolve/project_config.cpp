@@ -37,6 +37,14 @@ std::string lower(std::string_view text) {
     return out;
 }
 
+/// Whether a `moduleResolution` or a `module` is one of Node's own; nullopt: it is not said.
+std::optional<bool> is_nodes(yyjson_val* option) {
+    const auto said = lower(str(option));
+    return said.empty() ? std::nullopt
+                        : std::optional(said == "nodenext" || said.starts_with("node2") ||
+                                        (said.starts_with("node1") && said != "node10"));
+}
+
 // tsconfig.json is JSONC: comments and trailing commas are legal there.
 Doc parse_json(std::string_view content) {
     // yyjson only reads the buffer when YYJSON_READ_INSITU is not set.
@@ -191,14 +199,8 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             ts.base_url = relativize(dir, base_url);
             ts.has_base_url = true;
         }
-        const auto own = lower(str(yyjson_obj_get(opts, "moduleResolution")));
-        const auto resolution = own.empty() ? lower(str(yyjson_obj_get(opts, "module"))) : own;
-        ts.has_resolution = !resolution.empty();
-        ts.whole_paths = resolution == "nodenext" || resolution.starts_with("node1") ||
-                         resolution.starts_with("node2");
-        if (resolution == "node10") {
-            ts.whole_paths = false;
-        }
+        ts.whole_paths = is_nodes(yyjson_obj_get(opts, "moduleResolution"));
+        ts.whole_by_module = is_nodes(yyjson_obj_get(opts, "module"));
         const std::string& from = ts.has_base_url ? ts.base_url : dir;
         yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
         ts.has_conditions = conditions != nullptr;
@@ -367,23 +369,6 @@ ImportRules ProjectConfig::import_rules_for(std::string_view file) const {
     return out;
 }
 
-bool ProjectConfig::takes_whole_paths(std::string_view file) const {
-    std::string_view dir = paths::dirname(file);
-    auto at = tsconfigs_.find(dir);
-    while (at == tsconfigs_.end() && !dir.empty()) {
-        dir = paths::dirname(dir);
-        at = tsconfigs_.find(dir);
-    }
-    for (int depth = 0; depth <= 8 && at != tsconfigs_.end(); ++depth) { // `extends`, bounded
-        if (at->second.has_resolution) {
-            return at->second.whole_paths;
-        }
-        const auto& next = at->second.extends;
-        at = next.empty() ? tsconfigs_.end() : tsconfigs_.find(paths::dirname(next));
-    }
-    return false;
-}
-
 const PackageJson* ProjectConfig::package_named(std::string_view name) const {
     for (const auto& [dir, pkg] : packages_) {
         if (pkg.name == name) {
@@ -425,7 +410,17 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
     std::size_t n = 0;
     yyjson_val* e = nullptr;
     yyjson_arr_foreach(root, i, n, e) {
-        const auto directory = relativize(dir, str(yyjson_obj_get(e, "directory")));
+        const auto built_in = str(yyjson_obj_get(e, "directory"));
+        const auto directory = relativize(dir, built_in);
+        // A build outside of the workspace has an `inc` of its own, and `../ws/inc` for one here.
+        const bool outside =
+            !root_.empty() && built_in.starts_with('/') && !workspace_dir(dir, built_in);
+        const auto from_there = [&](std::string_view path) {
+            return outside && !path.starts_with('/')
+                       ? "/" + paths::join("", std::string(built_in) + "/" + std::string(path))
+                                   .value_or("")
+                       : std::string(path);
+        };
         std::vector<std::string> args;
         if (yyjson_val* a = yyjson_obj_get(e, "arguments"); yyjson_is_arr(a)) {
             std::size_t k = 0;
@@ -448,7 +443,7 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
                 if (a.empty() && k + 1 < args.size()) {
                     a = args[++k];
                 }
-                if (auto rel = a.empty() ? std::nullopt : workspace_dir(directory, a)) {
+                if (auto rel = a.empty() ? std::nullopt : workspace_dir(directory, from_there(a))) {
                     if (db.all.size() < max_include_dirs && known.insert(*rel).second) {
                         db.all.push_back(*rel);
                     }
@@ -462,7 +457,7 @@ CompileDb ProjectConfig::read_compile_db(std::string_view dir, yyjson_val* root)
             continue;
         }
         // A file compiled twice keeps its first command.
-        db.by_file.try_emplace(relativize(directory, str(yyjson_obj_get(e, "file"))),
+        db.by_file.try_emplace(relativize(directory, from_there(str(yyjson_obj_get(e, "file")))),
                                std::move(dirs));
     }
     return db;

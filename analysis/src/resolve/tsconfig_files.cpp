@@ -1,9 +1,11 @@
 // Which files a tsconfig takes together: its `files`, its `include` without its `exclude`. What one
 // of them declares for all of them (`declare global`) the files of another project do not see.
+// And how they write a path.
 #include "analysis/resolve/project_config.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -138,6 +140,28 @@ bool ProjectConfig::one_project(std::string_view file, std::string_view other) c
         return takes(*project, other);
     }
     return !project_of(other) && package_around(file) == package_around(other);
+}
+
+bool ProjectConfig::takes_whole_paths(std::string_view file) const {
+    std::string_view dir = paths::dirname(file);
+    auto at = tsconfigs_.find(dir);
+    while (at == tsconfigs_.end() && !dir.empty()) {
+        dir = paths::dirname(dir);
+        at = tsconfigs_.find(dir);
+    }
+    std::optional<bool> by_module;
+    for (int depth = 0; depth < kDeepestExtends && at != tsconfigs_.end(); ++depth) {
+        const auto& said = at->second;
+        if (said.whole_paths) {
+            return *said.whole_paths;
+        }
+        by_module = by_module ? by_module : said.whole_by_module;
+        if (said.extends.empty()) {
+            break;
+        }
+        at = tsconfigs_.find(paths::dirname(said.extends));
+    }
+    return by_module.value_or(false);
 }
 
 } // namespace ulsp::analysis::resolve

@@ -476,7 +476,8 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
             });
         }
         if (out.targets.empty() && dirs.empty() && !system_header(r.spec)) {
-            if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
+            const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files);
+            if (only && !(r.angled && files.path(*only) == r.importer)) {
                 out.targets.push_back(*only);
             }
         }

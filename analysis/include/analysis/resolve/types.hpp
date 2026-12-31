@@ -90,7 +90,7 @@ struct ImportResolution {
     /// the fully qualified import spec, including nested declarations.
     bool declaring_only = false;
     /// Python: `targets` is what it may name, in one place or another, or a library's
-    /// (PythonLead::sure).
+    /// (PythonLead::sure). Sass: a file and a partial of one name, of which it takes neither.
     bool perhaps = false;
 
     friend bool operator==(const ImportResolution&, const ImportResolution&) = default;

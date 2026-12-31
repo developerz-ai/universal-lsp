@@ -7,6 +7,7 @@
 
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis {
@@ -33,13 +34,16 @@ TEST(SassPartials, AModuleIsFoundInItsPartial) {
         << found;
 }
 
-TEST(SassPartials, AFileOfTheNameItselfIsBefore) {
-    const auto found = edges({{"main.scss", "@use \"colors\";\n"},
-                              {"colors.scss", "$red: red;\n"},
-                              {"_colors.scss", "$red: blue;\n"}});
-    EXPECT_NE(found.find("main.scss -imports[resolved]-> colors.scss\n"), std::string::npos)
-        << found;
-    EXPECT_EQ(found.find("-> _colors.scss"), std::string::npos) << found;
+// "It's not clear which file to import", says Sass, and takes neither.
+TEST(SassPartials, OfAFileAndAPartialOfItsNameNoneIsProven) {
+    for (const auto& [file, partial] : {std::pair{"colors.scss", "_colors.scss"},
+                                        std::pair{"colors/index.scss", "colors/_index.scss"}}) {
+        const Files sheets{{"main.scss", "@use \"colors\";\n"},
+                           {file, "$red: red;\n"},
+                           {partial, "$red: blue;\n"}};
+        const auto found = edges(sheets);
+        EXPECT_EQ(found.find("main.scss -imports["), std::string::npos) << found;
+    }
 }
 
 // Sass looks in a directory of the name last, and there for a partial or a file as well.
@@ -367,8 +371,9 @@ TEST_F(ImportFilesTest, OfAPackageAreFoundThoughItsExportsCloseThem) {
 Paths included(const resolve::ProjectConfig& project, std::string_view importer,
                std::string_view spec, bool angled) {
     resolve::ImportFiles files(parse::LanguageRegistry::builtin(), project);
-    for (const char* path : {"inc/till.h", "src/till.h", "src/lamp.h", "src/math.h", "time.h",
-                             "include/time.h", "include/desk.h", "src/glib.h", "lib/shop/oven.h"}) {
+    for (const char* path :
+         {"inc/till.h", "src/till.h", "src/lamp.h", "src/math.h", "time.h", "include/time.h",
+          "include/desk.h", "src/glib.h", "lib/shop/oven.h", "lib/shop/bell.h"}) {
         files.add(path);
     }
     const extract::FileFacts none;
@@ -389,6 +394,8 @@ TEST_F(ImportFilesTest, OfAnAngledIncludeAreThoseThatACompilerFinds) {
     EXPECT_EQ(included(project_, "src/b.c", "math.h", false), Paths{"src/math.h"});
     EXPECT_EQ(included(project_, "src/b.c", "time.h", true), Paths{"include/time.h"});
     EXPECT_EQ(included(project_, "src/glib.h", "glib.h", true), Paths{}) << "never itself";
+    EXPECT_EQ(included(project_, "lib/shop/bell.h", "shop/bell.h", true), Paths{}) << "nor so";
+    EXPECT_EQ(included(project_, "src/b.c", "shop/bell.h", true), Paths{"lib/shop/bell.h"});
 }
 
 // A compile command says every directory that is looked in, and what they have not is of a place

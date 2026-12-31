@@ -25,10 +25,11 @@ const TSLanguage* python() {
     return test::language("python").ts_language();
 }
 
-/// How many of the names assigned in `text` are what `#match?` asks for.
-std::size_t matching(std::string_view regex, std::string_view text) {
+/// How many of the names assigned in `text` are what `asks` asks for, `#match?` or its opposite.
+std::size_t matching(std::string_view regex, std::string_view text,
+                     const std::string& asks = "#match?") {
     const CompiledQuery query(python(),
-                              "((assignment left: (identifier) @name) (#match? @name \"" +
+                              "((assignment left: (identifier) @name) (" + asks + " @name \"" +
                                   std::string(regex) + "\"))",
                               "test query");
     const auto tree = parse::parse(
@@ -81,6 +82,17 @@ TEST(TextRegex, LooksBackInAShortText) {
         EXPECT_EQ(matching(R"(^([a-z])\\1*$)", std::string(kLong, 'a') + " = 1\n"), 0U);
         EXPECT_EQ(matching(R"(^a\\\\?1?a$)", "aa = 1\n"), 1U) << "a backslash, and then a one";
     });
+}
+
+// Nor is a long one taken for what the pattern is not: a query that asks for either has none.
+TEST(TextRegex, SaysNothingOfALongTextThatItWouldHaveToLookBackIn) {
+    const std::string asks = "#not-match?";
+    const auto one = R"(^([a-z])\\1*$)";
+    EXPECT_EQ(matching(one, "aab = 1\n", asks), 1U);
+    EXPECT_EQ(matching(one, std::string(256, 'a') + " = 1\n", asks), 0U);
+    EXPECT_EQ(matching(one, std::string(257, 'a') + " = 1\n", asks), 0U);
+    EXPECT_EQ(matching(one, std::string(256, 'a') + "b = 1\n", asks), 0U);
+    EXPECT_EQ(matching("^a+$", std::string(257, 'a') + "b = 1\n", asks), 1U) << "it looks not back";
 }
 
 // Whoever wrote it is told which pattern of which query it is.

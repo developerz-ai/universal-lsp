@@ -133,6 +133,13 @@ TEST(Signatures, TypeScriptTellsWhatEachOfSeveralAccepts) {
          "c1;c;"},
         {"declare function f(cb: (...a: any[]) => void): void;\ndeclare function f(a: null): void;",
          "c99;u;"},
+        // A tuple says how many it is, another name for one does not.
+        {"declare function f(cb: (...a: []) => void): void;\n"
+         "declare function f(cb: (a: Row, ...b: readonly [n: number, s?: string]) => void): void;",
+         "c0;c3;"},
+        {"declare function f(cb: (...a: [Row, ...Row[]]) => void): void;\n"
+         "declare function f(cb: (...a: Parameters<G>) => void): void;",
+         "c99;c;"},
         {"declare function f(...a: string[]): void;\ndeclare function f(...a: [Row]): void;",
          "...s;...?;"},
         {"declare function f<T>(a: T): void;\ndeclare function f<T>(a: T, b: T): void;", "*;.,.;"},

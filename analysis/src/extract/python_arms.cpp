@@ -127,9 +127,8 @@ std::string PythonArms::words(std::span<const TopBinding> all, std::span<const s
             }
         }
         if (!where.empty()) {
-            const auto above = std::ranges::count_if(
-                all, [&](const TopBinding& each) { return each.end <= from[i]; });
-            read.insert(where + ' ' + std::to_string(above) + by[i]);
+            const auto below = std::ranges::upper_bound(all, from[i], {}, &TopBinding::end);
+            read.insert(where + ' ' + std::to_string(below - all.begin()) + by[i]);
         }
     }
     for (const auto& each : read) {

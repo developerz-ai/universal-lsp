@@ -7,6 +7,7 @@
 #include "def_attributes.hpp"
 #include "import_scopes.hpp"
 #include "interner.hpp"
+#include "lua_handed.hpp"
 #include "rust_attributes.hpp"
 #include "scala_imports.hpp"
 
@@ -117,7 +118,11 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
         around = parse::parent_of(around);
     }
     const bool top = parse::type_of(around) == "program" || parse::type_of(around) == "chunk";
+    const bool lua = parse::type_of(statement) == "return_statement";
     for (auto k = first; top && k < im.bound_names.size(); ++k) {
+        if (lua && !returns_declared(around, f.str(im.exported_names[k]), source_)) {
+            continue;
+        }
         f.namespace_aliases.edit().name.push_back(im.bound_names[k]);
         f.namespace_aliases.edit().target.push_back(im.exported_names[k]);
         f.namespace_aliases.edit().statement.push_back(at);

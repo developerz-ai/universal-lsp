@@ -69,6 +69,16 @@ TEST(SkipPolicy, ALongTextOnLinesOfItsOwnIsParsed) {
     EXPECT_EQ(classify("const char* shader =\n" + repeated(words, 8) + ";\n"), SkipReason::none);
 }
 
+// The braces around the rows of a table end no statement.
+TEST(SkipPolicy, ATableOfNumbersWithoutSpacesIsParsed) {
+    const std::string rows = repeated("{1,2},", 80) + "\n";
+    EXPECT_EQ(classify("const int pairs[][2] = {\n" + repeated(rows, 40) + "};\n"),
+              SkipReason::none);
+    EXPECT_EQ(classify("const int one = 1;\nconst int two = 2;\nconst int pairs[][2] = {\n" +
+                       repeated(rows, 40) + "};\n"),
+              SkipReason::none);
+}
+
 // A minifier may end its lines at 500 bytes.
 TEST(SkipPolicy, ABundleOnLinesOfOneLengthIsMinified) {
     EXPECT_EQ(classify(repeated(packed(12) + "\n", 10)), SkipReason::minified);
@@ -86,7 +96,9 @@ TEST(SkipPolicy, TheTextOfACommentIsNoPackedCode) {
     const std::string source = "const a = 1;\nconst b = 2;\nconst c = 3;\n";
     const std::string marks = repeated(";", 500);
     EXPECT_EQ(classify(source + repeated("//" + marks + "\n", 40)), SkipReason::none);
+    EXPECT_EQ(classify(source + repeated("// */" + marks + "\n", 40)), SkipReason::none);
     EXPECT_EQ(classify(source + "/*\n" + repeated(marks + "\n", 40) + "*/\n"), SkipReason::none);
+    EXPECT_EQ(classify(source + repeated("/* a */ /*" + marks + "*/\n", 40)), SkipReason::none);
     EXPECT_EQ(classify(source + repeated("/* app */" + packed(60) + "\n", 20)),
               SkipReason::minified);
 }

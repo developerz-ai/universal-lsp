@@ -123,6 +123,13 @@ INSTANTIATE_TEST_SUITE_P(
         on_self("a second block has its label", kOfFile,
                 "func open(then: () -> Void, failed: () -> Void) {}", "open { } failed: { }", kOwn,
                 "certain"),
+        on_self("a second block where a number is taken",
+                "func open(then: () -> Void, failed: () -> Void) {}",
+                "func open(then: () -> Void, failed: Int) {}", "open { } failed: { }", kInherited,
+                "certain"),
+        on_self("which does not take it", "func open(then: () -> Void, failed: () -> Void) {}",
+                "func open(then: () -> Void, failed: Int) {}", "open { } failed: { }", kOwn,
+                "none"),
         on_self("named with its labels, not called", kOfFile, "func open(_ n: Int) {}",
                 "let f = self.open(file:)", kInherited, "certain"),
         on_self("a label in quotes", "func open(`in` s: String) {}", kOfUrl, "open(in: s)",
@@ -230,6 +237,31 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(of_class("on the class", "Big.open(1)", "Big.open", "certain"),
                       of_class("no instance's", "Big.open(1)", "Till.open", "none"),
                       of_class("the method of a value", "Till.open(b)", "Till.open", "certain")));
+
+/// `Till.open(s)`, whose `open` is `first` or, in an extension, `second`.
+EdgeCase of_type(const char* what, const std::string& first, const std::string& second,
+                 const std::string& to, const char* expected, const std::string& call = "open(s)") {
+    return {what,
+            {{"Package.swift", kManifest},
+             {"Sources/Shop/a.swift",
+              "class Till { " + first + " }\nfunc run(s: String, t: Till) { Till." + call + " }\n"},
+             {"Sources/Shop/b.swift", "extension Till { " + second + " }\n"}},
+            "Sources/Shop/a.swift:run",
+            "Sources/Shop/" + to + ".swift:Till.open",
+            expected};
+}
+
+// The method of a value, `Till.open(t)`, takes nothing yet: its labels are for the next call.
+INSTANTIATE_TEST_SUITE_P(
+    OfTheTypeWithAVariable, SwiftLabels,
+    ::testing::Values(of_type("the one without a label", "static func open(_ path: String) {}",
+                              "static func open(file: String) {}", "a", "certain"),
+                      of_type("not the one with one", "static func open(_ path: String) {}",
+                              "static func open(file: String) {}", "b", "none"),
+                      of_type("wherever it stands", "static func open(file: String) {}",
+                              "static func open(_ path: String) {}", "b", "certain"),
+                      of_type("the method of a value", "func open(file: String) {}",
+                              "static func open(url: String) {}", "a", "certain", "open(t)")));
 
 /// `self.open(n)` of a list, in a type whose own `open` takes `own` and that has a protocol's too.
 EdgeCase asked(const char* what, const std::string& own, const std::string& to,

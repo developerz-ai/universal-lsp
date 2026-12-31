@@ -239,10 +239,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     hide_untyped_locals(f, intern, rows);
     own_attributes(f, intern, rows);
     drop_local_writes(f, rows);
+    add_imports(f, intern);
     if ((f.language == "lua" || f.language == "luau") && !rows.def_nodes.empty()) {
         mark_handed(f, ts_tree_root_node(rows.def_nodes.front().tree), source_);
     }
-    add_imports(f, intern);
 
     add_tests(f, intern, rows);
     std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });

@@ -48,40 +48,48 @@ bool spaced(std::string_view line) {
     return static_cast<std::size_t>(blanks) * 12 > line.size();
 }
 
-/// Code without the spaces: a string or a table of data has no brackets, and what is typed has
-/// spaces.
+/// Code without the spaces: a string has no brackets, a table of data (`{1,2},{3,4}`) none but
+/// those around its rows, and what is typed has spaces.
 bool packed(std::string_view line) {
-    const auto marks = std::ranges::count_if(
-        line, [](char c) { return c == '(' || c == ')' || c == '{' || c == '}' || c == ';'; });
-    return static_cast<std::size_t>(marks) * 25 >= line.size() && !spaced(line);
+    const auto statements = static_cast<std::size_t>(
+        std::ranges::count_if(line, [](char c) { return c == '(' || c == ')' || c == ';'; }));
+    const auto braces = static_cast<std::size_t>(
+        std::ranges::count_if(line, [](char c) { return c == '{' || c == '}'; }));
+    return statements * 200 >= line.size() && (statements + braces) * 25 >= line.size() &&
+           !spaced(line);
 }
 
-/// Says of each line whether it is in a comment, of the many languages that write them so.
+/// Takes the comments from the start of each line, of the many languages that write them so.
 class Comments {
 public:
-    bool has(std::string_view line) {
-        const auto begin = line.find_first_not_of(" \t\r");
-        if (begin == std::string_view::npos) {
-            return open_;
+    /// `line`, or what stands behind the comment that it begins in or with: a licence may stand
+    /// before a bundle.
+    std::string_view past(std::string_view line) {
+        auto rest = line;
+        while (true) {
+            if (!open_) {
+                const auto text =
+                    rest.substr(std::min(rest.find_first_not_of(" \t\r"), rest.size()));
+                if (text.starts_with("//")) {
+                    return {};
+                }
+                if (!text.starts_with("/*")) {
+                    return rest;
+                }
+                rest = text.substr(2);
+            }
+            const auto end = rest.find("*/");
+            open_ = end == std::string_view::npos;
+            if (open_) {
+                return {};
+            }
+            rest.remove_prefix(end + 2);
         }
-        const auto text = line.substr(begin);
-        if (!open_ && !text.starts_with("/*")) {
-            return text.starts_with("//");
-        }
-        open_ = text.find("*/") == std::string_view::npos;
-        return true;
     }
 
 private:
     bool open_ = false;
 };
-
-/// What `line`, which begins in or with a comment, has behind it: a licence may stand before a
-/// bundle.
-std::string_view past_comment(std::string_view line) {
-    const auto end = line.find("*/");
-    return end == std::string_view::npos ? std::string_view{} : line.substr(end + 2);
-}
 
 /// What a program wrote on few lines, for no one to read. By the text alone: facts are kept by it,
 /// and a bundle is as often called `app.js` as `app.min.js`. Of 985 files that were taken for one
@@ -98,12 +106,11 @@ bool minified(std::string_view bytes) {
     Comments comments;
     each_line(bytes, [&](std::string_view line) {
         longest = std::max(longest, line.size());
+        const auto code = comments.past(line);
         if (line.size() > long_line) {
-            const auto code = comments.has(line) ? past_comment(line) : line;
             packed_bytes += packed(code) ? code.size() : 0;
             typed += line.size() <= longest_typed && spaced(line) ? 1U : 0U;
-        } else if (!comments.has(line) &&
-                   line.find_first_not_of(" \t\r") != std::string_view::npos) {
+        } else if (code.find_first_not_of(" \t\r") != std::string_view::npos) {
             ++typed;
         }
     });

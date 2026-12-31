@@ -159,6 +159,12 @@ TEST(ElixirOverrides, WhatAProtocolAsksFor) {
          "Shop.Size.List.of>Shop.Size.of"},
         {"for several", by("defimpl Shop.Size, for: [List, Map] do\n  def name(_), do: :n\nend\n"),
          "Shop.Size.List.name>Shop.Size.name Shop.Size.Map.name>Shop.Size.name"},
+        {"on a line of its own",
+         by("defimpl Shop.Size,\n  for:\n    List do\n  def of(x), do: length(x)\nend\n"),
+         "Shop.Size.List.of>Shop.Size.of"},
+        {"each of several there",
+         by("defimpl Shop.Size,\n  for:\n    [List] do\n  def name(_), do: :n\nend\n"),
+         "Shop.Size.List.name>Shop.Size.name"},
         {"in the type's module, by an alias",
          by("defmodule Box do\n  alias Shop.Size\n  defimpl Size do\n"
             "    def name(_), do: :box\n    def help(x), do: x\n    defp of(x), do: x\n"

@@ -318,6 +318,8 @@ TEST(CReceivers, ANameThatTheFunctionBindsIsNoVariableOfTheFile) {
           "void) { struct far a, *it = get(); return it->unit->port; }",
           "void) { typeof(get()) it = get(); return it->port; }",
           "void) { static struct far *it; it->port = 1; return 0; }",
+          "void) { auto it = get(); return it->port; }",
+          "void) { auto it = get(); return it->unit->port; }",
           "void) { for (struct far *it = get(); it; it = it->next) { use(it->port); } }",
           "int a) { if (a) { struct far *it = get(); use(it->port); } return 0; }",
           "void) { use(it); { void *it; it->port = 1; } return 0; }",
@@ -334,9 +336,7 @@ TEST(CReceivers, ANameThatTheFunctionBindsIsNoVariableOfTheFile) {
                 "main.port"),
         both);
     EXPECT_EQ(with_it("void) { it.unit->port = 1; }", "unit.port"), both);
-    // Known limits, both wrong: the grammar reads C23's `auto it` as a type `it`, and what a macro
-    // declares is no variable of the function.
-    EXPECT_EQ(with_it("void) { auto it = get(); return it->port; }", "main.port"), both);
+    // Known limit, and wrong: what a macro declares is no variable of the function.
     EXPECT_EQ(with_it("void) { EACH(it, get()) { use(it->port); } }", "main.port"), both);
 }
 

@@ -83,6 +83,13 @@ Takes labelled(std::string_view parameters, std::string_view defaults = {}) {
     return out;
 }
 
+/// Whether `Till.open(till)` gives the method `def` of that till, and no argument to it.
+bool of_an_instance(const FileRecord& there, std::uint32_t def) {
+    const auto& defs = there.surface().defs;
+    return defs.kind[def] == extract::DefKind::method && !there.is_static(def) &&
+           there.surface().str(defs.name[def]) != "init";
+}
+
 /// What a call writes: `labels` before the arguments between its parentheses, `blocks` before those
 /// behind them. `exact`: it names the method, and leaves nothing out.
 struct Written {
@@ -127,6 +134,12 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
     if (parameters.empty() || labels.empty() || parameters.find(":repeat ") != parameters.npos) {
         return true; // not told, no function, or of as many as its type parameters stand for
     }
+    if (labels.starts_with('?')) {
+        if (of_an_instance(there, def)) {
+            return true;
+        }
+        labels.remove_prefix(1);
+    }
     const auto said = there.surface().called_with(def);
     const auto takes =
         labelled(parameters, said.substr(std::min(parameters.size() + 1, said.size())));
@@ -150,7 +163,7 @@ bool labels_fit(const FileRecord& there, std::uint32_t def, std::string_view lab
             return each.label == call.labels[next];
         }
         const auto label = call.blocks[next - call.labels.size()];
-        return label == "_" ? !each.value : each.label == label; // the first one has none
+        return !each.value && (label == "_" || each.label == label); // the first one has none
     };
     // Whether the parameters from `at` on take what is given from `next` on, and need no more. The
     // first that may take a block is not always the one: a later one may need it.

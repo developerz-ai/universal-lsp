@@ -259,6 +259,13 @@ inline TSNode declared_name(TSNode declarator) {
     return type_of(declared) == "structured_binding_declarator" ? TSNode{} : declared;
 }
 
+/// `it` of C23's `auto it = get();`, which the grammar reads as a variable without a name of a type
+/// `it`; else `name`.
+inline TSNode c_declared(TSNode name, TSNode type) {
+    const bool missing = ts_node_start_byte(name) == ts_node_end_byte(name);
+    return missing && type_of(type) == "type_identifier" ? type : name;
+}
+
 /// Calls `fn(name)` for each variable `declarator` declares.
 template <class Fn>
 void declared_variables(TSNode declarator, Fn&& fn) {

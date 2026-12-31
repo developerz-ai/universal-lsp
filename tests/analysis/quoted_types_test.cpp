@@ -89,6 +89,7 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "x: Annotated[int, \"Till\", \"Till\"]\n",
              "from typing import Literal as L\nx: L[\"Till\", \"Till\"]\n",
              "from typing import Literal as L\nx: 'L[\"Till\"] | None'\n",
+             "def f():\n    from typing import Literal as L\n    x: L[\"Till\"]\n",
              "from typing import (\n    Any,\n    Annotated as Said,\n    Literal \\\n  as L,\n)\n"
              "x: Said[int, \"Till\"]\ny: L[\"Till\"]\n",
              "x: \"a Till\"\n",
@@ -102,6 +103,18 @@ TEST(QuotedTypes, AreNoOtherStrings) {
              "type D = \"Till\"\n",
          }) {
         EXPECT_EQ(named(text).find("Till"), std::string::npos) << text;
+    }
+}
+
+/// Only an import gives it the name, and only where that is known.
+TEST(QuotedTypes, AreInWhatNoImportCallsALiteral) {
+    for (const std::string_view text : {
+             "# Literal as L\nL = list\nx: L[\"Till\"]\n",
+             "\"\"\"\nfrom typing import Literal as L\n\"\"\"\nx: L[\"Till\"]\n",
+             "# Annotated as L\nclass L[T, U]: ...\nx: L[int, \"Till\"]\n",
+             "def f():\n    from typing import Literal as L\nx: L[\"Till\"]\n",
+         }) {
+        EXPECT_NE(named(text).find("Till"), std::string::npos) << text;
     }
 }
 

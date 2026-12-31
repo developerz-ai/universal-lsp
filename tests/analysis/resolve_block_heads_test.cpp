@@ -123,6 +123,12 @@ INSTANTIATE_TEST_SUITE_P(
                  "b.ex",
                  "a.ex:Till",
                  "certain"},
+        EdgeCase{"on a line of its own",
+                 {{"a.ex", "defmodule Till do\n  defstruct [:sum]\nend\n"},
+                  {"b.ex", "defimpl Shop,\n  for:\n    Till do\n  def open(x), do: x\nend\n"}},
+                 "b.ex",
+                 "a.ex:Till",
+                 "certain"},
         EdgeCase{"one of several",
                  {{"a.ex", "defmodule Till do\n  defstruct [:sum]\nend\n"
                            "defimpl Shop, for: [Integer, Till] do\n  def open(x), do: x\nend\n"}},

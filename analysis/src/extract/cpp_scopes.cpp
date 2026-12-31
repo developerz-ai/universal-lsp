@@ -386,7 +386,9 @@ void Walk::declare(TSNode node, std::uint32_t at) {
                 one.type += one.type.empty() ? "" : " each";
             }
             bool variable = false;
-            declared_variables(declarator, [&](TSNode name) {
+            declared_variables(declarator, [&](TSNode by) {
+                const bool local = c_ && scopes_.back().kind == CppScope::block;
+                const auto name = local ? c_declared(by, type_node) : by;
                 const bool whole = ts_node_eq(name, one.name) && !one.function;
                 hide(name, at == kNone ? ts_node_end_byte(name) : at, type,
                      whole ? one.type : std::string{}, one.at);

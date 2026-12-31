@@ -190,13 +190,13 @@
 
 ; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type,
 ; wherever the defimpl sits (absolute, not under an enclosing defmodule). It answers for
-; the protocol's f.
+; the protocol's f. A key has the blank or the end of the line behind it in its text.
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
   (arguments
     . (alias) @qualifier.absolute @receiver.interface
     (keywords
-      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier.absolute)))
+      (pair key: (keyword) @_f (#match? @_f "^for:") value: (alias) @qualifier.absolute)))
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")
@@ -212,7 +212,7 @@
   (arguments
     . (alias) @qualifier.absolute @receiver.interface
     (keywords
-      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list) @qualifier.targets)))
+      (pair key: (keyword) @_f (#match? @_f "^for:") value: (list) @qualifier.targets)))
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")
@@ -298,7 +298,7 @@
   (arguments
     (keywords
       (pair
-        key: (keyword) @_f (#eq? @_f "for: ")
+        key: (keyword) @_f (#match? @_f "^for:")
         value: [(alias) @name (list (alias) @name)])))) @reference.type
 ; The module a function is called of: `Till.open(1)`, `Desk.Till.open(1)`, `&Till.open/1`.
 (call target: (dot left: (alias) @name right: (identifier))) @reference.read

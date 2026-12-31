@@ -39,7 +39,7 @@ bool text_test(const Predicate& p, std::string_view text) {
     case PredicateOp::match:
         return matches(p, text);
     case PredicateOp::not_match:
-        return !matches(p, text);
+        return !matches(p, text) && (!p.regex || p.regex->tells(text));
     default:
         return true;
     }

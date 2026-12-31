@@ -132,7 +132,7 @@ std::string dump(const FileFacts& f, std::string_view source) {
         }
         const auto row = static_cast<std::uint32_t>(i);
         out += heads_own_block(f.refs, row) ? " own_block" : "";
-        const auto passed = f.refs.passed(row);
+        const auto passed = counts_types(f.language) ? std::nullopt : f.refs.passed(row);
         out += passed ? " passes=" + std::to_string(*passed) : "";
         const bool call = f.refs.context[i] == RefContext::call;
         const auto mixin = call ? Mixin::none : f.refs.mixed(row);

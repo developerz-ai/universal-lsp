@@ -67,14 +67,15 @@ std::regex compile_short(std::string_view pattern, const std::string& what) {
 } // namespace
 
 TextRegex::TextRegex(std::string_view pattern, const std::string& what)
-    : pattern_(pattern), short_(compile_short(pattern, what)), long_(std::make_unique<Looping>()) {}
+    : pattern_(pattern), looks_back_(looks_back(pattern)), short_(compile_short(pattern, what)),
+      long_(std::make_unique<Looping>()) {}
 
 const std::regex& TextRegex::of(std::string_view text) const {
     if (text.size() <= kShort) {
         return short_;
     }
     long_->once.call([&] {
-        long_->regex = compile(looks_back(pattern_) ? kNothing : std::string_view(pattern_), kLoop);
+        long_->regex = compile(looks_back_ ? kNothing : std::string_view(pattern_), kLoop);
     });
     return long_->regex;
 }

@@ -146,6 +146,15 @@ INSTANTIATE_TEST_SUITE_P(
                           "export declare function find(at: (n: number) => string): Desk;\n"
                           "export declare function find(at: (n: number) => number): Row;",
                           "find((n) => 1).run();", "Desk", "candidate"),
+                      far("one that takes none does not have what is called with one",
+                          "export declare function find(at: (...n: []) => void): Desk;\n"
+                          "export declare function find(at: (n: number) => void): Row;",
+                          "find((n) => {}).run();"),
+                      far("nor is it known of one that says elsewhere how many it has",
+                          "export declare function find(at: (...n: Parameters<Till>) => void): "
+                          "Desk;\n"
+                          "export declare function find(at: (n: number) => void): Row;",
+                          "find((n) => {}).run();", "Row", "candidate"),
                       far("no number is `1n`",
                           "export declare function find(at: 1n): Desk;\n"
                           "export declare function find(at: number): Row;",

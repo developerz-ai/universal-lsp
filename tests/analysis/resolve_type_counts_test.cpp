@@ -121,14 +121,16 @@ TEST(TypeCounts, AreToldByTheTypesOfTheParametersAlone) {
     const Lines guess{"?Pipe.cs:Ext.Till"};
     for (const auto* head : {"<T>(int T)", "<T, U>(T U)", "<T>(object a, string label = \"T\")",
                              "<T>(object a = default(T))", "<T>(int a /* a T */)", "<T>(Shop.T a)",
-                             "<T>(global::T a)", "<T>((int T, int U) a)"}) {
+                             "<T>(global::T a)", "<T>((int T, int U) a)", "<T>(Shop.T<int> a)",
+                             "<T>(T<int> a)", "<T>(T::Row a)", "<T>(T.Row a)"}) {
         EXPECT_EQ(meant(till(head), "Ext.Till(1);"), guess) << head;
     }
     EXPECT_EQ(meant(till("<T>(string label = \"T\")"), "Ext.Till();"), guess);
     const Lines certain{"Pipe.cs:Ext.Till"};
     for (const auto* head : {"<T>(T a)", "<T>(T? a)", "<T>(params T[] all)", "<T>(Shop.Box<T> a)",
-                             "<T>((T One, int) a)", "<T, U>(Func<T, U> a)",
-                             "<T, U>(in T a, params U[] all)", "<T>(@T a)", "<@T>(List<T> a)"}) {
+                             "<T>(Shop.Box<T>.Row a)", "<T>(shop::Box<T> a)", "<T>((T One, int) a)",
+                             "<T, U>(Func<T, U> a)", "<T, U>(in T a, params U[] all)", "<T>(@T a)",
+                             "<@T>(List<T> a)"}) {
         EXPECT_EQ(meant(till(head), "Ext.Till(1);"), certain) << head;
     }
 }

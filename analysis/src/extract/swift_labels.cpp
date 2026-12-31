@@ -20,8 +20,8 @@ namespace {
 using parse::field;
 using parse::type_of;
 
-/// `Till.open(till)` is the method of that till, and gives it nothing yet.
-bool of_an_instance(TSNode call, TSNode list, std::string_view source) {
+/// `Till.open(till)` may be the method of that till, and gives it nothing yet.
+bool may_be_of_an_instance(TSNode call, TSNode list, std::string_view source) {
     const auto only = ts_node_named_child(list, 0);
     return std::isupper(static_cast<unsigned char>(source[ts_node_start_byte(call)])) != 0 &&
            ts_node_named_child_count(list) == 1 && ts_node_is_null(field(only, "name")) &&
@@ -128,13 +128,14 @@ std::string labels_of(TSNode name, std::string_view source) {
     add_blocks(blocks, blocks_of(call, suffix), source);
     std::string out = "(";
     bool names = false;
+    bool unbound = false;
     if (const auto list = child_of_type(suffix, "value_arguments"); !ts_node_is_null(list)) {
-        if (!add_list(out, list, source, names) ||
-            (!names && blocks.empty() && of_an_instance(call, list, source))) {
+        if (!add_list(out, list, source, names)) {
             return {};
         }
+        unbound = !names && blocks.empty() && may_be_of_an_instance(call, list, source);
     }
-    return (names ? "=" : "") + out + ")" + blocks;
+    return (names ? "=" : unbound ? "?" : "") + out + ")" + blocks;
 }
 
 } // namespace

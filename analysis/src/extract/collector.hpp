@@ -267,7 +267,7 @@ private:
     void part_imports();
     /// `export { make as open };`, a statement of ECMAScript that names no other module.
     static bool exports_own(TSNode statement);
-    static void exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first);
+    void exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first);
 
     struct RawDef {
         const ExtractionRules* rules;

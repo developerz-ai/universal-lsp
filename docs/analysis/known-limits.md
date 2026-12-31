@@ -642,7 +642,7 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
   the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
   which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
-  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 126 is
+  `fun load/2` and `-export([load/2])` are no uses. A call that passes more than 254 is
   a guess as well. Pinned: `FunctionArity`.
 - **Elixir: what a rename of a function still asks about.** Its clauses, `@spec` and delegates go
   along; a bare `open(1)` below `import Till` is a candidate, as is a clause under an `if` of the
@@ -657,10 +657,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `return d`, `return setmetatable(d, ..)` and `return require("real")` say whose functions
   `data.go()` means after `local data = require 'a'`. Of a module that returns anything else
   (`return make(d)`, one of two in an `if`) or nothing, each function of a table is a guess, that of the
-  table called as the variable is before others. A function or a value of no table is certain where
-  its file puts it into one under its own name (`return { go = go }`, `d.go = go`), or is a global of
-  a file that sets `_ENV` by a statement of its own, in no function or `do`, or calls `module(...)`;
-  whether that table is the one returned is no fact.
+  table called as the variable is before others. So is it of a module that gives the variable it
+  returns a second value (`d = make(d)`, not `d = setmetatable(d, ..)` or `d = d or {}`). A function
+  or a value of no table is certain where its file puts it under its own name into the table that it
+  returns (`return { go = go }`, `d.go = go`), or is a global of a file whose `_ENV` that is, by a
+  statement of its own, in no function or `do`, or that calls `module(...)` and returns nothing.
   Any other is a guess, and so is one given among several (`d.go, d.stop = go, stop`). All 213 such
   uses in neovim and 1,959 in nmap's library are of the certain two. What an `if` of the file returns
   before its end is not read: after `if x then return a end` and `return b`, `data.go()` is `b.go`,
@@ -702,8 +703,7 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   a variable that is called as a class and is of another one (`T box;` beside `struct box`): the
   grammar reads `class API Box;` as such a variable, which means the class. Pinned:
   `AVariableDeclaredWithItsClassIsOfIt`, `resolve_cpp_value_names_test.cpp`.
-- **C: a variable that only a macro or C23's `auto` declares is not known.** After
-  `EACH(it, all) { it->port; }` and `auto it = get();`, which the grammar reads as a type `it`, `it` is
+- **C: a variable that only a macro declares is not known.** In `EACH(it, all) { it->port; }` `it` is
   taken for the variable that the file or a header calls so, wrongly, where there is one. Pinned:
   `ANameThatTheFunctionBindsIsNoVariableOfTheFile`, `resolve_c_receivers_test.cpp`.
 - **C: a type of a header that no include finds is the one type of the workspace that is called so**,
@@ -1102,8 +1102,7 @@ just read by index. Then:
   `bound="Till"` and `Kind: TypeAlias = "Till | None"` name nothing for it, nor does an annotation
   whose text has an escape or a prefix, or is written in two strings. What stands in `Literal[..]` is a
   value, also where an import gives that another name (`Literal as L`); by `L = typing.Literal` it is
-  read as a type. The other name is looked for in the text of the file: a comment that has `Literal as
-  L` makes an `L` of another import one too. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
+  read as a type. Pinned: `QuotedTypes`, `PythonQuoted`, `EngineMcpQuotedRename`.
 - **Python: an import of a module that is not there is a library's where nothing here is called as its
   first name is.** `from app.till import alpha`, with an `app` that the file finds, is a use that is
   told with `alpha`, for `till.py` was moved. `from till import alpha` is not, once no file and no

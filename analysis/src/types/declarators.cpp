@@ -1,6 +1,7 @@
 // C declarators: the name a declaration declares sits inside `*`, `[]`, `()`
 // and parentheses, each changing the type the declaration gives it. Read from
 // the outside in, as C means them: `int *a[3]` is an array of pointers to int.
+#include "analysis/parse/node_parts.hpp"
 #include "generator.hpp"
 
 namespace ulsp::analysis::types::detail {
@@ -66,6 +67,16 @@ void Generator::declarations(TSNode n, const NodeRule& r, int depth) {
     for (const auto d : fields(n, r.name)) {
         const auto got = declared(d, base);
         const auto* nr = ts_node_is_null(got.name) ? nullptr : rule(got.name);
+        if (nr != nullptr && text(got.name).empty() && scopes_.size() > 1 &&
+            parse::type_of(note) == "type_identifier") {
+            // C23's `auto it = get();`, which the grammar reads as one of a type `it`.
+            const auto held = ts_node_is_null(got.value) ? kNoId : expr(got.value, depth + 1);
+            declare(text(note), {.type = held == kNoId ? store_.unknown() : held,
+                                 .annotated = false,
+                                 .scheme = std::nullopt,
+                                 .arity = kNoId});
+            continue;
+        }
         if (nr == nullptr || nr->role != Role::identifier) {
             (void)expr(got.value, depth + 1);
             continue; // `int (*)(void)`: no name

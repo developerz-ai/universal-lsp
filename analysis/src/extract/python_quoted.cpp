@@ -64,6 +64,7 @@ bool may_begin(Text source, std::uint32_t at) {
 
 std::span<const TSNode> PythonQuoted::read(TSNode root) {
     types_.clear();
+    read_.enter(root);
     const auto text = source_.substr(0, ts_node_end_byte(root));
     const auto quote = [&](std::size_t from) {
         return static_cast<std::uint32_t>(std::min(text.find_first_of(kQuotes, from), text.size()));

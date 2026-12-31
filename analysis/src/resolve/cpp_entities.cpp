@@ -246,6 +246,38 @@ public:
             }
             found.push_back({e.ref, ws.file_local(e), *row});
         }
+        // `static void setup();` in a header, and `void setup(int n) {}` in the file of C that
+        // includes it: what is defined there is static by that (C17, 6.2.2).
+        const auto of_c = [&](const Found& each, std::uint8_t bits) {
+            return !each.row.type && ws.records[each.ref.file].language == "c" &&
+                   (each.row.shape & (shape::body | shape::internal)) == bits;
+        };
+        FlatSet<FileId> headers;
+        for (const auto& each : found) {
+            if (of_c(each, shape::internal) && ws.records[each.ref.file].header) {
+                headers.insert(each.ref.file);
+            }
+        }
+        std::map<FileId, std::vector<const Found*>> bodies; // of each, by who includes it
+        for (const auto& each : found) {
+            if (headers.empty() || !of_c(each, shape::body)) {
+                continue;
+            }
+            for (const auto& import : ws.records[each.ref.file].imports) {
+                for (const auto header : import.targets) {
+                    if (headers.contains(header) &&
+                        (bodies[header].empty() || bodies[header].back() != &each)) {
+                        bodies[header].push_back(&each);
+                    }
+                }
+            }
+        }
+        for (const auto& [header, those] : bodies) {
+            if (those.size() == 1) {
+                defined_in_[header] = those.front()->ref.file;
+                internal_in_.insert(linkage(those.front()->ref, those.front()->row));
+            }
+        }
         for (const auto& [ref, local, row] : found) {
             const bool declared = (row.shape & shape::body) == 0;
             const bool open = left_open(ws, ref, row);
@@ -295,6 +327,9 @@ private:
     static constexpr FileId anywhere = extract::kNone;
 
     Key key(Row row, SymRef ref, bool local) const {
+        if (const auto of = defined_in_.find(ref.file); !row.type && of != defined_in_.end()) {
+            return {of->second, false, row.type, row.parameters};
+        }
         const bool internal = !row.type && internal_in_.contains(linkage(ref, row));
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
@@ -317,6 +352,9 @@ private:
     FlatSet<FileId> open_in_;
     /// What one of its declarations says `static` of: it is that in all of them.
     std::set<std::pair<FileId, extract::CppTypes>> internal_in_;
+    /// The headers of C that declare it `static`, by the one file that includes each and defines
+    /// it.
+    std::map<FileId, FileId> defined_in_;
 };
 
 namespace {

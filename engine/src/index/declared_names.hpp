@@ -37,6 +37,11 @@ public:
     /// Whether the definition at `at` is told apart from the subject by what it is.
     bool apart_at(std::uint32_t at) const;
 
+    /// Where a method of the name begins that is of the same object as the one that begins at `at`,
+    /// `{ load() {}, fetch() {} }`. An object is no definition: in `text`, the file's, no bracket
+    /// is left open between the two.
+    std::optional<std::uint32_t> beside_in_object(std::uint32_t at, std::string_view text) const;
+
     /// Whether the statement around `at` hands the name on, `export { load } from './a'`.
     bool handed_on(std::uint32_t at) const;
     /// Where the first one that does begins.

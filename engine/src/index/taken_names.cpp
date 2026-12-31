@@ -167,13 +167,18 @@ private:
             in.found[*twice] = true; // `export { load } from './a'` beside one of `fetch`
             return;
         }
+        const auto next = std::ranges::upper_bound(in.members, begin, {}, &Span::begin);
+        if (next != in.members.begin() && holds(*std::prev(next), begin)) {
+            if (const auto twin = in.taken.beside_in_object(begin, in.text)) {
+                in.found[*twin] = true;
+            }
+            return; // of a type: taken_beside() tells
+        }
         const auto place = in.syntax.at(begin, begin + length_);
         const bool alone =
             place.kind == NamePlace::Kind::plain || place.kind == NamePlace::Kind::local;
         const bool behind = !place.receiver.empty() && !place.given;
-        const auto next = std::ranges::upper_bound(in.members, begin, {}, &Span::begin);
-        const bool member = next != in.members.begin() && holds(*std::prev(next), begin);
-        if (!alone || behind || member || in.taken.gives(old_name_, begin)) {
+        if (!alone || behind || in.taken.gives(old_name_, begin)) {
             return;
         }
         const auto spoken = place.language == nullptr ? in.language.id() : place.language->id();

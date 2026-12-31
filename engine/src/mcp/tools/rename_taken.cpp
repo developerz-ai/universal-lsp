@@ -37,17 +37,22 @@ NameUse as_use(const indexer::IndexSnapshot& snap, const TakenBeside& taken) {
                                                                 : "")};
 }
 
+/// Takes out of `uses` those on the lines of `others`.
+void drop(std::vector<NameUse>& uses, const std::vector<NameUse>& others) {
+    const auto place = [](const NameUse& use) { return std::pair(use.file, use.line); };
+    std::erase_if(uses, [&](const NameUse& use) {
+        return std::ranges::find(others, place(use), place) != others.end();
+    });
+}
+
 /// Adds those of `more` whose lines are not among `uses`, and puts all in order.
 void add(const indexer::IndexSnapshot& snap, std::vector<NameUse>& uses,
          std::vector<NameUse> more) {
-    const auto place = [&](const NameUse& use) {
-        return std::pair(std::string_view(snap.files()[use.file]->path), use.line);
-    };
-    std::erase_if(more, [&](const NameUse& use) {
-        return std::ranges::find(uses, place(use), place) != uses.end();
-    });
+    drop(more, uses);
     std::ranges::move(more, std::back_inserter(uses));
-    std::ranges::stable_sort(uses, {}, place);
+    std::ranges::stable_sort(uses, {}, [&](const NameUse& use) {
+        return std::pair(std::string_view(snap.files()[use.file]->path), use.line);
+    });
 }
 
 std::string list(const ToolEnv& env, const std::vector<NameUse>& uses, const std::string& title,
@@ -98,6 +103,7 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
     }
     add(snap, found.declared, std::move(hidden));
     add(snap, found.beside, std::move(beside));
+    drop(found.beside, found.declared);
     std::vector<NameUse> meant; // for that is what a line of `keep` by itself says
     std::erase_if(found.declared, [&](const NameUse& use) {
         const bool said = params.keep.names(snap.files()[use.file]->path, use.line + 1);

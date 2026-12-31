@@ -109,6 +109,11 @@ const std::vector<Taken>& cases() {
          {{"a.py", "class Till:\n    def load(self):\n        return 1\n\n"
                    "    def fetch(self):\n        return 2\n"}},
          {"a.py:5  method Till.fetch"}},
+        {"MethodOfTheObjectTypeScript",
+         "a.ts",
+         {{"a.ts", "export const kit = {\n  load() { return 1; },\n  low: [{}],\n"
+                   "  fetch() { return 2; },\n};\n"}},
+         {"a.ts:4  fetch() { return 2; },"}},
         {"MethodAbovePython",
          "a.py",
          {{"a.py", "from b import Base\n\n\nclass Till(Base):\n    def load(self):\n"
@@ -133,6 +138,14 @@ const std::vector<Taken>& cases() {
                         "    int fetch() { return 2; }\n}\n"}},
          {},
          {"Till.java:3  method Till.fetch"}},
+        // An object has no name of its own: whether two methods are of one is read off the
+        // brackets.
+        {"MethodOfAnotherObjectTypeScript",
+         "a.ts",
+         {{"a.ts", "export default {\n  methods: { load() { return 1; } },\n"
+                   "  computed: { fetch() { return 2; } },\n};\n"}},
+         {},
+         {"a.ts:3  method fetch"}},
         {"LocalOfATypeThatNobodyKnowsKotlin",
          "a.kt",
          {{"a.kt", "fun load(): Int = 1\n"},

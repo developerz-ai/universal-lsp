@@ -123,6 +123,27 @@ private:
         return out;
     }
 
+    /// Whether two of one parent are in one scope for certain. An object of a script is no
+    /// definition, and `[{ load() {} }, { fetch() {} }]` are two; nor is a group of examples of
+    /// Ruby.
+    static bool one_scope(const analysis::extract::FileFacts& facts, std::uint32_t a,
+                          std::uint32_t b) {
+        const auto& defs = facts.defs;
+        if (facts.language == "ruby") {
+            const analysis::extract::BlockScopes blocks(facts);
+            return blocks.at(defs.name_range[a].bytes.begin) ==
+                   blocks.at(defs.name_range[b].bytes.begin);
+        }
+        const auto member = [&](std::uint32_t def) {
+            return defs.kind[def] == analysis::extract::DefKind::method ||
+                   defs.kind[def] == analysis::extract::DefKind::field;
+        };
+        const auto around = defs.parent[a];
+        return !member(a) || !member(b) ||
+               (around != analysis::extract::kNone &&
+                analysis::extract::owns_members(defs.kind[around]));
+    }
+
     /// Whether the same code sees both; false where only a program that has both files would.
     std::optional<bool> seen_together(Row row, Row other) const {
         const auto before = [&](Row of) { // `shop.` of `shop.load`
@@ -138,7 +159,7 @@ private:
         if (snap_.row_file(row) == snap_.row_file(other)) {
             return t_.parent[row] == t_.parent[other] &&
                            seen == analysis::extract::seen_within(*two.facts, two.def)
-                       ? std::optional(true)
+                       ? std::optional(one_scope(*one.facts, one.def, two.def))
                        : std::nullopt;
         }
         const auto language = t_.language(row);

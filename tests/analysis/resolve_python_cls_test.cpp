@@ -128,7 +128,11 @@ INSTANTIATE_TEST_SUITE_P(
         declares("on each of several", "    @classmethod\n    def go(cls, all):\n",
                  "        for cls in all:\n            pass\n", "none"),
         declares("on what a static method is given",
-                 "    @staticmethod  # a hook\n    def go(cls):\n", "", "none")));
+                 "    @staticmethod  # a hook\n    def go(cls):\n", "", "none"),
+        declares("or an abstract one", "    @abc.abstractstaticmethod\n    def go(cls):\n", "",
+                 "none"),
+        declares("by a decorator whose name only ends so",
+                 "    @not_staticmethod\n    def go(cls):\n", "", "certain")));
 
 const std::string kStores = "class Store:\n    def open(self):\n        return 1\n\n\n"
                             "class Fake:\n    def open(self):\n        return 2\n";

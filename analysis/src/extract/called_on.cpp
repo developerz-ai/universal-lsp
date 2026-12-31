@@ -26,9 +26,13 @@ bool is_static(TSNode function, std::string_view source) {
         return false;
     }
     for (const TSNode each : parse::named_children(around)) {
+        if (type_of(each) != "decorator") {
+            continue;
+        }
         // `@abc.abstractstaticmethod` as well; a comment behind it is in the decorator.
-        if (type_of(each) == "decorator" &&
-            parse::node_text(ts_node_named_child(each, 0), source).ends_with("staticmethod")) {
+        auto name = parse::node_text(ts_node_named_child(each, 0), source);
+        name = name.substr(name.rfind('.') + 1); // the whole where there is no dot
+        if (name == "staticmethod" || name == "abstractstaticmethod") {
             return true;
         }
     }

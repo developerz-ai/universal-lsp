@@ -99,6 +99,24 @@ TEST_F(LspInSight, OfAnotherTypeIsThatTypesBehindAnArrow) {
     EXPECT_EQ(callers("bay/quay.cpp"), (Places{spot("bay/quay.cpp", "own")}));
 }
 
+// The names of a class of Python are there for its body, and for no function in it: a lambda is
+// one.
+TEST_F(LspInSight, OfAClassBodyALambdaSeesNothing) {
+    create("bay/new.py", "def veer():\n    return 1\n\n\nclass Quay:\n    def veer(self):\n"
+                         "        return 2\n\n    straight = veer\n"
+                         "    late = lambda self: veer()\n");
+    const auto to = [&](int nth) {
+        const auto [path, line, character] = spot("bay/new.py", "veer", nth);
+        return definition(path, line, character);
+    };
+    EXPECT_EQ(to(2), places("bay/new.py", {1}));
+    EXPECT_EQ(to(3), places("bay/new.py", {0}));
+    EXPECT_EQ(renamed(spot("bay/new.py", "veer")), places("bay/new.py", {0, 3}))
+        << refusal(spot("bay/new.py", "veer"));
+    EXPECT_EQ(renamed(spot("bay/new.py", "veer", 1)), places("bay/new.py", {1, 2}))
+        << refusal(spot("bay/new.py", "veer", 1));
+}
+
 TEST_F(LspInSight, OfAnotherTypeIsNotTheOneInSightOfPython) {
     create("bay/new.py", "from bay.two import Two\n\n\nclass Quay:\n    def veer(self):\n"
                          "        return 0\n\n    def turn(self, other: Two):\n"

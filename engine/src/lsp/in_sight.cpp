@@ -2,6 +2,7 @@
 
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/python_names.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "index/place_verdict.hpp"
 #include "lsp/ends.hpp"
@@ -208,13 +209,10 @@ bool takes_receiver(const FileFacts& facts, const Cursor& cursor, std::uint32_t 
          !(lua && !scope_of(facts, def).empty()))) {
         return false;
     }
-    // The body of a class of Python has its names, and no function in it does.
+    // The body of a class of Python has its names, and no function, lambda or comprehension in it.
     const auto type = facts.defs.parent[def];
-    auto at = cursor.enclosing;
-    while (at != kNone && at != type && !analysis::extract::callable(facts.defs.kind[at])) {
-        at = facts.defs.parent[at];
-    }
-    return facts.language != "python" || type == kNone || at != type;
+    return facts.language != "python" || type == kNone ||
+           analysis::extract::class_seen_from(facts, cursor.begin, cursor.enclosing) != type;
 }
 
 /// Nothing speaks for any of `found` but the name, as for whatever else has it. `none`: they are

@@ -241,7 +241,7 @@ public:
                 open_in_.insert(e.ref.file);
                 continue;
             }
-            if ((row->shape & shape::internal) != 0) {
+            if ((row->shape & shape::internal) != 0 || ws.file_local(e)) { // of C, of C++
                 internal_in_.insert(linkage(e.ref, *row));
             }
             found.push_back({e.ref, ws.file_local(e), *row});

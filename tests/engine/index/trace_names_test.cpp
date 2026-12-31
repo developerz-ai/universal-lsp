@@ -20,6 +20,7 @@ protected:
     Frames frames(const std::string& path, const std::string& text, const std::string& trace) {
         spit(repo() / path, text);
         const auto index = open();
+        index->load_answers(); // the same text again changes nothing: settle() reads no cache then
         const auto snap = index->settle().snapshot;
         Frames out;
         for (const auto& each :

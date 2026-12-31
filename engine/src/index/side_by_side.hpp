@@ -28,6 +28,9 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b);
 /// of the type that it is written for: that wins wherever it takes what is passed.
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member);
 
+/// Whether function `of` can be given `passed` arguments; true where its file does not tell.
+bool can_take(const DefinedIn& of, unsigned passed);
+
 } // namespace ulsp::indexer
 
 #endif // ULSP_ENGINE_SRC_INDEX_SIDE_BY_SIDE_HPP

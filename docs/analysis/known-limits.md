@@ -875,7 +875,9 @@ Each of these breaks the program, and nothing in the answer says so.
   files are one module for the directory of a target, nor of a script of JavaScript that is no module, a
   namespace of C# below the one that is asked about, or a function of C that a program links in place of the
   library's. In Dart, GDScript, Luau, Bash and the others without a query of their scopes
-  (`queries/locals.scm`) a variable of the new name is not seen either. And `textDocument/rename` says
+  (`queries/locals.scm`) a variable of the new name is not seen either. Nor is, in Java and Kotlin, what
+  the same package has in another directory (`src/main`, `src/test`), where an `import till.*` brings the
+  symbol. And `textDocument/rename` says
   nothing of any name that is taken, but for a variable's.
 - **The new name in a block of Kotlin that runs on another object** (`with(till) { load() }`), where that has
   a member of it: the member would win, and the type of what the block runs on is not looked at.

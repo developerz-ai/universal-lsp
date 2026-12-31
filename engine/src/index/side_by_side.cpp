@@ -117,11 +117,14 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
         return SideBySide::apart;
     }
     if (analysis::extract::named_by_arity(language) && is_function(one)) { // `load/1`, `load/2`
-        const auto takes = a.facts->arguments_of(a.def);
-        const auto others = b.facts->arguments_of(b.def);
-        return takes.empty() || others.empty() ? SideBySide::perhaps
-               : takes == others               ? SideBySide::hidden
-                                               : SideBySide::apart;
+        const auto takes = analysis::extract::takes_of(*a.facts, a.def);
+        const auto others = analysis::extract::takes_of(*b.facts, b.def);
+        if (!takes || !others) {
+            return SideBySide::perhaps;
+        }
+        // `load(x, y \\ 1)` is `load/1` and `load/2`.
+        return takes->least <= others->most && others->least <= takes->most ? SideBySide::hidden
+                                                                            : SideBySide::apart;
     }
     if (callable(one) != callable(other) && language == "kotlin") {
         return SideBySide::perhaps; // a property may hold a function, and be called
@@ -132,6 +135,15 @@ SideBySide side_by_side(const DefinedIn& a, const DefinedIn& b) {
     const bool traits = a.facts->receiver_of(a.def) != b.facts->receiver_of(b.def); // of Rust
     return !traits && (!overloads(language) || take_alike(a, b)) ? SideBySide::hidden
                                                                  : SideBySide::perhaps;
+}
+
+bool can_take(const DefinedIn& of, unsigned passed) {
+    if (const auto takes = analysis::extract::takes_of(*of.facts, of.def)) {
+        return takes->least <= passed && passed <= takes->most;
+    }
+    const auto row = counted(of);
+    const auto& arity = *of.facts->arity;
+    return !row || (arity.least[*row] <= passed && passed <= arity.most[*row]); // kAnyArity is most
 }
 
 SideBySide beside_a_member(const DefinedIn& extension, const DefinedIn& member) {

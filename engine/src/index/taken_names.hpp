@@ -31,11 +31,14 @@ struct TakenNames {
     /// The files that may have one and were not read, or not to their end, by path: `expired` said
     /// so, one took too long, or is not what was indexed.
     std::vector<std::uint32_t> unread{};
+    /// The new name is used at more places than anybody is told of.
+    bool more = false;
 };
 
 /// Where what `name` means now at one of `places` is declared, and who would see the symbol by it.
 /// The name of symbol `node`, and of `along`, what is renamed with it, stands at `places`; one
-/// behind something (`till.load`) is not looked at. Reads the files that have the word.
+/// behind something (`till.load`) is not looked at. Reads the files that have the word, and those
+/// where a type around a place has a member of the name from another file.
 TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
                        std::span<const SitePlace> places, std::string_view name,
                        const NameScan& scan, std::span<const std::uint32_t> along = {});

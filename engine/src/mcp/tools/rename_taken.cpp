@@ -39,6 +39,11 @@ NameUse as_use(const indexer::IndexSnapshot& snap, const TakenBeside& taken) {
                                                                 : "")};
 }
 
+/// Whether a line of `keep` by itself says of what stands there that this is meant.
+bool is_meant(const ToolEnv& env, const RenameParams& params, const NameUse& use) {
+    return params.keep.names(env.snap->files()[use.file]->path, use.line + 1);
+}
+
 /// Takes out of `uses` those on the lines of `others`.
 void drop(std::vector<NameUse>& uses, const std::vector<NameUse>& others) {
     const auto place = [](const NameUse& use) { return std::pair(use.file, use.line); };
@@ -85,32 +90,30 @@ std::string unread_lines(const ToolEnv& env, const std::vector<std::uint32_t>& u
 TakenName made_by_name(const ToolEnv& env, const RenameParams& params, indexer::Row row,
                        std::span<const indexer::SitePlace> places, const indexer::NameScan& scan) {
     const auto& snap = *env.snap;
-    auto made = indexer::new_name(snap, row, params.new_name, places, scan);
-    if (!made) {
-        return {};
+    TakenName out;
+    for (auto& made : indexer::new_name(snap, row, params.new_name, places, scan)) {
+        const bool itself = made.uses.empty();
+        if (itself) {
+            made.uses.push_back(as_use(snap, {.row = row}));
+        }
+        const auto what = "`" + params.new_name + "` " + made.why;
+        auto left = made.uses;
+        if (made.may_be_meant) {
+            std::erase_if(left, [&](const NameUse& use) { return is_meant(env, params, use); });
+        }
+        if (left.empty()) {
+            out.lines += list(env, made.uses, what + ", as keep says that it may", "");
+            continue;
+        }
+        const std::string keep = itself
+                                     ? ". The line of the definition in keep, \"path:line\", says "
+                                       "that this is meant"
+                                     : ", and list them in keep, \"path:line\"";
+        out.reason = out.reason.empty() ? what : out.reason;
+        out.lines += list(env, left, what,
+                          "fix: " + made.fix + (made.may_be_meant ? keep : std::string()) + "\n");
     }
-    const bool itself = made->uses.empty();
-    if (itself) {
-        made->uses.push_back(as_use(snap, {.row = row}));
-    }
-    const auto what = "`" + params.new_name + "` " + made->why;
-    auto left = made->uses;
-    if (made->may_be_meant) {
-        std::erase_if(left, [&](const NameUse& use) {
-            return params.keep.names(snap.files()[use.file]->path, use.line + 1);
-        });
-    }
-    if (left.empty()) {
-        return {.reason = {},
-                .lines = list(env, made->uses, what + ", as keep says that it may", "")};
-    }
-    const std::string keep = itself ? ". The line of the definition in keep, \"path:line\", says "
-                                      "that this is meant"
-                                    : ", and list them in keep, \"path:line\"";
-    return {.reason = what,
-            .lines =
-                list(env, left, what,
-                     "fix: " + made->fix + (made->may_be_meant ? keep : std::string()) + "\n")};
+    return out;
 }
 
 } // namespace
@@ -144,24 +147,33 @@ TakenName taken_name(const ToolEnv& env, const RenameParams& params,
     add(snap, found.declared, std::move(hidden));
     add(snap, found.beside, std::move(beside));
     drop(found.beside, found.declared);
-    std::vector<NameUse> meant; // for that is what a line of `keep` by itself says
-    std::erase_if(found.declared, [&](const NameUse& use) {
-        const bool said = params.keep.names(snap.files()[use.file]->path, use.line + 1);
-        if (said) {
-            meant.push_back(use);
-        }
-        return said;
-    });
+    std::vector<NameUse> meant;
+    for (auto* uses : {&found.declared, &found.beside}) {
+        std::erase_if(*uses, [&](const NameUse& use) {
+            const bool said = is_meant(env, params, use);
+            if (said) {
+                meant.push_back(use);
+            }
+            return said;
+        });
+    }
     const auto made = made_by_name(env, params, row, places, scan);
     const auto title = "`" + name + "` is something else there too";
-    return {.reason = !made.reason.empty()     ? made.reason
-                      : found.declared.empty() ? std::string()
-                                               : hidden_reason(found.declared.size(), name),
+    std::string reason = made.reason;
+    if (reason.empty() && !found.declared.empty()) {
+        reason = hidden_reason(found.declared.size(), name);
+    } else if (reason.empty() && found.more) { // `keep` has all that anybody was told of
+        reason = "`" + name + "` is something else at more places than an answer lists";
+    }
+    return {.reason = std::move(reason),
             .lines =
                 made.lines +
                 list(env, found.declared, title + ", and one of them hides the other",
                      "fix: choose another name, or rename those first. The line of one in keep, "
                      "\"path:line\", says that this is meant\n") +
+                (found.more ? title + ", at more places than an answer lists\nfix: choose another "
+                                      "name: keep passes none that nobody was told of\n"
+                            : std::string()) +
                 list(env, meant, title + ", as keep says that it may be", "") +
                 list(env, found.beside, title + ", and may stand beside it",
                      "fix: read those: where one use could mean either, choose another name\n") +

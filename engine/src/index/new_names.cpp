@@ -143,35 +143,39 @@ std::optional<NewName> shut_in(const IndexSnapshot& snap, Row row, const Renamed
                    .uses = std::move(uses)};
 }
 
-/// Python: what `__load` is in a class, no other one and no module calls so.
-std::optional<NewName> of_a_class(const IndexSnapshot& snap, Row row, std::string_view name,
-                                  std::span<const SitePlace> places, const NameScan& scan) {
+/// Python: `__load` in a class is what no other one and no module calls so, and one uses it.
+std::optional<NewName> shut_in_a_class(const IndexSnapshot& snap, Row row, std::string_view name,
+                                       std::span<const SitePlace> places, const NameScan& scan) {
     const auto& t = snap.symbols();
-    const auto old = t.name(row);
-    if (t.language(row) != "python") {
+    if (t.language(row) != "python" || !is_mangled(name)) {
         return std::nullopt;
     }
     const Row type = type_of_member(snap, row);
-    if (is_mangled(name)) {
-        const TypeScopes scopes(snap);
-        const auto own = type == SymbolTable::kNoRow ? std::string() : scopes.key(type);
-        auto uses = uses_where(snap, places, old.size(), scan, [&](const SitePlace& place) {
-            const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
-            const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
-            return (in == around.end() ? std::string() : in->key) != own;
-        });
-        if (!uses.empty()) {
-            return NewName{.why = type == SymbolTable::kNoRow
-                                      ? "is another name in every class, `_Till" +
-                                            std::string(name) + "`, and one uses it"
-                                      : "is `" + mangled(t.name(type), name) +
-                                            "` to all but the code of " +
-                                            std::string(t.name(type)) + ", and it is used outside",
-                           .fix = "choose a name that they see",
-                           .uses = std::move(uses)};
-        }
+    const TypeScopes scopes(snap);
+    const auto own = type == SymbolTable::kNoRow ? std::string() : scopes.key(type);
+    auto uses = uses_where(snap, places, t.name(row).size(), scan, [&](const SitePlace& place) {
+        const auto around = scopes.around(place.file, facts_of(snap, place.file), place.begin);
+        const auto in = std::ranges::find_if(around, &TypeScopes::Around::type);
+        return (in == around.end() ? std::string() : in->key) != own;
+    });
+    if (uses.empty()) {
+        return std::nullopt;
     }
-    if (type == SymbolTable::kNoRow || !is_mangled(old)) {
+    return NewName{.why = type == SymbolTable::kNoRow
+                              ? "is another name in every class, `_Till" + std::string(name) +
+                                    "`, and one uses it"
+                              : "is `" + mangled(t.name(type), name) + "` to all but the code of " +
+                                    std::string(t.name(type)) + ", and it is used outside",
+                   .fix = "choose a name that they see",
+                   .uses = std::move(uses)};
+}
+
+/// Python: who calls the old name `_Till__load`, which is no use of it that a rename writes.
+std::optional<NewName> left_by_long_name(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+    const auto& t = snap.symbols();
+    const auto old = t.name(row);
+    const Row type = type_of_member(snap, row);
+    if (t.language(row) != "python" || type == SymbolTable::kNoRow || !is_mangled(old)) {
         return std::nullopt;
     }
     const auto written = mangled(t.name(type), old);
@@ -204,54 +208,60 @@ std::optional<NewName> of_a_class(const IndexSnapshot& snap, Row row, std::strin
 
 } // namespace
 
-std::optional<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_view name,
-                                std::span<const SitePlace> places, const NameScan& scan) {
+std::vector<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_view name,
+                              std::span<const SitePlace> places, const NameScan& scan) {
+    std::vector<NewName> out;
     const auto& t = snap.symbols();
     const auto* language = snap.languages().find(t.language(row));
     if (language == nullptr || snap.files()[snap.row_file(row)]->is_config()) {
-        return std::nullopt;
+        return out;
     }
     const auto& defs = facts_of(snap, snap.row_file(row)).defs;
     const auto kind = defs.kind[snap.row_def(row)];
     const auto modifiers = defs.modifiers[snap.row_def(row)];
     if (is_reserved(*language, name, kind)) {
-        return NewName{.why = "is a word of the language itself, and nothing is called so there",
-                       .fix = std::string(kAnother)};
+        out.push_back({.why = "is a word of the language itself, and nothing is called so there",
+                       .fix = std::string(kAnother)});
+        return out;
     }
     const Row type = type_of_member(snap, row);
     if (type != SymbolTable::kNoRow && analysis::extract::callable(kind) &&
         (modifiers & modifier::static_) == 0 && language->constructs(name, t.name(type))) {
-        return NewName{.why = "is the language's name for the constructor of " +
+        out.push_back({.why = "is the language's name for the constructor of " +
                               std::string(t.name(type)) + ", which no call of a method runs",
-                       .fix = std::string(kAnother)};
+                       .fix = std::string(kAnother)});
+        return out;
     }
-    if (auto private_name = of_a_class(snap, row, name, places, scan)) {
-        return private_name;
-    }
-    if (const auto contract = contract_of(snap, row, name);
-        !contract.empty() && contract != contract_of(snap, row)) {
-        return NewName{.why = "is what `" + std::string(contract) +
-                              "` calls a method: code that does not write the name runs it",
-                       .fix = std::string(kAnother),
-                       .may_be_meant = true};
+    if (auto shut = shut_in_a_class(snap, row, name, places, scan)) {
+        out.push_back(std::move(*shut));
+        return out;
     }
     // A module of Elixir is called by the names around it too.
     const bool module = t.language(row) == "elixir" && analysis::extract::owns_members(kind);
     const auto now = module ? std::nullopt : renamed(snap, row, name, scan);
-    if (!now) {
-        return std::nullopt;
+    if (auto shut = now ? shut_in(snap, row, *now, places, scan) : std::nullopt) {
+        out.push_back(std::move(*shut));
+        if (!out.back().may_be_meant) {
+            return out;
+        }
     }
-    // Before what `keep` may pass: Go's `Setup` that becomes `init` is both.
-    if (auto shut = shut_in(snap, row, *now, places, scan)) {
-        return shut;
-    }
-    if ((now->modifiers & modifier::implicit) != 0 && (modifiers & modifier::implicit) == 0) {
-        return NewName{.why = "is run by code that does not write its name (as `a == b` does, or "
+    if (const auto contract = contract_of(snap, row, name);
+        !contract.empty() && contract != contract_of(snap, row)) {
+        out.push_back({.why = "is what `" + std::string(contract) +
+                              "` calls a method: code that does not write the name runs it",
+                       .fix = std::string(kAnother),
+                       .may_be_meant = true});
+    } else if (now && (now->modifiers & modifier::implicit) != 0 &&
+               (modifiers & modifier::implicit) == 0) {
+        out.push_back({.why = "is run by code that does not write its name (as `a == b` does, or "
                               "what starts a program)",
                        .fix = std::string(kAnother),
-                       .may_be_meant = true};
+                       .may_be_meant = true});
     }
-    return std::nullopt;
+    if (auto left = left_by_long_name(snap, row, scan)) {
+        out.push_back(std::move(*left));
+    }
+    return out;
 }
 
 } // namespace ulsp::indexer

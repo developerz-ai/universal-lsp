@@ -331,13 +331,15 @@ TEST(CReceivers, ANameThatTheFunctionBindsIsNoVariableOfTheFile) {
         }
     }
     const std::vector<std::string> both{"certain", "certain"};
-    EXPECT_EQ(
-        with_it("int a) { if (a) { struct far *it = get(); use(it->port); } return it.port; }",
-                "main.port"),
-        both);
+    const std::string past = "int a) { if (a) { struct far *it = get(); use(it->port); } ";
+    EXPECT_EQ(with_it(past + "return it.port; }", "main.port"), both);
     EXPECT_EQ(with_it("void) { it.unit->port = 1; }", "unit.port"), both);
-    // Known limit, and wrong: what a macro declares is no variable of the function.
-    EXPECT_EQ(with_it("void) { EACH(it, get()) { use(it->port); } }", "main.port"), both);
+    // Known limits, all wrong: what a macro declares, what one stands behind, K&R's without a type.
+    for (const std::string run : {"void) { EACH(it, get()) { use(it->port); } }",
+                                  "void) { auto it UNUSED = get(); return it->port; }",
+                                  "void) { static it = get(); return it->port; }"}) {
+        EXPECT_EQ(with_it(run, "main.port"), both) << run;
+    }
 }
 
 // redis: deps/tre/tests reads deps/tre/lib/tre-internal.h by an `-I` that only the Makefile says.

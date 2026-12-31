@@ -60,13 +60,15 @@ return {
 
   -- Tier 3. The declared types of locals, globals, parameters, struct fields
   -- and results, through nested declarators (`*p`, `p[3]`, `(*f)(int)`) and
-  -- typedefs; members through `.` and `->`. A pointer reads as what it points
-  -- to, and a struct with no tag is known by its typedef or its place. Unknown:
+  -- typedefs, C23's `auto` from its value; members through `.` and `->`. A
+  -- pointer reads as what it points to, and a struct with no tag is known by its
+  -- typedef or its place. Unknown:
   -- literals and casts (C converts between them), what is passed to a function
   -- pointer, a typedef of a function or an array, and a name a preprocessor
   -- conditional declares (which branch holds is the build's).
   types = {
     style = "c",
+    opaque = { "auto" },
     array_type = "[]",
     open_classes = true,
     nodes = {

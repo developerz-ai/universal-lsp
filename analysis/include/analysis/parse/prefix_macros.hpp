@@ -31,6 +31,8 @@ struct MacroSpan {
         text,
         /// The `typedef` of `typedef NS_ENUM(long, State) {`: the parser reads `enum` there.
         enum_,
+        /// The `auto` of C23's `auto it = get();`: the parser reads `char` there (c_auto.hpp).
+        char_,
         /// The `using` of TypeScript's `using file = open();`: it reads `const` (ts_unread.hpp).
         const_,
         /// The blank before a member of a TypeScript type that begins with `<`: it reads `;`.
@@ -52,9 +54,9 @@ struct MacroSpan {
 std::vector<MacroSpan> prefix_macros(std::string_view source, bool c = false);
 
 /// What the parser of `language` is not shown of `source`, ascending: in C and C++ those and
-/// an enum's (enum_macros.hpp), in Objective-C an enum's, in Go the `new` of a value
-/// (go_new.hpp), in TypeScript and JavaScript three forms (ts_unread.hpp), in any other language
-/// nothing.
+/// an enum's (enum_macros.hpp), in C the `auto` that is a type (c_auto.hpp), in Objective-C an
+/// enum's, in Go the `new` of a value (go_new.hpp), in TypeScript and JavaScript three forms
+/// (ts_unread.hpp), in any other language nothing.
 std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source);
 
 /// `source` as the parser is given it: `macros` are spaces, or the word of their kind. Every other

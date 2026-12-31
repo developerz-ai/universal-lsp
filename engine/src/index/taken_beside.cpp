@@ -254,13 +254,19 @@ private:
     }
 
     /// No type that is built on its own has it by the new name: a private one of Java, Python's
-    /// `__load`.
+    /// `__load`, but for that of a class called by underscores alone, which mangles none.
     bool own_alone(Row row) const {
         constexpr std::array<std::string_view, 4> also{"php", "cpp", "swift", "scala"};
         const auto language = t_.language(row);
         const auto of = defined(row);
-        return (language == "python" && name_.starts_with("__") && !name_.ends_with("__")) ||
-               (of.facts->defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
+        const auto& defs = of.facts->defs;
+        const auto parent = defs.parent[of.def];
+        const bool mangles =
+            parent != analysis::extract::kNone &&
+            of.facts->str(defs.name[parent]).find_first_not_of('_') != std::string_view::npos;
+        return (language == "python" && mangles && name_.starts_with("__") &&
+                !name_.ends_with("__")) ||
+               (defs.visibility[of.def] == analysis::extract::Visibility::private_ &&
                 (enforces_private(language) || one_of(language, also)));
     }
 

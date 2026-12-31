@@ -96,6 +96,12 @@ const std::vector<TakenFar>& of_a_scope() {
                    "    def go(self):\n        return self.__secret()\n\n\n"
                    "class B(A):\n    def hidden(self):\n        return 2\n"}},
          {"a.py:10  method B.hidden, which would override this one"}},
+        {"PrivateNameOfClassesWithoutALetterPython", // which mangle none
+         "a.py:___.load",
+         "__fetch",
+         {{"a.py", "class ___:\n    def load(self):\n        return 1\n\n\n"
+                   "class ____(___):\n    def __fetch(self):\n        return 2\n"}},
+         {"a.py:7  method ____.__fetch, which would override this one"}},
         // The file that uses it writes the new name nowhere.
         {"NamespaceOpenedInAHeaderCpp",
          "a.cpp:load",

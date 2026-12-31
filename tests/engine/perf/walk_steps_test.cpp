@@ -7,6 +7,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "index/made_by_name.hpp"
+#include "index/shapes.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -364,8 +365,9 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
 }
 
 // An attribute has the one above it from what its file's facts say, a method from an edge: asked of
-// every method a walk came by, that decoded half of django's files for one `impact`.
-TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
+// every method a walk came by, that decoded half of django's files for one `impact`. So did what
+// its class stands for by shape, where no type takes one.
+TEST_F(WalkSteps, WhatAMethodOverridesOrStandsForIsKnownWithoutTheFactsOfItsFile) {
     fs::remove_all(repo());
     std::string filler;
     for (int i = 0; i < 30; ++i) {
@@ -384,8 +386,12 @@ TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
         }
     }
     ASSERT_EQ(methods.size(), 20U);
+    const indexer::NameScan scan{.root = repo()};
+    indexer::ScanTime time{scan};
+    indexer::Shapes shapes(*snap, scan, time);
     for (const auto node : methods) {
         EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+        EXPECT_EQ(shapes.stood_for(node), std::vector<std::uint32_t>{});
     }
     const auto decode = [&] {
         for (const auto& record : snap->files()) {

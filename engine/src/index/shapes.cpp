@@ -173,6 +173,9 @@ std::optional<std::vector<std::uint32_t>> Shapes::stood_for(std::uint32_t node) 
     if (asked == nullptr) {
         return std::nullopt;
     }
+    if (asked->of_any.empty() && asked->by_rarest.empty()) {
+        return out; // before its members and those of its bases are read
+    }
     const Type& has = type(snap_.row_node(own));
     const auto add = [&](const std::vector<Row>& members) {
         for (const Row other : members) {

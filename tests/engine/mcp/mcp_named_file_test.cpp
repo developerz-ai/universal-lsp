@@ -297,6 +297,23 @@ TEST_F(EngineMcpNamedFile, WhatAFileWithoutASymbolDefinesSinceItChangedIsNotKnow
               "2 files: 1 defines no symbol, 1 changed on disk since it was indexed");
 }
 
+// Of a directory the first few files are shown, and read for that. What the others define now
+// nobody has looked at.
+TEST_F(EngineMcpNamedFile, OfTheFilesThatAreNotShownItIsSaidWhatTheIndexKnows) {
+    for (const std::string name : {"a", "b", "c", "d", "e", "f"}) {
+        spit(repo() / ("notes/" + name + ".py"), "# nothing yet\n");
+    }
+    start();
+    const auto before = session_->workspace("").latest();
+    spit(repo() / "notes/f.py", "def first():\n    return 1\n");
+    const auto six = explore_of(before, "notes/");
+    EXPECT_EQ(six.summary, "6 files: 4 define no symbol, 2 defined none when they were indexed");
+    EXPECT_NE(six.body.find("\n+2 more files\n"), std::string::npos) << six.body;
+    const auto five = explore_of(before, "notes/b.py notes/c.py notes/d.py notes/e.py notes/f.py");
+    EXPECT_EQ(five.summary, "5 files: 4 define no symbol, 1 defined none when it was indexed");
+    EXPECT_NE(five.body.find("\n+1 more file\n"), std::string::npos) << five.body;
+}
+
 // Its words are no names: `tools.py` is another file, and `my` nothing at all.
 TEST_F(EngineMcpNamedFile, APathWithASpaceIsOnePath) {
     spit(repo() / "app/my tools.py",

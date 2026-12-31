@@ -1,5 +1,6 @@
 #include "mcp/tools/explore_files.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/source_block.hpp"
@@ -115,6 +116,7 @@ render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ran
     f.body = std::move(head) + not_read(snap, files);
     std::size_t dark = 0;
     std::size_t changed = 0; // of those shown: what it defines is known of the text indexed alone
+    std::size_t unheld = 0;  // not held against the disk, so nothing is known of its text now
     std::size_t shown = 0;
     bool truncated = false;
     for (const auto file : files) {
@@ -123,9 +125,11 @@ render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ran
             ++dark;
             continue;
         }
-        if (shown++ >= files_shown) {
-            continue; // of a directory there may be thousands
+        if (shown == files_shown) {
+            ++unheld; // of a directory there may be thousands
+            continue;
         }
+        ++shown;
         const auto source = render::SourceFile::read(env.root, record);
         if (source.state() != render::SourceFile::State::fresh) {
             ++changed;
@@ -145,8 +149,8 @@ render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ran
         }
         f.body += "\n";
     }
-    if (shown > files_shown) {
-        f.body += "+" + std::to_string(shown - files_shown) + " more files\n";
+    if (unheld != 0) {
+        f.body += "+" + core::counted(unheld, "more file") + "\n";
     }
     if (files.size() == 1) {
         const auto& record = *snap.files()[files.front()];
@@ -164,14 +168,15 @@ render::Frame about_files(const ToolEnv& env, const indexer::ExploreRanking& ran
             parts.append(count == 1 ? one : many);
         }
     };
-    part(files.size() - dark - changed, " defines no symbol", " define no symbol");
+    part(shown - changed, " defines no symbol", " define no symbol");
+    part(unheld, " defined none when it was indexed", " defined none when they were indexed");
     part(dark, " was not read", " were not read");
     part(changed, " changed on disk since it was indexed",
          " changed on disk since they were indexed");
     f.summary = std::to_string(files.size()) + " files" +
-                (dark == files.size()        ? ", none of which was read"
-                 : dark == 0 && changed == 0 ? ", none of which defines a symbol"
-                                             : parts);
+                (dark == files.size()                 ? ", none of which was read"
+                 : dark == 0 && changed + unheld == 0 ? ", none of which defines a symbol"
+                                                      : parts);
     return f;
 }
 

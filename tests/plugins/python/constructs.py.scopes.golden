@@ -43,7 +43,7 @@ module 1:1-113:1
       bind __post_init__ @41:9
       function_definition 46:5-47:28
         bind self @46:14 <- 47:16
-      bind area @46:9 <- 49:6
+      bind area @46:9 <- 49:6 50:9
       function_definition 50:5-51:36
         bind self @50:14
         bind value @50:20 <- 51:30
@@ -71,7 +71,7 @@ module 1:1-113:1
       function_definition 74:5-74:40
         bind self @74:13
         bind index @74:19
-      bind get @74:9
+      bind get @74:9 <- 76:9 77:9
       function_definition 76:5-76:48
         bind self @76:13
         bind index @76:19

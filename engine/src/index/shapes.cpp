@@ -12,7 +12,6 @@
 
 namespace ulsp::indexer {
 
-using analysis::extract::RefContext;
 using analysis::extract::Visibility;
 using analysis::graph::EdgeKind;
 using analysis::graph::NodeKind;
@@ -35,17 +34,10 @@ bool used(const IndexSnapshot& snap, std::uint32_t node) {
                                [](const QueryEdge& e) { return is_dependency(e.kind); });
 }
 
-/// Whether type `row` says that it is a `Protocol`.
-bool says_protocol(const IndexSnapshot& snap, Row row) {
-    const auto& facts = snap.files()[snap.row_file(row)]->extracted->facts();
-    const auto def = snap.row_def(row);
-    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-        if (facts.refs.enclosing[r] == def && facts.refs.context[r] == RefContext::inherit &&
-            last_part(facts.str(facts.refs.name[r])) == "Protocol") {
-            return true;
-        }
-    }
-    return false;
+/// Whether type `row`, of a language that is one of those, takes what has its members.
+bool takes_a_shape(const IndexSnapshot& snap, Row row) {
+    return is_script(snap.symbols().language(row)) ||
+           snap.base_names().names(snap, snap.row_node(row), "Protocol");
 }
 
 } // namespace
@@ -87,8 +79,6 @@ const Shapes::Type& Shapes::type(std::uint32_t node) {
             }
         }
     }
-    const Row row = g.ref(node).row;
-    out.protocol = t.language(row) == "python" && says_protocol(snap_, row);
     return out;
 }
 
@@ -123,8 +113,7 @@ bool Shapes::optional(Row member) {
 bool Shapes::has_shape_of(std::uint32_t own, std::uint32_t asked) {
     const Type& has = type(own);
     const Type& wants = type(asked);
-    const bool script = is_script(snap_.symbols().language(snap_.graph().ref(asked).row));
-    if (wants.closed || (!script && !wants.protocol)) {
+    if (wants.closed) {
         return false;
     }
     return has.open_ended || std::ranges::all_of(wants.members, [&](const auto& member) {
@@ -140,7 +129,7 @@ const std::vector<Row>& Shapes::used_members(std::string_view name) {
             if (t.name(row) == name && is_member(t.kind[row]) && by_shape(t.language(row)) &&
                 t.parent[row] != SymbolTable::kNoRow &&
                 analysis::graph::names_type(t.kind[t.parent[row]]) &&
-                used(snap_, snap_.row_node(row))) {
+                takes_a_shape(snap_, t.parent[row]) && used(snap_, snap_.row_node(row))) {
                 it->second.push_back(row);
             }
         }

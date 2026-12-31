@@ -37,13 +37,11 @@ private:
         bool open_ended = false;
         /// It has a private member, so that no other class is one.
         bool closed = false;
-        /// A `Protocol`.
-        bool protocol = false;
     };
 
     const Type& type(std::uint32_t node);
-    /// Those called `name`, one of the snapshot's, in every type: looked for once, as thousands of
-    /// classes have a `dispose` and each may be asked for.
+    /// Those called `name`, one of the snapshot's, in every type that goes by its shape: looked for
+    /// once, as thousands of classes have a `dispose` and each may be asked for.
     const std::vector<Row>& used_members(std::string_view name);
     /// Whether an object may be of the type that has `member` without having that. False too once
     /// the time is up, and `cut_` then.

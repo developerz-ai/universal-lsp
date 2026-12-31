@@ -27,6 +27,9 @@ public:
     /// Whether type `node` names a base that no edge leads to: one from outside, or a computed one.
     bool open_ended(const IndexSnapshot& snap, std::uint32_t node);
 
+    /// Whether type `node` names `base` as one of its own, `typing.Protocol` as `Protocol`.
+    bool names(const IndexSnapshot& snap, std::uint32_t node, std::string_view base);
+
 private:
     using Nodes = std::vector<std::uint32_t>;
 

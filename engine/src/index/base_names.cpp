@@ -179,6 +179,15 @@ std::vector<std::uint32_t> BaseNames::of(const IndexSnapshot& snap, std::uint32_
     return out;
 }
 
+bool BaseNames::names(const IndexSnapshot& snap, std::uint32_t node, std::string_view base) {
+    const Row row = snap.graph().ref(node).row;
+    const std::scoped_lock lock(mutex_);
+    const auto& bases = file(snap, snap.row_file(row)).bases;
+    const auto written = bases.find(snap.row_def(row));
+    return written != bases.end() &&
+           std::ranges::find(written->second, base) != written->second.end();
+}
+
 bool BaseNames::open_ended(const IndexSnapshot& snap, std::uint32_t node) {
     const Row row = snap.graph().ref(node).row;
     if (row == kNoIndex || !analysis::graph::names_type(snap.symbols().kind[row])) {

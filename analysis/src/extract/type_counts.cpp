@@ -21,7 +21,8 @@ std::string_view name_of(TSNode identifier, std::string_view source) {
 }
 
 /// The names that stand in the C# type `written` for a type of their own: not `T` of `Shop.T`,
-/// which is one of Shop's, nor that of the pair `(int T, string U)`.
+/// which is one of Shop's, of `T.Row`, `T::Row` or `T<int>`, for a type parameter has nothing in it
+/// and is given none, nor that of the pair `(int T, string U)`.
 void add_named(TSNode written, std::string_view source, std::vector<std::string_view>& out) {
     std::vector<TSNode> open{written};
     while (!open.empty()) {
@@ -32,11 +33,11 @@ void add_named(TSNode written, std::string_view source, std::vector<std::string_
             out.push_back(name_of(node, source));
             continue;
         }
-        const bool named =
-            kind == "qualified_name" || kind == "alias_qualified_name" || kind == "tuple_element";
-        const auto name = named ? parse::field(node, "name") : TSNode{};
+        const bool path =
+            kind == "qualified_name" || kind == "alias_qualified_name" || kind == "generic_name";
+        const auto name = kind == "tuple_element" ? parse::field(node, "name") : TSNode{};
         for (const TSNode part : parse::named_children(node)) {
-            if (type_of(name) != "identifier" || !ts_node_eq(part, name)) {
+            if (!(path && type_of(part) == "identifier") && !ts_node_eq(part, name)) {
                 open.push_back(part);
             }
         }

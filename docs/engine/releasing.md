@@ -143,7 +143,8 @@ means, an index after a pull, SCIP ground truth in six languages, a build with t
 promised, a soak, the thread check, every suite in other orders, the random saves from many more
 seeds, and half an hour for each fuzz target. `scripts/lib/deep.ts` says what each job of
 [`deep.yml`](../../.github/workflows/deep.yml) runs. One of them here:
-`bin/check --deep --group <job>`; all of them, for hours: `heavy bin/check --deep`.
+`bin/check --deep --group <job>`; all of them, for hours: `heavy bin/check --deep`. Both are red at once on a
+machine that lacks a tool of theirs.
 
 `release.yml` signs nothing until the check "Deep checks" is green on the tagged commit. 1.6 was one
 command from going out without: it did not build with GCC 13, and the thread check had not linked for

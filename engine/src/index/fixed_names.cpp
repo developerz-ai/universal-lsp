@@ -3,6 +3,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/name_uses.hpp"
 #include "index/name_subject.hpp"
+#include "index/workspace_words.hpp"
 
 #include <algorithm>
 
@@ -12,6 +13,10 @@ using analysis::index::Row;
 using analysis::index::SymbolTable;
 
 namespace {
+
+analysis::extract::DefKind kind_of(const IndexSnapshot& snap, Row row) {
+    return snap.files()[snap.row_file(row)]->extracted->surface().defs.kind[snap.row_def(row)];
+}
 
 /// Whether the language runs `row`, by its name, where an instance of a type is made. The method
 /// that a type has itself, JavaScript's `static constructor()`, is none, nor is a function outside
@@ -23,12 +28,17 @@ bool constructor(const IndexSnapshot& snap, Row row, Row type) {
     const auto* language = snap.languages().find(t.language(row));
     return language != nullptr && analysis::extract::callable(defs.kind[def]) &&
            (defs.modifiers[def] & analysis::extract::modifier::static_) == 0 &&
-           (type != SymbolTable::kNoRow || defs.kind[def] == analysis::extract::DefKind::method) &&
+           (type != SymbolTable::kNoRow ? has_constructors(t.language(type), kind_of(snap, type))
+                                        : defs.kind[def] == analysis::extract::DefKind::method) &&
            std::ranges::find(language->constructors(), t.name(row)) !=
                language->constructors().end();
 }
 
 } // namespace
+
+bool has_constructors(std::string_view language, analysis::extract::DefKind type) {
+    return speech(language) != speech("typescript") || type == analysis::extract::DefKind::class_;
+}
 
 std::optional<FixedName> fixed_name(const IndexSnapshot& snap, Row row) {
     // None of a class without a name, a Ruby module, or Swift's `extension String`.

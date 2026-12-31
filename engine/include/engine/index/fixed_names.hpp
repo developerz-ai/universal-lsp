@@ -24,6 +24,10 @@ struct FixedName {
     analysis::index::Row type = analysis::index::SymbolTable::kNoRow;
 };
 
+/// Whether a type of kind `type` has constructors in `language`. A method called `constructor` of
+/// TypeScript's `interface Till` or `type Till = { .. }` is one like any other.
+bool has_constructors(std::string_view language, analysis::extract::DefKind type);
+
 /// Why the name of `row` is the language's; nullopt for an ordinary one. That of a constructor
 /// which is called as its type is ordinary: it is renamed with the type.
 std::optional<FixedName> fixed_name(const IndexSnapshot& snap, analysis::index::Row row);

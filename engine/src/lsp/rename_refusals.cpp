@@ -45,7 +45,8 @@ std::string made_of(const Symbol& symbol, const std::string& new_name,
     if (type != kNone && analysis::extract::names_type(defs.kind[type]) &&
         analysis::extract::callable(defs.kind[symbol.def]) &&
         (defs.modifiers[symbol.def] & modifier::static_) == 0 &&
-        language.constructs(new_name, facts.str(defs.name[type]))) {
+        language.constructs(new_name, facts.str(defs.name[type])) &&
+        indexer::has_constructors(facts.language, defs.kind[type])) {
         return "is the language's name for the constructor of " +
                std::string(facts.str(defs.name[type])) + ", which no call of a method runs";
     }

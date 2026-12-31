@@ -72,6 +72,12 @@ INSTANTIATE_TEST_SUITE_P(
              {"b.ts", "export class Job {\n  run() { return 1; }\n}\n"}},
             "Job.run",
             {}},
+        Fit{"none, where nothing of the type has to be there",
+            {{"a.ts", "export interface Runs { run?(): number; stop?(): void }\n"
+                      "export function go(r: Runs) { return r.run?.(); }\n"},
+             {"b.ts", "export class Job {\n  run() { return 1; }\n}\n"}},
+            "Job.run",
+            {}},
         Fit{"none, where the other is a class as well",
             {{"a.ts", "export class Runs { run() { return 1; } }\n"
                       "export function go(r: Runs) { return r.run(); }\n"},

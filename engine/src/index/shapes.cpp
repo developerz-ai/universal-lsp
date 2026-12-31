@@ -183,8 +183,13 @@ std::optional<std::vector<std::uint32_t>> Shapes::fits(std::uint32_t node) {
     const Type& has = type(snap_.row_node(t.parent[snap_.graph().ref(node).row]));
     std::erase_if(*out, [&](std::uint32_t other) {
         const Row wanted = t.parent[snap_.graph().ref(other).row];
-        return (t.kind[wanted] == NodeKind::class_ && is_script(t.language(wanted))) ||
-               !has_all(has, type(snap_.row_node(wanted)));
+        if (t.kind[wanted] == NodeKind::class_ && is_script(t.language(wanted))) {
+            return true;
+        }
+        const Type& asked = type(snap_.row_node(wanted));
+        const bool any = std::ranges::all_of(
+            asked.members, [&](const auto& member) { return optional(member.second); });
+        return any || !has_all(has, asked); // a table of options is fitted by whatever there is
     });
     return cut_ ? std::nullopt : std::move(out);
 }

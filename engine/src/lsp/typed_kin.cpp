@@ -109,17 +109,19 @@ private:
             }
         }
         candidates_ = std::move(left);
-        const bool in_impl =
-            member.symbol.row == kNoRow && !member.facts->receiver_of(member.def).empty();
-        if (types.empty() && !in_impl) {
+        // Of one that the index has, that says what it is another part of. Of one that was typed
+        // nothing does: a header may declare it, or the type it is a member of have it already.
+        const bool typed = member.symbol.row == kNoRow;
+        if (types.empty() && !typed) {
             return;
         }
         std::vector<Row> rows;
         for_same_name_rows(*snap_, name_, member.language(), [&](Row row) {
             const auto& t = snap_->symbols();
             const Row type = t.parent[row];
-            if (type != kNoRow && !indexed.contains(type) &&
-                (!types.empty() || RustTraits::may_implement(member, t.name(type)))) {
+            if ((typed && t.qualified_name(row) == member.qualified()) ||
+                (type != kNoRow && !indexed.contains(type) &&
+                 (!types.empty() || RustTraits::may_implement(member, t.name(type))))) {
                 rows.push_back(row);
             }
             return true;
@@ -195,7 +197,9 @@ private:
         const auto language = other.language();
         const bool both_indexed = other.symbol.row != kNoRow && member.symbol.row != kNoRow;
         if (names_type(member.kind())) {
-            return fits_type(member, other);
+            return other.symbol.row == kNoRow ? fits_type(member, other)
+                   : names_type(other.kind()) ? fits_type(other, member)
+                                              : Fit::another; // C's `stat()` beside its `struct`
         }
         if (names_type(other.kind())) { // `interface Till` beside `function Till`
             return !both_indexed && same_scope(member, other) && indexer::one_meaning(language)
@@ -206,18 +210,29 @@ private:
             fit != Fit::another) {
             return fit;
         }
-        if (!member.owner || !other.owner) {
-            const bool may = !both_indexed && !member.owner && !other.owner;
-            return !may                                   ? Fit::another
+        // `class Till` again, in a file of its own: a part of the one type, or another one.
+        const auto as_part = [&] {
+            const bool may =
+                !both_indexed && opened(language) && member.qualified() == other.qualified();
+            return may ? weaker(Fit::perhaps, in_one_type(member, other)) : Fit::another;
+        };
+        if (!member.owner && !other.owner) {
+            return both_indexed                           ? Fit::another
                    : same_scope(member, other)            ? in_one_type(member, other)
                    : language == "c" || language == "cpp" ? declared_twice(member, other, included_)
                                                           : Fit::another;
+        }
+        if (!member.owner || !other.owner) {
+            return as_part(); // whose type is not told
         }
         if (language == "rust" || (both_indexed && indexed.contains(other.owner->row))) {
             return Fit::another; // its trait says it, or the index has
         }
         if (same_definition(*member.owner, *other.owner)) {
             return in_one_type(member, other);
+        }
+        if (const auto fit = as_part(); fit != Fit::another) {
+            return fit;
         }
         const auto type = types.find(key_of(*other.owner));
         if (type != types.end()) {

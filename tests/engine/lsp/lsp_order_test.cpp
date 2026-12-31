@@ -118,7 +118,7 @@ TEST_F(LspOrder, ARenameHasTheLinesOfAnEditOfAnotherDocumentSentBeforeIt) {
     gate_.open();
     const Reply renamed = await(rename);
     ASSERT_EQ(renamed.error(), 0) << renamed.message();
-    EXPECT_EQ(changed(renamed).size(), 2U) << "with the one that declares it";
+    EXPECT_EQ(changed(renamed), (std::set{declared_in_, used_in_, uri("test/config.test.ts")}));
     EXPECT_EQ(lines(renamed.result().require("changes").require(used_in_)),
               (std::vector<std::uint32_t>{1, 5}));
 }

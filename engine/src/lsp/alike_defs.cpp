@@ -245,6 +245,12 @@ Fit declared_twice(const Def& a, const Def& b, IncludedFiles& included) {
     return apart ? Fit::another : Fit::perhaps;
 }
 
+bool opened(std::string_view language) {
+    constexpr std::array<std::string_view, 6> languages{"ruby", "csharp", "c",
+                                                        "cpp",  "swift",  "objc"};
+    return one_of(language, languages);
+}
+
 Fit fits_type(const Def& type, const Def& typed) {
     if (typed.symbol.row != kNoRow) {
         return Fit::another; // the index has said it
@@ -255,8 +261,7 @@ Fit fits_type(const Def& type, const Def& typed) {
     if (same_scope(type, typed)) {
         return indexer::one_meaning(typed.language()) ? Fit::same : Fit::perhaps;
     }
-    constexpr std::array<std::string_view, 6> opened{"ruby", "csharp", "c", "cpp", "swift", "objc"};
-    return one_of(typed.language(), opened) && typed.qualified() == type.qualified() &&
+    return opened(typed.language()) && typed.qualified() == type.qualified() &&
                    analysis::extract::names_type(typed.kind())
                ? Fit::perhaps
                : Fit::another;

@@ -79,6 +79,7 @@ TEST_F(LspUnsavedRename, AnOverloadThatWasTypedAboveIt) {
 TEST_F(LspUnsavedRename, TheBodyOfADeclaredMethod) {
     edit("hold/keel.cpp", "int Keel::list", "int Keel::trim() { return 2; }\nint Keel::list");
     goes_whole("trim", spot("hold/keel.hpp", "trim"));
+    goes_whole("trim", spot("hold/keel.cpp", "trim"));
 }
 
 TEST_F(LspUnsavedRename, TheOverloadsOfAFunctionOfTypeScript) {
@@ -244,6 +245,32 @@ protected:
 TEST_F(LspBesideAProvenOne, TheOtherStopsTheRenameOfAMethodThatWasTyped) {
     edit("bay/gate.ts", "{\n}", "{\n  open() { return 2; }\n}");
     refused_for(spot("bay/gate.ts", "open"), "bay/use.ts:4");
+}
+
+/// So many classes with a method `shut` that no edge guesses which of them a call means.
+class LspPresumedToBeAnothers : public LspBuffers {
+protected:
+    void SetUp() override {
+        std::string till = "class Till:\n    def shut(self):\n        return 1\n";
+        for (int i = 0; i < 40; ++i) {
+            till +=
+                "\n\nclass Box" + std::to_string(i) + ":\n    def shut(self):\n        return 2\n";
+        }
+        show({{"cove/till.py", till},
+              {"cove/door.py", "from cove.till import Till\n\n\nclass Named:\n    pass\n\n\n"
+                               "def one(n: Named):\n    n.shut()\n"}});
+    }
+};
+
+// Its type has no `shut`: it is another's, as it is in a saved file, while the function around it
+// does not ask whether it is a till.
+TEST_F(LspPresumedToBeAnothers, IsSoInATextThatWasEditedToo) {
+    edit("cove/door.py", "class Named", "# said\nclass Named");
+    const auto till = spot("cove/till.py", "shut");
+    EXPECT_EQ(renamed(till), Places{till}) << refusal(till);
+    edit("cove/door.py", "    n.shut()", "    if isinstance(n, Till):\n        n.shut()");
+    const auto why = refusal(till);
+    EXPECT_NE(why.find("cove/door.py:11"), std::string::npos) << why;
 }
 
 /// Two of one name, each in a namespace of its own.

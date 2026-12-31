@@ -58,6 +58,10 @@ Fit overrides(const Def& a, const Def& b);
 /// which has to include it.
 Fit declared_twice(const Def& a, const Def& b, IncludedFiles& included);
 
+/// Whether a type of `language` may be declared in more than one place, a part or a promise of it
+/// in each.
+bool opened(std::string_view language);
+
 /// What was typed of `type`: its constructor, a part of it, or what declares it ahead.
 Fit fits_type(const Def& type, const Def& typed);
 

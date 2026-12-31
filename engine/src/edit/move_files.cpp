@@ -317,7 +317,7 @@ private:
         const auto name = core::path_to_utf8(file.filename());
         const auto stem = std::string_view(name).substr(0, name.find('.', 1));
         for (const auto& move : moves_) {
-            if (move.text() && indexer::has_word(*move.text(), stem)) {
+            if (const auto& text = move.text(); text && indexer::has_word(*text, stem)) {
                 return core::path_beneath(root_, move.from);
             }
         }

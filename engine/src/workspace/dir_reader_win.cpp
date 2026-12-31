@@ -6,11 +6,10 @@
 // Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
-#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/utf8.hpp"
-#include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/read_text.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -19,7 +18,6 @@
 
 #include <array>
 #include <cstddef>
-#include <memory_resource>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -84,7 +82,7 @@ struct DirReader::State {
     core::WinHandle handle;
     alignas(FILE_FULL_DIR_INFO) std::array<std::byte, 65536> buffer{};
     const FILE_FULL_DIR_INFO* entry = nullptr; // what `next` returned last, in `buffer`
-    std::filesystem::path dir;
+    std::filesystem::path root;
     std::string rel;
 };
 
@@ -107,10 +105,12 @@ DirReader::DirReader(DirReader&& other) noexcept = default;
 
 core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
     auto state = std::make_unique<State>();
-    state->dir = rel.empty() ? root.path : root.path / core::path_from_utf8(rel);
+    state->root = root.path;
     state->rel = rel;
+    const std::filesystem::path dir =
+        rel.empty() ? root.path : root.path / core::path_from_utf8(rel);
     state->handle =
-        core::own_handle(CreateFileW(state->dir.c_str(), FILE_LIST_DIRECTORY, share_all, nullptr,
+        core::own_handle(CreateFileW(dir.c_str(), FILE_LIST_DIRECTORY, share_all, nullptr,
                                      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
     if (!state->handle) {
         return core::fail(io_error("cannot list directory", rel, GetLastError()));
@@ -119,24 +119,16 @@ core::Result<DirReader> DirReader::open(const RootHandle& root, const std::strin
 }
 
 core::Result<std::optional<std::string>> DirReader::read_gitignore() {
-    const std::filesystem::path file = state_->dir / L".gitignore";
-    // A link, a directory: no rules, as git has it.
-    constexpr DWORD no_rules = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY;
-    const DWORD attrs = GetFileAttributesW(file.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & no_rules) != 0) {
-        return std::optional<std::string>();
-    }
-    const auto text =
-        core::MappedFile::open(file, std::pmr::new_delete_resource(), max_index_bytes);
-    if (!text) {
+    try {
+        return read_git_rules(state_->root, core::path_from_utf8(state_->rel) / L".gitignore");
+    } catch (const core::IoError& unread) {
         // Too large, or not ours to read: a problem of this file, and no end of the walk.
-        return core::fail(text.error());
+        return core::fail(unread);
     }
-    return std::optional<std::string>(text.value().view());
 }
 
 core::Result<std::optional<DirEntry>> DirReader::next() {
-    auto& [handle, buffer, entry, dir, rel] = *state_;
+    auto& [handle, buffer, entry, root, rel] = *state_;
     for (;;) {
         if (entry != nullptr && entry->NextEntryOffset != 0) {
             entry = reinterpret_cast<const FILE_FULL_DIR_INFO*>(

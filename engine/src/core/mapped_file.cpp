@@ -213,7 +213,14 @@ Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
         std::filesystem::symlink_status(path, ec).type() != std::filesystem::file_type::regular) {
         return io_failure(path, "open", "it, or a directory on the way, is a link or is gone");
     }
-    return open(path, small_buffer, most);
+    const WinHandle file = open_file(path);
+    if (!file) {
+        return io_failure(path, "open", last_error());
+    }
+    if (!opened_beneath(root, file.get())) {
+        return io_failure(path, "open", "it, or a directory on the way, has become a link");
+    }
+    return copy(file.get(), path, small_buffer, most);
 }
 
 Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {

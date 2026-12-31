@@ -29,7 +29,6 @@ void expect_no(const std::string& found, const std::string& part) {
     EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
 }
 
-// The path is read from the directory of the file, or of the inline module around it.
 TEST(RustMoved, ThePathIsTheFile) {
     const std::string use = "fn run() { crate::a::f(); }\n";
 
@@ -189,6 +188,115 @@ TEST(RustMoved, TakenUsesOnlyTheLayoutsThatMountTheParent) {
     }
 }
 
+TEST(RustMoved, TakenFindsAChildOfADeepPlainMount) {
+    for (const int depth : {1, 66}) {
+        SCOPED_TRACE(depth);
+        Files files{{"Cargo.toml", test::kEdition2021}};
+        std::string dir = "src";
+        for (int i = 0; i < depth; ++i) {
+            files[dir + (i == 0 ? "/lib.rs" : "/mod.rs")] = "mod m;\n";
+            dir += "/m";
+        }
+        files["src/lib.rs"] += "#[path = \"" + dir.substr(4) + "/parent.rs\"] mod alias;\n";
+        const auto owner = dir + "/mod.rs";
+        files[owner] = "mod parent;\nuse self::parent::child::f;\n";
+        files[dir + "/parent.rs"] = "pub mod child;\n";
+        files[dir + "/child.rs"] = "pub fn other() {}\n";
+        const auto child = dir + "/parent/child.rs";
+        files[child] = kF;
+        test::Given given(files);
+        const auto file = given.file(owner);
+        ASSERT_TRUE(file);
+        EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")), child + ":f");
+    }
+}
+
+TEST(RustMoved, IncomingMountIndexWorkGrowsWithTheFiles) {
+    class Counted final : public resolve::RustFiles {
+    public:
+        explicit Counted(const Files& sources) : given(sources) {}
+
+        const extract::FileFacts* facts(resolve::FileId f) override { return given.facts(f); }
+
+        std::string_view path(resolve::FileId f) override { return given.path(f); }
+
+        std::optional<resolve::FileId> file(std::string_view p) override {
+            ++lookups;
+            return given.file(p);
+        }
+
+        const resolve::RustCrates& crates() override { return given.crates(); }
+
+        std::vector<resolve::SymRef> macros(std::string_view n) override { return given.macros(n); }
+
+        test::Given given;
+        std::size_t lookups = 0;
+    };
+
+    const auto work = [](int depth) {
+        Files files{{"Cargo.toml", test::kEdition2021}};
+        std::vector<std::string> level{"src"};
+        for (int d = 0; d < depth; ++d) {
+            std::vector<std::string> next;
+            for (const auto& dir : level) {
+                files[dir + (d == 0 ? "/lib.rs" : "/mod.rs")] = "mod a; mod b;\n";
+                next.push_back(dir + "/a");
+                next.push_back(dir + "/b");
+            }
+            level = std::move(next);
+        }
+        for (const auto& dir : level) {
+            files[dir + "/mod.rs"] = "mod parent; #[path = \"parent.rs\"] mod alias;\n"
+                                     "use self::parent::child::f;\n";
+            files[dir + "/parent.rs"] = "pub mod child;\n";
+            files[dir + "/parent/child.rs"] = kF;
+        }
+        Counted counted(files);
+        resolve::RustLinks links(counted);
+        for (const auto& dir : level) {
+            const auto file = counted.given.file(dir + "/mod.rs");
+            EXPECT_EQ(counted.given.said(links.taken(*file, 0, "f")), dir + "/parent/child.rs:f");
+        }
+        return counted.lookups;
+    };
+    const auto few = work(3);
+    const auto many = work(6);
+    EXPECT_GT(few, 0U);
+    EXPECT_LE(many, 12 * few);
+}
+
+TEST(RustMoved, TakenFindsAPlainMountThroughSiblingDirectories) {
+    for (const std::string entry : {"src/other/entry.rs", "other/entry.rs", "tools/main.rs"}) {
+        for (const bool mounted : {false, true}) {
+            for (const bool warm : {false, true}) {
+                SCOPED_TRACE(entry + std::to_string(mounted) + std::to_string(warm));
+                const std::string target = "[[bin]]\nname = \"tool\"\npath = \"" + entry + "\"\n";
+                test::Given given(
+                    {{"Cargo.toml", test::kEdition2021 + (mounted ? target : "")},
+                     {"src/lib.rs", "#[path = \"m/parent.rs\"] mod alias;\n"},
+                     {entry, std::string("#[path = \"") +
+                                 (entry.starts_with("src/") ? "../m" : "../src/m") +
+                                 "/mod.rs\"] mod m; mod warm; #[path = \"warm.rs\"] mod alias; use "
+                                 "warm::child::f;\n"},
+                     {entry.substr(0, entry.rfind('/')) + "/warm.rs", "pub mod child;\n"},
+                     {entry.substr(0, entry.rfind('/')) + "/warm/child.rs", kF},
+                     {"src/m/mod.rs", "mod parent;\nuse self::parent::child::f;\n"},
+                     {"src/m/parent.rs", "pub mod child;\n"},
+                     {"src/m/parent/child.rs", kF},
+                     {"src/m/child.rs", "pub fn other() {}\n"}});
+                const auto file = given.file("src/m/mod.rs");
+                ASSERT_TRUE(file);
+                resolve::RustLinks links(given);
+                if (warm) {
+                    (void)links.taken(*given.file(entry), 0, "f");
+                }
+                EXPECT_EQ(given.said(links.taken(*file, 0, "f")),
+                          mounted ? "src/m/parent/child.rs:f" : " untold");
+            }
+        }
+    }
+}
+
 TEST(RustMoved, BesideOwnersDoNotMountChildrenUnderTheirFileStem) {
     for (const std::string owner :
          {"src/lib.rs", "src/main.rs", "src/outer/mod.rs", "src/entry.rs"}) {
@@ -229,6 +337,20 @@ TEST(RustMoved, APathOnlyOwnerDoesNotInventAPlainMount) {
     ASSERT_TRUE(file);
     EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
               "src/moved/container/child.rs:f");
+}
+
+TEST(RustMoved, ADetachedCycleDoesNotProveAPlainMount) {
+    test::Given given({{"Cargo.toml", test::kEdition2021},
+                       {"src/lib.rs", "#[path = \"parent.rs\"] mod parent;\n"
+                                      "use parent::child::f;\n"},
+                       {"src/a.rs", "#[path = \"b.rs\"] mod b;\nmod parent;\n"},
+                       {"src/b.rs", "#[path = \"a.rs\"] mod a;\n"},
+                       {"src/parent.rs", "pub mod child;\n"},
+                       {"src/child.rs", kF},
+                       {"src/parent/child.rs", kF}});
+    const auto file = given.file("src/lib.rs");
+    ASSERT_TRUE(file);
+    EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")), "src/child.rs:f");
 }
 
 // `#[cfg(unix)] #[path = "unix.rs"] mod sys;` beside another for Windows: the build picks.
@@ -272,8 +394,6 @@ TEST(RustMoved, AFileOfSeveralModulesAnswersForWhatTheyShare) {
     expect_no(twice, "src/x.rs:run -calls[resolved]-> src/lib.rs");
 }
 
-// Two files that name each other, and one that names itself: rustc refuses them, and the
-// answer ends.
 // A test that reads a source file by `#[path]` makes it a module of the test as well. It
 // stays the module of its crate, and what the crate may see of it stays certain.
 TEST(RustMoved, AFileItsCrateDeclaresTooIsAModuleOfBoth) {

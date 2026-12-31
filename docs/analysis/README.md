@@ -869,7 +869,12 @@ count as changed.
   [what that hides](#rust-cfg) in the builds that have it. An `extern crate kit as dep;` of the root
   names a crate in every module. A test holds it to what the resolver says of the same files.
   What it has worked out is kept for as long as the files are the same (`RustLinks`): a hub is read
-  once for all who import from it.
+  once for all who import from it. An ordinary `.rs` file mounted by `#[path]` looks beside itself
+  for child modules. If a plain `mod` also mounts it, it looks under its file stem too. The walk
+  proves the plain mount back to a crate root; exhausting the name lookup's root budget does not
+  mean the file is detached. All snapshot sources contribute incoming declarations before the
+  first mount proof, including other crates in unrelated directories, and the index is reused;
+  a detached chain or cycle still proves no mount.
 - <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
   item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a
   candidate beside it, another item of the name, a glob, an outer module. Where a path can mean

@@ -55,7 +55,7 @@ private:
     std::vector<std::uint32_t> modules_;
 };
 
-enum class Mount { plain, path, either };
+enum class Mount : std::uint8_t { plain, path, either };
 using Need = std::pair<FileId, Mount>;
 
 struct Incoming {

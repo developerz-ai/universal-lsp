@@ -45,6 +45,23 @@ TEST(EngineReplaceFiles, WritesThemAll) {
     EXPECT_EQ(entries(dir), 3);
 }
 
+// A hook is run by the next commit, and an `ulsp.toml` can have `.git` indexed.
+TEST(EngineReplaceFiles, NothingThatVersionControlKeeps) {
+    const TempDir dir;
+    auto files = three_files(dir);
+    for (const std::string hook : {".git/hooks/p.ts", "sub/.HG/p.ts"}) {
+        files[1].path = dir.write(hook, "old");
+        const auto out = ulsp::edit::replace_files(files, {}, dir.path());
+        ASSERT_EQ(out.blocked.size(), 1U) << hook;
+        EXPECT_EQ(out.blocked[0].file, 1U);
+        EXPECT_EQ(out.blocked[0].problem, hook + " is version control's own, and is not written");
+        EXPECT_EQ(out.written, 0U);
+        for (const auto& file : files) {
+            EXPECT_EQ(slurp(file.path), "old") << file.path;
+        }
+    }
+}
+
 // Windows makes no directory whose path is longer than 247 characters, and the staging one is
 // beside the file: what its name says for a crash may not keep the file from being edited.
 TEST(EngineReplaceFiles, AFileFarDown) {

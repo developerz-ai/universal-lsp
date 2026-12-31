@@ -1,0 +1,122 @@
+#include "mcp/tools/move_outcome.hpp"
+
+#include "engine/core/count.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "mcp/tools/bounded_lists.hpp"
+
+#include <algorithm>
+#include <cstddef>
+
+namespace ulsp::mcp::detail {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string listed(const std::string& what, std::size_t count, const auto& line) {
+    return count == 0 ? std::string{}
+                      : what + " (" + std::to_string(count) + "):\n" +
+                            first_of(count, [&](std::size_t i) { return "- " + line(i) + "\n"; });
+}
+
+/// The old names that could not go; of a move that was not made, the new ones.
+void say_what_stays(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done) {
+    if (!done.left.empty()) {
+        f.summary += "; " + core::counted(done.left.size(), "path") + " could not go";
+    }
+    f.body += listed("still there", done.left.size(), [&](std::size_t i) {
+        return core::path_beneath(root, done.left[i].path) + "  " + done.left[i].why;
+    });
+}
+
+/// Whether the file is at two places, or not where it was to go.
+bool is_conflict(const edit::MoveOutcome::Gone& gone) {
+    return gone.new_too || !gone.now.empty();
+}
+
+void say_who_else(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
+                  std::span<const edit::FileMove> moves) {
+    if (done.gone.empty()) {
+        return;
+    }
+    const auto name = [&](const fs::path& path) { return core::path_beneath(root, path); };
+    f.summary += "; somebody else moved or removed " + core::counted(done.gone.size(), "old file") +
+                 " meanwhile";
+    if (const auto it = std::ranges::find_if(done.gone, is_conflict); it != done.gone.end()) {
+        f.status = "error";
+        f.body +=
+            "cause: another process moved or removed " + name(moves[it->move].from) +
+            " while this call did\nfix: see which place is wanted, and remove the file at the "
+            "other one, or move it back; what imports it is written for " +
+            name(moves[it->move].to) + "\n";
+    }
+    f.body +=
+        listed("moved or removed by somebody else meanwhile", done.gone.size(), [&](std::size_t i) {
+            const auto& gone = done.gone[i];
+            const auto to = name(moves[gone.move].to);
+            return name(moves[gone.move].from) + "  " +
+                   (gone.now.empty() ? "" : "it is at " + name(gone.now) + " now, ") +
+                   (gone.new_too       ? "not at " + to
+                    : gone.now.empty() ? "it is at " + to + "; whether elsewhere too is not known"
+                                       : "and at " + to);
+        });
+}
+
+} // namespace
+
+void say_of_move(render::Frame& f, const fs::path& root, const edit::MoveOutcome& done,
+                 std::span<const edit::FileMove> moves) {
+    const auto new_path = [&](std::size_t move) {
+        return core::path_beneath(root, moves[move].to);
+    };
+    say_who_else(f, root, done, moves);
+    say_what_stays(f, root, done);
+    f.body += listed("there before, with the text it was to have, and the old one is gone",
+                     done.there.size(), [&](std::size_t i) { return new_path(done.there[i]); });
+    f.body += listed(
+        "copied, for it is on another file system there, or can have no second name: a process "
+        "that has the old one open goes on writing to that",
+        done.copied.size(), [&](std::size_t i) { return new_path(done.copied[i]); });
+}
+
+render::Frame unfinished_move(const fs::path& root, const std::string& target,
+                              const edit::MoveOutcome& done, std::span<const edit::FileMove> moves,
+                              std::span<const std::string> paths) {
+    render::Frame f;
+    if (const auto& failed = done.failed) {
+        f.status = "error";
+        f.summary = target + ": stopped half way, and " + core::counted(done.stuck.size(), "file") +
+                    " could not be put back: " + failed->problem;
+        f.body =
+            "cause: " + failed->problem + "\nfix: " + failed->fix +
+            "\nretry: after the fix, settle, then the same call goes on from here; until then "
+            "the old path and the new one are there, and every import finds one of them\n"
+            "written, and not put back (" +
+            std::to_string(done.stuck.size()) + "), every other file is as it was:\n" +
+            first_of(done.stuck.size(), [&](std::size_t i) {
+                const auto& each = done.stuck[i];
+                return "- " +
+                       (each.file < moves.size() ? core::path_beneath(root, moves[each.file].from)
+                                                 : paths[each.file - moves.size()]) +
+                       "  " + each.problem + "\n";
+            });
+    } else {
+        const bool drifted =
+            std::ranges::all_of(done.blocked, &edit::ReplaceOutcome::Problem::drifted);
+        const bool undone = done.left.empty(); // else a new file is there, or is out of its place
+        f.status = drifted && undone ? "refused" : "error";
+        f.summary =
+            target +
+            (undone ? ": nothing was written: " : ": not made, and not all of it is undone: ") +
+            done.blocked.front().problem;
+        f.body = first_of(done.blocked.size(), [&](std::size_t i) {
+            return "cause: " + done.blocked[i].problem + "\nfix: " + done.blocked[i].fix + "\n";
+        });
+        f.body += std::string("retry: after the fix, ") + (undone ? "" : "settle, then the ") +
+                  "same call\n";
+    }
+    say_what_stays(f, root, done);
+    f.next.push_back({"settle", {}});
+    return f;
+}
+
+} // namespace ulsp::mcp::detail

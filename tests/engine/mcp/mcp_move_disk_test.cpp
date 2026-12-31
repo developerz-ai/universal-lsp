@@ -98,6 +98,24 @@ TEST_F(EngineMcpMoveDisk, AnEmptyDirectoryThatCannotGo) {
         << r.text;
 }
 
+// The new file came, who imports it was written, and the old one stayed for everybody to edit.
+TEST_F(EngineMcpMoveDisk, AFileThatCannotLeaveItsDirectory) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root takes a file out of any";
+    }
+    begin({{"src/till.ts", "export const till = 1;\n"},
+           {"src/deep/a.ts", "export {};\n"},
+           {"src/main.ts", "import { till } from \"./till\";\n"}});
+    fs::permissions(repo() / "src/deep", fs::perms::owner_read | fs::perms::owner_exec);
+    refuses("src", "./lib", "src/deep/a.ts cannot be taken out of its directory: ");
+    fs::permissions(repo() / "src/deep", fs::perms::owner_all);
+    fs::permissions(repo() / "src", fs::perms::owner_read | fs::perms::owner_exec);
+    refuses("src/till.ts", "lib/till.ts", "src/till.ts cannot be taken out of its directory: ");
+    EXPECT_FALSE(there("lib"));
+    fs::permissions(repo() / "src", fs::perms::owner_all);
+    EXPECT_TRUE(move("src/till.ts", "lib/till.ts", kApply).text.starts_with("status: applied\n"));
+}
+
 TEST_F(EngineMcpMoveDisk, WhoMayReadADirectoryStays) {
     write_only({{"src/open/a.ts", "export const a = 1\n"}, {"src/secret/k.txt", "k"}});
     fs::create_directories(repo() / "src/empty/inner");

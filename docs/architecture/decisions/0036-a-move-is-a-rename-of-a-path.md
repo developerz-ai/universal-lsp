@@ -44,7 +44,7 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   [the states](#what-is-on-the-disk-when-a-call-is-killed).
 - **The record is the name of the staging directory**, and no journal beside it
   (`engine/src/edit/staging_record.hpp`): what it is for, a hash of both texts and of the file's name,
-  and the process. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
+  the process and when that was started. One `mkdir` writes it whole, before what it speaks of. What is found later is ours,
   and may go, only by it. The first versions asked for a prefix and for equal bytes. They removed a
   user's own `.ulsp-tmp-notes/`, the last copy of a file whose new text somebody had deleted, and an
   executable script for one with the same text and another mode.
@@ -65,6 +65,12 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   they were: a look and a plain rename lose what somebody saves between the two. Whether a disk has it,
   only doing it tells. So the disk of a file that is copied to another one is tried with a file of ours
   first: an old file that is out of its place has to be able to go back.
+- **No move and no edit reaches what version control keeps** (`engine/edit/closed_places.hpp`). `tools` to
+  `.git/hooks` was a move like any other, and the next commit ran it: whoever lets an agent move files had
+  let it run programs. The name is compared in any case, and a directory with `HEAD`, `objects` and `refs`
+  is a repository whatever it is called. `rename` refuses such a path before it plans, `replace_files` blocks
+  such a file for each tool that writes. Files that run code and are the project's own (`.husky/`,
+  `package.json`, a `.envrc`) are moved and edited like all others: they are what the tools are for.
 - **What is done to a directory is done to the one that was reached from the root by directories
   alone**: by a handle on Linux and macOS (`openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS)`, or a step at
   a time), and on Windows by holding it open, which keeps it and all on the way to it from being
@@ -91,8 +97,15 @@ file it leads to. Editors ask the same before they move a file (`workspace/willR
   there is no lock that both know. Each step takes a name that is free or none, so the second one finds
   the first one's file in its way. Where both gave the old file its second name, and one takes that
   back, the other finds it gone at its end and puts it there again, a few times, and says what is left.
+  An old name that is gone when its turn comes is told, never taken for our own work: two servers that
+  moved one file to two places both said `applied`, and it was one file by two names. Which file it was is
+  known from the start, so a walk finds where the other one has put it. The answer is an `error` then; with
+  nothing found (a removal, the same move, a copy with another text) it is `applied`, and says so.
   A record whose process runs is left alone by all others; one of this process counts for as long as
   the call that made it (`InHand`), for in a container each process has the number of the one before.
+  Where another process has that number by now, the same call would never go on: so the record has the start
+  of its process too (`process_start.hpp`: `/proc/<pid>/stat` and the start of the machine, `kinfo_proc`,
+  `GetProcessTimes`). Where the system does not tell it, a number that is in use counts as at work.
 - **A directory is a list of files.** It goes the same way, with what is not indexed in it, so a
   target directory that is there already is filled, and one file that is taken there refuses all.
   The directories are made with the mode of the old ones, empty ones too.
@@ -128,8 +141,15 @@ is written there now. All else stays, and the answer names it: one without a rec
 whose file was deleted or saved since, one with something else in it, one whose text was half written when the
 machine stopped and that nobody writes again. What a later step needs as a proof is kept: `n` while `T` is
 there, `o` until it is put back or proven. A move that could not take an old name away (Windows, a file that
-somebody has open), or stopped with importers that could not go back, leaves `n` on purpose, for the same
-call to go on by.
+somebody has open), or stopped with importers that could not go back or a new file that could not be taken
+back, leaves `n` on purpose, for the same call to go on by. That an old name cannot go is asked before
+anything is written where the system tells it: of a directory that is read-only, on Linux and macOS.
+
+What stays is named by every answer to a `rename` of a path there, one that refuses and one that only shows
+the plan too (`LeftStagings`): a call that was killed right behind a swap has the last save of an importer
+in `w`, and if `F` is edited then, the same call finds its own `T` in the way and does not go on. So the
+refusal says whose `T` is, by `n`, and whether somebody wrote to it since. A preview says of an `F` that is
+in `o` where it is, not that there is none.
 
 Two things are weaker on Windows. `ReplaceFileW`, by which an importer gets its text, is no single step
 inside: killed there, `I` may be in `w` alone, which stays, and is named. And where a path has no room for the

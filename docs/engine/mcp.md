@@ -968,6 +968,16 @@ Refused, with the reason and nothing written:
   the same file, or the new file that a call which was stopped had put there, counts as done, and the
   answer says `there before`. A path outside the workspace, a directory on the way that is a link, and
   two names of one file whose text has to change;
+- what version control keeps, from there or to there: `.git` (a directory, or the file of a worktree) in
+  any case, `.hg`, `.svn`, `.jj`, and a bare repository by any name. A hook that is put there is run by the
+  next commit. So is a directory that has one in it. No other tool writes there either, `edit_symbol`,
+  `rename` of a symbol and `ulsp sg --rewrite`, also where an `ulsp.toml` has it indexed. And a place that
+  no index ever sees: `.ulsp-tmp-*`, `.ulsp`, `src~`;
+- a path with a control character in it, of any tool: the disk reads a name to its zero byte, so the file
+  would be elsewhere than the answer says. On Windows also a name that is another one there (`a.ts:b`,
+  `a.ts.`);
+- a file whose directory this account may take nothing out of, read-only or like `/tmp`: the new one would
+  come, and the old one stay. Windows says that only when it is tried, and there it is under `still there`;
 - a disk that can neither rename a file without replacing another nor give it a second name (exFAT on
   macOS, some mounts): what is saved there meanwhile would be lost;
 - an import whose new path has a sign that means something else there: `#`, `%`, `?` in a script, a style
@@ -1006,7 +1016,12 @@ same call goes on from there.
   no second name (FAT, a directory of OneDrive) such a file that is not indexed stops the move before
   anything is written.
 - **A move that was stopped** names under `still there` what of the new files it could not remove, or did
-  not, for somebody had written to it.
+  not, for somebody had written to it. The summary says `not made, and not all of it is undone` then, and
+  `nothing was written` only where that is so. The same call goes on from such a file.
+- **Somebody else moves or removes the old file while the call is at work**, another server or `git mv`: the
+  summary says so, and the body names each under `moved or removed by somebody else meanwhile`. Where the
+  file is found at another place too, or the new one is gone as well, the status is `error`: which place is
+  wanted, only the two who asked know.
 - **A file whose text changes** is written anew, as by every edit: its other hard links keep the old text.
 - **An old name goes by way of a `.ulsp-tmp-o*` directory** beside it. While it is there the new one is
   read once more, and has to be that same file, or the one that this move made, with the planned text;
@@ -1016,7 +1031,12 @@ same call goes on from there.
 - **What a killed call had staged** is removed by the record in the name of its directory
   ([ADR 0036](../architecture/decisions/0036-a-move-is-a-rename-of-a-path.md#what-is-on-the-disk-when-a-call-is-killed)),
   where the file that it is of is there with one of its two texts. Every other `.ulsp-tmp-*` stays, for what is in it may
-  be the one copy of a save, and the answer names it. No index sees such a directory.
+  be the one copy of a save, and each answer names it, a preview and a refusal too, under `left by a call
+  that was stopped`. No index sees such a directory. Where the new file of such a call is in the way, for
+  the old one was edited since, the refusal says that it is that, and whether somebody has written to it.
+  The name of such a directory ends with the number and the start of the process that made it. While that
+  one runs, nobody else touches it. Without a `/proc` to read (some sandboxes) the number alone counts: if it
+  is that of another program by now, look what is in the directory and remove it, then make the same call.
 - **An apply after a preview is of the same files.** One that came into a directory since, or went from it,
   makes the answer a preview again.
 - `git` sees the rename by the content, and nothing is added to its index.

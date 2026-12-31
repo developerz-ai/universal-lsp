@@ -9,7 +9,6 @@
 #include "staged_swap.hpp"
 
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -42,15 +41,6 @@ inline bool has_other_name(const fs::path& path) {
     struct stat info {};
 
     return ::lstat(path.c_str(), &info) == 0 && info.st_nlink > 1;
-}
-
-/// Whose staging directory it is, by its name.
-inline long own_process() {
-    return ::getpid();
-}
-
-inline bool runs(long process) {
-    return ::kill(static_cast<pid_t>(process), 0) == 0 || errno == EPERM;
 }
 
 /// The directory `dir`, reached from `root` by directories alone, whatever took the place of one of
@@ -100,6 +90,27 @@ inline std::error_code set_mode(const fs::path& root, const fs::path& dir, fs::p
         return {errno, std::system_category()};
     }
     return {};
+}
+
+/// Why this account cannot take the file `path` out of its directory; no error: nothing is known
+/// that would keep it. The mode of the file says nothing of that.
+inline std::error_code leave_refused(const fs::path& path) {
+    const auto dir = path.parent_path();
+    if (::access(dir.c_str(), W_OK | X_OK) != 0) {
+        const bool refused = errno == EACCES || errno == EPERM || errno == EROFS;
+        return refused ? std::error_code{errno, std::system_category()} : std::error_code{};
+    }
+
+    struct stat in {};
+
+    struct stat file {};
+
+    // In a directory like /tmp everybody takes out their own.
+    const auto self = ::geteuid();
+    const bool others = self != 0 && ::stat(dir.c_str(), &in) == 0 && (in.st_mode & S_ISVTX) != 0 &&
+                        in.st_uid != self && ::lstat(path.c_str(), &file) == 0 &&
+                        file.st_uid != self;
+    return others ? std::error_code{EPERM, std::system_category()} : std::error_code{};
 }
 
 /// Whether a call was refused because this file can have no second name here.

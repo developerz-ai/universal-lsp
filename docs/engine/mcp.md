@@ -824,7 +824,8 @@ and nothing is told of it: in Elixir and Erlang, where `length/1` and `length/2`
 Kotlin, and in C++ at the top of a file.
 
 A name of another kind is none of these where the language tells the two apart: a type and a function of
-Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`).
+Rust, a field and a method of Java, `$fetch` and `fetch()` of PHP (`engine/src/index/side_by_side.hpp`). Of a
+`struct Fetch(i32)` of Rust, whose name is a function's as well, nothing is told: the compiler does.
 The search gets half of the time that the one for the uses leaves. A file that it did not read, or that took
 too long, is named under ``not read for a `fetch` of its own``, and `apply` is refused: what is in there may
 hide the symbol. The same call again has more time for it, for the search for the uses goes on where it
@@ -900,7 +901,10 @@ as uses left behind, and `textDocument/rename` refuses.
 An attribute of C# is written without the end of its name: `[Audit]` is an `AuditAttribute`. The plugin
 says so (`extraction.attribute_suffix`), the use has an edge like any other, and a rename to
 `TraceAttribute` writes `[Trace]`. Where nothing proves it, it is a question
-(`engine/src/index/short_names.hpp`).
+(`engine/src/index/short_names.hpp`). Where one of the two is then called `Trace` and another
+`TraceAttribute`, `[Trace]` is an error to the compiler: a rename that writes it, or leaves one that
+stood there, is refused and lists the other, whose line in `keep` says that this is meant
+(`new_name`, `engine/index/fixed_names.hpp`).
 
 A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
 `Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has
@@ -970,7 +974,7 @@ alone would be half a rename (`engine/index/symbol_parts.hpp`):
   it. One that does not say how many (`apply(Till, :open, all)`, `{Till, :open, [1]}`) is asked
   about where the module has an `open` of another number.
   A `defdelegate open(n), to: Desk` is renamed with the `open/1` of `Desk`, which it calls by that
-  name (`index/delegates.hpp`); where that module is not indexed the rename is refused. A `@callback`
+  name, or with the `open(n, m \\ 1)` that takes what it passes (`index/delegates.hpp`); where that module is not indexed the rename is refused. A `@callback`
   beside a function of its name is asked about.
 - Another file proves nothing: two programs of one repository may each have a
   `module Shop`. Where the language lets files share the name (its plugin's

@@ -186,6 +186,10 @@ public:
     /// Nothing where it is no such name. Read from the tree each time: only a rename asks.
     std::optional<HandOut> hand_out(std::uint32_t begin, std::uint32_t end);
 
+    /// Where another key `name` of the object begins that the one at `at` is of, `{ load() {},
+    /// fetch: 1 }` of JavaScript or TypeScript. Read from the tree each time.
+    std::optional<std::uint32_t> key_beside(std::string_view name, std::uint32_t at);
+
     /// What the method of Ruby whose name is at bytes [begin, end) is given to; nothing where that
     /// is the class around it, or nobody. Read from the tree each time (name_given.cpp).
     std::optional<GivenTo> given_to(std::uint32_t begin, std::uint32_t end);

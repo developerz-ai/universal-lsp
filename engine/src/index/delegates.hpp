@@ -33,18 +33,19 @@ public:
     /// The functions that `node` hands its calls on to by its own name, and those that do so to it.
     std::vector<QueryEdge> of(std::uint32_t node) const;
 
-    /// The module that `node` hands them on to, as it is written, where the index has no such
+    /// The module that `node` hands them on to, by its whole name, where the index has no such
     /// function of it; "" for any other.
     std::string outside(std::uint32_t node) const;
 
 private:
     using Row = analysis::index::Row;
 
-    /// What stands behind the `to:` of a delegate; nothing of another function, nor of one that
-    /// says `as:`.
+    /// The whole name of what stands behind the `to:` of a delegate; nothing of another function,
+    /// nor of one that says `as:`.
     std::optional<std::string> to(Row row) const;
-    /// The functions of module `module` that are called as `row` is and take as many.
-    std::vector<Row> alike(Row row, Row module) const;
+    /// The functions of module `module` that are called as the delegate `row` is and take what that
+    /// passes: `open(n, m \\ 1)` is `open/1` too.
+    std::vector<Row> taking(Row row, Row module) const;
     std::vector<Row> targets(Row row) const;
 
     const IndexSnapshot& snap_;

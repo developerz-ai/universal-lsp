@@ -2,7 +2,9 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/time_limit.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/fixed_names.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/contracts.hpp"
@@ -11,6 +13,7 @@
 #include "index/name_syntax.hpp"
 #include "index/parse_budget.hpp"
 #include "index/reserved_words.hpp"
+#include "index/short_names.hpp"
 #include "index/taken_names.hpp"
 #include "index/type_scopes.hpp"
 
@@ -214,6 +217,77 @@ std::optional<NewName> left_by_long_name(const IndexSnapshot& snap, Row row, con
                    .uses = std::move(uses)};
 }
 
+/// Whether reference `ref` of an attribute stands at one of `places`, sorted.
+bool stands_at(std::span<const SitePlace> places, std::uint32_t file, const FileFacts& facts,
+               std::uint32_t ref) {
+    const auto place = [](const SitePlace& each) { return std::pair(each.file, each.begin); };
+    return std::ranges::binary_search(places, std::pair(file, facts.refs.range[ref].bytes.begin),
+                                      {}, place);
+}
+
+/// C#: `[Trace]` where one attribute is called `Trace` and another `TraceAttribute`. The compiler
+/// takes neither, whether that stood there or is written there now.
+std::optional<NewName> either_attribute(const IndexSnapshot& snap, Row row, std::string_view name,
+                                        const analysis::extract::ExtractionRules& rules,
+                                        std::span<const SitePlace> places, const NameScan& scan) {
+    const auto& t = snap.symbols();
+    if (rules.attribute_suffix.empty() || !analysis::graph::names_type(t.kind[row])) {
+        return std::nullopt;
+    }
+    const std::string brief(shortened(rules, name));
+    const bool whole = brief.size() == name.size();
+    const std::string rival = whole ? brief + rules.attribute_suffix : brief;
+    std::vector<SitePlace> rivals;
+    for (const Row each : snap.exact(rival)) {
+        if (t.live(each) && t.name(each) == rival && t.language(each) == t.language(row) &&
+            analysis::graph::names_type(t.kind[each]) &&
+            t.qualified_name(each) != t.qualified_name(row)) { // `partial`, and renamed with it
+            const auto file = snap.row_file(each);
+            const auto& name_range = facts_of(snap, file).defs.name_range[snap.row_def(each)];
+            rivals.push_back({file, name_range.bytes.begin});
+        }
+    }
+    if (rivals.empty()) {
+        return std::nullopt;
+    }
+    std::vector<SitePlace> named(places.begin(), places.end());
+    std::ranges::sort(named, {}, [](const SitePlace& p) { return std::pair(p.file, p.begin); });
+    std::size_t own = short_sites(snap, snap.row_node(row)).size(); // where the type is one
+    std::size_t others = 0;                                         // that write the short name now
+    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+        const auto& record = *snap.files()[file];
+        if (record.is_config() || record.language() != t.language(row)) {
+            continue;
+        }
+        const auto& words = record.extracted->beside().words;
+        if (!analysis::extract::may_have(words, brief) &&
+            !analysis::extract::may_have(words, t.name(row))) {
+            continue;
+        }
+        const FileFacts& facts = record.extracted->facts();
+        for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+            if (facts.refs.context[r] == analysis::extract::RefContext::decorate) {
+                others += facts.written(r) == brief ? 1U : 0U;
+                own += stands_at(named, file, facts, r) ? 1U : 0U;
+            }
+        }
+    }
+    if (own == 0 && short_name(snap, row).empty()) {
+        return std::nullopt; // no attribute, which `[Trace]` cannot mean
+    }
+    const auto either = others + (whole ? own : 0);
+    if (either == 0) {
+        return std::nullopt;
+    }
+    return NewName{.why = "is an attribute that `[" + brief + "]` names, as `" + rival +
+                          "` is: where both are in sight the compiler takes neither, and " +
+                          core::counted(either, "place") + " would say it",
+                   .fix = std::string(kAnother),
+                   .may_be_meant = true,
+                   .uses = uses_where(snap, rivals, rival.size(), scan,
+                                      [](const SitePlace&) { return true; })};
+}
+
 } // namespace
 
 std::vector<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_view name,
@@ -268,6 +342,9 @@ std::vector<NewName> new_name(const IndexSnapshot& snap, Row row, std::string_vi
     }
     if (auto left = left_by_long_name(snap, row, scan)) {
         out.push_back(std::move(*left));
+    }
+    if (auto either = either_attribute(snap, row, name, language->rules(), places, scan)) {
+        out.push_back(std::move(*either));
     }
     return out;
 }

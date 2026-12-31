@@ -20,19 +20,6 @@ bool holds(const Span& span, std::uint32_t at) {
     return at >= span.begin && at < span.end;
 }
 
-/// Whether `code` closes each bracket that it opens, and no other.
-bool is_level(std::string_view code) {
-    int depth = 0;
-    for (const char c : code) {
-        depth += std::string_view("({[").find(c) != std::string_view::npos ? 1 : 0;
-        depth -= std::string_view(")}]").find(c) != std::string_view::npos ? 1 : 0;
-        if (depth < 0) {
-            return false;
-        }
-    }
-    return depth == 0;
-}
-
 } // namespace
 
 std::vector<Span> members_of(const FileFacts& facts) {
@@ -144,32 +131,6 @@ bool DeclaredNames::apart_at(std::uint32_t at) const {
         return each.second == SideBySide::apart &&
                facts_.defs.name_range[each.first].bytes.begin == at;
     });
-}
-
-std::optional<std::uint32_t> DeclaredNames::beside_in_object(std::uint32_t at,
-                                                             std::string_view text) const {
-    const auto& defs = facts_.defs;
-    const auto of_an_object = [&](std::uint32_t def) {
-        const auto around = defs.parent[def];
-        return is_member(def) &&
-               (around == kNone || !analysis::extract::owns_members(defs.kind[around]));
-    };
-    const auto begins = [](const auto& range) { return range.bytes.begin; };
-    const auto found = std::ranges::find(defs.name_range, at, begins);
-    const auto own = static_cast<std::uint32_t>(found - defs.name_range.begin());
-    if (!is_script(facts_.language) || found == defs.name_range.end() || !of_an_object(own)) {
-        return std::nullopt;
-    }
-    for (const auto& [def, side] : defs_) {
-        const auto& one = defs.range[std::min(own, def)].bytes; // in document order
-        const auto& two = defs.range[std::max(own, def)].bytes;
-        if (side != SideBySide::apart && defs.parent[def] == defs.parent[own] &&
-            of_an_object(def) && one.end <= two.begin &&
-            is_level(text.substr(one.end, two.begin - one.end))) {
-            return defs.name_range[def].bytes.begin;
-        }
-    }
-    return std::nullopt;
 }
 
 bool DeclaredNames::handed_on(std::uint32_t at) const {

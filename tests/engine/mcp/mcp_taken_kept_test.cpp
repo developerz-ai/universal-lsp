@@ -52,6 +52,45 @@ TEST_F(EngineMcpTakenKept, IsNotWrittenPastWhatNobodyWasToldOf) {
     EXPECT_EQ(slurp(repo() / "a.rb"), "def load_all(x)\n  x\nend\n");
 }
 
+// A file that has the word and no use of it is none of those.
+TEST_F(EngineMcpTakenKept, IsWrittenPastAllThatWasToldWhereALaterFileHasTheWordAlone) {
+    std::string uses;
+    std::string keep;
+    for (int i = 1; i <= 60; ++i) {
+        uses += "puts " + std::to_string(i) + "\n";
+        keep += (keep.empty() ? "\"b.rb:" : ",\"b.rb:") + std::to_string(i) + '"';
+    }
+    spit(repo() / "a.rb", "def load_all(x)\n  x\nend\n");
+    spit(repo() / "b.rb", uses);
+    spit(repo() / "c.rb", "def go(puts)\n  puts + 1\nend\n");
+    start();
+    const std::string ask = R"({"handle":"a.rb:load_all","new_name":"puts","apply":true)";
+    const auto told = call("rename", ask + "}").text;
+    EXPECT_TRUE(told.starts_with("status: refused\n")) << told;
+    EXPECT_EQ(told.find("more places than an answer lists"), std::string::npos) << told;
+    const auto done = call("rename", ask + R"(,"keep":[)" + keep + "]}").text;
+    EXPECT_TRUE(done.starts_with("status: applied\n")) << done;
+}
+
+TEST_F(EngineMcpTakenKept, IsNotWrittenPastALaterFileThatNobodyWasToldOf) {
+    std::string uses;
+    std::string keep;
+    for (int i = 1; i <= 60; ++i) {
+        uses += "puts " + std::to_string(i) + "\n";
+        keep += (keep.empty() ? "\"b.rb:" : ",\"b.rb:") + std::to_string(i) + '"';
+    }
+    spit(repo() / "a.rb", "def load_all(x)\n  x\nend\n");
+    spit(repo() / "b.rb", uses);
+    spit(repo() / "c.rb", "puts 61\n");
+    start();
+    const auto done =
+        call("rename",
+             R"({"handle":"a.rb:load_all","new_name":"puts","apply":true,"keep":[)" + keep + "]}")
+            .text;
+    EXPECT_TRUE(done.starts_with("status: refused\n")) << done;
+    EXPECT_NE(done.find("more places than an answer lists"), std::string::npos) << done;
+}
+
 // One place is one, however often it is meant.
 TEST_F(EngineMcpTakenKept, IsWrittenPastOnePlaceThatIsUsedOften) {
     std::string own = "export function fetch(x: number) { return x; }\n"

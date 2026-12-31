@@ -71,12 +71,20 @@ private:
     }
 
     /// Whether the last word of the module's name is bound to it for code at `at`, by a statement
-    /// that says no other: the new one will be.
-    bool binds_ours(std::uint32_t at) const {
-        const auto bound = aliases_.of(last_part(subject_.whole), at);
-        return std::ranges::any_of(bound, [&](const ElixirAliases::Bound* each) {
-            return each->whole == subject_.whole && !each->given;
-        });
+    /// that says no other: the new one will be. One of a macro that the file runs gives way to what
+    /// the file itself binds the new word to.
+    bool binds_ours(std::uint32_t at) {
+        const auto last = last_part(subject_.whole);
+        const auto bound = aliases_.of(last, at);
+        if (std::ranges::any_of(bound, [&](const ElixirAliases::Bound* each) {
+                return each->whole == subject_.whole && !each->given;
+            })) {
+            return true;
+        }
+        return aliases_.of(last_part(subject_.now), at).empty() &&
+               std::ranges::any_of(meanings_.of(last, at), [&](const Way& way) {
+                   return way.bound && !way.given && way.whole == subject_.whole;
+               });
     }
 
     /// How many of the modules named by `whole`, or of `items` in it, are renamed with this one.
@@ -222,8 +230,10 @@ std::vector<ModuleSpelling> module_spellings(const IndexSnapshot& snap, std::uin
     }
     const RenamedModule subject(snap, node, new_name);
     const ElixirFiles files(snap, scan, subject);
+    // The new one too: who runs a macro that binds the old one may mean another module by it.
     const auto last = last_part(subject.whole);
-    KnownWords known(snap, scan, {last});
+    const auto next = last_part(subject.now);
+    KnownWords known(snap, scan, {last, next});
     std::optional<std::vector<HandedAlias>> handed; // most modules are named nowhere else
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& record = *snap.files()[file];
@@ -231,7 +241,7 @@ std::vector<ModuleSpelling> module_spellings(const IndexSnapshot& snap, std::uin
             continue;
         }
         const FileText text(scan, record.path);
-        if (!has_word(text.view(), last)) {
+        if (!has_word(text.view(), last) && !has_word(text.view(), next)) {
             continue;
         }
         const auto facts = files.facts(record, text.view());

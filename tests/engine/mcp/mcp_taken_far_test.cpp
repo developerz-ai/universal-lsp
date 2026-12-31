@@ -348,6 +348,14 @@ const std::vector<TakenFar>& of_what_wins() {
          "fetch",
          {{"a.kt", "class P {\n    fun fetch() = 7\n}\n\nclass Q\n\nfun Q.load() = 1\n"}},
          {}},
+        // No subclass has it, so what one calls there stays what it is.
+        {"PrivateMethodAboveJava",
+         "Till.java:Till.load",
+         "fetch",
+         {{"Till.java", "class Till {\n    private int load() { return 1; }\n}\n"},
+          {"Low.java", "import static u.Util.fetch;\n\nclass Low extends Till {\n"
+                       "    int go() { return fetch(); }\n}\n"}},
+         {}},
         {"TypeParameterTypeScript",
          "a.ts:Till",
          "T",

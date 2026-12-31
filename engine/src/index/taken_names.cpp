@@ -173,7 +173,7 @@ private:
         }
         const auto next = std::ranges::upper_bound(in.members, begin, {}, &Span::begin);
         if (next != in.members.begin() && holds(*std::prev(next), begin)) {
-            if (const auto twin = in.taken.beside_in_object(begin, in.text)) {
+            if (const auto twin = in.syntax.key_beside(name_, begin)) {
                 in.found[*twin] = true;
             }
             return; // of a type: taken_beside() tells
@@ -455,9 +455,8 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
             continue;
         }
         const bool may = analysis::extract::may_have(record.extracted->beside().words, name);
-        const bool enough = out.declared.size() >= kUsesTold;
-        if (asked.begins.empty() && (!may || enough)) {
-            out.more = out.more || may;
+        const auto told = out.declared.size();
+        if (asked.begins.empty() && (!may || out.more)) {
             continue;
         }
         late = late || search.expired();
@@ -466,6 +465,11 @@ TakenNames taken_names(const IndexSnapshot& snap, std::uint32_t node,
                                : search.read(file, asked, out);
         if (!read) {
             out.unread.push_back(file);
+        }
+        // The word alone is none: it may be a parameter there.
+        if (asked.begins.empty() && told >= kUsesTold && out.declared.size() > told) {
+            out.declared.resize(told);
+            out.more = true;
         }
     }
     const auto path = [&](std::uint32_t file) -> const std::string& {

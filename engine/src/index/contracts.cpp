@@ -35,12 +35,12 @@ bool is_member(const IndexSnapshot& snap, Row row, std::string_view name, std::s
                      name, member);
 }
 
-/// Whether `type` has a method that is `member`.
-bool has(const IndexSnapshot& snap, Row type, std::string_view member) {
+/// Whether `type` has a method beside `row` that is `member`.
+bool has_beside(const IndexSnapshot& snap, Row row, Row type, std::string_view member) {
     const auto& t = snap.symbols();
-    return std::ranges::any_of(snap.exact(name_in(member)), [&](Row row) {
-        return t.language(row) == t.language(type) && is_member(snap, row, t.name(row), member) &&
-               type_of_member(snap, row) == type;
+    return std::ranges::any_of(snap.exact(name_in(member)), [&](Row each) {
+        return each != row && t.language(each) == t.language(type) &&
+               is_member(snap, each, t.name(each), member) && type_of_member(snap, each) == type;
     });
 }
 
@@ -64,7 +64,7 @@ std::string_view contract_of(const IndexSnapshot& snap, Row row, std::string_vie
         const Row type = type_of_member(snap, row);
         if (type != SymbolTable::kNoRow &&
             std::ranges::all_of(contract.members, [&](const std::string& member) {
-                return is_member(snap, row, name, member) || has(snap, type, member);
+                return is_member(snap, row, name, member) || has_beside(snap, row, type, member);
             })) {
             return contract.of;
         }
@@ -86,7 +86,8 @@ std::string_view contract_of(const analysis::parse::Language& language, const Fi
         };
         const auto has = [&](const std::string& member) {
             for (std::uint32_t each = 0; each < facts.defs.size(); ++each) {
-                if (is_member(facts, each, facts.str(facts.defs.name[each]), member) &&
+                if (each != def &&
+                    is_member(facts, each, facts.str(facts.defs.name[each]), member) &&
                     type_of(each) == type) {
                     return true;
                 }

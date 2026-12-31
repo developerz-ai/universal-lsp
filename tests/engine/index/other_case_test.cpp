@@ -87,6 +87,20 @@ TEST_F(OtherCase, IsOfTheNamespaceThatTheCodeSays) {
     EXPECT_EQ(unexplained("Shop\\Sub\\area"), (Places{"use.php:9", "two.php:3"}));
 }
 
+// `namespace\AREA()` is of the namespace around it, whatever the file imports.
+TEST_F(OtherCase, IsOfItsOwnNamespaceWhereTheCodeSaysSo) {
+    load({{"shop.php", "<?php\nnamespace Shop;\nclass Till {}\nfunction area() {}\n"},
+          {"in.php", "<?php\nnamespace Shop;\nuse function Bank\\AREA;\n"
+                     "namespace\\AREA();\n"           // 4
+                     "$a = new NAMESPACE\\TILL();\n"  // 5
+                     "$b = namespace\\Sub\\AREA();\n" // 6
+                     "// namespace\\AREA()\n"         // 7
+                     "$c = 'namespace\\TILL';\n"},    // 8
+          {"other.php", "<?php\nnamespace Bank;\nnamespace\\AREA();\nnew namespace\\TILL();\n"}});
+    EXPECT_EQ(unexplained("Shop\\area"), Places{"in.php:4"});
+    EXPECT_EQ(unexplained("Shop\\Till"), Places{"in.php:5"});
+}
+
 TEST_F(OtherCase, OfAClassIsAsked) {
     EXPECT_EQ(unexplained("Shop\\Till"),
               (Places{"shop.php:11", "use.php:4", "use.php:9", "same.php:4"}));

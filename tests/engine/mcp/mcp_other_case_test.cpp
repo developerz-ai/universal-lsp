@@ -51,5 +51,21 @@ TEST_F(EngineMcpOtherCase, StopsAnEditThatTakesTheMethodAway) {
     EXPECT_NE(r.find("- shop.php:5  "), std::string::npos) << r;
 }
 
+class EngineMcpOtherCaseTaken : public McpFixture {};
+
+// What is written there means what the file calls so, as where the name was spelled alike.
+TEST_F(EngineMcpOtherCaseTaken, IsNotWrittenWhereTheNewNameIsSomethingElse) {
+    const std::string use = "<?php\nnamespace Shop;\nuse Bank\\Desk;\n$t = new TILL();\n";
+    spit(repo() / "shop.php", "<?php\nnamespace Shop;\nclass Till {}\n");
+    spit(repo() / "use.php", use);
+    start();
+    const auto r = call("rename", R"({"handle":"Shop\\Till","new_name":"Desk","apply":true,)"
+                                  R"("allow_heuristic":true})")
+                       .text;
+    EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
+    EXPECT_NE(r.find("- use.php:3  use Bank\\Desk;\n"), std::string::npos) << r;
+    EXPECT_EQ(slurp(repo() / "use.php"), use);
+}
+
 } // namespace
 } // namespace ulsp::test

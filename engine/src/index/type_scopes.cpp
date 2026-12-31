@@ -22,6 +22,9 @@ using analysis::index::SymbolTable;
 
 namespace {
 
+/// How many bases of a type are looked for.
+constexpr std::size_t kMostBases = 64;
+
 bool is_base(EdgeKind kind) {
     return kind == EdgeKind::extends || kind == EdgeKind::implements;
 }
@@ -62,8 +65,7 @@ const TypeScopes::Types& TypeScopes::above(std::uint32_t node) {
     const auto& g = snap_.graph();
     std::vector<std::uint32_t> open{node};
     const auto walk = [&](bool proven, const auto& bases_of) {
-        constexpr std::size_t most = 64;
-        while (!open.empty() && out.size() < most) {
+        while (!open.empty() && out.size() < kMostBases) {
             const auto at = open.back();
             open.pop_back();
             for (const auto base : bases_of(at)) {
@@ -108,9 +110,10 @@ std::vector<std::uint32_t> TypeScopes::below(std::uint32_t node) const {
 
 bool TypeScopes::open_ended(std::uint32_t node) {
     auto& names = snap_.base_names();
-    return names.open_ended(snap_, node) || std::ranges::any_of(above(node), [&](const auto& base) {
-               return names.open_ended(snap_, base.first);
-           });
+    const Types& bases = above(node);
+    return bases.size() >= kMostBases || names.open_ended(snap_, node) ||
+           std::ranges::any_of(
+               bases, [&](const auto& base) { return names.open_ended(snap_, base.first); });
 }
 
 std::string TypeScopes::key(Row row) const {

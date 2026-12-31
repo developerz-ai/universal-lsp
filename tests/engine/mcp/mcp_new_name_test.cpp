@@ -161,6 +161,13 @@ const std::vector<NewName>& cases() {
          {{"a.py", "class A:\n    def secret(self):\n        return 1\n\n"
                    "    def go(self):\n        return self.secret()\n"}},
          ""},
+        // Of the two that the contract takes it would have the one alone.
+        {"HalfOfAContractGo",
+         "till/a.go:Till.Error",
+         "Unwrap",
+         {{"till/a.go", "package till\n\ntype Till struct{}\n\n"
+                        "func (t Till) Error() string { return \"x\" }\n"}},
+         ""},
         {"ThatTakesSomethingElseJava",
          "Till.java:Till.label",
          "toString",

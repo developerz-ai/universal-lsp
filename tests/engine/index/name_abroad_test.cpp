@@ -130,6 +130,19 @@ TEST_F(NameAbroad, OnlyWhatCppLinksAsCIsSeen) {
     EXPECT_EQ(unexplained("src/more.cpp:later"), Places{"a.swift:1"});
 }
 
+// What is over the size limit is in no index, and may use it all the same.
+TEST_F(NameAbroad, AFileThatIsTooLargeIsNamed) {
+    std::string large = "import CFast\nfunc go() -> Int32 { return fast_four(3) }\n";
+    while (large.size() <= std::size_t{4} << 20) {
+        large += "// a line of it that nothing asks for\n";
+    }
+    load({{"src/fast.c", kFast}, {"a.swift", large}});
+    const auto uses = scan("fast_four");
+    ASSERT_EQ(uses.passed_over.size(), 1U);
+    EXPECT_EQ(uses.passed_over.front().path, "a.swift");
+    EXPECT_TRUE(scan("own").passed_over.empty()) << "no other file can name it";
+}
+
 // The files of both are counted: what the first pass left is not forgotten by the second.
 TEST_F(NameAbroad, FilesLeftInEitherPassAreCounted) {
     load({{"src/fast.c", kFast},

@@ -118,6 +118,15 @@ const std::vector<Taken>& cases() {
          {{"a.ts", "export const kit = {\n  load() { return 1; },\n  low: [{}],\n"
                    "  fetch() { return 2; },\n};\n"}},
          {"a.ts:4  fetch() { return 2; },"}},
+        {"KeyOfTheObjectBehindACommentTypeScript",
+         "a.ts",
+         {{"a.ts", "export const kit = {\n  load() { return 1; }, /* } */\n"
+                   "  fetch() { return 2; },\n};\n"}},
+         {"a.ts:3  fetch() { return 2; },"}},
+        {"KeyOfTheObjectThatIsNoMethodTypeScript",
+         "a.ts",
+         {{"a.ts", "export const kit = {\n  load() { return 1; },\n  'fetch': 2,\n};\n"}},
+         {"a.ts:3  'fetch': 2,"}},
         {"MethodAbovePython",
          "a.py",
          {{"a.py", "from b import Base\n\n\nclass Till(Base):\n    def load(self):\n"
@@ -149,8 +158,7 @@ const std::vector<Taken>& cases() {
                         "    int fetch() { return 2; }\n}\n"}},
          {},
          {"Till.java:3  method Till.fetch"}},
-        // An object has no name of its own: whether two methods are of one is read off the
-        // brackets.
+        // An object has no name of its own: whether two methods are of one its syntax tells.
         {"MethodOfAnotherObjectTypeScript",
          "a.ts",
          {{"a.ts", "export default {\n  methods: { load() { return 1; } },\n"

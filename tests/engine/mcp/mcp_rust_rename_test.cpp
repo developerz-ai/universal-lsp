@@ -78,6 +78,79 @@ TEST_F(EngineMcpRustRename, TheFileOfAModuleGoesAlong) {
                                             "    heading::text() + crate::heading::text()\n}\n");
 }
 
+// A path goes through the module, wherever it begins, whatever else is called so beside it.
+TEST_F(EngineMcpRustRename, EachPathThroughAModuleIsWritten) {
+    with_title("src/title.rs");
+    spit(repo() / "src/lib.rs",
+         "pub mod title;\npub mod desk;\nuse crate::title as t;\nuse title::{more, text};\n\n"
+         "pub fn go() -> u32 {\n"
+         "    title::text() + crate::title::text() + self::title::text() + text() + more()\n}\n\n"
+         "pub fn local() -> u32 {\n    let title = 3; // title::text() says so\n"
+         "    title + title::text() + t::text()\n}\n\n"
+         "#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds() {\n"
+         "        assert_eq!(title::text(), 1);\n        let all = vec![title::text()];\n"
+         "        assert_eq!(all.len(), 1);\n    }\n}\n");
+    spit(repo() / "src/title.rs",
+         "pub struct Row {\n    pub n: u32,\n}\n\npub fn text() -> u32 {\n    1\n}\n\n"
+         "pub fn more() -> u32 {\n    crate::title::text() + super::title::text()\n}\n");
+    spit(repo() / "src/desk.rs", "use crate::title;\nuse super::title::Row;\n\n"
+                                 "pub fn far(r: crate::title::Row, s: Row) -> u32 {\n"
+                                 "    title::text() + super::title::text() + r.n + s.n\n}\n");
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    EXPECT_EQ(
+        slurp(repo() / "src/lib.rs"),
+        "pub mod heading;\npub mod desk;\nuse crate::heading as t;\nuse heading::{more, text};\n\n"
+        "pub fn go() -> u32 {\n"
+        "    heading::text() + crate::heading::text() + self::heading::text() + text() + more()\n"
+        "}\n\n"
+        "pub fn local() -> u32 {\n    let title = 3; // title::text() says so\n"
+        "    title + heading::text() + t::text()\n}\n\n"
+        "#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn adds() {\n"
+        "        assert_eq!(heading::text(), 1);\n        let all = vec![heading::text()];\n"
+        "        assert_eq!(all.len(), 1);\n    }\n}\n");
+    ASSERT_TRUE(there("src/heading.rs"));
+    EXPECT_NE(slurp(repo() / "src/heading.rs")
+                  .find("    crate::heading::text() + super::heading::text()\n"),
+              std::string::npos);
+    EXPECT_EQ(slurp(repo() / "src/desk.rs"),
+              "use crate::heading;\nuse super::heading::Row;\n\n"
+              "pub fn far(r: crate::heading::Row, s: Row) -> u32 {\n"
+              "    heading::text() + super::heading::text() + r.n + s.n\n}\n");
+}
+
+// What a macro writes is found from where it is called: nobody says here which `title` that is.
+TEST_F(EngineMcpRustRename, APathInTheTextOfAMacroIsAsked) {
+    with_title("src/title.rs");
+    spit(repo() / "src/lib.rs", "pub mod title;\n\nmacro_rules! read {\n"
+                                "    () => {\n        title::text()\n    };\n}\n\n"
+                                "pub fn go() -> u32 {\n    read!()\n}\n");
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: refused\n")) << r;
+    EXPECT_NE(r.find("- src/lib.rs:5  title::text()"), std::string::npos) << r;
+    EXPECT_TRUE(there("src/title.rs"));
+}
+
+// Counter-example: another module of the name, and who goes through that one.
+TEST_F(EngineMcpRustRename, APathThroughAnotherModuleIsNot) {
+    with_title("src/title.rs");
+    const std::string desk = "pub mod title {\n    pub fn text() -> u32 {\n        2\n    }\n}\n\n"
+                             "pub fn far() -> u32 {\n"
+                             "    title::text() + crate::desk::title::text()\n}\n";
+    spit(repo() / "src/lib.rs", "pub mod desk;\npub mod title;\n\npub fn go() -> u32 {\n"
+                                "    title::text() + desk::title::text()\n}\n");
+    spit(repo() / "src/desk.rs", desk);
+    start();
+    const auto r = rename("src/lib.rs:title", "heading");
+    EXPECT_TRUE(r.starts_with("status: applied\n")) << r;
+    EXPECT_EQ(slurp(repo() / "src/lib.rs"),
+              "pub mod desk;\npub mod heading;\n\npub fn go() -> u32 {\n"
+              "    heading::text() + desk::title::text()\n}\n");
+    EXPECT_EQ(slurp(repo() / "src/desk.rs"), desk);
+}
+
 // One that says its own name in the file has edits there too, and what is there by the new name
 // stays: then nothing is written.
 TEST_F(EngineMcpRustRename, TheFileOfAModuleIsEditedAndNotPutInThePlaceOfAnother) {

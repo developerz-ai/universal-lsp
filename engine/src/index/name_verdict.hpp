@@ -111,7 +111,9 @@ public:
 
     /// Whether the name at `begin`, which means the subject, is another name of it that is spelled
     /// like its own (by_another_name, name_uses.hpp): by the imports alone, no syntax is read.
-    bool by_another_name(const NameSubject& subject, std::uint32_t begin); // name_linked.cpp
+    bool by_another_name(const NameSubject& subject, std::uint32_t begin); // name_renamed.cpp
+    /// Whether Rust's `title` of `title::text()` at `begin` is the subject; nothing if not told.
+    std::optional<bool> by_module_path(const NameSubject& subject, std::uint32_t begin);
 
     /// What a rename writes for the name at `begin`.
     std::string renamed(const NameSubject& subject, std::uint32_t begin,
@@ -121,8 +123,7 @@ public:
     /// (NameSyntax::exported_as).
     std::vector<std::string> exported_as(const NameSubject& subject);
 
-    /// The places of the file that write the subject's name as what something is handed out by, by
-    /// where they begin.
+    /// Where the file writes the subject's name as what something is handed out by.
     std::map<std::uint32_t, HandOut> hand_outs(const NameSubject& subject);
 
     /// Where the statements begin that import `file` whole or take one of `names` from it.
@@ -453,16 +454,14 @@ private:
     std::map<Row, std::uint32_t> defs_of_;                       // def_of(), by row asked of
     std::stop_token stop_;
     bool unread_ = false;
-    bool paid_ = false; // the budget has had its bytes
-    /// Made when a rule first asks for a place.
-    std::unique_ptr<NameSyntax> syntax_;
+    bool paid_ = false;                  // the budget has had its bytes
+    std::unique_ptr<NameSyntax> syntax_; // by syntax()
     std::map<std::string, Spelled> references_;
     /// The first reference by each name, and by reference the next of its name, kNone for none: a
     /// lockfile is asked of as many names as it has references, and is gone through once for all.
     analysis::FlatMap<std::string_view, std::uint32_t> first_;
     std::vector<std::uint32_t> next_;
-    /// handed_on(), by where the name stands.
-    std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
+    std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_; // by where the name stands
     std::optional<std::set<std::string_view>> written_;               // the names assigned to, bare
     std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_; // targets(), by import
     std::map<std::string, bool> outside_;

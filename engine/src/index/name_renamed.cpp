@@ -9,8 +9,61 @@
 namespace ulsp::indexer {
 
 using analysis::extract::DefKind;
+using analysis::extract::FileFacts;
 using analysis::extract::kNone;
 using analysis::extract::kWholeModule;
+
+namespace {
+
+/// The innermost module that definition `def` is or stands in, kNone for that of the file.
+std::uint32_t module_of(const FileFacts& facts, std::uint32_t def) {
+    while (def != kNone && facts.defs.kind[def] != DefKind::module) {
+        def = facts.defs.parent[def];
+    }
+    return def;
+}
+
+} // namespace
+
+std::optional<bool> FileNames::by_module_path(const NameSubject& subject, std::uint32_t begin) {
+    const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
+    const auto behind = text_.find_first_not_of(" \t\r\n", end);
+    const auto own = snap_.graph().ref(subject.nodes.front()).row;
+    if (language_->id() != "rust" || subject.language != "rust" ||
+        snap_.symbols().kind[own] != analysis::graph::NodeKind::module ||
+        behind == std::string_view::npos || !text_.substr(behind).starts_with("::") ||
+        import_at(begin, end)) {
+        return std::nullopt;
+    }
+    const auto place = syntax().at(begin, end);
+    const bool path = place.kind == Place::Kind::path;
+    // A variable of the name beside it is none of a path's.
+    const bool first = place.kind == Place::Kind::plain || place.kind == Place::Kind::local;
+    if ((!path && !first) ||
+        !std::ranges::all_of(place.receiver, [](char c) { return name_byte(c) || c == ':'; })) {
+        return std::nullopt; // a comment, a string, `<Till as Opens>::`
+    }
+    const auto around = enclosing(begin);
+    if (around != kNone && facts_->defs.kind[around] == DefKind::macro &&
+        !place.receiver.starts_with("crate")) {
+        return std::nullopt; // `title::text()` of a macro's text is found from where that is called
+    }
+    auto taken = rust().reached(snap_, file_, module_of(*facts_, around), begin,
+                                std::string(place.receiver) + (path ? "::" : "") + subject.name);
+    // `use title::title;` brings the function of that name too, which no path goes on from.
+    std::erase_if(taken.defs, [&](const analysis::resolve::SymRef& ref) {
+        const FileFacts& its =
+            ref.file == file_ ? *facts_ : snap_.files()[ref.file]->extracted->surface();
+        return ref.def != kNone && !analysis::extract::owns_members(its.defs.kind[ref.def]);
+    });
+    const auto has = of_rust(subject, taken);
+    if (has != Has::subject) {
+        return has == Has::another ? std::optional(false) : std::nullopt;
+    }
+    return std::ranges::none_of(taken.defs, [&](const analysis::resolve::SymRef& ref) {
+        return std::ranges::find(taken.renamed, ref) != taken.renamed.end();
+    });
+}
 
 bool FileNames::by_another_name(const NameSubject& subject, std::uint32_t begin) {
     const auto& refs = facts_->refs;
@@ -33,10 +86,7 @@ bool FileNames::by_another_name(const NameSubject& subject, std::uint32_t begin)
         if (ref && !receiver.empty() && refs.receiver_is_path[*ref] == 0) {
             return false; // a member of some value
         }
-        auto module = enclosing(begin);
-        while (module != kNone && facts_->defs.kind[module] != DefKind::module) {
-            module = facts_->defs.parent[module];
-        }
+        const auto module = module_of(*facts_, enclosing(begin));
         const auto path = std::string(receiver) + (receiver.empty() ? "" : "::") + subject.name;
         const auto taken = import ? by_path(subject, *import, begin)
                                   : rust().reached(snap_, file_, module, begin, path);

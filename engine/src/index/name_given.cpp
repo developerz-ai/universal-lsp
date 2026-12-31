@@ -122,6 +122,17 @@ std::string_view first_value(std::string_view text, std::size_t end) {
     return value == std::string_view::npos ? std::string_view{} : text.substr(value);
 }
 
+/// Where `name` stands as what the file itself declares: the locals of a script are not those.
+std::optional<std::uint32_t> at_top(const FileFacts& facts, std::string_view name) {
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.parent[d] == kNone && facts.str(facts.defs.name[d]) == name &&
+            analysis::extract::given_to(facts, d).empty()) {
+            return facts.defs.name_range[d].bytes.begin;
+        }
+    }
+    return std::nullopt;
+}
+
 /// `Till.prototype` of `Till.prototype;`.
 std::string_view path_at(std::string_view code) {
     const auto end = std::ranges::find_if(code, [](char c) { return !name_byte(c) && c != '.'; });
@@ -250,22 +261,23 @@ bool GivenMethods::made_one(const NameSubject& subject, std::string_view name, s
         return !of_the_type(in_.snap_, subject) &&
                in_.by_type(facts.str(facts.bindings.type[*seen.row]), subject) == ByType::open;
     }
-    const auto declared = in_.syntax().in_sight(name, at);
+    const auto local = in_.syntax().in_sight(name, at);
+    const auto declared = local ? std::optional(local->at) : at_top(facts, name);
     if (!declared) {
         return in_.declares(name) || (!holds_globals(name) && !in_.outside(name));
     }
-    const auto named = in_.named_at(declared->at);
+    const auto named = in_.named_at(*declared);
     if (std::ranges::any_of(named, [&](std::uint32_t def) {
             const auto kind = facts.defs.kind[def];
             return analysis::extract::callable(kind) || analysis::extract::names_type(kind);
         })) {
         return false; // `function api() {}`, which is given what it has
     }
-    const auto value = first_value(in_.text_, declared->at + name.size());
+    const auto value = first_value(in_.text_, *declared + name.size());
     const auto path = path_at(value);
     if (path.ends_with(prototype)) {
         return may_have(subject, {path.substr(0, path.size() - prototype.size()), false}, scope,
-                        declared->at);
+                        *declared);
     }
     // `{}` is no object of a type yet, and what a module hands out is none.
     return !value.starts_with('{') && !value.starts_with('[') && path != "function" &&

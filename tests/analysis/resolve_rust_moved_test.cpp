@@ -167,15 +167,19 @@ TEST(RustMoved, AChildOfAMovedModuleFindsItsParentAndCrate) {
 }
 
 TEST(RustMoved, TakenUsesOnlyTheLayoutsThatMountTheParent) {
-    for (const std::string owner : {"", "#[path = \"moved/container.rs\"] mod container;\n",
-                                    "#[path = \"moved\"] mod container { pub mod parent; }\n"}) {
+    for (const std::string owner :
+         {"", "mod moved;\n", "#[path = \"moved/container.rs\"] mod container;\n",
+          "#[path = \"moved\"] mod container { pub mod parent; }\n"}) {
         SCOPED_TRACE(owner);
-        test::Given given({{"src/lib.rs", "#[path = \"moved/parent.rs\"]\nmod parent;\n" + owner +
-                                              "use parent::child::f;\n"},
-                           {"src/moved/container.rs", "pub mod parent;\n"},
-                           {"src/moved/parent.rs", "pub mod child;\n"},
-                           {"src/moved/child.rs", kF},
-                           {"src/moved/parent/child.rs", kF}});
+        test::Given given(
+            {{"src/lib.rs",
+              "#[path = \"moved/parent.rs\"]\nmod parent;\n" + owner + "use parent::child::f;\n"},
+             {"src/moved/container.rs", "pub mod parent;\n"},
+             {"src/moved.rs", "pub mod parent;\n"},
+             {"src/moved/parent.rs", "pub mod child;\n"},
+             {"src/moved/child.rs", kF},
+             {"src/stray.rs", "#[path = \"moved\"] mod container { pub mod parent; }\n"},
+             {"src/moved/parent/child.rs", kF}});
         const auto file = given.file("src/lib.rs");
         ASSERT_TRUE(file);
         const auto taken = resolve::RustLinks(given).taken(*file, 0, "f");

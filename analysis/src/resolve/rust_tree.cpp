@@ -279,10 +279,11 @@ std::set<RustItem> RustTree::files_of(FileId file, std::uint32_t def) {
                         const bool beside_owner = is_root(owner) ||
                                                   paths::basename(from) == "mod.rs" ||
                                                   moved(*parent, outer);
-                        if (matches(paths::dirname(from)) && (beside_owner || named_by_path(owner)))
+                        if (matches(paths::dirname(from)) &&
+                            (beside_owner || named_by_path(owner)) && !roots(owner).empty())
                             return true;
                         if (!beside_owner && matches(paths::without_extension(from))) {
-                            if (!named_by_path(owner))
+                            if (!named_by_path(owner) && !roots(owner).empty())
                                 return true;
                             if (seen.insert(owner).second)
                                 pending.push_back(owner);

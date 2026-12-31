@@ -7,25 +7,83 @@
 #include "index/elixir_aliases.hpp"
 #include "index/file_text.hpp"
 #include "index/name_subject.hpp"
+#include "index/name_syntax.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace ulsp::indexer {
 namespace {
 
 constexpr std::string_view keyword = "defdelegate";
 
-/// What `key`, `to:`, has in `text`; "" where it is not there.
+/// Whether `quote` begins a text of more than one line, `"""`, at the begin of `text`.
+bool in_threes(std::string_view text, char quote) {
+    return text.size() > 2 && text[0] == quote && text[1] == quote && text[2] == quote;
+}
+
+/// Where the sigil at `at` ends, `~s(to: Till)`; the byte behind `at` where none begins there.
+std::size_t end_of_sigil(std::string_view text, std::size_t at) {
+    const auto open =
+        text.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", at + 1);
+    if (open == std::string_view::npos || open == at + 1) {
+        return at + 1;
+    }
+    constexpr std::string_view opens = "([{<";
+    constexpr std::string_view closes = ")]}>";
+    const auto kind = opens.find(text[open]);
+    const char close = kind == std::string_view::npos ? text[open] : closes[kind];
+    auto end = open + 1;
+    while (end < text.size() && text[end] != close) {
+        end += text[end] == '\\' ? 2U : 1U;
+    }
+    return std::min(end + 1, text.size());
+}
+
+/// What `key`, `to:`, has among the options of the `defdelegate` that `text` is; "" where it is not
+/// there. What the head has of it, a string or a comment is none: `open(n \\ "to: go")`.
 std::string_view option(std::string_view text, std::string_view key) {
-    for (auto at = text.find(key); at != std::string_view::npos; at = text.find(key, at + 1)) {
-        const auto begin = text.find_first_not_of(" \t\r\n", at + key.size());
-        const auto line = text.substr(0, at).rfind('\n') + 1; // npos + 1 is 0
-        if (text.substr(line, at - line).find('#') != std::string_view::npos) {
-            continue; // a comment: `# to: Other`
-        }
-        if (std::string_view(" \t\r\n,[(").find(text[at - 1]) != std::string_view::npos &&
-            begin != std::string_view::npos) {
-            return text.substr(begin, text.find_first_of(" \t\r\n,])", begin) - begin);
+    constexpr std::string_view blanks = " \t\r\n";
+    // The brackets and the quotes around a byte. A quote of three is a 'd' or an 's' there.
+    std::vector<char> around;
+    // `defdelegate(open(n), to: Till)`
+    const std::size_t own = text.substr(keyword.size()).starts_with('(') ? 1 : 0;
+    for (auto i = keyword.size(); i < text.size();) {
+        const char c = text[i];
+        const char in = around.empty() ? '\0' : around.back();
+        const auto rest = text.substr(i);
+        if (in == '"' || in == '\'' || in == 'd' || in == 's') {
+            const char quote = in == 'd' ? '"' : in == 's' ? '\'' : in;
+            const bool whole = quote == in ? c == quote : in_threes(rest, quote);
+            if (whole) {
+                around.pop_back();
+            } else if (rest.starts_with("#{")) {
+                around.push_back('{');
+            }
+            i += whole ? (quote == in ? 1U : 3U) : (c == '\\' || rest.starts_with("#{") ? 2U : 1U);
+        } else if (c == '"' || c == '\'') {
+            const bool threes = in_threes(rest, c);
+            around.push_back(threes ? (c == '"' ? 'd' : 's') : c);
+            i += threes ? 3U : 1U;
+        } else if (c == '#') { // up to the end of the line
+            i = std::min(text.find('\n', i), text.size());
+        } else if (c == '?' && !name_byte(text[i - 1])) { // `?"`, and not `open?(n)`
+            i += rest.starts_with("?\\") ? 3U : 2U;
+        } else if (c == '~') {
+            i = end_of_sigil(text, i);
+        } else if (around.size() == own && rest.starts_with(key) &&
+                   (blanks.find(text[i - 1]) != std::string_view::npos || text[i - 1] == ',')) {
+            const auto begin = text.find_first_not_of(blanks, i + key.size());
+            return begin == std::string_view::npos
+                       ? std::string_view{}
+                       : text.substr(begin, text.find_first_of(" \t\r\n,])", begin) - begin);
+        } else {
+            if (c == '(' || c == '[' || c == '{') {
+                around.push_back(c);
+            } else if ((c == ')' || c == ']' || c == '}') && !around.empty()) {
+                around.pop_back();
+            }
+            ++i;
         }
     }
     return {};

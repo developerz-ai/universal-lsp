@@ -106,6 +106,13 @@ std::string unknown_words(const indexer::ExploreRanking& ranking) {
     return out;
 }
 
+/// How many of the terms name nothing here.
+std::string unmatched_terms(const indexer::ExploreRanking& ranking) {
+    return ranking.unmatched.empty()
+               ? std::string()
+               : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms";
+}
+
 /// Names asked for that no symbol has, and where a file that was asked about writes each.
 std::string written_words(const IndexSnapshot& snap, const indexer::ExploreRanking& ranking) {
     constexpr std::size_t shown = 3;
@@ -228,7 +235,11 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     std::string head =
         "**Exploration: " + params.query.substr(0, params.query.find('\n')) + "**\n\n";
     if (ranking.symbols.empty() && !ranking.files.empty()) {
-        return detail::about_files(env, ranking.files, std::move(head), budget);
+        head += detail::not_indexed(snap, ranking.absent) +
+                detail::not_searched(snap, ranking.unsearched);
+        f = detail::about_files(env, ranking.files, std::move(head), budget);
+        f.summary += unmatched_terms(ranking) + written_words(snap, ranking);
+        return f;
     }
     if (!ranking.absent.empty() && (ranking.symbols.empty() || !ranking.found)) {
         return detail::absent_files(snap, ranking.absent, std::move(head), call_of(params), budget);
@@ -392,10 +403,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +
-        (ranking.unmatched.empty()
-             ? ""
-             : "; no exact match for " + std::to_string(ranking.unmatched.size()) + " terms") +
-        written_words(snap, ranking) + unknown_words(ranking) +
+        unmatched_terms(ranking) + written_words(snap, ranking) + unknown_words(ranking) +
         (ranking.unsearched.empty()
              ? ""
              : "; text not searched: " + snap.files()[ranking.unsearched.front().file]->path +

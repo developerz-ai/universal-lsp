@@ -176,6 +176,23 @@ TEST_F(EngineMcpNamedFile, AFileWithoutASymbolIsAnsweredForAlone) {
     }
 }
 
+// What is asked of such a file is looked for in it all the same.
+TEST_F(EngineMcpNamedFile, AFileWithoutASymbolSaysWhereItWritesWhatIsAsked) {
+    spit(repo() / "lib/notes.py", std::string(80, '\n') + "# TILL_LIMIT is set by the desk\n");
+    start();
+    for (const std::string query :
+         {"lib/notes.py TILL_LIMIT", "why does lib/notes.py say TILL_LIMIT"}) {
+        const auto r = explore(query);
+        EXPECT_TRUE(has(r, "summary: lib/notes.py defines no symbol; no symbol is called "
+                           "\"TILL_LIMIT\" (written at lib/notes.py:81)\n"))
+            << r.text;
+    }
+    const auto r = explore("lib/notes.py lib/gone.py DESK_LIMIT");
+    EXPECT_TRUE(has(r, "summary: lib/notes.py defines no symbol; no exact match for 2 terms\n"))
+        << r.text;
+    EXPECT_TRUE(has(r, "\n`lib/gone.py` is not indexed: there is no such file.\n")) << r.text;
+}
+
 // Every file of a library opens its module, and none of its lines answers a question.
 TEST_F(EngineMcpNamedFile, AModuleOfManyFilesIsNoAnswerWhereCodeIs) {
     for (const std::string name : {"View", "Text", "Mail", "Cable"}) {

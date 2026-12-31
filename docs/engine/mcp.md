@@ -1358,7 +1358,7 @@ changed since it was indexed: the others are named (`text not searched: app/log.
 may stand there. A path with a space in it is one in quotes (`"app/my tools.py"`), or as the whole query.
 A path alone is answered by what is in the file,
 not by the namespace around it; a file that defines nothing (`export * from './a'`) by its first 60
-lines, and one that was not read by why.
+lines and where it writes the names that were asked for, and one that was not read by why.
 
 Names typed are answered in this order, in `search`, `explore` and the LSP's `workspace/symbol`:
 the name as spelled (`let`), the same but for case and marks (`Let`, `let!`), what starts with it

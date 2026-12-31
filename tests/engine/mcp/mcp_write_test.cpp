@@ -174,6 +174,40 @@ TEST_F(EngineMcpWrite, AWriteThatFailedIsStillHeldAgainstItsPreview) {
     EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "applied");
 }
 
+// A place that `keep` names was a mention when it was shown, and is an import by the time the call
+// is applied: with that edit left out it is still the call that was shown.
+TEST_F(EngineMcpWrite, TheSameKeepIsTheSameCallWhateverStandsThereSince) {
+    ulsp::mcp::SessionState session;
+    auto env = env_of(*session_, repo());
+    env.session = &session;
+    auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    request.again = {"rename", {{"handle", "\"pkg\""}, {"keep", R"(["pkg/service.py:9"])"}}};
+    request.apply = false;
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "preview");
+    request.apply = true;
+    request.keeps_edits = true;
+    request.files[1].edits = {{0, 0, "# another\n"}};
+    const auto frame = ulsp::mcp::detail::commit(env, request);
+    EXPECT_EQ(frame.status, "refused") << frame.summary;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), request.files[1].before);
+    EXPECT_EQ(ulsp::mcp::detail::commit(env, request).status, "applied");
+}
+
+// It was to hold what it held, so its text says nothing of whether it was written.
+TEST_F(EngineMcpWrite, AnEditThatFailedIsNotAppliedThoughTheFileReadsAsPlanned) {
+    auto request = two_files();
+    ASSERT_EQ(request.files.size(), 2U);
+    request.files.erase(request.files.begin());
+    request.files[0].edits = {{0, 1, request.files[0].before.substr(0, 1)}};
+    request.fault = [](const std::filesystem::path& path) {
+        throw ulsp::core::IoError("test", "cannot replace " + path.filename().string(), "injected");
+    };
+    const auto frame = commit(request);
+    EXPECT_EQ(frame.status, "error");
+    EXPECT_EQ(frame.summary, "open_store: nothing was written: cannot replace store.py");
+}
+
 #if !defined(_WIN32)
 TEST_F(EngineMcpWrite, AWriteThatCannotStageItsLastFileWritesNone) {
     const auto request = two_files();

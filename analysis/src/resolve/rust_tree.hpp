@@ -95,6 +95,7 @@ private:
     };
 
     bool has_plain_mount(FileId file);
+    void index_mounts();
     std::optional<FileId> at(std::string_view dir, std::string_view base);
     /// Those of a file's statements, `rows`; RustUse::conditional too.
     Uses read(const extract::FileFacts& facts, std::span<const std::uint32_t> rows);
@@ -104,7 +105,7 @@ private:
     RustFiles& files_;
     // Like the other caches, these belong to this immutable file snapshot.
     std::map<FileId, std::vector<Incoming>> incoming_;
-    std::set<std::string> mount_directories_;
+    bool mounts_indexed_ = false;
     std::map<FileId, std::vector<FileId>> roots_;
     Declared parents_;
     std::map<FileId, Declared> declared_;                      // declared_in()

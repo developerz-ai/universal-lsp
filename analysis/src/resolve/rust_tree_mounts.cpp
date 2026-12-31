@@ -1,8 +1,6 @@
 #include "paths.hpp"
 #include "rust_tree.hpp"
 
-#include <utility>
-
 namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::FileFacts;
@@ -59,54 +57,44 @@ private:
 
 } // namespace
 
-/// Prove the file-stem layout with a plain declaration on a chain from a root. An ordinary
-/// owner's own layout in that chain depends on how it is mounted, not just on its filename.
-bool RustTree::has_plain_mount(FileId file) {
-    std::vector<std::string> directories;
-    const auto discover = [&](std::string_view path) {
-        for (auto dir = paths::dirname(path);; dir = paths::dirname(dir)) {
-            if (!mount_directories_.emplace(dir).second) {
-                break;
+void RustTree::index_mounts() {
+    if (mounts_indexed_) {
+        return;
+    }
+    // An incoming #[path] can start anywhere, including another crate's tools directory.
+    // Complete the index before any proof, so neither directory nor lookup order matters.
+    for (const auto owner : files_.crates().sources()) {
+        const auto* const facts = files_.facts(owner);
+        const auto from = files_.path(owner);
+        const auto dir = paths::dirname(from);
+        const bool root = is_root(owner);
+        for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
+            if (!rust_out_of_line(*facts, d)) {
+                continue;
             }
-            directories.emplace_back(dir);
-            if (dir.empty()) {
-                break;
-            }
-        }
-    };
-    // A path declaration can leave its owner's directory. Follow those targets as well
-    // as their ancestors, so a chain through a sibling directory is indexed too.
-    discover(files_.path(file));
-    while (!directories.empty()) {
-        const auto dir = std::move(directories.back());
-        directories.pop_back();
-        for (const auto owner : files_.crates().sources_in(dir)) {
-            const auto* const facts = files_.facts(owner);
-            const auto from = files_.path(owner);
-            const bool root = is_root(owner);
-            for (std::uint32_t d = 0; facts != nullptr && d < facts->defs.size(); ++d) {
-                if (!rust_out_of_line(*facts, d)) {
-                    continue;
-                }
-                const Declaration declaration(*facts, d);
-                const auto mode = declaration.relocated() ? Mount::path : Mount::plain;
-                const auto add = [&](std::string_view base, Mount need) {
-                    declaration.targets(base, [&](const std::string& path) {
-                        if (const auto child = files_.file(path); child && *child != owner) {
-                            incoming_[*child].push_back({mode, {owner, need}});
-                            discover(path);
-                        }
-                    });
-                };
-                const bool beside = declaration.beside(root, from);
-                add(dir, beside ? Mount::either : Mount::path);
-                if (!beside) {
-                    add(paths::without_extension(from), Mount::plain);
-                }
+            const Declaration declaration(*facts, d);
+            const auto mode = declaration.relocated() ? Mount::path : Mount::plain;
+            const auto add = [&](std::string_view base, Mount need) {
+                declaration.targets(base, [&](const std::string& path) {
+                    if (const auto child = files_.file(path); child && *child != owner) {
+                        incoming_[*child].push_back({mode, {owner, need}});
+                    }
+                });
+            };
+            const bool beside = declaration.beside(root, from);
+            add(dir, beside ? Mount::either : Mount::path);
+            if (!beside) {
+                add(paths::without_extension(from), Mount::plain);
             }
         }
     }
+    mounts_indexed_ = true;
+}
 
+/// Prove the file-stem layout with a plain declaration on a chain from a root. An ordinary
+/// owner's own layout in that chain depends on how it is mounted, not just on its filename.
+bool RustTree::has_plain_mount(FileId file) {
+    index_mounts();
     // Do not use roots() or parents_of(): the former is capped, and both can be in the
     // middle of filling their caches when files_of() is called.
     std::vector<Need> pending{{file, Mount::plain}};

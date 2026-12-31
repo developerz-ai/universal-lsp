@@ -872,8 +872,8 @@ count as changed.
   once for all who import from it. An ordinary `.rs` file mounted by `#[path]` looks beside itself
   for child modules. If a plain `mod` also mounts it, it looks under its file stem too. The walk
   proves the plain mount back to a crate root; exhausting the name lookup's root budget does not
-  mean the file is detached. Incoming declarations are indexed through path targets in sibling
-  directories too, once per directory for the file snapshot, and reused across child lookups;
+  mean the file is detached. All snapshot sources contribute incoming declarations before the
+  first mount proof, including other crates in unrelated directories, and the index is reused;
   a detached chain or cycle still proves no mount.
 - <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
   item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a

@@ -50,6 +50,8 @@ public:
     /// The root files of the targets in `dir`.
     std::vector<FileId> roots_in(std::string_view dir) const;
     std::vector<FileId> sources_in(std::string_view dir) const;
+    /// All source files of this immutable snapshot, in the caller's ids.
+    std::span<const FileId> sources() const;
     /// Whether the code of the file at `path`, of the crates `roots`, reads the path of a `use`
     /// from the root of its crate: the edition of 2015.
     bool paths_from_root(std::string_view path, std::span<const FileId> roots) const;

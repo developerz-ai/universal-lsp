@@ -29,7 +29,6 @@ void expect_no(const std::string& found, const std::string& part) {
     EXPECT_EQ(found.find(part), std::string::npos) << part << "\n in\n" << found;
 }
 
-// The path is read from the directory of the file, or of the inline module around it.
 TEST(RustMoved, ThePathIsTheFile) {
     const std::string use = "fn run() { crate::a::f(); }\n";
 
@@ -205,7 +204,6 @@ TEST(RustMoved, TakenFindsAChildOfADeepPlainMount) {
         files[dir + "/child.rs"] = "pub fn other() {}\n";
         const auto child = dir + "/parent/child.rs";
         files[child] = kF;
-
         test::Given given(files);
         const auto file = given.file(owner);
         ASSERT_TRUE(file);
@@ -268,25 +266,33 @@ TEST(RustMoved, IncomingMountIndexWorkGrowsWithTheFiles) {
 }
 
 TEST(RustMoved, TakenFindsAPlainMountThroughSiblingDirectories) {
-    for (const std::string entry : {"src/other/entry.rs", "other/entry.rs"}) {
+    for (const std::string entry : {"src/other/entry.rs", "other/entry.rs", "tools/main.rs"}) {
         for (const bool mounted : {false, true}) {
-            SCOPED_TRACE(entry);
-            SCOPED_TRACE(mounted);
-            const auto path = entry == "other/entry.rs" ? "../" + entry : entry.substr(4);
-            test::Given given(
-                {{"Cargo.toml", test::kEdition2021},
-                 {"src/lib.rs", "#[path = \"m/parent.rs\"] mod alias;\n" +
-                                    (mounted ? "#[path = \"" + path + "\"] mod entry;\n" : "")},
-                 {entry, entry == "other/entry.rs" ? "#[path = \"../src/m/mod.rs\"] mod m;\n"
-                                                   : "#[path = \"../m/mod.rs\"] mod m;\n"},
-                 {"src/m/mod.rs", "mod parent;\nuse self::parent::child::f;\n"},
-                 {"src/m/parent.rs", "pub mod child;\n"},
-                 {"src/m/parent/child.rs", kF},
-                 {"src/m/child.rs", "pub fn other() {}\n"}});
-            const auto file = given.file("src/m/mod.rs");
-            ASSERT_TRUE(file);
-            EXPECT_EQ(given.said(resolve::RustLinks(given).taken(*file, 0, "f")),
-                      mounted ? "src/m/parent/child.rs:f" : " untold");
+            for (const bool warm : {false, true}) {
+                SCOPED_TRACE(entry + std::to_string(mounted) + std::to_string(warm));
+                const std::string target = "[[bin]]\nname = \"tool\"\npath = \"" + entry + "\"\n";
+                test::Given given(
+                    {{"Cargo.toml", test::kEdition2021 + (mounted ? target : "")},
+                     {"src/lib.rs", "#[path = \"m/parent.rs\"] mod alias;\n"},
+                     {entry, std::string("#[path = \"") +
+                                 (entry.starts_with("src/") ? "../m" : "../src/m") +
+                                 "/mod.rs\"] mod m; mod warm; #[path = \"warm.rs\"] mod alias; use "
+                                 "warm::child::f;\n"},
+                     {entry.substr(0, entry.rfind('/')) + "/warm.rs", "pub mod child;\n"},
+                     {entry.substr(0, entry.rfind('/')) + "/warm/child.rs", kF},
+                     {"src/m/mod.rs", "mod parent;\nuse self::parent::child::f;\n"},
+                     {"src/m/parent.rs", "pub mod child;\n"},
+                     {"src/m/parent/child.rs", kF},
+                     {"src/m/child.rs", "pub fn other() {}\n"}});
+                const auto file = given.file("src/m/mod.rs");
+                ASSERT_TRUE(file);
+                resolve::RustLinks links(given);
+                if (warm) {
+                    (void)links.taken(*given.file(entry), 0, "f");
+                }
+                EXPECT_EQ(given.said(links.taken(*file, 0, "f")),
+                          mounted ? "src/m/parent/child.rs:f" : " untold");
+            }
         }
     }
 }
@@ -388,8 +394,6 @@ TEST(RustMoved, AFileOfSeveralModulesAnswersForWhatTheyShare) {
     expect_no(twice, "src/x.rs:run -calls[resolved]-> src/lib.rs");
 }
 
-// Two files that name each other, and one that names itself: rustc refuses them, and the
-// answer ends.
 // A test that reads a source file by `#[path]` makes it a module of the test as well. It
 // stays the module of its crate, and what the crate may see of it stays certain.
 TEST(RustMoved, AFileItsCrateDeclaresTooIsAModuleOfBoth) {

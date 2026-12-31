@@ -191,6 +191,26 @@ const MovedFiles kCases[] = {
      .after = {{"main.c",
                 "#if __has_include(\"src/desk/till.h\") && !__has_include( \"src/lamp.h\")\n"
                 "#include \"src/desk/till.h\"\n#endif\nint main(void) { return 0; }\n"}}},
+    // A string or a comment that has the words says what it said, and is told.
+    {.test = "WhatOnlySpellsThatQuestion",
+     .from = "src/till.h",
+     .to = "src/desk/till.h",
+     .files = {{"src/till.h", "int till_open(void);\n"},
+               {"main.cpp",
+                "#if defined(OLD) || \\\n    __has_include(\"src/till.h\") // or "
+                "__has_include(\"src/till.h\")\n"
+                "#include \"src/till.h\"\n#endif\n"
+                "const char* one = R\"(__has_include(\"src/till.h\"))\";\n"
+                "const char* two = R\"(\n#if __has_include(\"src/till.h\")\n#endif\n)\";\n"
+                "// __has_include(\"src/till.h\")\n"}},
+     .after = {{"main.cpp",
+                "#if defined(OLD) || \\\n    __has_include(\"src/desk/till.h\") // or "
+                "__has_include(\"src/till.h\")\n"
+                "#include \"src/desk/till.h\"\n#endif\n"
+                "const char* one = R\"(__has_include(\"src/till.h\"))\";\n"
+                "const char* two = R\"(\n#if __has_include(\"src/till.h\")\n#endif\n)\";\n"
+                "// __has_include(\"src/till.h\")\n"}},
+     .told = {"- main.cpp:5  const char* one", "- main.cpp:7  #if", "- main.cpp:10  //"}},
     // Sass calls a module what its file is called.
     {.test = "Sass",
      .from = "css/theme/colors.scss",
@@ -202,6 +222,20 @@ const MovedFiles kCases[] = {
      .after = {{"css/core/paint.scss", "@use \"../theme/base\";\n$red: base.$red;\n"},
                {"css/main.scss", "@use \"core/paint\" as colors;\n@use \"./core/paint\" as c;\n"
                                  "@import 'core/paint';\na { color: colors.$red; }\n"}},
+     .back = false},
+    {.test = "ASassModuleThatHasANameOrOnlySeemsTo",
+     .from = "colors.scss",
+     .to = "css/paint.scss",
+     .files = {{"colors.scss", "$red: red !default;\n"},
+               {"a.scss", "@use \"colors\"\tas c;\na { color: c.$red; }\n"},
+               {"b.scss", "@use \"colors\" /* ours */ as c;\na { color: c.$red; }\n"},
+               {"c.scss", "@use \"colors\" with ($red: \"x as y\");\na { color: colors.$red; }\n"},
+               {"d.scss", "@use \"colors\" as *;\na { color: $red; }\n"}},
+     .after = {{"a.scss", "@use \"css/paint\"\tas c;\na { color: c.$red; }\n"},
+               {"b.scss", "@use \"css/paint\" /* ours */ as c;\na { color: c.$red; }\n"},
+               {"c.scss", "@use \"css/paint\" as colors with ($red: \"x as y\");\n"
+                          "a { color: colors.$red; }\n"},
+               {"d.scss", "@use \"css/paint\" as *;\na { color: $red; }\n"}},
      .back = false},
     {.test = "ASassPartial",
      .from = "css/theme/_colors.scss",

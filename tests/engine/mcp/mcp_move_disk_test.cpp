@@ -258,6 +258,22 @@ TEST_F(EngineMcpMoveDisk, AFileThatComesAfterThePreviewIsAnotherMove) {
     EXPECT_EQ(slurp(repo() / "lib/a/notes.txt"), "mine\n");
 }
 
+// An empty one goes too, and one that is there by now is filled and not made.
+TEST_F(EngineMcpMoveDisk, ADirectoryThatComesAfterThePreviewIsAnotherMove) {
+    begin({{"src/a/x.ts", "export const x = 1\n"}});
+    for (const std::string made : {"src/a/empty", "lib/a"}) {
+        EXPECT_TRUE(move("src/a", "lib/a").text.starts_with("status: preview\n")) << made;
+        fs::create_directories(repo() / made);
+        const auto r = move("src/a", "lib/a", kApply);
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find("the project changed since the preview"), std::string::npos)
+            << r.text;
+    }
+    const auto again = move("src/a", "lib/a", kApply);
+    EXPECT_TRUE(again.text.starts_with("status: applied\n")) << again.text;
+    EXPECT_TRUE(fs::is_directory(repo() / "lib/a/empty"));
+}
+
 #if defined(__linux__)
 // Where the disk has both, `App` is no other spelling of `app`.
 TEST_F(EngineMcpMoveDisk, ADirectoryThatDiffersInItsCaseAlone) {

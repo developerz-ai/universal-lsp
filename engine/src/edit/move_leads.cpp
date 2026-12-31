@@ -393,6 +393,7 @@ std::vector<Stale> Leads::stale_in(const FileFacts& facts, std::string_view impo
                 text.spec.find_first_of("./") != std::string_view::npos) {
                 what = Stale::What::ahead;
             }
+            // `is` has some: with none it would be the same as `was`.
             why = "it names no file of the workspace, and would name " + is.files.front();
         }
         out.push_back({row, std::move(was), std::move(due), std::move(why), what});

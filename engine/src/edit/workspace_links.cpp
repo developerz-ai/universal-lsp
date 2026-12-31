@@ -7,48 +7,73 @@
 #include <cstddef>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace ulsp::edit::detail {
+namespace {
 
-WorkspaceLinks read_links(const std::filesystem::path& root, const std::function<bool()>& expired) {
-    namespace fs = std::filesystem;
-    WorkspaceLinks out;
+namespace fs = std::filesystem;
+
+/// Adds to `out` what `entry`, somewhere below `root`, is. True: a directory to look into.
+bool read_entry(const fs::directory_entry& entry, const fs::path& root, WorkspaceLinks& out) {
     std::error_code ec;
-    const auto options = fs::directory_options::skip_permission_denied;
-    for (fs::recursive_directory_iterator each(root, options, ec), end; !ec && each != end;
-         each.increment(ec)) {
-        if (expired && expired()) {
-            out.unread = true;
-            return out;
+    const auto kind = entry.symlink_status(ec).type();
+    if (kind == fs::file_type::none) {
+        out.unread = true; // it is there, and what it is cannot be asked
+        return false;
+    }
+    if (kind == fs::file_type::directory) {
+        const auto name = core::path_to_utf8(entry.path().filename());
+        if (is_staging(entry.path().filename())) {
+            out.stagings.push_back(core::path_to_utf8(entry.path().lexically_relative(root)));
+            return false;
         }
-        std::error_code ignored;
-        const auto kind = each->symlink_status(ignored).type();
-        if (kind == fs::file_type::directory) {
-            const auto name = core::path_to_utf8(each->path().filename());
-            if (name == ".git" || name == "node_modules") {
-                each.disable_recursion_pending();
-            } else if (is_staging(each->path().filename())) {
-                each.disable_recursion_pending();
-                out.stagings.push_back(core::path_to_utf8(each->path().lexically_relative(root)));
+        return name != ".git" && name != "node_modules";
+    }
+    if (kind != fs::file_type::symlink) {
+        return false;
+    }
+    const auto target = fs::read_symlink(entry.path(), ec);
+    if (ec) {
+        out.unread = out.unread || ec != std::errc::no_such_file_or_directory;
+        return false;
+    }
+    const auto leads =
+        target.is_absolute()
+            ? target.lexically_relative(root)
+            : (entry.path().parent_path() / target).lexically_relative(root).lexically_normal();
+    auto to = core::path_to_utf8(leads);
+    while (to.ends_with('/')) { // `../common/`
+        to.pop_back();
+    }
+    if (!to.empty() && to != ".." && !to.starts_with("../")) {
+        out.all.push_back({core::path_to_utf8(entry.path().lexically_relative(root)),
+                           to == "." ? std::string{} : std::move(to), core::path_to_utf8(target)});
+    }
+    return false;
+}
+
+} // namespace
+
+WorkspaceLinks read_links(const fs::path& root, const std::function<bool()>& expired) {
+    WorkspaceLinks out;
+    std::vector<fs::path> directories{root};
+    while (!directories.empty()) {
+        const auto directory = std::move(directories.back());
+        directories.pop_back();
+        std::error_code ec; // of this one: those beside it are read all the same
+        for (fs::directory_iterator each(directory, ec), end; !ec && each != end;
+             each.increment(ec)) {
+            if (expired && expired()) {
+                out.unread = true;
+                return out;
+            }
+            if (read_entry(*each, root, out)) {
+                directories.push_back(each->path());
             }
         }
-        if (kind != fs::file_type::symlink) {
-            continue;
-        }
-        const auto target = fs::read_symlink(each->path(), ignored);
-        const auto leads =
-            target.is_absolute()
-                ? target.lexically_relative(root)
-                : (each->path().parent_path() / target).lexically_relative(root).lexically_normal();
-        auto to = core::path_to_utf8(leads);
-        while (to.ends_with('/')) { // `../common/`
-            to.pop_back();
-        }
-        if (!ignored && !to.empty() && to != ".." && !to.starts_with("../")) {
-            out.all.push_back({core::path_to_utf8(each->path().lexically_relative(root)),
-                               to == "." ? std::string{} : std::move(to),
-                               core::path_to_utf8(target)});
-        }
+        // One that is gone since it was listed has no link.
+        out.unread = out.unread || (ec && ec != std::errc::no_such_file_or_directory);
     }
     return out;
 }
@@ -56,7 +81,7 @@ WorkspaceLinks read_links(const std::filesystem::path& root, const std::function
 std::optional<std::string> behind_link(const std::vector<WorkspaceLink>& links, std::string path) {
     constexpr std::size_t deepest = 8; // of links that lead to links, which may go round
     bool through = false;
-    for (std::size_t i = 0; i < deepest; ++i) {
+    for (std::size_t followed = 0; followed <= deepest; ++followed) {
         const auto link = std::ranges::find_if(links, [&](const WorkspaceLink& each) {
             return path.starts_with(each.path) &&
                    (path.size() == each.path.size() || path[each.path.size()] == '/');

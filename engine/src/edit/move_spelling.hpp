@@ -139,7 +139,7 @@ bool package_gives(const Layouts& layouts, std::string_view file, std::string_vi
 /// says, so an edit is of the statement.
 struct PythonEdit {
     std::vector<TextEdit> edits;
-    /// The files of the statement, and of one written below it, after the move.
+    /// The files of each statement that stands there after the move, in their order.
     std::vector<std::vector<std::string>> named;
     /// Set: it cannot be written, for this reason.
     std::string why;

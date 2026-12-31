@@ -1,6 +1,10 @@
 #include "edit/move_respell.hpp"
 
+#include "analysis/parse/parser_pool.hpp"
+#include "edit/text_places.hpp"
+
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -70,20 +74,75 @@ std::string_view to_escape(std::string_view spelling, std::string_view before,
     return {};
 }
 
-/// Where `text` asks for the header of `include` by the same words, `__has_include("till.h")`: with
-/// another answer the include below it is gone.
-std::vector<std::uint32_t> asked_for(std::string_view text, const ImportText& include) {
+/// Whether what follows the module of a `@use` gives it a name: `"colors" /* ours */ as c`.
+bool is_named(std::string_view behind) {
+    while (!behind.empty()) {
+        const bool block = behind.starts_with("/*");
+        if (block || behind.starts_with("//")) {
+            const std::string_view close = block ? "*/" : "\n";
+            const auto end = behind.find(close, 2);
+            behind.remove_prefix(end == std::string_view::npos ? behind.size()
+                                                               : end + close.size());
+        } else if (std::string_view(" \t\r\n").find(behind.front()) != std::string_view::npos) {
+            behind.remove_prefix(1);
+        } else {
+            break;
+        }
+    }
+    return behind.starts_with("as") && (behind.size() == 2 || !word_char(behind[2]));
+}
+
+/// Whether byte `at` is on a line that begins with a `#`, or on one that such a line goes on in.
+bool is_in_directive(std::string_view text, std::size_t at) {
+    auto begin = text.rfind('\n', at) + 1; // npos + 1 is 0
+    while (text.substr(0, begin).ends_with("\\\n") || text.substr(0, begin).ends_with("\\\r\n")) {
+        begin = text.rfind('\n', begin - 2) + 1;
+    }
+    return text[text.find_first_not_of(" \t", begin)] == '#';
+}
+
+/// Whether byte `at` of what `root` is of is code: a line of a raw string may begin with a `#`.
+bool is_code(TSNode root, std::uint32_t at) {
+    for (auto node = ts_node_descendant_for_byte_range(root, at, at + 1); !ts_node_is_null(node);
+         node = ts_node_parent(node)) {
+        const std::string_view type = ts_node_type(node);
+        if (type == "comment" || type == "raw_string_literal") {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Where a directive of `text` asks for the header of `include` by the same words,
+/// `#if __has_include("till.h")`: with another answer the include below it is gone. A string or a
+/// comment that has them says what it says.
+std::vector<std::uint32_t> asked_for(std::string_view text, const ImportText& include,
+                                     const analysis::parse::LanguageRegistry& languages) {
     constexpr std::string_view word = "__has_include";
     const auto spec =
         (include.angled ? "<" : "\"") + std::string(include.spec) + (include.angled ? ">" : "\"");
-    std::vector<std::uint32_t> out;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> asked; // the word, and what it asks for
     for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
         auto rest = text.substr(at + word.size());
         for (const std::string_view signs : {" \t", "(", " \t"}) {
             rest.remove_prefix(std::min(rest.find_first_not_of(signs), rest.size()));
         }
-        if (rest.starts_with(spec)) {
-            out.push_back(static_cast<std::uint32_t>(text.size() - rest.size() + 1));
+        if (rest.starts_with(spec) && is_in_directive(text, at)) {
+            asked.emplace_back(static_cast<std::uint32_t>(at),
+                               static_cast<std::uint32_t>(text.size() - rest.size() + 1));
+        }
+    }
+    const auto* language = asked.empty() ? nullptr : languages.find(include.language);
+    if (language == nullptr) { // most files ask for nothing
+        return {};
+    }
+    std::vector<std::uint32_t> out;
+    if (const auto tree =
+            analysis::parse::parse({language->ts_language(), text, nullptr, {}}, {})) {
+        for (const auto& [at, place] : asked) {
+            if (is_code(ts_tree_root_node(tree.value().get()), at)) {
+                out.push_back(place);
+            }
         }
     }
     return out;
@@ -186,7 +245,7 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
             edit.text.insert(0, std::string(kHere) + " . " + text[edit.begin]);
         }
         if (style == ImportStyle::include) {
-            for (const auto place : asked_for(text, was)) {
+            for (const auto place : asked_for(text, was, layouts_.languages)) {
                 edits.push_back({place, place + (edit.end - edit.begin), edit.text});
             }
         }
@@ -194,7 +253,7 @@ std::string Respelling::respell(const FileFacts& facts, const Stale& stale, std:
         const auto range = facts.imports.range[stale.row].bytes;
         const auto statement = text.substr(range.begin, range.end - range.begin);
         if (facts.language == "scss" && known && statement.starts_with("@use") &&
-            statement.find(" as ") == std::string_view::npos &&
+            !is_named(text.substr(at->end + 1)) &&
             sass_name(import.target) != sass_name(import.now)) {
             edits.push_back({at->end + 1, at->end + 1, " as " + sass_name(import.target)});
         }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 
 namespace ulsp::edit::detail {
 namespace {
@@ -32,13 +33,22 @@ std::string_view called(std::string_view path) {
 
 /// The string that stands behind `import`, `from` or `require` at the start of `text`, with a
 /// bracket and comments before it: `/* webpackChunkName: "till" */ "./till"`. Empty: there is none.
-std::string_view module_behind(std::string_view text) {
-    constexpr std::size_t longest = 1024; // of both: a bundle is one line
-    text = text.substr(0, longest);
+/// nullopt: the comments are too long to read past, and what is behind them is not known.
+std::optional<std::string_view> module_behind(std::string_view text) {
+    constexpr std::size_t longest = 1024; // of either: a bundle is one line
+    const auto whole = text.size();
     while (!text.empty()) {
-        if (text.starts_with("/*")) {
-            const auto end = text.find("*/", 2);
-            text.remove_prefix(end == std::string_view::npos ? text.size() : end + 2);
+        if (whole - text.size() > longest) {
+            return std::nullopt;
+        }
+        const bool block = text.starts_with("/*");
+        if (block || text.starts_with("//")) {
+            const std::string_view close = block ? "*/" : "\n";
+            const auto end = text.substr(0, longest).find(close, 2);
+            if (end == std::string_view::npos) {
+                return text.size() > longest ? std::nullopt : std::optional(std::string_view{});
+            }
+            text.remove_prefix(end + close.size());
         } else if (std::string_view(" \t\r\n(").find(text.front()) != std::string_view::npos) {
             text.remove_prefix(1);
         } else {
@@ -46,9 +56,9 @@ std::string_view module_behind(std::string_view text) {
         }
     }
     if (text.empty() || std::string_view("\"'`").find(text.front()) == std::string_view::npos) {
-        return {};
+        return std::string_view{};
     }
-    const auto end = text.find(text.front(), 1);
+    const auto end = text.substr(0, longest).find(text.front(), 1);
     return end == std::string_view::npos ? std::string_view{} : text.substr(1, end - 1);
 }
 
@@ -61,6 +71,7 @@ UnreadImports::UnreadImports(const indexer::IndexSnapshot& snap, const Layouts& 
         const bool file = snap.file_index(move.from).has_value();
         directory_ = directory_ || !file;
         names_.emplace_back(file ? called(move.from) : name_of(move.from));
+        new_names_.emplace_back(file ? called(move.to) : name_of(move.to));
     }
     for (const auto& file : snap.files()) {
         if (directory_ && !file->is_config() &&
@@ -70,31 +81,36 @@ UnreadImports::UnreadImports(const indexer::IndexSnapshot& snap, const Layouts& 
     }
 }
 
-bool UnreadImports::named_in(std::string_view text) const {
-    return std::ranges::any_of(
-        names_, [&](const std::string& name) { return text.find(name) != std::string_view::npos; });
-}
-
 bool UnreadImports::leads_there(const analysis::extract::FileFacts& facts, std::string_view path,
                                 std::string_view spec) const {
     if (words_.contains(first_word(called(spec)))) {
         return true; // it may be, behind an alias that nothing here knows
     }
-    const auto files = Leads::lead(layouts_.before,
-                                   {.language = "typescript",
-                                    .importer = path,
-                                    .spec = spec,
-                                    .taken = {},
-                                    .facts = &facts},
-                                   ImportStyle::script, false)
-                           .files;
-    return std::ranges::any_of(
-        files, [&](const std::string& file) { return path_after(layouts_.moves, file) != file; });
+    const auto files_in = [&](const analysis::resolve::ImportFiles& layout) {
+        return Leads::lead(layout,
+                           {.language = "typescript",
+                            .importer = path,
+                            .spec = spec,
+                            .taken = {},
+                            .facts = &facts},
+                           ImportStyle::script, false)
+            .files;
+    };
+    const auto files = files_in(layouts_.before);
+    // `./desk` for desk/index.ts is another file once a desk.ts comes beside that directory.
+    return files != files_in(layouts_.after) || std::ranges::any_of(files, [&](const auto& file) {
+               return path_after(layouts_.moves, file) != file;
+           });
 }
 
 bool UnreadImports::may_be_in(std::string_view language, const analysis::extract::FileFacts& facts,
                               std::string_view path, std::string_view text) const {
-    if (named_in(text)) {
+    const auto has_one_of = [&](const std::vector<std::string>& names) {
+        return std::ranges::any_of(names, [&](const std::string& name) {
+            return text.find(name) != std::string_view::npos;
+        });
+    };
+    if (has_one_of(names_)) {
         return true;
     }
     if (import_style(language) == ImportStyle::script) {
@@ -102,12 +118,15 @@ bool UnreadImports::may_be_in(std::string_view language, const analysis::extract
             for (auto at = text.find(word); at != std::string_view::npos;
                  at = text.find(word, at + word.size())) {
                 const auto spec = module_behind(text.substr(at + word.size()));
-                if (!spec.empty() && leads_there(facts, path, spec)) {
+                if (!spec || (!spec->empty() && leads_there(facts, path, *spec))) {
                     return true;
                 }
             }
         }
         return false;
+    }
+    if (has_one_of(new_names_)) { // it may lead to what comes there, and led elsewhere
+        return true;
     }
     for (auto rest = text; directory_ && !rest.empty();) {
         const auto word = first_word(rest);

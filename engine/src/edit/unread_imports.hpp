@@ -17,12 +17,10 @@ public:
     /// `layouts` outlives it.
     UnreadImports(const indexer::IndexSnapshot& snap, const Layouts& layouts);
 
-    /// Whether `text` has the name of something that moves in it.
-    bool named_in(std::string_view text) const;
-
     /// Whether the file of `language` at `path`, of whose `facts` nobody read any, may import what
-    /// moves: by that name, by one that a tsconfig or a package.json gives it, or, where its
-    /// directory moves, by a path from there.
+    /// moves: by that name, by one that a tsconfig or a package.json gives it, from its own
+    /// directory (`./index`), or, where its directory moves, by a path from there. Or something
+    /// else now, and what moves then.
     bool may_be_in(std::string_view language, const analysis::extract::FileFacts& facts,
                    std::string_view path, std::string_view text) const;
 
@@ -31,8 +29,9 @@ private:
                      std::string_view spec) const;
 
     const Layouts& layouts_;
-    std::vector<std::string> names_; // of each path that moves
-    bool directory_ = false;         // one of them is a directory
+    std::vector<std::string> names_;     // of each path that moves
+    std::vector<std::string> new_names_; // of the same, once it has
+    bool directory_ = false;             // one of them is a directory
     /// The first word of what each file that moves is called by an import.
     std::set<std::string, std::less<>> words_;
 };

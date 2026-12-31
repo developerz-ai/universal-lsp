@@ -336,6 +336,7 @@ add_library(ulsp_index
     src/edit/move_refusals.cpp
     src/edit/move_respell.cpp
     src/edit/move_script.cpp
+    src/edit/move_subjects.cpp
     src/edit/python_items.cpp
     src/edit/python_names.cpp
     src/edit/python_package.cpp

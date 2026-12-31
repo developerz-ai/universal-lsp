@@ -91,9 +91,20 @@ const Mentions kCases[] = {
                {"app/till.py", kPython},
                {"main.py", "import importlib\na = importlib.import_module(\".till\", \"app\")\n"
                            "b = importlib.import_module('..till', package='app.core')\n"
-                           "c = importlib.import_module('.till', 'web')\n"}},
-     .told = {"- main.py:2  a =", "- main.py:3  b ="},
+                           "c = importlib.import_module('.till', 'web')\n"
+                           "d = importlib.import_module('.till', package = 'app')\n"}},
+     .told = {"- main.py:2  a =", "- main.py:3  b =", "- main.py:5  d ="},
      .untold = {"- main.py:4"}},
+    // One word is a module only to who loads one by it.
+    {.test = "PythonAtTheTop",
+     .from = "src/till.py",
+     .to = "src/desk.py",
+     .files = {{"src/till.py", kPython},
+               {"main.py", "import importlib\na = importlib.import_module('till')\n"
+                           "b = __import__( \"till.open\" )\nc = 'till'\n"
+                           "with patch(\"till.open\"):\n    d = {'till': 1}\n"}},
+     .told = {"- main.py:2  a =", "- main.py:3  b =", "- main.py:5  with"},
+     .untold = {"- main.py:4", "- main.py:6"}},
     {.test = "PythonMadeWhenItRuns",
      .from = "app/till.py",
      .to = "app/desk/till.py",
@@ -123,6 +134,24 @@ const Mentions kCases[] = {
      .told = {"- src/near.ts:1  const a", "- main.ts:1  const a", "- main.ts:2  const b",
               "- main.ts:3  const c", "- main.ts:4  const d", "- main.ts:5  const e"},
      .untold = {"- src/near.ts:2", "- main.ts:6", "- main.ts:7", "- main.ts:8"}},
+    {.test = "AnObjectInWhatIsPutIn",
+     .from = "locales/en.js",
+     .to = "locales/english.js",
+     .files = {{"locales/en.js", kScript},
+               {"main.js", "const a = import(`./locales/${pick({ name: key })}.js`);\n"
+                           "const b = import(`./locales/${pick({ name: key })}.json`);\n"}},
+     .told = {"- main.js:1  const a"},
+     .untold = {"- main.js:2"}},
+    // Below its directory it is said without a word of that.
+    {.test = "TheEntryOfADirectoryByItsOwnName",
+     .from = "src/shop/index.ts",
+     .to = "src/desk/index.ts",
+     .files = {{"src/shop/index.ts", kScript},
+               {"src/shop/guide.md", "See [it](./index.ts).\nAn index is a list.\n"},
+               {"src/shop/deep/a.ts", "vi.mock('../index');\nfor (const index of all) {}\n"},
+               {"src/other.md", "See [this](./index.ts).\n"}},
+     .told = {"- src/shop/guide.md:1  See [it]", "- src/shop/deep/a.ts:1  vi.mock"},
+     .untold = {"- src/shop/guide.md:2", "- src/shop/deep/a.ts:2", "- src/other.md"}},
     {.test = "ADirectoryThatAScriptLooksInto",
      .from = "src/en",
      .to = "src/english",
@@ -243,6 +272,21 @@ TEST_F(EngineMcpMoveLinked, AnImportThroughALinkToItsDirectory) {
               std::string::npos)
         << python.text;
     expect_all(files, python.text);
+}
+
+// As many as are followed, and not one less.
+TEST_F(EngineMcpMoveLinked, AnImportThroughLinksThatLeadToLinks) {
+    write_only({{"common/till.ts", kScript}, {"main.ts", "import { K } from './l1/till';\n"}});
+    for (int i = 1; i <= 8; ++i) {
+        ulsp::test::fs::create_directory_symlink(i == 8 ? "common" : "l" + std::to_string(i + 1),
+                                                 repo() / ("l" + std::to_string(i)));
+    }
+    start();
+    const auto r = move("common/till.ts", "common/desk.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("  it leads to common/till.ts through a symbolic link"),
+              std::string::npos)
+        << r.text;
 }
 
 // The link breaks, and all that goes through it is right again once that is made anew.

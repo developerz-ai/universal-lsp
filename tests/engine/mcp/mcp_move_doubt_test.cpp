@@ -102,6 +102,15 @@ const Doubt kStops[] = {
                {"app/main.c", "#include \"till.h\"\nint main(void) { return 0; }\n"}},
      .told = {"- app/main.c:1  #include \"till.h\"\n  it is found in the include directory inc, "
               "which moves"}},
+    {.test = "AnIncludeDirectoryThatMovesWithTheOneItIsIn",
+     .from = "src",
+     .to = "lib",
+     .files = {{"compile_commands.json",
+                R"([{"file":"app/main.c","command":"cc -Isrc/inc -c app/main.c"}])"},
+               {"src/inc/till.h", "int till_open(void);\n"},
+               {"app/main.c", "#include <till.h>\nint main(void) { return 0; }\n"}},
+     .told = {"- app/main.c:1  #include <till.h>\n  it is found in the include directory src/inc, "
+              "which moves"}},
     // No index has read it, and nothing in it says `hdr`.
     {.test = "AnIncludeInAFileWithALongLine",
      .from = "hdr",

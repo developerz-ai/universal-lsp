@@ -172,6 +172,16 @@ TEST_F(LspFileRename, ADocumentThatWasNeverSaved) {
         log_.has(message_of("1 import cannot be followed to where the file goes: src/draft.ts:2")));
 }
 
+// Nothing follows its imports, and its package is where it stands: that is said, as of a file that
+// is saved.
+TEST_F(LspFileRename, ADocumentThatWasNeverSavedAndIsOfItsPlace) {
+    open(uri("shop/draft.go"), "package shop\n", "go");
+    const auto r = will_rename({{"shop/draft.go", "desk/draft.go"}});
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(log_.has(message_of("shop/draft.go cannot be moved by its imports alone: in go the "
+                                    "directory is the package")));
+}
+
 #if !defined(_WIN32)
 class LspLinkRename : public LspFileRename {
 protected:
@@ -208,12 +218,10 @@ TEST_F(LspStatementRename, IsWrittenForEach) {
     const auto r =
         will_rename({{"shop/till.py", "shop/core/till.py"}, {"shop/bell.py", "shop/desk/bell.py"}});
     ASSERT_EQ(r.error(), 0) << r.message();
-    EXPECT_EQ(
-        edits(r),
-        (Edits{
-            {"some.py",
-             {"1:0-22 ", "2:23-23 \nfrom shop.core import till\nfrom shop.desk import bell"}},
-            {"all.py", {"0:5-9 shop.core", "0:21-27 ", "0:27-27 \nfrom shop.desk import bell"}}}));
+    EXPECT_EQ(edits(r),
+              (Edits{{"some.py",
+                      {"0:22-23 ,\n)\nfrom shop.core import till\nfrom shop.desk import bell"}},
+                     {"all.py", {"0:5-23 shop.core import till\nfrom shop.desk import "}}}));
 }
 
 // An alias that nothing here knows, and what the moved file says of its place.

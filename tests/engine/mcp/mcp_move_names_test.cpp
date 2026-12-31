@@ -239,6 +239,52 @@ TEST_F(EngineMcpMoveRead, ABundleThatImportsTheFileByAnAlias) {
     expect_all({{"src/main.ts", "import { open } from './desk';\n" + icon}}, r.text);
 }
 
+// What is behind such a comment is not guessed at.
+TEST_F(EngineMcpMoveRead, ABundleWithALongCommentBeforeTheAlias) {
+    const auto comment = "/* " + std::string(1100, 'x') + " */ ";
+    const std::string icon = "const icon = \"" + std::string(5000, 'M') + "\";\n";
+    write_only({{"tsconfig.json", R"({"compilerOptions":{"paths":{"@alias":["./src/till.ts"]}}})"},
+                {"src/till.ts", kTill},
+                {"src/main.ts", "import(" + comment + "'@alias');\n" + icon}});
+    start();
+    const auto r = move("src/till.ts", "src/desk.ts", kApply);
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    expect_all({{"src/main.ts", "import(" + comment + "'./desk');\n" + icon}}, r.text);
+}
+
+// They have nothing of the old name, and would lead to the new one.
+TEST_F(EngineMcpMoveRead, BundlesWhoseImportsTheFileWouldTake) {
+    const std::string icon = "\nconst char icon[] = \"" + std::string(5000, 'M') + "\";\n";
+    const std::string made = "\nconst icon = \"" + std::string(5000, 'M') + "\";\n";
+    write_only({{"include/desk.h", "int desk(void);\n"},
+                {"src/till.h", "int till(void);\n"},
+                {"src/icon.c", "#include \"desk.h\"" + icon},
+                {"web/desk/index.ts", kTill},
+                {"web/till.ts", kTill},
+                {"web/main.ts", "import './desk';" + made}});
+    start();
+    const auto header = move("src/till.h", "src/desk.h", kApply);
+    EXPECT_TRUE(header.text.starts_with("status: applied\n")) << header.text;
+    expect_all({{"src/icon.c", "#include \"../include/desk.h\"" + icon}}, header.text);
+    settle_disk();
+    const auto script = move("web/till.ts", "web/desk.ts", kApply);
+    EXPECT_TRUE(script.text.starts_with("status: applied\n")) << script.text;
+    expect_all({{"web/main.ts", "import './desk/index';" + made}}, script.text);
+}
+
+// `./index` has no word of the directory that the file is the entry of.
+TEST_F(EngineMcpMoveRead, AFileThatIsNoTextBesideTheEntryThatItImports) {
+    const std::string zero = std::string(8050, '-') + std::string(1, '\0');
+    write_only({{"src/shop/index.js", kTill},
+                {"src/shop/blob.js", "import './index.js';\n//" + zero},
+                {"src/shop/other.js", "import './none.js';\n//" + zero}});
+    start();
+    const auto r = move("src/shop/index.js", "src/desk/index.js", kApply);
+    EXPECT_NE(r.text.find("not read, and may import it (1):\n- src/shop/blob.js  binary\n"),
+              std::string::npos)
+        << r.text;
+}
+
 // One that nobody reads is no file without imports: its name is there, and a person looks.
 TEST_F(EngineMcpMoveRead, AFileThatIsNoText) {
     // Git takes it for text, by its first 8,000 bytes, so it is in the index; and no parser does.

@@ -116,8 +116,10 @@ core::Result<DirReader> DirReader::open(const RootHandle& root, const std::strin
 
 core::Result<std::optional<std::string>> DirReader::read_gitignore() {
     const std::filesystem::path file = state_->dir / L".gitignore";
+    // A link, a directory: no rules, as git has it.
+    constexpr DWORD no_rules = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY;
     const DWORD attrs = GetFileAttributesW(file.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & no_rules) != 0) {
         return std::optional<std::string>();
     }
     try {

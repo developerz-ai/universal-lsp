@@ -129,7 +129,9 @@ DiffSeeds seeds_for_diff(const IndexSnapshot& snap, const std::filesystem::path&
     LineRanges changes;
     std::set<std::uint32_t> tops;
     std::vector<EarlierFile> earlier;
-    for (const auto& [path, file] : files) {
+    for (const auto& changed : files) {
+        const auto& path = changed.first;
+        const auto& file = changed.second;
         auto& ranges = changes[path]; // none: the whole file
         const auto indexed = snap.file_index(path);
         const auto was = [&](EarlierText text) {

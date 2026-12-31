@@ -289,9 +289,12 @@ suite that pins it.
   `const open = isOpen(desk) ? desk : other`, and for `typeof`, `in` and a compared `kind`. More than
   64 checks in one function: every member of a value there is a guess. Pinned: `TypeGuards`.
 - **A class that extends a constant** has a base that is not known, and what it inherits is a guess:
-  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an interface
-  has its name, `declare const Row: { new (): Row }`, that interface is the base, by convention: the
-  type's `new` is not read. Pinned: `DeclaredConstants`.
+  `const Base = mixin(Till)`, `const Base = Till`. Where the constant's type is written and an
+  interface has its name, `declare const Row: { new (): Row }`, that interface is the base, by
+  convention: the type's `new` is not read. Of 2,735 such constants in vscode, bun and TypeScript's own
+  tests and library 2,707 make what is called so; the others are what a test is about, `Array` and
+  bun's `CString`, which makes a `string`. A constant of a plain type, `const Row: number`, makes
+  nothing. Pinned: `DeclaredConstants`.
 - **What `new Till()` makes beside an interface of that name**: where a function or a callback has its
   own `interface Till {}` and the class is imported, `till.open()` after `const till = new Till()` is a
   guess: the type is looked up by its name, and that is the interface's there. Pinned: `BlockItems`.

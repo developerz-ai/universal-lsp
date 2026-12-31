@@ -161,15 +161,34 @@ TEST_F(CliGone, OfAMovedFileAllIsGoneFromWhereItWas) {
     EXPECT_EQ(affected(diff), (Paths{"tests/test_desk.py", "tests/test_alpha.py"}));
 }
 
+const std::string kTillToDesk = "diff --git a/app/till.py b/app/desk.py\nsimilarity index 100%\n"
+                                "rename from app/till.py\nrename to app/desk.py\n";
+
 // One statement of the file has it from where it was, the other from where it is.
 TEST_F(CliGone, AnImportIsAskedOfItsOwnStatement) {
     index({{"app/__init__.py", ""},
            {"app/desk.py", "def alpha():\n    return 1\n"},
-           {"tests/test_both.py", "from app.desk import alpha as other\n"
-                                  "from app.till import alpha\n\n\ndef test_a():\n    other()\n"}});
-    const std::string diff = "diff --git a/app/till.py b/app/desk.py\nsimilarity index 100%\n"
-                             "rename from app/till.py\nrename to app/desk.py\n";
-    EXPECT_EQ(still_written(diff), Paths{"alpha tests/test_both.py:2"});
+           {"tests/test_both.py", "from app.till import alpha\n\n\ndef test_a():\n"
+                                  "    from app.desk import alpha\n    alpha()\n"}});
+    EXPECT_EQ(still_written(kTillToDesk), Paths{"alpha tests/test_both.py:1"});
+}
+
+// No use of it has the name that is gone, and the import is as broken.
+TEST_F(CliGone, AnImportGivesItAnotherName) {
+    index({{"app/__init__.py", ""},
+           {"app/desk.py", "def alpha():\n    return 1\n"},
+           {"tests/test_a.py", "from app.till import alpha as other\n\n\ndef test_a():\n"
+                               "    other()\n"},
+           {"tests/test_b.py", "from app.desk import alpha as other\n\n\ndef test_b():\n"
+                               "    other()\n"}});
+    EXPECT_EQ(still_written(kTillToDesk), Paths{"alpha tests/test_a.py:1"});
+    index({{"app/desk.ts", "export function alpha() { return 1; }\n"},
+           {"a.ts", "import { alpha as other } from './app/till';\nother();\n"},
+           {"b.ts", "import { alpha as other } from './app/desk';\nother();\n"},
+           {"c.ts", "export { alpha as other } from './app/till';\n"}});
+    const std::string moved = "diff --git a/app/till.ts b/app/desk.ts\nsimilarity index 100%\n"
+                              "rename from app/till.ts\nrename to app/desk.ts\n";
+    EXPECT_EQ(still_written(moved), (Paths{"alpha a.ts:1", "alpha c.ts:1"}));
 }
 
 TEST_F(CliGone, OfADeletedFileTheDiffHasTheText) {

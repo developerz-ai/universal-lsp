@@ -367,6 +367,25 @@ bool find_uses(const IndexSnapshot& snap, const std::filesystem::path& root,
                 look(std::string(written) + "=", i); // Ruby's `till.total = 1` calls `total=`
             }
         }
+        // `import { alpha as beta } from "./till"`, where no reference is called `alpha`.
+        for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+            const auto first = facts.imports.first_bound[i];
+            const auto end = std::min<std::size_t>(first + facts.imports.bound_count[i],
+                                                   facts.imports.exported_names.size());
+            for (std::size_t k = first; k < end; ++k) {
+                const auto taken = facts.str(facts.imports.exported_names[k]);
+                const auto found = called.find(taken);
+                if (found == called.end() || taken == facts.str(facts.imports.bound_names[k])) {
+                    continue;
+                }
+                for (GoneName* const name : found->second) {
+                    if (speech(name->language) == speech(record.language()) &&
+                        brought.by(file, i, *name)) {
+                        add(*name, kNone, facts.imports.range[i].start_line);
+                    }
+                }
+            }
+        }
         for (std::uint32_t p = 0; p < facts.params.size(); ++p) { // `def test_total(store)`
             const auto found = called.find(facts.str(facts.params.name[p]));
             const auto owner = facts.params.owner[p];

@@ -129,35 +129,51 @@ inline bool is_no_link(int error) {
     }
 }
 
-/// Moves an entry to where nothing may be; each path is relative to the directory before it.
-/// std::errc::not_supported: that cannot be done here for certain, and nothing was. A look and a
-/// plain rename would take whatever comes between the two.
-inline std::error_code move_new(int from, const char* old_name, int to, const char* new_name) {
+/// Renames an entry to where nothing may be, in one step; each path is relative to the directory
+/// before it. std::errc::not_supported: this system or this disk has no such step, and nothing was
+/// done. A look and a plain rename would take whatever comes between the two.
+inline std::error_code rename_new(int from, const char* old_name, int to, const char* new_name) {
 #if defined(__linux__)
-    int refused =
-        static_cast<int>(::syscall(SYS_renameat2, from, old_name, to, new_name, RENAME_NOREPLACE));
+    const bool refused =
+        ::syscall(SYS_renameat2, from, old_name, to, new_name, RENAME_NOREPLACE) != 0;
 #elif defined(__APPLE__)
-    int refused = ::renameatx_np(from, old_name, to, new_name, RENAME_EXCL);
+    const bool refused = ::renameatx_np(from, old_name, to, new_name, RENAME_EXCL) != 0;
 #else
-    int refused = -1;
+    const bool refused = true;
     errno = ENOSYS;
 #endif
-    if (refused != 0 && (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP)) {
-        struct stat there {};
-
-        refused = ::linkat(from, old_name, to, new_name, 0);
-        if (refused == 0) {
-            ::unlinkat(from, old_name, 0); // two names of one file: the other is what counts
-        } else if (is_no_link(errno)) {    // neither: exFAT on macOS, some mounts
-            const bool taken = ::fstatat(to, new_name, &there, AT_SYMLINK_NOFOLLOW) == 0;
-            errno = taken ? EEXIST : ENOTSUP;
-        }
+    if (!refused) {
+        return {};
     }
-    return refused == 0 ? std::error_code{} : std::error_code{errno, std::system_category()};
+    const bool none = errno == ENOSYS || errno == EINVAL || errno == ENOTSUP;
+    return {none ? ENOTSUP : errno, std::system_category()};
 }
 
-/// The same for two paths below `root`.
-inline std::error_code move_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+/// The same for a file that is held in a staging directory. Where the disk has no such step it gets
+/// its new name by a link, and then loses the old one. Of a name that everybody sees that would
+/// take away what somebody saved there in between, by a rename as editors do: never for one.
+inline std::error_code move_new(int from, const char* old_name, int to, const char* new_name) {
+    const auto refused = rename_new(from, old_name, to, new_name);
+    if (refused != std::errc::not_supported) {
+        return refused;
+    }
+    if (::linkat(from, old_name, to, new_name, 0) == 0) {
+        ::unlinkat(from, old_name, 0); // two names of one file: the other is what counts
+        return {};
+    }
+    if (is_no_link(errno)) { // neither: exFAT on macOS, some mounts
+
+        struct stat there {};
+
+        const bool taken = ::fstatat(to, new_name, &there, AT_SYMLINK_NOFOLLOW) == 0;
+        errno = taken ? EEXIST : ENOTSUP;
+    }
+    return {errno, std::system_category()};
+}
+
+/// One of the two for paths below `root`.
+inline std::error_code between(const fs::path& root, const fs::path& from, const fs::path& to,
+                               std::error_code (*moved)(int, const char*, int, const char*)) {
     const auto old_dir = open_dir(root, from.parent_path());
     if (!old_dir.valid()) {
         return {errno, std::system_category()};
@@ -166,7 +182,15 @@ inline std::error_code move_new(const fs::path& root, const fs::path& from, cons
     if (!new_dir.valid()) {
         return {errno, std::system_category()};
     }
-    return move_new(old_dir.get(), from.filename().c_str(), new_dir.get(), to.filename().c_str());
+    return moved(old_dir.get(), from.filename().c_str(), new_dir.get(), to.filename().c_str());
+}
+
+inline std::error_code rename_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    return between(root, from, to, rename_new);
+}
+
+inline std::error_code move_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    return between(root, from, to, move_new);
 }
 
 /// Gives the file at `from` the name `to` as well, both below `root`. Throws IoError where no other

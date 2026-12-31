@@ -154,6 +154,11 @@ inline std::error_code move_new(const fs::path& root, const fs::path& from, cons
     }
 }
 
+/// The same again: it is one step there, of a name that everybody sees too.
+inline std::error_code rename_new(const fs::path& root, const fs::path& from, const fs::path& to) {
+    return move_new(root, from, to);
+}
+
 /// Windows renames without replacing on every disk, so a file always can go back.
 inline std::error_code put_back_refused(const fs::path& /*root*/, const fs::path& /*dir*/) {
     return {};

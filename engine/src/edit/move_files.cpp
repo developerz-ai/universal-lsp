@@ -296,7 +296,7 @@ private:
                      " by hand first, then make the same call"});
             return;
         }
-        const auto refused = detail::move_new(root_, move.from, move.to);
+        const auto refused = detail::rename_new(root_, move.from, move.to);
         if (refused == std::errc::not_supported) {
             detail::cannot_keep(move.to);
         }
@@ -357,7 +357,7 @@ private:
                     leave_record(i); // whose it is, for the same call
                 }
             } else if (how_[i] == How::renamed) {
-                if (const auto refused = detail::move_new(root_, move.to, move.from)) {
+                if (const auto refused = detail::rename_new(root_, move.to, move.from)) {
                     out_.left.push_back({move.to, "it cannot go back to " +
                                                       core::path_beneath(root_, move.from) + ": " +
                                                       refused.message()});
